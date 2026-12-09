@@ -11,6 +11,10 @@ export const PLUGIN_PARTS = ['.claude-plugin', 'adapters', 'core', 'scripts', 'p
 export const CORE = path.join(PLUGIN, 'core');
 export const CODE = [CORE, path.join(PLUGIN, 'adapters')];
 
+// A test never inherits a session's sutarta settings: inside a Claude Code session with the plugin
+// on, SUTARTA_DATA is the real data folder, and it overrides the temp one a test gives the hooks.
+for (const k of Object.keys(process.env)) if (/^SUTARTA_(?!NODE$)|^CLAUDE_PLUGIN_(?:DATA|ROOT|OPTION_)|^CLAUDE_ENV_FILE$|^CLAUDE_PROJECT_DIR$/.test(k)) delete process.env[k];
+
 export function tmpdir(prefix = 'sutarta-unit-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }

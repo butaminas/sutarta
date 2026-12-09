@@ -11,8 +11,9 @@ import { scopedFor, scopedText } from './scoped.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const NAME = 'claude-code';
 
-// Where sutarta keeps its store: Claude Code's data folder for the plugin.
-export const dataRoot = (env) => env.CLAUDE_PLUGIN_DATA || env.SUTARTA_DATA || null;
+// Where sutarta keeps its store: SUTARTA_DATA if set, else Claude Code's data folder for the plugin
+// (~/.claude/plugins/data/sutarta-sutarta/, deleted when the plugin is uninstalled unless --keep-data).
+export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || null;
 
 // Plugin options (set in /plugin → sutarta → Configure options) as the SUTARTA_* names core reads.
 export function coreEnv(env) {

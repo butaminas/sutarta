@@ -15,9 +15,14 @@ project() { # <name or folder> → the copy's real path, or an error that says w
   echo "No copy of '$name' yet. Make one first: tests/manual/copy.sh <folder>" >&2; return 2
 }
 
+# The data folder the manual sessions use, passed as SUTARTA_DATA (it overrides the one Claude Code
+# gives the plugin): under the manual folder, one per Claude Code config folder (a teammate's config
+# folder is another machine). The helpers never touch a real plugin data folder.
+manual_data() { local c=${CLAUDE_CONFIG_DIR:-$HOME/.claude}; echo "$(manual_dir)/data/$(basename "$c")"; }
+
 data_dirs() {
   local d
-  for d in "$HOME"/.claude*/plugins/data/sutarta* ${CLAUDE_CONFIG_DIR:+"$CLAUDE_CONFIG_DIR"/plugins/data/sutarta*}; do
+  for d in "$(manual_dir)"/data/*; do
     if [ -d "$d" ]; then echo "$d"; fi
   done | sort -u
 }

@@ -47,9 +47,12 @@ done
 echo "Running ${#scripts[@]} scenario(s) x$REPEAT: plugin=$PLUGIN auto-memory=$AUTO_MEMORY model=$MODEL jobs=$JOBS"
 echo "Logs: $RUN_ROOT"
 
-# Scenarios share the plugin's data folder (Claude Code gives a --plugin-dir plugin one folder for all
-# projects), so it is emptied here, once, and not by each scenario.
+# Scenarios share one data folder for the run (Claude Code gives a plugin one folder for all
+# projects): a temp folder, passed to the sessions as SUTARTA_DATA (lib/harness.sh). It is emptied
+# here, once, and not by each scenario.
 export SUTARTA_SHARED_RUN=1
+SUTARTA_TEST_DATA="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-data.XXXXXX")"
+export SUTARTA_TEST_DATA="$(cd "$SUTARTA_TEST_DATA" && pwd -P)"
 reset_data() {
   ( PLUGIN="$PLUGIN"; source "$TESTS_DIR/lib/harness.sh"; [ "$PLUGIN" = on ] && reset_plugin_data "$1" ) || true
 }
@@ -72,6 +75,7 @@ for ((rep = 1; rep <= REPEAT; rep++)); do
   done
   wait
 done
+rm -rf "$SUTARTA_TEST_DATA"   # each scenario copied it to its plugin-data/
 
 {
   echo "# Scenario run $(basename "$RUN_ROOT")"

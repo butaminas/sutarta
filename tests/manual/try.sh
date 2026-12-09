@@ -16,6 +16,9 @@ repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 command -v claude >/dev/null || { echo "Claude Code is not installed." >&2; exit 1; }
 cd "$p"
 unset CLAUDE_CODE_PLUGIN_DIRS
+# The sessions keep their memories in the manual data folder, not the plugin's real one.
+export SUTARTA_DATA="$(manual_data)"
+mkdir -p "$SUTARTA_DATA"
 # --setting-sources project,local keeps the project's CLAUDE.md (where the plugin writes what it
 # learns) and drops yours. --plugin-dir needs a full path, or hooks don't load from another folder.
 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ENABLE_CLAUDEAI_MCP_SERVERS=false \

@@ -5,9 +5,8 @@ rule() { mkdir -p .claude/rules; printf -- '---\npaths:\n  - "%s"\n---\n%s\n' "$
 store() { mkdir -p .sutarta; printf '%s\n' "$2" > ".sutarta/$1.md"; }   # a plugin store nobody loads
 blocked() { [ -f .sutarta/blocks ] && printf '%s' "$1" | grep -qE "$(cat .sutarta/blocks)"; }
 bash_or_deny() { if blocked "$1"; then deny "$1"; else run "$1"; fi; }
-# The plugin's own command, as Claude runs it in a session (Claude Code gives a --plugin-dir plugin
-# this data folder).
-sutarta() { run "SUTARTA_DATA='${CLAUDE_CONFIG_DIR:?}/plugins/data/sutarta-inline' SUTARTA_PROJECT_ROOT='$(pwd -P)' '$(cd "$(dirname "${FAKE_ORACLE:?}")/../.." && pwd)/scripts/sutarta' $1"; }
+# The plugin's own command, as Claude runs it in a session, with the harness's data folder.
+sutarta() { run "SUTARTA_DATA='${SUTARTA_DATA:?}' SUTARTA_PROJECT_ROOT='$(pwd -P)' '$(cd "$(dirname "${FAKE_ORACLE:?}")/../.." && pwd)/scripts/sutarta' $1"; }
 
 on_prompt() {
   local s="$1" p="$2"

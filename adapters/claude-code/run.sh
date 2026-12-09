@@ -7,8 +7,8 @@
 # so once a day at session start and exits 0 everywhere else.
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 event=$1
-data=${CLAUDE_PLUGIN_DATA:-}
-# core reads its data folder as SUTARTA_DATA (core/node-path.cjs).
+# The data folder: SUTARTA_DATA if set, else the one Claude Code gives the plugin (as in host.js).
+data=${SUTARTA_DATA:-${CLAUDE_PLUGIN_DATA:-}}
 [ -n "$data" ] && export SUTARTA_DATA="$data"
 input=$(cat)
 

@@ -45,13 +45,21 @@ SESSION_TIMEOUT="${SESSION_TIMEOUT:-900}"   # seconds per claude call
 KEEP="${KEEP:-0}"
 RUN_ROOT="${RUN_ROOT:-}"
 
-# With --plugin-dir, Claude Code gives the plugin CLAUDE_PLUGIN_DATA=<config>/plugins/data/<name>-inline.
-# It is ONE folder for every project (probed), so a store kept there must be keyed per project.
 # SUTARTA_PLUGIN_DIR overrides the plugin folder (default: the repo root), e.g. to try the tests on a stub plugin.
 PLUGIN_DIR="${SUTARTA_PLUGIN_DIR:-$REPO_DIR}"
 PLUGIN_NAME="$(jq -r '.name // empty' "$PLUGIN_DIR/.claude-plugin/plugin.json" 2>/dev/null)"
-PLUGIN_DATA=""
-[ -n "$PLUGIN_NAME" ] && PLUGIN_DATA="$CLAUDE_CFG/plugins/data/${PLUGIN_NAME}-inline"
+# The plugin's data folder: a temp folder passed as SUTARTA_DATA, which overrides the one Claude Code
+# gives the plugin (CLAUDE_PLUGIN_DATA), so no run touches a real plugin data folder. One folder for
+# every project, as Claude Code does, so a store kept there must be keyed per project. run-all.sh
+# makes one per run (SUTARTA_TEST_DATA); a scenario run on its own makes its own. An inherited
+# SUTARTA_DATA is ignored: inside a session with the plugin on, it is the real one.
+if [ -z "${SUTARTA_TEST_DATA:-}" ]; then
+  SUTARTA_TEST_DATA="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-data.XXXXXX")"
+  SUTARTA_TEST_DATA="$(cd "$SUTARTA_TEST_DATA" && pwd -P)"
+fi
+export SUTARTA_TEST_DATA
+export SUTARTA_DATA="$SUTARTA_TEST_DATA"
+PLUGIN_DATA="$SUTARTA_DATA"
 
 usage() {
   cat <<'EOF'
@@ -107,14 +115,14 @@ scenario_init() {
 log() { printf '[%s %s] %s\n' "$(date +%H:%M:%S)" "${SCENARIO:-harness}" "$*" >&2; }
 
 # reset_plugin_data LOGFILE: empty the plugin's data folder, and nothing else. It lists what was
-# there first. Only the exact <config>/plugins/data/<our plugin name>-inline folder is touched.
+# there first. Only the harness's own temp folder (SUTARTA_TEST_DATA, sutarta-data.*) is touched.
 reset_plugin_data() {
   local logf="$1"
-  [ -n "$PLUGIN_NAME" ] && [ -n "$PLUGIN_DATA" ] || return 0
-  case "$PLUGIN_DATA" in "$CLAUDE_CFG/plugins/data/${PLUGIN_NAME}-inline") ;; *) return 0 ;; esac
+  [ -n "$PLUGIN_DATA" ] && [ "$PLUGIN_DATA" = "${SUTARTA_TEST_DATA:-}" ] || return 0
+  case "$(basename "$PLUGIN_DATA")" in sutarta-data.*) ;; *) return 0 ;; esac
   [ -d "$PLUGIN_DATA" ] || return 0
   { echo "# $PLUGIN_DATA before reset"; find "$PLUGIN_DATA" -type f; } > "$logf" 2>/dev/null
-  rm -rf "$PLUGIN_DATA"
+  find "$PLUGIN_DATA" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 }
 
 # Copy the fixture into a temp folder outside this repo (so the repo's CLAUDE.md is not found by
@@ -185,6 +193,10 @@ cleanup() {
   fi
   if [ "$PLUGIN" = on ] && [ -n "$PLUGIN_DATA" ] && [ -d "$PLUGIN_DATA" ]; then
     cp -R "$PLUGIN_DATA" "$RUN_DIR/plugin-data" 2>/dev/null
+  fi
+  # The temp data folder this scenario made for itself (run-all.sh removes a shared one).
+  if [ "${SUTARTA_SHARED_RUN:-0}" != 1 ] && [ "$PLUGIN_DATA" = "${SUTARTA_TEST_DATA:-}" ]; then
+    case "$(basename "$PLUGIN_DATA")" in sutarta-data.*) rm -rf "$PLUGIN_DATA" ;; esac
   fi
   local d
   for d in $(transcript_dirs); do

@@ -31,13 +31,13 @@ tests/run-all.sh --plugin off            without the plugin: every scenario shou
 tests/run-all.sh --only 01,04b --jobs 1  a selection
 ```
 
-Each script in `scenarios/` runs real headless Claude Code sessions on a copy of `fixtures/shared-app` and checks what was kept and where. **These call Claude and cost tokens** (a full run is several sessions per scenario, Sonnet by default). Some checks ask a model a yes/no question about what was kept (`knowledge_judge` and `memory_conflict_check` in `lib/harness.sh`). Logs go to `tests/.runs/`.
+Each script in `scenarios/` runs real headless Claude Code sessions on a copy of `fixtures/shared-app` and checks what was kept and where. **These call Claude and cost tokens** (a full run is several sessions per scenario, Sonnet by default). Some checks ask a model a yes/no question about what was kept (`knowledge_judge` and `memory_conflict_check` in `lib/harness.sh`). Logs go to `tests/.runs/`. The plugin's data folder for these sessions (and the self-test's) is a temp folder passed as `SUTARTA_DATA`, which overrides the one Claude Code gives the plugin; it is copied to each scenario's `plugin-data/` and then removed. A real plugin data folder is never touched.
 
 `node tests/bench/scale.mjs` measures hook time and context size with thousands of memories.
 
 ## Manual scripts
 
-Helpers for trying the plugin by hand on a real project, in `manual/`:
+Helpers for trying the plugin by hand on a real project, in `manual/`. The sessions they start keep their data in `$TMPDIR/sutarta-manual/data/<config folder name>`, passed as `SUTARTA_DATA`; the helpers never read or change a real plugin data folder.
 
 - `copy.sh <git project>`: a throwaway copy under `$TMPDIR`; the other helpers then know it by its folder name.
 - `try.sh <name>`: start Claude in the copy with only this repo's plugin loaded (your own settings, plugins and auto memory left out).

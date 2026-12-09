@@ -87,7 +87,7 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 
 **It reads and keeps nothing of** this session's transcript (its last 16 MB, your own messages only), so that a reason Claude records for a rule is one you actually gave. A reason whose words you never used is refused; Claude records your words, or no reason.
 
-**In the plugin's data folder** (`$CLAUDE_PLUGIN_DATA`, inside Claude Code's config folder, never in your repo):
+**In the plugin's data folder**, never in your repo: `~/.claude/plugins/data/sutarta-sutarta/` (the folder Claude Code gives the plugin as `$CLAUDE_PLUGIN_DATA`), or the folder in `SUTARTA_DATA` if that is set in the environment Claude Code starts in:
 
 | Path | What | Kept |
 |---|---|---|
@@ -104,6 +104,12 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 | `teams/<id>/repo/`, `README`, `cloning`, `failed` | Team mode only: a clone of each team repo, a note saying what the folder is, a marker while cloning, the last clone error | Until removed |
 
 Nothing stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
+
+**On uninstall**, Claude Code deletes the plugin's data folder when the plugin is removed from its last scope, and with it the holds, task and moment rules, blocks and anything not yet shared with a team. To keep it: `claude plugin uninstall sutarta@sutarta --keep-data`. Claude Code does not delete a folder set with `SUTARTA_DATA`. What lives in your repos stays either way:
+
+- the lines in `CLAUDE.md` (or `.claude/CLAUDE.md`)
+- the files in `.claude/rules/`
+- in team mode, what was pushed to the team repo: `memories/<id>.md` and the project's entry in `team.json`
 
 **In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST` (and in team mode `SUTARTA_MODE`, `SUTARTA_TEAM_REPO`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a team rule to just you, and any command with a pipe or substitution still ask.
 

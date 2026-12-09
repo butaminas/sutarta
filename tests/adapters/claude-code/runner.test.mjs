@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { PLUGIN, tmpdir, gitRepo } from '../../helpers.mjs';
+import { createHost } from '../../../adapters/claude-code/host.js';
 
 function runHook(event, input, env) {
   return spawnSync('sh', [path.join(PLUGIN, 'adapters/claude-code/run.sh'), event], {
@@ -25,6 +26,23 @@ test('SessionStart writes the env file and the project record', () => {
   const projects = fs.readdirSync(path.join(data, 'projects'));
   assert.equal(projects.length, 1);
   assert.equal(fs.readFileSync(path.join(data, 'node-path'), 'utf8').trim(), fs.realpathSync(process.execPath));
+});
+
+test('the data folder is CLAUDE_PLUGIN_DATA by default, and SUTARTA_DATA overrides it', () => {
+  assert.equal(createHost({ env: { CLAUDE_PLUGIN_DATA: '/p' } }).dataRoot, '/p');
+  assert.equal(createHost({ env: { SUTARTA_DATA: '/s' } }).dataRoot, '/s');
+  assert.equal(createHost({ env: { CLAUDE_PLUGIN_DATA: '/p', SUTARTA_DATA: '/s' } }).dataRoot, '/s');
+  assert.equal(createHost({ env: {} }).dataRoot, null);
+  // End to end: the hooks keep the store in SUTARTA_DATA, hand it on to the command, and leave the
+  // plugin's own folder alone.
+  const proj = tmpdir(); gitRepo(proj);
+  const plugin = tmpdir(), mine = tmpdir(), envFile = path.join(tmpdir(), 'env');
+  const r = runHook('SessionStart', { session_id: 's1', cwd: proj, source: 'startup', hook_event_name: 'SessionStart' },
+    { CLAUDE_PLUGIN_DATA: plugin, SUTARTA_DATA: mine, CLAUDE_ENV_FILE: envFile, CLAUDE_PROJECT_DIR: proj });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(envFile, 'utf8'), new RegExp(`SUTARTA_DATA='${mine}'`));
+  assert.equal(fs.readdirSync(path.join(mine, 'projects')).length, 1);
+  assert.deepEqual(fs.readdirSync(plugin), []);
 });
 
 test('a too-old Node is skipped for the next candidate', () => {
