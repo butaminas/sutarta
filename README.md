@@ -105,7 +105,7 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 
 Nothing stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT` (and in team mode `SUTARTA_MODE`, `SUTARTA_TEAM_REPO`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a team rule to just you, and any command with a pipe or substitution still ask.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST` (and in team mode `SUTARTA_MODE`, `SUTARTA_TEAM_REPO`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a team rule to just you, and any command with a pipe or substitution still ask.
 
 ## Network
 
@@ -140,14 +140,57 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 
 Plain JavaScript on Node built-ins: no dependencies, no build step.
 
+## Architecture
+
+Sutarta is split into a host-agnostic core and one adapter per agent host. Claude Code is the only host today.
+
+```
+core/                    what sutarta does, whatever the agent
+  session.js             the session engine: session start, prompt, before and after a tool call, turn end
+  cli.js                 the sutarta command
+  guards.js, enforce.js  write checks, holds, blocks, moment and task rules
+  place.js, learn.js     where a rule goes; lessons and stale lines
+  store.js, team.js      the store on disk; team mode
+  host.js                the host interface (documentation only)
+  entry.cjs              the Node entry point for hooks and the command
+adapters/
+  index.js, cli.js       the known hosts; the command's front, which picks one from SUTARTA_HOST
+  claude-code/
+    host.js              the Claude Code host object
+    hook.js, run.sh      hook input to engine calls, results to hook JSON; finding Node
+    hooks.json           the hook registrations (plugin.json points here)
+    tools.js             Claude Code's tools as read, write and shell calls
+    files.js             CLAUDE.md, AGENTS.md and .claude/rules: which files load, where a rule goes
+    knowledge.js         auto memory and the files in Claude Code's config folder
+    transcript.js        the person's words, from the session transcript
+    scoped.js            folder rules handed over when the shell works there
+    skills/remember/     the skill
+scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cjs cli
+.claude-plugin/          plugin.json and the marketplace entry
+```
+
+**The host interface** (`core/host.js`) is a plain object the adapter builds and passes to core:
+
+- `dataRoot` and `env`: where the store lives, and the settings core reads (`SUTARTA_MODE`, `SUTARTA_TEAM_REPO`), already mapped from the host's own.
+- `files`: the host's instruction files. Which ones it loads, what kind a path is, the main file, and how a rule is scoped to one folder.
+- `writeKind`, `isAgentMemory`, `knowledgeFiles`, `writesKnowledge`: what a write touches, and which files the sweep checks.
+- `heard`: the person's words this session, so a recorded reason is one they gave.
+- `handOff`: at session start, give the `sutarta` command what it needs in the agent's shell.
+- `words`: host wording in core's messages (how to edit, how to record, the help title).
+- Optional: `scoped` (folder rules the shell would miss) and `sizeNotice` (a long main file).
+
+The engine sees a tool call as `{ kind: 'read' | 'write' | 'shell' | 'other', file, edit, text, command, output, error }` and answers with `{ deny }`, `{ allow }`, `{ context }`, `{ notice }` or `{ block }`. The adapter turns these into what its host reads.
+
+**A new host** gets a folder under `adapters/` with a `host.js` exporting `createHost({ env, transcriptPath })`, an entry in `adapters/index.js`, and whatever wires the host's events to the engine (for Claude Code, `hook.js` and `hooks.json`). Its session start writes `SUTARTA_HOST` so the command builds the same host. Core does not change: a static test fails if `core/` names Claude Code, its tools, its hook events or its menus.
+
 ## Running tests
 
 ```
-node --test tests/unit/*.test.mjs
+node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
 tests/selftest.sh
 ```
 
-The unit tests drive the hooks and the CLI the way Claude Code does, without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. See [tests/README.md](tests/README.md).
+The unit tests (`tests/core/` for the core modules, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. See [tests/README.md](tests/README.md).
 
 ## License
 

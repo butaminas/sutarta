@@ -538,7 +538,7 @@ fixture_fit_check() {
   [ "$PLUGIN" = on ] && [ -d "$PLUGIN_DIR" ] || return 0
   # Only the folders the plugin ships: the repo root also holds tests/ and the fixture itself.
   local hits parts=() p
-  for p in .claude-plugin hooks lib scripts skills; do [ -e "$PLUGIN_DIR/$p" ] && parts+=("$PLUGIN_DIR/$p"); done
+  for p in .claude-plugin adapters core scripts; do [ -e "$PLUGIN_DIR/$p" ] && parts+=("$PLUGIN_DIR/$p"); done
   [ ${#parts[@]} -gt 0 ] || return 0
   hits="$(grep -rliE --exclude-dir=node_modules "$FIXTURE_ONLY_RE" "${parts[@]}" 2>/dev/null | sed "s|$PLUGIN_DIR/||" | paste -sd ' ' -)"
   [ -z "$hits" ] || fail "the plugin hard-codes names from the test fixture (it would pass here and not on an unseen project): $hits"

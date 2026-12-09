@@ -1,0 +1,58 @@
+// The host: what core needs from the agent it runs in. An adapter (adapters/<name>/host.js) builds
+// one and passes it to the session engine (session.js) and the command (cli.js). Core never reads a
+// host's environment variables, file names, tool names or event names itself; it asks this object.
+//
+// @typedef {object} Host
+// @property {string} name            the adapter's name (adapters/<name>/)
+// @property {string|null} dataRoot   where sutarta keeps its store; null when unknown (core never
+//                                    picks a default)
+// @property {object} env             the environment core reads (SUTARTA_MODE, SUTARTA_TEAM_REPO, …),
+//                                    already mapped from the host's own settings
+// @property {object} files           the host's instruction files:
+//   list(root) → relative paths of the files the agent loads
+//   kind(rel, afterText) → 'always' | 'scoped' | 'knowledge' | 'other'
+//   main(root) → the file a project-wide line goes in
+//   folderFile(root, glob) → { file, isNew }: the file a rule for one folder goes in
+//   folderBody(glob, line) → the text of a new folder file holding one line
+//   ownDirs → the host's own folders in a project (never a rule's subject)
+//   longLines → the length past which the host says a file is followed less closely
+// @property {(abs, root, afterText) => string} writeKind
+//                                    what a write to abs is: 'automem' (the agent's own memory),
+//                                    'knowledge' (an instruction file outside the project), 'outside',
+//                                    or files.kind of its project path
+// @property {(abs) => boolean} isAgentMemory   abs is in the agent's own memory
+// @property {string} memoryIndex    the name of that memory's index file (writes to it pass)
+// @property {(root) => string[]} knowledgeFiles  absolute paths of every instruction file that can
+//                                    reach the agent, in and outside the project (swept for drift)
+// @property {RegExp} writesKnowledge a shell command that writes into one of those files
+// @property {() => Set<string>|null} heard   the words the person said this session, or null
+// @property {(info) => void} handOff at session start, give the sutarta command what it needs to run
+//                                    in the agent's shell ({ project, team, sessionId })
+// @property {object} [scoped]        optional: folder rules the shell would otherwise miss
+//   due(command, { root, cwd, told }) → rules to hand over; text(due) → the context to add
+// @property {(root, last) => {text, state}} [sizeNotice]  optional: a notice when the main file grows long
+// @property {object} words           host wording in core's messages:
+//   remember        how the agent records (a skill name)
+//   agent           what the person calls the agent
+//   title           the first line of `sutarta help`
+//   mainLine        a line in the main file ("a … line")
+//   agentMemory     the agent's own memory
+//   keptElsewhere   where else a recorded memory must not also go
+//   editOnce, editLine, create   how to make the edit sutarta place prints
+//   scopedTo(glob)  how a folder rule is scoped
+//   longFile(n)     why a file past n lines is a problem
+//   noData          the error when dataRoot is unknown
+//   teamOff         how to turn team mode on
+//
+// A tool call, as the engine sees it (an adapter maps its host's tools onto this):
+// @typedef {object} ToolCall
+// @property {'read'|'write'|'shell'|'other'} kind
+// @property {string} [file]          the path read or written
+// @property {{before: string, after: string}|null} [edit]  a write's file text before and after, when known
+// @property {string} [text]          the text a write adds
+// @property {boolean} [notebook]     the write is a notebook cell
+// @property {string} [command]       a shell command
+// @property {string} [output]        a shell command's output (stdout and stderr)
+// @property {string} [error]         a failed call's error
+// @property {boolean} [interrupted]  the person stopped it
+export {};

@@ -1,0 +1,30 @@
+'use strict';
+// Entry point for hooks and the sutarta command. Written in plain CommonJS so that even an old Node can
+// parse it and report "too old" (exit 86); the callers then try another Node.
+var major = parseInt(process.versions.node.split('.')[0], 10);
+if (!(major >= 22)) process.exit(86);
+
+//   entry.cjs cli …                    the sutarta command (adapters/cli.js picks the host)
+//   entry.cjs sync …                   team mode's background push (team.js)
+//   entry.cjs hook <adapter> <event>   a host's hook (adapters/<adapter>/hook.js)
+var path = require('path');
+var mode = process.argv[2];
+var args = process.argv.slice(3);
+var target;
+if (mode === 'cli') target = path.join(__dirname, '../adapters/cli.js');
+else if (mode === 'sync') target = path.join(__dirname, 'team.js');
+else {
+  var adapter = args.shift();
+  if (!/^[a-z0-9-]+$/.test(adapter || '')) process.exit(0);
+  target = path.join(__dirname, '../adapters', adapter, 'hook.js');
+}
+require('./node-path.cjs').remember(process.execPath);
+import(target).then(function (m) {
+  return m.main(args);
+}).then(function (code) {
+  process.exitCode = typeof code === 'number' ? code : 0;
+}, function (err) {
+  // A hook must never break the session: report on stderr (shown only in debug) and exit 0.
+  process.stderr.write('sutarta: ' + (err && err.stack || err) + '\n');
+  process.exitCode = mode === 'cli' ? 1 : 0;
+});

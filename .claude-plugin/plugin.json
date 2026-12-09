@@ -8,6 +8,8 @@
   "homepage": "https://github.com/butaminas/sutarta",
   "repository": "https://github.com/butaminas/sutarta",
   "license": "MIT",
+  "hooks": "./adapters/claude-code/hooks.json",
+  "skills": ["./adapters/claude-code/skills/"],
   "keywords": [
     "memory",
     "rules",

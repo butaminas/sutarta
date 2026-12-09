@@ -1,6 +1,6 @@
 #!/bin/sh
-# sutarta: the command Claude uses to record, place, end and list project memories.
-# Finds Node 22+ the same way hooks/run.sh does, then runs lib/cli.js.
+# sutarta: the command the agent uses to record, place, end and list project memories.
+# Finds Node 22+ the same way adapters/claude-code/run.sh does, then runs adapters/cli.js.
 self=$0
 while [ -L "$self" ]; do
   link=$(readlink "$self"); case "$link" in /*) self=$link ;; *) self=$(dirname -- "$self")/$link ;; esac
@@ -22,7 +22,7 @@ exec 3<&0
 list=$(candidates)
 while IFS= read -r c; do
   [ -n "$c" ] && [ -x "$c" ] || continue
-  "$c" "$root/lib/entry.cjs" cli "$@" <&3
+  "$c" "$root/core/entry.cjs" cli "$@" <&3
   rc=$?
   case $rc in 86|126|127) continue ;; esac   # too old, or a shim that couldn't run: try the next
   exit "$rc"

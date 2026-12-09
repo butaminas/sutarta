@@ -23,4 +23,4 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
-      - run: node --version && node --test tests/unit/*.test.mjs
+      - run: node --version && node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs

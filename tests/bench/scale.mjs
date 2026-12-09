@@ -5,9 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { project, session, git } from '../unit/flow.mjs';
-import { tmpdir } from '../unit/helpers.mjs';
-import { serialize } from '../../lib/frontmatter.js';
+import { project, session, git } from '../adapters/claude-code/flow.mjs';
+import { tmpdir } from '../helpers.mjs';
+import { serialize } from '../../core/frontmatter.js';
 
 const TOPICS = ['login, logout, user session', 'horizon, queue workers', 'checkout, payment', 'invoices, billing', 'search index', 'image uploads', 'email templates', 'feature flags', 'rate limits', 'webhooks'];
 const sizes = process.argv.slice(2).map(Number); if (!sizes.length) sizes.push(0, 1000, 5000, 20000);
