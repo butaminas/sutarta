@@ -1,0 +1,4 @@
+tests/.runs/
+.DS_Store
+node_modules/
+paseo.json

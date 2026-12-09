@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" role="img" aria-labelledby="title description">
+  <title id="title">Sutarta</title>
+  <desc id="description">Two matching shapes, turned 180 degrees, form an S.</desc>
+  <g transform="translate(10 20) scale(1)" fill="#3546CA">
+    <path d="M100 0H37.7C21.6 0 7.2 11.6 4.9 26.4C3.45 35.4 8.6 42.6 16.3 46.05C20.8 48.05 25 48.12 29.8 46.15L47.6 38.3H40.3C37.2 38.3 35.1 35.9 35.1 32.8C35.1 29.6 37.3 26.9 40.55 26.9H85.8Z"/>
+    <path transform="rotate(180 50 40)" d="M100 0H37.7C21.6 0 7.2 11.6 4.9 26.4C3.45 35.4 8.6 42.6 16.3 46.05C20.8 48.05 25 48.12 29.8 46.15L47.6 38.3H40.3C37.2 38.3 35.1 35.9 35.1 32.8C35.1 29.6 37.3 26.9 40.55 26.9H85.8Z"/>
+  </g>
+</svg>
