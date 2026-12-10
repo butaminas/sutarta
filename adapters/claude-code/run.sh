@@ -29,7 +29,11 @@ case "$event" in PreToolUse|PostToolUse)
         case "$input" in *"\"file_path\":\"$r/"*|*"\"file_path\":\"$r\""*) hot=1; break 2 ;; esac
       done < "$f"
     done
-    [ -n "$hot" ] || exit 0 ;;
+    if [ -z "$hot" ]; then
+      # SUTARTA_TRACE (measuring only): a read answered here, without Node.
+      [ -n "${SUTARTA_TRACE:-}" ] && printf '{"event":"PreToolUse","tool":"Read","fast":true}\n' >> "$SUTARTA_TRACE"
+      exit 0
+    fi ;;
   esac ;;
 esac
 

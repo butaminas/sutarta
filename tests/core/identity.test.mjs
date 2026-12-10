@@ -47,12 +47,12 @@ function checkout(dir, { only = null } = {}) {
 test('identity: the layout main/packages/{submodule-a,submodule-b,submodule-c}, each submodule its own repo by its origin', () => {
   const r = remotes();
   const main = checkout(r);
-  const fe = path.join(main, 'packages/submodule-a');
-  assert.deepEqual(chainOf(path.join(fe, 'src/index.js')), [fe, main]);
+  const a0 = path.join(main, 'packages/submodule-a');
+  assert.deepEqual(chainOf(path.join(a0, 'src/index.js')), [a0, main]);
   assert.equal(facts(main).key, 'example.invalid/acme/main');
-  assert.equal(facts(fe).key, 'example.invalid/acme/submodule-a');
+  assert.equal(facts(a0).key, 'example.invalid/acme/submodule-a');
   // A session in submodule-a reaches its siblings by ../submodule-b paths: the file is submodule-b's, inside main.
-  assert.deepEqual(chainOf(path.join(fe, '../submodule-b/src/index.js')), [path.join(main, 'packages/submodule-b'), main]);
+  assert.deepEqual(chainOf(path.join(a0, '../submodule-b/src/index.js')), [path.join(main, 'packages/submodule-b'), main]);
   // .gitmodules, one git call, relative URLs made whole from main's origin.
   assert.deepEqual(submodules(main).map((s) => [s.path, s.key, s.initialised]), [
     ['packages/submodule-a', 'example.invalid/acme/submodule-a', true],
@@ -60,7 +60,7 @@ test('identity: the layout main/packages/{submodule-a,submodule-b,submodule-c}, 
     ['packages/submodule-c', 'example.invalid/acme/submodule-c', true],
   ]);
   // identify() for a session opened in the submodule: the same name.
-  assert.equal(identify(fe).origin, 'example.invalid/acme/submodule-a');
+  assert.equal(identify(a0).origin, 'example.invalid/acme/submodule-a');
 });
 
 test('identity: a submodule left empty (no access) belongs to main until it is initialised, mid-session', () => {
@@ -96,11 +96,11 @@ test('identity: a worktree is the same repo; a symlink and a pnpm link belong to
   assert.equal(gitDirs(wt).common, gitDirs(a).common);
   assert.equal(facts(wt).key, 'example.invalid/acme/submodule-b');
   // submodule-a/node_modules/@acme/submodule-b → ../../../submodule-b (pnpm's workspace link).
-  const fe = path.join(main, 'packages/submodule-a');
-  fs.mkdirSync(path.join(fe, 'node_modules/@acme'), { recursive: true });
-  fs.symlinkSync('../../../submodule-b', path.join(fe, 'node_modules/@acme/submodule-b'));
-  assert.equal(rootOf(path.join(fe, 'node_modules/@acme/submodule-b/src/index.js')), a);
-  assert.equal(rootOf(path.join(fe, 'node_modules/@acme/submodule-b/src/new-file.js')), a, 'also a file not written yet');
+  const a0 = path.join(main, 'packages/submodule-a');
+  fs.mkdirSync(path.join(a0, 'node_modules/@acme'), { recursive: true });
+  fs.symlinkSync('../../../submodule-b', path.join(a0, 'node_modules/@acme/submodule-b'));
+  assert.equal(rootOf(path.join(a0, 'node_modules/@acme/submodule-b/src/index.js')), a);
+  assert.equal(rootOf(path.join(a0, 'node_modules/@acme/submodule-b/src/new-file.js')), a, 'also a file not written yet');
   const link = path.join(tmpdir(), 'link');
   fs.symlinkSync(main, link);
   assert.equal(realish(path.join(link, 'README.md')), path.join(main, 'README.md'));
@@ -168,8 +168,8 @@ test('identity: relative submodule URLs, as git resolves them', () => {
 
 test('identity: a folder that is not a repo holds repos, found two levels down', () => {
   const ws = tmpdir();
-  repo(path.join(ws, 'backend')); repo(path.join(ws, 'deploy/gitops')); repo(path.join(ws, 'a/b/too-deep'));
-  assert.deepEqual(reposUnder(ws).map((p) => path.relative(ws, p)), ['backend', 'deploy/gitops']);
+  repo(path.join(ws, 'backend')); repo(path.join(ws, 'deploy/charts')); repo(path.join(ws, 'a/b/too-deep'));
+  assert.deepEqual(reposUnder(ws).map((p) => path.relative(ws, p)), ['backend', 'deploy/charts']);
   assert.equal(rootOf(path.join(ws, 'notes.md')), null);
   assert.equal(identify(ws).git, false);
 });

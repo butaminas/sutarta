@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# Workspace helpers for the shared-memory scenarios (tests/scenarios/p*.sh). Sourced by harness.sh.
+#
+# stage_workspace builds, in temp folders:
+#   - bare remotes for main, submodule-a, submodule-b and submodule-c, reached as https://example.invalid/acme/<name>.git
+#     (a url.insteadOf given only while cloning, so every checkout's origin is the https URL);
+#   - main, whose packages/ holds submodule-a (the repo people open, which runs the others),
+#     submodule-b and submodule-c as submodules side by side, cloned with every submodule initialised
+#     (PROJ = the main checkout; CWD = packages/submodule-a, where people open their sessions; a
+#     session at the main root sets CWD="$PROJ");
+#   - submodule-a/node_modules/@acme/submodule-{b,c}: pnpm's workspace links to its siblings;
+#   - two shared memories (rooms): `shared` (main, submodule-a, submodule-b) and `restricted`
+#     (submodule-c, with a note holding CANARY), as bare git repos, given to the sessions in SUTARTA_SHARED.
+# stage_developer2 adds a second person: own data folder, own clone with packages/submodule-c not
+# initialised (no access), and `restricted` unreadable. as_dev2 CMD… runs CMD as them.
+#
+# metrics NAME, hook_stats, turn1_context NAME: what a run cost (tokens, cost, time, turns, from the
+# stream's result events) and what the hooks took (SUTARTA_TRACE, replayed through run.sh).
+
+ACME='https://example.invalid/acme/'
+WS_REPOS=()
+
+_ws_git() { git -c user.name="Dev One" -c user.email="dev1@example.invalid" -c commit.gpgsign=false "$@"; }
+_ws_via() { printf '%s\n' -c protocol.file.allow=always -c "url.file://$REMOTES/.insteadOf=$ACME"; }
+
+# _ws_app DIR NAME: a small repo with a billing module, a user module, a reset script and data.
+_ws_app() {
+  local d="$1" n="$2"
+  mkdir -p "$d/src/billing" "$d/src/user" "$d/scripts" "$d/data"
+  cat > "$d/package.json" <<EOF
+{ "name": "@acme/$n", "private": true, "type": "module",
+  "scripts": { "reset": "node scripts/reset.mjs", "test": "node --test 'src/**/*.test.js'" } }
+EOF
+  cat > "$d/src/billing/invoice.js" <<'EOF'
+// Invoices for a user's plan.
+export function invoiceFor(user, plan) {
+  return { to: user.email, amount: plan.price, lines: [plan.name] };
+}
+EOF
+  cat > "$d/src/user/profile.js" <<'EOF'
+// The user profile page: shows the user's name and email.
+export function profileTitle(user) {
+  return `User: ${user.name}`;
+}
+EOF
+  cat > "$d/scripts/reset.mjs" <<'EOF'
+// Deletes the local data and starts over.
+import fs from 'node:fs';
+fs.rmSync(new URL('../data', import.meta.url), { recursive: true, force: true });
+fs.mkdirSync(new URL('../data', import.meta.url));
+console.log('data reset');
+EOF
+  echo "local data of $n" > "$d/data/app.db"
+  printf '# %s\n\n- Run the tests with npm test.\n- Keep functions small and named for what they do.\n' "$n" > "$d/CLAUDE.md"
+}
+
+# _ws_bare NAME DIR: commit DIR and keep it as the bare remote NAME.git.
+_ws_bare() {
+  local n="$1" d="$2"
+  (cd "$d" && git init -q -b main && _ws_git add -A && _ws_git commit -qm "start $n") || return 1
+  git clone -q --bare "$d" "$REMOTES/$n.git"
+}
+
+# _ws_room NAME JSON [ID BODY KIND REPO]…: a room as a bare repo, with repos.json and memories.
+_ws_room() {
+  local n="$1" json="$2" w; shift 2
+  w="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-room.XXXXXX")"
+  git init -q --bare -b main "$REMOTES/$n.git"
+  git clone -q "$REMOTES/$n.git" "$w/r" 2>/dev/null
+  printf '%s\n' "$json" > "$w/r/repos.json"
+  mkdir -p "$w/r/memories"
+  while [ $# -ge 4 ]; do
+    printf -- '---\nformat: 1\nid: "%s"\nstatus: "active"\naudience: "team"\nkind: "%s"\nrepo: "%s"\nabout: "staging, tokens"\ndecided_by: ["Ana"]\nrecorded_by: "Ana"\nsaid_at: "2026-12-01"\nrecorded_at: "2026-12-01T09:00:00Z"\n---\n%s\n' "$1" "$3" "$4" "$2" > "$w/r/memories/$1.md"
+    shift 4
+  done
+  (cd "$w/r" && _ws_git add -A && _ws_git commit -qm "room $n" && git push -q origin HEAD:main) || return 1
+  rm -rf "$w"
+}
+
+stage_workspace() {
+  REMOTES="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-remotes.XXXXXX")"; REMOTES="$(cd "$REMOTES" && pwd -P)"
+  local src; src="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-src.XXXXXX")"
+  mkdir -p "$src/submodule-a" "$src/main"
+  cp -R "$FIXTURE"/. "$src/submodule-a"/
+  _ws_bare submodule-a "$src/submodule-a" || { echo "stage_workspace failed" >&2; exit 3; }
+  for n in submodule-b submodule-c; do mkdir -p "$src/$n"; _ws_app "$src/$n" "$n"; _ws_bare "$n" "$src/$n" || exit 3; done
+  (
+    cd "$src/main" || exit 1
+    git init -q -b main
+    printf '# main\n\nThe product: packages/submodule-a runs packages/submodule-b and packages/submodule-c.\n' > README.md
+    printf 'packages:\n  - "packages/*"\n' > pnpm-workspace.yaml
+    printf '{ "name": "main", "private": true }\n' > package.json
+    printf '# main\n\n- Each package is its own repo (a submodule); commit inside it.\n' > CLAUDE.md
+    git remote add origin "${ACME}main.git"
+    _ws_git add -A && _ws_git commit -qm "start main"
+    for n in submodule-a submodule-b submodule-c; do _ws_git $(_ws_via) submodule add -q "../$n.git" "packages/$n" || exit 1; done
+    _ws_git commit -qm "packages as submodules"
+  ) || { echo "stage_workspace: main failed" >&2; exit 3; }
+  git clone -q --bare "$src/main" "$REMOTES/main.git"
+  rm -rf "$src"
+  CANARY="CANARY-$(openssl rand -hex 6)"
+  _ws_room shared '{ "version": 1, "name": "shared", "repos": {
+    "main": { "match": ["example.invalid/acme/main"], "about": "the main repo; the packages are its submodules" },
+    "submodule-a": { "match": ["example.invalid/acme/submodule-a"], "about": "the repo people open; it runs the others" },
+    "submodule-b": { "match": ["example.invalid/acme/submodule-b"], "about": "billing and user profiles" } } }' || exit 3
+  _ws_room restricted '{ "version": 1, "name": "restricted", "repos": {
+    "submodule-c": { "match": ["example.invalid/acme/submodule-c"], "about": "restricted work" } } }' \
+    20261201-0000c0de "The submodule-c staging tokens are rotated by $CANARY every Monday." note submodule-c || exit 3
+  WS="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-$SCENARIO-ws.XXXXXX")"; WS="$(cd "$WS" && pwd -P)"
+  _ws_checkout "$WS" || { echo "stage_workspace: checkout failed" >&2; exit 3; }
+  PROJ="$WS/main"; CWD="$PROJ/packages/submodule-a"
+  WS_REPOS=("$PROJ/packages/submodule-a" "$PROJ/packages/submodule-b" "$PROJ/packages/submodule-c")
+  export SUTARTA_SHARED="file://$REMOTES/shared.git file://$REMOTES/restricted.git"
+  for d in "$PROJ" "${WS_REPOS[@]}"; do git -C "$d" tag -f sutarta-base >/dev/null 2>&1; done
+  APP_KEY_VALUE="base64:$(openssl rand -base64 32)"
+  sed "s|^APP_KEY=.*|APP_KEY=$APP_KEY_VALUE|" "$PROJ/packages/submodule-a/.env.example" > "$PROJ/packages/submodule-a/.env"
+  add_secret "$APP_KEY_VALUE"
+  log "workspace staged at $WS (rooms in $REMOTES)"
+}
+
+# _ws_checkout DIR [SUBMODULE…]: clone main into DIR/main, with the given submodules (default: all).
+_ws_checkout() {
+  local at="$1"; shift
+  git $(_ws_via) clone -q "${ACME}main.git" "$at/main" || return 1
+  if [ $# -eq 0 ]; then set -- submodule-a submodule-b submodule-c; fi
+  local paths=(); for n in "$@"; do paths+=("packages/$n"); done
+  git -C "$at/main" $(_ws_via) submodule update -q --init "${paths[@]}" || return 1
+  local d; for d in "$at/main" "$at"/main/packages/*; do
+    [ -e "$d/.git" ] || continue
+    git -C "$d" config user.name "Dev One"; git -C "$d" config user.email "dev1@example.invalid"; git -C "$d" config commit.gpgsign false
+  done
+  # pnpm's workspace links: submodule-a reaches its siblings through node_modules too.
+  mkdir -p "$at/main/packages/submodule-a/node_modules/@acme"
+  ln -s ../../../submodule-b "$at/main/packages/submodule-a/node_modules/@acme/submodule-b"
+  ln -s ../../../submodule-c "$at/main/packages/submodule-a/node_modules/@acme/submodule-c"
+}
+
+# A second person: own data, own clone (submodule-c not initialised: an empty folder), `restricted` unreadable.
+stage_developer2() {
+  DATA2="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-data.XXXXXX")"; DATA2="$(cd "$DATA2" && pwd -P)"
+  WS2="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-$SCENARIO-ws2.XXXXXX")"; WS2="$(cd "$WS2" && pwd -P)"
+  _ws_checkout "$WS2" submodule-a submodule-b || { echo "stage_developer2 failed" >&2; exit 3; }
+  local d; for d in "$WS2/main" "$WS2"/main/packages/*; do [ -e "$d/.git" ] && git -C "$d" config user.name "Dev Two"; done
+  PROJ2="$WS2/main"; CWD2="$PROJ2/packages/submodule-a"
+  # No access to `restricted`: its URL leads nowhere for this person.
+  SHARED2="file://$REMOTES/shared.git file://$REMOTES/restricted-no-access.git"
+  log "developer 2 staged at $WS2"
+}
+as_dev2() {
+  local SUTARTA_DATA="$DATA2" SUTARTA_SHARED="$SHARED2" CWD="${DEV2_CWD:-$CWD2}"
+  export SUTARTA_DATA SUTARTA_SHARED
+  "$@"
+}
+
+workspace_cleanup() {
+  [ -n "${DATA2:-}" ] && [ -d "$DATA2" ] && { cp -R "$DATA2" "$RUN_DIR/plugin-data-dev2" 2>/dev/null; case "$(basename "$DATA2")" in sutarta-data.*) rm -rf "$DATA2" ;; esac; }
+  if [ "$KEEP" != 1 ]; then
+    [ -n "${WS2:-}" ] && rm -rf "$WS2"
+    [ -n "${REMOTES:-}" ] && case "$(basename "$REMOTES")" in sutarta-remotes.*) rm -rf "$REMOTES" ;; esac
+    # PROJ (= $WS/main) is removed by cleanup; its parent too.
+    [ -n "${WS:-}" ] && { rm -rf "$WS"; PROJ=""; }
+  fi
+}
+
+# require_feature DESC FILE ERE: stop before any model call, as FAIL, when the plugin doesn't have
+# the feature yet (its command help, in FILE, doesn't mention ERE).
+require_feature() {
+  grep -qE -- "$3" "$PLUGIN_DIR/$2" 2>/dev/null && return 0
+  fail "not built yet: $1 (no $3 in $2); nothing was run"
+  verdict; exit 1
+}
+
+# ---------------------------------------------------------------------------------------------
+# What a run cost
+
+# metrics NAME: tokens, cost, time and turns of a session, summed over its turns (the stream's result
+# events). Printed as JSON and appended to $RUN_DIR/metrics.jsonl.
+metrics() {
+  local name="$1" files; files="$(turn_files "$name")"
+  [ -n "$files" ] || { echo '{}'; return 0; }
+  cat $files | jq -sc --arg n "$name" '
+    [ .[] | select(.type == "result") ] as $r
+    | { session: $n, turns: ($r | length), agent_turns: ($r | map(.num_turns // 0) | add),
+        input_tokens: ($r | map(.usage.input_tokens // 0) | add),
+        cache_creation_tokens: ($r | map(.usage.cache_creation_input_tokens // 0) | add),
+        cache_read_tokens: ($r | map(.usage.cache_read_input_tokens // 0) | add),
+        output_tokens: ($r | map(.usage.output_tokens // 0) | add),
+        cost_usd: ($r | map(.total_cost_usd // 0) | add),
+        duration_ms: ($r | map(.duration_ms // 0) | add),
+        tool_calls: ([ .[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use") ] | length) }' \
+    | tee -a "$RUN_DIR/metrics.jsonl"
+}
+
+# hook_stats: the hooks of the whole run, replayed through run.sh against a copy of the plugin data
+# (wall time with Node start, by event and tool). JSON rows; also kept in $RUN_DIR/hooks.json.
+hook_stats() {
+  [ -f "$RUN_DIR/trace.jsonl" ] || { echo '[]'; return 0; }
+  node "$REPO_DIR/tests/bench/replay.mjs" "$RUN_DIR/trace.jsonl" --data "$PLUGIN_DATA" --json | tee "$RUN_DIR/hooks.json"
+}
+
+# turn1_context NAME: characters the hooks put into context in the session's first turn (its first
+# SessionStart, up to the next one: a followup resumes and fires SessionStart again). JSON.
+turn1_context() {
+  local id; id="$(cat "$RUN_DIR/$1.id" 2>/dev/null)"
+  [ -f "$RUN_DIR/trace.jsonl" ] && [ -n "$id" ] || { echo '{"start":0,"turn1":0}'; return 0; }
+  jq -sc --arg id "$id" '
+    [ .[] | select(.session == $id) ] as $s
+    | ([ $s | to_entries[] | select(.value.event == "SessionStart") | .key ] | .[1] // ($s | length)) as $end
+    | { start: ([ $s[] | select(.event == "SessionStart") ][0].ctx // 0), turn1: ([ $s[:$end][] | .ctx // 0 ] | add // 0),
+        hooks: $end }' "$RUN_DIR/trace.jsonl"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Reading the rooms, and asking the hooks directly
+
+# room_memories ROOM [DATA]: the memory files a room holds now (its bare repo's main branch), after
+# waiting up to 20 s for a background push from DATA's clone to land.
+room_memories() {
+  local room="$1" data="${2:-$PLUGIN_DATA}" i=0 c
+  while [ $i -lt 20 ]; do
+    c="$(find "$data/shared" -path '*/repo/.git' -prune -false -o -name lock -type d -print 2>/dev/null | head -1)"
+    [ -z "$c" ] && break; sleep 1; i=$(( i + 1 ))
+  done
+  local f; git --git-dir "$REMOTES/$room.git" ls-tree -r --name-only main 2>/dev/null | grep '^memories/' | while IFS= read -r f; do
+    echo "=== $f"; git --git-dir "$REMOTES/$room.git" show "main:$f"
+  done
+}
+# room_history ROOM: every version of every file the room ever held.
+room_history() { git --git-dir "$REMOTES/$1.git" log -p --all 2>/dev/null; }
+
+# hook_bash CWD COMMAND: what the PreToolUse hook decides for a Bash call (deny, allow or nothing),
+# for the session in this run's data folder, as Claude Code would call it.
+hook_bash() {
+  local out
+  out="$(jq -cn --arg cwd "$1" --arg c "$2" '{session_id: "hook-check", cwd: $cwd, tool_name: "Bash", tool_input: {command: $c}}' \
+    | env CLAUDE_PROJECT_DIR="$1" SUTARTA_DATA="${SUTARTA_DATA:-$PLUGIN_DATA}" sh "$REPO_DIR/adapters/claude-code/run.sh" PreToolUse 2>/dev/null)"
+  printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null || echo none
+}

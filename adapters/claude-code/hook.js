@@ -5,6 +5,8 @@ import path from 'node:path';
 import * as engine from '../../core/session.js';
 import { createHost } from './host.js';
 import { beforeCall, afterCall, failedCall } from './tools.js';
+import { appendTrace } from '../../core/store.js';
+import { teamConfig } from '../../core/team.js';
 
 async function readStdin() {
   const chunks = [];
@@ -53,7 +55,26 @@ export async function main([event]) {
   const raw = await readStdin();
   let input = {};
   try { input = raw.trim() ? JSON.parse(raw) : {}; } catch { return 0; }
+  const t0 = process.hrtime.bigint();
   const out = await handle(event, input);
   if (out) process.stdout.write(JSON.stringify(out));
+  if (process.env.SUTARTA_TRACE) trace(event, input, out, Number(process.hrtime.bigint() - t0) / 1e6);
   return 0;
+}
+
+// SUTARTA_TRACE=<file>: one line per hook (event, tool, ms in the engine, the shared memories set,
+// the characters put into context, and the input, so a run can be replayed through run.sh). For
+// measuring only; reads (Read) that run.sh answers without Node are traced there.
+function trace(event, input, out, ms) {
+  try {
+    const env = process.env;
+    let rooms = 0;
+    try { const c = teamConfig({ SUTARTA_SHARED: env.CLAUDE_PLUGIN_OPTION_SHARED_MEMORY || env.SUTARTA_SHARED }, {}); rooms = c && !c.error ? c.teams.length : 0; } catch { /* none */ }
+    const ctx = (out?.hookSpecificOutput?.additionalContext || '').length + (out?.systemMessage || '').length + (out?.reason || '').length + (out?.hookSpecificOutput?.permissionDecisionReason || '').length;
+    appendTrace(env.SUTARTA_TRACE, {
+      at: new Date().toISOString(), event, tool: input.tool_name || null, source: input.source || null, session: input.session_id || null,
+      ms: Math.round(ms * 10) / 10, rooms, ctx, decision: out?.hookSpecificOutput?.permissionDecision || (out?.decision === 'block' ? 'block' : null),
+      cwd: input.cwd || null, input,
+    });
+  } catch { /* tracing never breaks a hook */ }
 }

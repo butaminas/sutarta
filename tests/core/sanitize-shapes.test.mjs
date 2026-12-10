@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { sanitize, repoKey } from '../../core/team.js';
 import { localRemote } from '../../core/project.js';
 
-const base = { id: '20261210-0000000a', kind: 'hold', status: 'active', repo: 'frontend', decided_by: ['Ana'], paths: ['src/**'] };
+const base = { id: '20261210-0000000a', kind: 'hold', status: 'active', repo: 'submodule-a', decided_by: ['Ana'], paths: ['src/**'] };
 const ok = (extra) => sanitize({ meta: { ...base, ...extra }, body: 'x' });
 
 test('sanitize: scope fields are lists of names only', () => {
@@ -17,7 +17,7 @@ test('sanitize: scope fields are lists of names only', () => {
   assert.equal(ok({ for: ['Claude Code'] }), null);
   assert.equal(ok({ files: 'values*.yaml' }), null);
   assert.equal(ok({ files: [''] }), null);
-  assert.deepEqual(ok({ files: ['gitops/**/values*.yaml'] }).meta.files, ['gitops/**/values*.yaml']);
+  assert.deepEqual(ok({ files: ['deploy/**/values*.yaml'] }).meta.files, ['deploy/**/values*.yaml']);
   assert.equal(ok({ pending: 'submodule-b' }), null);
   assert.equal(ok({ group: ['g'] }), null);
   assert.equal(ok({ ends_in: { repo: 'x' } }), null);

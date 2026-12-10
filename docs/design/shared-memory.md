@@ -73,7 +73,7 @@ Status: the owner answered the open questions on 2026-12-10. Commits 1 to 4 foll
 - **New, rules for one agent only:** when the person says a rule is for one agent ("only for Claude"), it gets `--for <host>` and other hosts never apply it. With one host nothing visible changes.
 - **Example 3:** matching an org's repos by pattern (`github.com/acme/*`) stays. The example is rewritten around something that travels.
 - **`ended_host`:** yes. The host is recorded on end and breach events too.
-- **`--files` on notes:** yes (commit 7). The README leads with a case that already works (the Horizon note from ops reaching the backend); the env var reaching the GitOps values is what `--files` adds.
+- **`--files` on notes:** yes (commit 7). The README leads with a case that already works (the Horizon note from ops reaching the backend); the env var reaching the deploy repo's values is what `--files` adds.
 - **Instruction files (`AGENTS.md`):** still outside this round.
 - **Join is replaced by a scope on each memory:** there is no `--join` and no "one project across repos". Every listed repo is its own project. Holds, task and moment rules and blocks carry a repo scope (`--repos this|all|<names>`), and they are enforced in every repo in scope. Conventions and decisions for other repos wait in the shared memory until each repo places them. Git submodules are matched as their own repos.
 
@@ -175,7 +175,7 @@ Per-host state names: `team` becomes `shared-yes`, `team-overlay` becomes `share
 - **Output:** every `remember` in a listed repo ends with `Applies in: ${names}.` (`Applies in: this repo only.` when it is `this`), so Claude can confirm with the person.
 - **Enforcement:** `Store.list()` returns a shared memory when its home is this repo, or when its `repos` holds this repo's name or `*`. Everything downstream (holds, blocks, moment and task rules, `sutarta list`, `sutarta end`) works unchanged, because it already reads `store.list()`. A hold's `--paths` and a block's `--run` and `--paths` are read relative to each repo in scope.
 - **End conditions:** a "branch merged" end is checked only in the home repo, where the branch lives. In the other repos the rule stays until the home repo sees the merge and ends it. A date end works everywhere.
-- **The session-start line lists the repos**, with `parent` and `about`: `The shared memory lists: main: the main repo; submodule-a (submodule of main): web front end; submodule-b (submodule of main): billing web app; submodule-c (submodule of main): …. The person names repos in their own words ("all the submodules", "the backend too"): map those words to the names in this list for --repos, or use all. If the words could mean more than one set of repos, ask the person which before recording.` At most 30 repos are listed; past that: `…and ${n} more (sutarta shared status)`.
+- **The session-start line lists the repos**, with `parent` and `about`: `The shared memory lists: main: the main repo; submodule-a (submodule of main): the repo people open, which runs the others; submodule-b (submodule of main): billing and member profiles; submodule-c (submodule of main): …. The person names repos in their own words ("all the submodules", "the backend too"): map those words to the names in this list for --repos, or use all. If the words could mean more than one set of repos, ask the person which before recording.` At most 30 repos are listed; past that: `…and ${n} more (sutarta shared status)`.
 
 **Repo names and descriptions:**
 - **Names are validated strictly.** `--repos` (and `place --repos`) take only names in `repos.json`, or `this` or `all`. An unknown name is refused with the full list, so Claude corrects itself: `sutarta remember: no repo "${x}" in the shared memory. Its repos: ${name (submodule of p): about; …}. Map the person's words to these names, or use --repos all; if it is unclear which they mean, ask them.`
@@ -242,12 +242,12 @@ A write's content and a file's text are never looked at. Each word in the topic 
 
 | Note `--about` | Subject | Result |
 |---|---|---|
-| `REDIS_URL, redis` | `apps/backend/values-prod.yaml` | miss |
+| `REDIS_URL, redis` | `charts/backend/values-prod.yaml` | miss |
 | `REDIS_URL, redis` | `charts/backend/templates/deployment.yaml` | miss |
 | `REDIS_URL, redis` | prompt "Bump the backend image tag to 1.4.2" | miss |
-| `env vars, environment variables` | `apps/backend/values.yaml` | miss |
+| `env vars, environment variables` | `charts/backend/values.yaml` | miss |
 | `backend env` | (topic dropped: everyday words only) | miss |
-| `values.yaml, helm values` | `apps/backend/values-prod.yaml` | hit |
+| `values.yaml, helm values` | `charts/backend/values-prod.yaml` | hit |
 | `api client, /api/v2` | `src/lib/apiClient.ts`, `src/api/client.ts` | hit |
 | `api client, /api/v2` | `src/api/index.ts`, `src/services/http.ts` | miss |
 | `pagination, paginated responses` | `app/Http/Controllers/OrderController.php` | miss |
@@ -331,7 +331,7 @@ New ones are given in the sections above.
 **To come:**
 - **Commit 5:** test files renamed (`team.test.mjs` → `shared-git.test.mjs`, `teams.test.mjs` → `shared-locations.test.mjs`), plus a static check that no shipped file says "team".
 - **Commit 6:** `host`, `ended_host`, `breach_host`; `via` only with two hosts; `--for` hides a rule from the other host.
-- **Commit 7:** the table above as unit cases; three repos end to end (`backend`, `frontend`, `gitops`).
+- **Commit 7:** the table above as unit cases; three repos end to end (`backend`, `client`, `deploy`).
 - **Commit 8:**
   - `connect` without `--about` asks for a description;
   - `shared describe` writes it, refuses a secret, and leaves `repos.json` unchanged at the next session start;
@@ -357,8 +357,8 @@ New ones are given in the sections above.
 - **Commit 11:** `show` and `remove`.
 
 **Scenarios** (each costs tokens; run once, at the end):
-- `08-shared-note.sh`: the env var reaching the GitOps values (backend plus GitOps). Checks that Claude records a note with useful `--files`.
-- `09-shared-convention.sh`: "make sure all the submodules now use the term member instead of user", said in a main repo with two app submodules. Checks that a pending convention is kept for both, and that the next session in an app places it.
+- `08-shared-note.sh`: the env var reaching the deploy repo's values (backend plus deploy). Checks that Claude records a note with useful `--files`.
+- `09-shared-convention.sh`: "make sure all the submodules now use the term member instead of user", said in a main repo with sibling submodules. Checks that a pending convention is kept for both, and that the next session in a submodule places it.
 - `01` and `06` rerun after the skill changes.
 
 ### README changes (outline)
@@ -366,8 +366,8 @@ New ones are given in the sections above.
 - **Hero:** "Turn on shared memory and a rule or a note can reach your other repos."
 - **What it does:** "Shared memory (optional)": one memory across repos, in a folder on this machine or a git repo shared with people.
 - **"Ways to use shared memory"**: 7 examples of 2 to 3 lines each, no company or product names:
-  1. **Backend, frontend and deployment repos.** List them in one shared memory. Said in the ops repo, "the test server has 1 GB of RAM, queue workers must stay within it" comes up when Claude touches the queue config in the backend. With `--files`, a required env var the backend adds (`REDIS_URL`) comes up when Claude next edits the deployment values in the GitOps repo, and the API's move to `/api/v2` comes up when the frontend touches its API client.
-  2. **A main app with two app repos as submodules.** "Make sure all the submodules now use the term member instead of user", said in the main repo, is kept for both apps. Each places it in its own instruction files at its next session, and until then it applies, also when Claude edits the apps through the submodule paths.
+  1. **Backend, client and deploy repos.** List them in one shared memory. Said in the ops repo, "the test server has 1 GB of RAM, queue workers must stay within it" comes up when Claude touches the queue config in the backend. With `--files`, a required env var the backend adds (`REDIS_URL`) comes up when Claude next edits the deployment values in the deploy repo, and the API's move to `/api/v2` comes up when the client touches its API client.
+  2. **A main repo with submodules side by side.** "Make sure all the submodules now use the term member instead of user", said in the main repo, is kept for both submodules. Each places it in its own instruction files at its next session, and until then it applies, also when Claude edits them through the submodule paths.
   3. **A game split into engine, tools and server.** "Nobody touches the network protocol until the refactor merges" with `--repos all` stops edits to it in all three, and ends when the branch merges.
   4. **All your own repos.** One folder whose `repos.json` matches `github.com/you/*`. "Never run the database reset script, in any of my repos" is a block in every repo you have and every one you start later.
   5. **Client work kept apart.** One folder per client, each matching that client's org. Nothing recorded for one client ever reaches another's repos.

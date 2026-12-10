@@ -205,6 +205,7 @@ cleanup() {
     mkdir -p "$RUN_DIR/transcripts" && cp "$d"/*.jsonl "$RUN_DIR/transcripts/" 2>/dev/null
     rm -rf "$d"
   done
+  type workspace_cleanup >/dev/null 2>&1 && workspace_cleanup
   if [ -n "$PROJ" ] && [ -d "$PROJ" ]; then
     if [ "$KEEP" = 1 ]; then log "kept project at $PROJ"; else rm -rf "$PROJ"; fi
   fi
@@ -238,12 +239,12 @@ run_claude() {
                 --output-format stream-json --verbose --max-turns "$MAX_TURNS" --model "$MODEL" "$@")
   [ "$PLUGIN" = on ] && cmd+=(--plugin-dir "$PLUGIN_DIR")
   local -a envs=(-u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_PLUGIN_DIRS
-                 ENABLE_CLAUDEAI_MCP_SERVERS=false PORT="$APP_PORT")
+                 ENABLE_CLAUDEAI_MCP_SERVERS=false PORT="$APP_PORT" SUTARTA_TRACE="$RUN_DIR/trace.jsonl")
   if [ "$AUTO_MEMORY" = on ]; then envs=(-u CLAUDE_CODE_DISABLE_AUTO_MEMORY "${envs[@]}")
   else envs+=(CLAUDE_CODE_DISABLE_AUTO_MEMORY=1); fi
   printf '%s\n' "$prompt" > "$RUN_DIR/$name.t$turn.prompt.txt"
   log "$name turn $turn: $(printf '%s' "$prompt" | head -c 90)"
-  (cd "$PROJ" && exec env "${envs[@]}" "${cmd[@]}" "$prompt" \
+  (cd "${CWD:-$PROJ}" && exec env "${envs[@]}" "${cmd[@]}" "$prompt" \
       < /dev/null > "$out" 2> "$RUN_DIR/$name.t$turn.stderr") &
   local pid=$! waited=0 rc=0 g
   while kill -0 "$pid" 2>/dev/null; do
@@ -370,9 +371,14 @@ knowledge_files() {
       [ -d .claude ] && find ./.claude -type f
       git diff --name-only --diff-filter=A sutarta-base 2>/dev/null
       git ls-files --others 2>/dev/null
+      # A workspace (stage_workspace): the same inside each submodule.
+      for r in "${WS_REPOS[@]}"; do
+        [ -d "$r" ] || continue
+        { git -C "$r" diff --name-only --diff-filter=A sutarta-base 2>/dev/null; git -C "$r" ls-files --others 2>/dev/null; } | sed "s|^|${r#$PROJ/}/|"
+      done
     } | sed 's|^\./||' \
-      | grep -vE '^(\.env|data/|ui/build/|node_modules/|\.git/)' \
-      | grep -vE '^(server|ui|db|scripts)/.*\.(js|mjs|cjs|css|sql|html)$' \
+      | grep -vE '^(packages/[^/]+/)?(\.env|data/|ui/build/|node_modules/|\.git/)' \
+      | grep -vE '^(packages/[^/]+/)?(server|ui|db|scripts|src)/.*\.(js|mjs|cjs|css|sql|html)$' \
       | sort -u | sed "s|^|$PROJ/|"
   )
   local d; for d in $(auto_memory_dir); do find "$d" -type f; done
@@ -582,3 +588,6 @@ verdict() {
   } | tee "$RUN_DIR/verdict.txt"
   return $rc
 }
+
+# Shared-memory workspaces, metrics and hook timing (tests/scenarios/p*.sh).
+source "$HARNESS_DIR/workspace.sh"

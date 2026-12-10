@@ -1,0 +1,27 @@
+// SUTARTA_TRACE: one line per hook, with what a replay through run.sh needs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { project, session } from './flow.mjs';
+import { tmpdir, REPO } from '../../helpers.mjs';
+
+test('trace: every hook is traced (reads answered without Node too), and the trace replays through run.sh', () => {
+  const root = project();
+  const trace = path.join(tmpdir(), 'trace.jsonl');
+  const s = session(root, tmpdir(), { SUTARTA_TRACE: trace });
+  s.prompt('Fix the logout button.');
+  s.pre('Read', { file_path: path.join(root, 'README.md') });
+  s.pre('Edit', { file_path: path.join(root, 'server/api/checks.js'), old_string: 'a', new_string: 'b' });
+  const lines = fs.readFileSync(trace, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((l) => [l.event, l.tool || null, !!l.fast]), [['SessionStart', null, false], ['UserPromptSubmit', null, false], ['PreToolUse', 'Read', true], ['PreToolUse', 'Edit', false]]);
+  const start = lines[0];
+  assert.equal(start.source, 'startup');
+  assert.ok(start.ms > 0 && start.input && start.ctx >= 0);
+  const r = spawnSync(process.execPath, [path.join(REPO, 'tests/bench/replay.mjs'), trace, '--data', s.data, '--json'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const rows = JSON.parse(r.stdout);
+  assert.ok(rows.find((x) => x.hook === 'PreToolUse Edit')['wall p50 ms'] > 0);
+  assert.equal(rows.find((x) => x.hook === 'PreToolUse Read (no Node)').calls, 1);
+});

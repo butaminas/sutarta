@@ -66,6 +66,14 @@ export function writeChecked(file, text, envValues = []) {
   if (findSecrets(text, { envValues }).length) throw new SecretError('refused: the text looks like it holds a secret');
   atomicWrite(file, text);
 }
+// One line appended to a trace file (SUTARTA_TRACE, for measuring the hooks): a line that would hold
+// a secret is written without its `input`.
+export function appendTrace(file, obj) {
+  let line = JSON.stringify(obj);
+  if (findSecrets(line).length) { const { input, ...rest } = obj; line = JSON.stringify({ ...rest, input: null }); if (findSecrets(line).length) return; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, line + '\n');
+}
 export function moveDir(from, to) {
   try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(from, to); return true; } catch { return false; }
 }
