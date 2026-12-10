@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { project, session, denied, reasonOf, ctxOf, git } from './flow.mjs';
+import { project, session, denied, reasonOf, ctxOf, git, later } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { teamConfig } from '../../../core/team.js';
 
@@ -81,7 +81,7 @@ test('team: a hold recorded by one teammate stops the other, with who and when; 
   assert.match(e.stdout, /Ended for the team/);
   const e2 = a.sutarta('end', id, '--why', 'done');
   assert.equal(e2.status, 0, e2.stderr);
-  a.start();
+  later(t.anaData); a.start();
   assert.doesNotMatch(a.sutarta('list').stdout, /export code/);
   assert.match(remote(t.bare).files[0], /status: "ended"/);
 });
@@ -109,7 +109,7 @@ test('team: a block earned on one machine stops the command on the other; the ba
     if (!ok) await new Promise((res) => setTimeout(res, 250));
   }
   assert.ok(ok, 'the breach reached the team repo');
-  a.start();
+  later(t.anaData); a.start();
   a.prompt('Reset the database.');
   const d = a.pre('Bash', { command: 'npm run db:fresh' });
   assert.ok(denied(d));
@@ -201,8 +201,9 @@ test('team: credential-shaped URLs, git hooks in the clone, a late connect, movi
   assert.equal(r.status, 0, r.stderr);
   const id = idOf(r.stdout);
   // Ben's clone was fetched just now: make it look ten minutes old, as at a later session start.
-  const fh = path.join(t.benData, 'shared'); const dir = path.join(fh, fs.readdirSync(fh)[0], 'repo/.git/FETCH_HEAD');
-  const old = new Date(Date.now() - 11 * 60 * 1000); fs.utimesSync(dir, old, old);
+  const fh = path.join(t.benData, 'shared'), room = path.join(fh, fs.readdirSync(fh)[0]);
+  const old = new Date(Date.now() - 11 * 60 * 1000);
+  for (const f of [path.join(room, 'repo/.git/FETCH_HEAD'), path.join(room, 'attempt')]) fs.utimesSync(f, old, old);
   b.start();
   b.prompt('Reset the database.');
   assert.ok(denied(b.pre('Bash', { command: 'npm run db:fresh' })), 'the project shared later is picked up');

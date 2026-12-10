@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from '../helpers.mjs';
 import { transportFor } from '../../core/transports/index.js';
 import { README } from '../../core/transports/folder.js';
-import { shortHash } from '../../core/store.js';
+import { shortHash, Store } from '../../core/store.js';
 
 function bareRepo() {
   const bare = path.join(tmpdir(), 'mem.git');
@@ -79,15 +79,42 @@ test('transport folder: record and send touch nothing; ensure keeps a README tha
   assert.equal(fs.readFileSync(path.join(own, 'README'), 'utf8'), 'mine\n');
 });
 
-test('transport git: a repo that cannot be cloned is said, and not tried again for ten minutes', () => {
+test('transport git: a repo that cannot be cloned is said once on this machine, and retried in the background, never waited for', () => {
   const url = `file://${path.join(tmpdir(), 'missing.git')}`;
   const data = tmpdir();
   const t = transportFor({ kind: 'git', url, id: shortHash(url, 12) }, data);
-  const first = t.prepare({ source: 'startup', primary: true });
+  const first = t.prepare({ source: 'startup' });
   assert.ok(first.cloneError);
   assert.equal(t.ready(), false);
-  assert.equal(t.prepare({ source: 'startup' }).cloneError, first.cloneError, 'the kept reason, without a new clone');
+  assert.deepEqual(t.prepare({ source: 'startup' }), {}, 'within ten minutes: not tried, and not said again');
   assert.match(t.status().join('\n'), /clone: failed/);
+  // Ten minutes on: tried again in the background, not as a first copy (nothing waits for it), and still not said again.
+  const failed = path.join(data, 'shared', shortHash(url, 12), 'failed'), old = new Date(Date.now() - 11 * 60 * 1000);
+  fs.utimesSync(failed, old, old);
+  const b = t.begin({ source: 'startup' });
+  assert.ok(b.job, 'a retry starts');
+  assert.equal(b.job.first, false, 'a room that failed before is not waited for as a first copy');
+  const end = Date.now() + 10000; while (!b.job.done() && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  assert.deepEqual(b.job.result(), {}, 'the retry failed again: said once already');
+});
+
+test('transport git: a second session start within 90 s starts no sync, and neither does one while a sync runs', () => {
+  const { loc } = KINDS.git();
+  const data = tmpdir();
+  const t = transportFor(loc, data);
+  assert.equal(t.ensure().error, undefined);
+  const b1 = t.begin({ source: 'startup' });
+  assert.ok(b1.job, 'the first start syncs');
+  const reports = () => fs.readdirSync(path.dirname(t.dir)).filter((f) => f.startsWith('started-'));
+  const end = Date.now() + 10000; while (!b1.job.done() && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  assert.deepEqual(reports(), [], 'its report was read and removed');
+  assert.deepEqual(t.begin({ source: 'startup' }), {}, 'a second start right after spawns nothing');
+  const attempt = path.join(path.dirname(t.dir), 'attempt'), old = new Date(Date.now() - 2 * 60 * 1000);
+  fs.utimesSync(attempt, old, old);
+  fs.mkdirSync(path.join(path.dirname(t.dir), 'lock'));
+  assert.deepEqual(t.begin({ source: 'startup' }), {}, 'a sync already running: nothing more is spawned');
+  fs.rmSync(path.join(path.dirname(t.dir), 'lock'), { recursive: true });
+  assert.ok(t.begin({ source: 'startup' }).job, 'two minutes on, with nothing running, it syncs again');
 });
 
 test('transport git: recording a memory never waits on a sync (network work holds its own lock)', () => {
@@ -106,4 +133,19 @@ test('transport git: recording a memory never waits on a sync (network work hold
   assert.equal(r.error, undefined, r.error);
   assert.ok(Date.now() - a < 400, `recorded at once (${Date.now() - a} ms)`);
   fs.rmSync(sync, { recursive: true });
+});
+
+test('transport git: a store write does not take the memory lock from a merge that has run 11 s (same stale limit as the transport)', () => {
+  const { loc } = KINDS.git();
+  const data = tmpdir();
+  const t = transportFor(loc, data);
+  assert.equal(t.ensure().error, undefined);
+  const store = new Store({ data, project: { key: 'p', root: data }, memDir: path.join(t.dir, 'memories'), lockDir: t.lockPath, lockStaleMs: t.lockStaleMs });
+  fs.mkdirSync(t.lockPath, { recursive: true });
+  fs.writeFileSync(path.join(t.lockPath, 'owner'), 'a merge');
+  const at = (s) => { const d = new Date(Date.now() - s * 1000); fs.utimesSync(t.lockPath, d, d); };
+  at(11);
+  assert.throws(() => store.withLock(() => 'mine'), /store is locked/, 'an 11 s old memory lock is still the merge\'s');
+  at(31);
+  assert.equal(store.withLock(() => 'mine'), 'mine', 'one past the transport\'s limit counts as left by a dead process');
 });

@@ -48,3 +48,12 @@ export const write = (root, rel, content) => { fs.mkdirSync(path.dirname(path.jo
 export const ctxOf = (o) => o?.hookSpecificOutput?.additionalContext || '';
 export const reasonOf = (o) => o?.hookSpecificOutput?.permissionDecisionReason || '';
 export const git = (root, ...a) => execFileSync('git', a, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid' } }).toString();
+
+// As at a later session start: every git room's last fetch and last sync attempt look eleven minutes
+// old (a start within 90 s of the last attempt doesn't sync).
+export function later(data) {
+  const root = path.join(data, 'shared');
+  if (!fs.existsSync(root)) return;
+  const old = new Date(Date.now() - 11 * 60 * 1000);
+  for (const id of fs.readdirSync(root)) for (const f of [path.join(root, id, 'repo/.git/FETCH_HEAD'), path.join(root, id, 'attempt')]) if (fs.existsSync(f)) fs.utimesSync(f, old, old);
+}

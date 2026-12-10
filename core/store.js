@@ -81,6 +81,7 @@ export function moveDir(from, to) {
   try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(from, to); return true; } catch { return false; }
 }
 export function removeDir(dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } }
+export function removeFile(file) { try { fs.rmSync(file, { force: true }); } catch { /* gone */ } }
 
 // A memory's id: its local date and 8 random hex characters. A new id is checked under the lock, so
 // two writers can't take the same one. Only id-shaped files are read (a sync tool's conflicted copy
@@ -95,14 +96,17 @@ export class Store {
   // envValues: what the store itself must never hold (strict). guardValues: what may not go into the
   // project's instruction files (stock words like `postgres` allowed there).
   // memDir: where the memory files are (the team clone's memories/ for the team half, see openStore).
-  // lockDir: the lock for writes (a shared folder's own .lock, which every agent on the machine uses).
+  // lockDir: the lock for writes (a shared folder's own .lock, which every agent on the machine uses);
+  // lockStaleMs: how old that lock must be before it counts as left by a dead process (the git
+  // transport holds its memory lock across a merge, longer than the default).
   // indexDir: where the scan index goes (a shared memory's is one per data folder, whatever project reads it).
-  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, indexDir = null }) {
+  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null }) {
     this.data = data;
     this.project = project;
     this.dir = path.join(data, 'projects', project.key);
     this.memDir = memDir || path.join(this.dir, 'memories');
     this.lockPath = lockDir || path.join(this.dir, '.lock');
+    this.lockStaleMs = lockStaleMs;
     this.indexDir = indexDir || path.join(this.dir, 'cache');
     this.team = null; // { store, dir, name, transport, accepted, inFolder, push: 'later' | 'none' } for a project a shared memory lists
     this.envValues = envValues;
@@ -133,7 +137,7 @@ export class Store {
   // --- locking ---------------------------------------------------------------------------------
   withLock(fn) {
     fs.mkdirSync(this.dir, { recursive: true });
-    return dirLock(this.lockPath, fn);
+    return dirLock(this.lockPath, fn, { staleMs: this.lockStaleMs });
   }
 
   // --- project ---------------------------------------------------------------------------------
@@ -497,7 +501,7 @@ export function openStore(project, { data, env = process.env, push = 'later' } =
   try { t = teamFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
   if (t) {
     const inFolder = !t.transport.leavesMachine;
-    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, indexDir: path.join(data, 'cache') });
+    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache') });
     shared.shared = true;
     let accepted = inFolder;
     if (!inFolder) { try { accepted = store.getState('team', {}).id === t.id; } catch { /* not yet */ } }

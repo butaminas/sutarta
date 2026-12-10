@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { project, session, denied, git } from './flow.mjs';
+import { project, session, denied, git, later } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { parseLocation } from '../../../core/team.js';
 import { serialize } from '../../../core/frontmatter.js';
@@ -39,11 +39,12 @@ test('a slow shared memory does not hold the session start; the other one syncs'
   assert.ok(!denied(edit()));
 
   push(mine, '20261210-0000a001', { kind: 'hold', repo: 'web', until: 'the review is done', paths: ['server/**'] }, 'Leave the server code alone.');
-  // The slow one: its sync waits on a lock another process holds.
+  // The slow one: a sync of it is running (another process holds its lock), so none is started.
   const lock = path.join(s.data, 'shared', parseLocation(`file://${slow.bare}`).id, 'lock');
   fs.mkdirSync(lock);
   fs.writeFileSync(path.join(lock, 'owner'), 'another process');
   try {
+    later(s.data);
     const a = Date.now();
     s.start();
     const took = Date.now() - a;

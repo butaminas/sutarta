@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dirLock, writeChecked, moveDir, removeDir } from '../store.js';
+import { dirLock, writeChecked, moveDir, removeDir, removeFile } from '../store.js';
 import { parse } from '../frontmatter.js';
 import { findSecrets } from '../secrets.js';
 
@@ -63,7 +63,8 @@ const memLockOf = (dir) => path.join(path.dirname(dir), 'memlock');
 // Longer than any git work under it (a push: three rounds of fetch and push). A hook waits half a
 // second and leaves the commit to the next sync; sutarta waits up to 30 s.
 const lock = (dir, fn, wait = true) => dirLock(lockOf(dir), fn, { staleMs: 120000, tries: wait ? 1500 : 25 });
-const memLock = (dir, fn, wait = true) => dirLock(memLockOf(dir), fn, { staleMs: 30000, tries: wait ? 1500 : 25 });
+const MEM_STALE_MS = 30000;
+const memLock = (dir, fn, wait = true) => dirLock(memLockOf(dir), fn, { staleMs: MEM_STALE_MS, tries: wait ? 1500 : 25 });
 
 function identity(dir) {
   const name = run(dir, ['config', '--get', 'user.name']).out;
@@ -230,6 +231,7 @@ export function main(argv) {
         const c = ensureClone(data, t, { timeout: 10 * 60 * 1000 });
         removeDir(mark);
         if (c.error) { out = { cloneError: c.error }; writeChecked(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); }
+        else for (const f of [failedFile(data, t), toldFile(data, t)]) removeFile(f);
       }
       if (!out.cloneError) {
         try { commit(dir, 'sutarta: pending changes'); } catch { /* next time */ }
@@ -238,7 +240,8 @@ export function main(argv) {
         else if (ahead(dir)) push(dir, { timeout: 10000 });
       }
     } catch (e) { out = { error: e.message }; }
-    const report = path.join(teamRoot(data, t), 'started.json');
+    if (!/^[0-9a-f]{6,32}$/.test(token)) return 0;
+    const report = reportFile(data, t, token);
     try { writeChecked(report, JSON.stringify({ run: token, ...out }) + '\n'); } catch { writeChecked(report, JSON.stringify({ run: token, error: 'failed (the reason looked like a secret)' }) + '\n'); }
     return 0;
   }
@@ -248,7 +251,8 @@ export function main(argv) {
     const t = { url, id };
     const c = ensureClone(data, t, { timeout: 10 * 60 * 1000 });
     removeDir(path.join(teamRoot(data, t), 'cloning'));
-    if (c.error) { try { writeChecked(path.join(teamRoot(data, t), 'failed'), `${new Date().toISOString()}\n${c.error}\n`); } catch { /* none */ } }
+    if (c.error) { try { writeChecked(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); } catch { /* none */ } }
+    else for (const f of [failedFile(data, t), toldFile(data, t)]) removeFile(f);
     return 0;
   }
   const dir = argv[0];
@@ -261,6 +265,30 @@ export function main(argv) {
 
 // A clone that failed is tried again after ten minutes; why it failed is kept for status.
 const failedFile = (data, t) => path.join(teamRoot(data, t), 'failed');
+// That it failed is said once on this machine (per URL: teamRoot is per URL), not at every start.
+const toldFile = (data, t) => path.join(teamRoot(data, t), 'failed-told');
+function tellOnce(data, t, r) {
+  if (fs.existsSync(toldFile(data, t))) return {};
+  try { writeChecked(toldFile(data, t), `${new Date().toISOString()}\n`); } catch { /* said again next time */ }
+  return r;
+}
+// The last session-start sync attempt (not the last fetch: a failed fetch leaves FETCH_HEAD alone).
+export const ATTEMPT_MS = 90 * 1000;
+const attemptFile = (data, t) => path.join(teamRoot(data, t), 'attempt');
+const attemptedRecently = (data, t) => { try { return Date.now() - fs.statSync(attemptFile(data, t)).mtimeMs < ATTEMPT_MS; } catch { return false; } };
+// A sync holding the sync lock (not one left by a dead process).
+const syncRunning = (dir) => { try { return Date.now() - fs.statSync(lockOf(dir)).mtimeMs < 120000; } catch { return false; } };
+// One report per session-start sync, read and removed by the session that started it.
+const reportFile = (data, t, token) => path.join(teamRoot(data, t), `started-${token}.json`);
+function clearOldReports(data, t) {
+  try {
+    for (const f of fs.readdirSync(teamRoot(data, t))) {
+      if (!/^started(-[0-9a-f]+)?\.json$/.test(f)) continue;
+      const p = path.join(teamRoot(data, t), f);
+      if (Date.now() - fs.statSync(p).mtimeMs > 3600e3 || f === 'started.json') removeFile(p);
+    }
+  } catch { /* none */ }
+}
 export const failedRecently = (data, t) => { try { return Date.now() - fs.statSync(failedFile(data, t)).mtimeMs < FETCH_AGE_MS; } catch { return false; } };
 export const failedWhy = (data, t) => { try { return fs.readFileSync(failedFile(data, t), 'utf8').split('\n')[1] || 'unknown'; } catch { return null; } };
 
@@ -269,31 +297,42 @@ export function gitTransport(loc, data) {
   const t = { url: loc.url, id: loc.id };
   const dir = clonePath(data, t);
   return {
-    kind: 'git', id: loc.id, url: loc.url, location: loc.url, dir, leavesMachine: true, lockPath: memLockOf(dir),
+    kind: 'git', id: loc.id, url: loc.url, location: loc.url, dir, leavesMachine: true, lockPath: memLockOf(dir), lockStaleMs: MEM_STALE_MS,
     ready: () => hasClone(dir),
-    // Session start: make the clone if it is missing, push what waits, fetch and merge (at every
-    // startup, else when the last fetch is ten minutes old), in a process of its own, so every
-    // shared memory syncs at once and what doesn't finish in time goes on behind the session.
-    // {} (nothing to do) | { cloneError } | { pending } | { job: { first, done(), result() } }.
-    begin({ source = 'startup' } = {}) {
+    // Session start: make the clone if it is missing, push what waits, fetch and merge, in a process
+    // of its own, so every shared memory syncs at once and what doesn't finish in time goes on behind
+    // the session. Skipped when the last attempt was under ATTEMPT_MS ago or a sync is running (on a
+    // resume or compact, also while the last fetch is under ten minutes old). A clone that fails is
+    // said once on this machine, then tried again in the background every ten minutes, never waited for.
+    // {} (nothing to do or say) | { cloneError } | { pending } | { job: { first, done(), result() } }.
+    begin({ source } = {}) {
+      source = source || 'startup';
+      const root = teamRoot(data, t);
+      const failedBefore = fs.existsSync(failedFile(data, t));
       if (!hasClone(dir)) {
-        // A repo that can't be cloned is the person's own setting going wrong: said in every project.
-        if (failedRecently(data, t)) return { cloneError: failedWhy(data, t) };
-        try { if (Date.now() - fs.statSync(path.join(teamRoot(data, t), 'cloning')).mtimeMs < FETCH_AGE_MS) return { pending: true }; } catch { /* not cloning */ }
+        if (failedRecently(data, t)) return tellOnce(data, t, { cloneError: failedWhy(data, t) });
+        try { if (Date.now() - fs.statSync(path.join(root, 'cloning')).mtimeMs < FETCH_AGE_MS) return failedBefore ? {} : { pending: true }; } catch { /* not cloning */ }
       } else {
+        if (attemptedRecently(data, t) || syncRunning(dir)) return {};
         let fresh = false;
         try { fresh = Date.now() - fs.statSync(path.join(dir, '.git', 'FETCH_HEAD')).mtimeMs < FETCH_AGE_MS; } catch { /* never fetched */ }
         if (fresh && source !== 'startup') return {};
       }
       const token = crypto.randomBytes(6).toString('hex');
-      const report = path.join(teamRoot(data, t), 'started.json');
+      const report = reportFile(data, t, token);
       try {
-        writeChecked(path.join(teamRoot(data, t), 'README'), 'The Sutarta plugin keeps a clone of a shared memory git repo here.\n');
+        writeChecked(path.join(root, 'README'), 'The Sutarta plugin keeps a clone of a shared memory git repo here.\n');
+        writeChecked(attemptFile(data, t), `${new Date().toISOString()}\n`);
+        clearOldReports(data, t);
         spawn(process.execPath, [ENTRY, 'sync', '--start', data, t.url, t.id, token], { detached: true, stdio: 'ignore', env: childEnv() }).unref();
       } catch (e) { return { error: e.message }; }
       let got = null;
-      const read = () => { if (!got) { try { const r = JSON.parse(fs.readFileSync(report, 'utf8')); if (r.run === token) got = r; } catch { /* not yet */ } } return got; };
-      return { job: { first: !hasClone(dir), done: () => !!read(), result: () => { const r = read() || {}; return r.cloneError ? { cloneError: r.cloneError } : r.error ? { error: r.error } : {}; } } };
+      const read = () => {
+        if (!got) { try { got = JSON.parse(fs.readFileSync(report, 'utf8')); removeFile(report); } catch { /* not yet */ } }
+        return got;
+      };
+      // A room that failed before is not a first copy: the session doesn't wait for it.
+      return { job: { first: !hasClone(dir) && !failedBefore, done: () => !!read(), result: () => { const r = read() || {}; return r.cloneError ? tellOnce(data, t, { cloneError: r.cloneError }) : r.error ? { error: r.error } : {}; } } };
     },
     // begin, waiting for it (up to `left` ms). { cloneError } | { pending } | { error } | {}.
     prepare({ left = 15000, source = 'startup' } = {}) {

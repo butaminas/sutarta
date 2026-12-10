@@ -43,7 +43,7 @@ function setTeam(bare, repos) {
 function age(data) {
   const root = path.join(data, 'shared');
   const old = new Date(Date.now() - 11 * 60 * 1000);
-  for (const id of fs.readdirSync(root)) { const f = path.join(root, id, 'repo/.git/FETCH_HEAD'); if (fs.existsSync(f)) fs.utimesSync(f, old, old); }
+  for (const id of fs.readdirSync(root)) for (const f of [path.join(root, id, 'repo/.git/FETCH_HEAD'), path.join(root, id, 'attempt')]) if (fs.existsSync(f)) fs.utimesSync(f, old, old);
 }
 
 function at(origin) {

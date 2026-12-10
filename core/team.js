@@ -258,9 +258,9 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
   const c = transport.ensure({ envValues });
   if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the team repo: ${c.error}` };
   const inFolder = !transport.leavesMachine;
-  // In a folder, agents with other data folders may add their repo at the same moment: read, change
-  // and write repos.json under the folder's lock. (A git clone is this machine's own.)
-  const r = inFolder ? dirLock(transport.lockPath, () => addRepo(c.dir, key, { best, t, name, join, envValues })) : addRepo(c.dir, key, { best, t, name, join, envValues });
+  // Read, change and write repos.json under the memory lock: in a folder, agents with other data
+  // folders may add their repo at the same moment; in a git clone, a background sync may be merging.
+  const r = dirLock(transport.lockPath, () => addRepo(c.dir, key, { best, t, name, join, envValues }), { staleMs: transport.lockStaleMs || 10000, tries: 1500 });
   if (r.error) return r;
   if (r.already) return { dir: c.dir, id: t.id, name: r.name, url: t.url, already: true, inFolder };
   const n = r.name;

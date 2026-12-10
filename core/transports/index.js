@@ -10,6 +10,7 @@
 // @property {string} dir              where the repo list and memories/ are read and written
 // @property {boolean} leavesMachine  whether what is written leaves this machine (then the person's yes is needed)
 // @property {string} lockPath         the lock folder for writes under dir
+// @property {number} [lockStaleMs]    how old that lock is before it counts as left by a dead process (default 10 s)
 // @property {() => boolean} ready     dir has a readable copy
 // @property {(opts) => object} begin    session start: { source } → {} | { error } | { cloneError } | { pending } | { job }
 //                                       job: { first (no copy yet), done(), result() → {} | { error } | { cloneError } }; it goes on after the session stops waiting
