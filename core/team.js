@@ -236,9 +236,9 @@ export function startSession(data, project, cfg, { source = 'startup' } = {}) {
   const mine = bestTeam(data, cfg, key);
   const mineErrors = mine ? errors.filter((e) => e.startsWith(`${mine.url}:`)) : [];
   const error = [
-    pending.length ? `the first copy of ${pending.join(', ')} is being made in the background (a big team repo); team memory comes with the next session.` : '',
-    cloneErrors.length ? `can't clone team repo ${cloneErrors.join('; ')}; check the URL and your access (tried again in ten minutes).` : '',
-    mineErrors.length ? `team memory unavailable (${mineErrors.join('; ')}); this session uses what was last synced.` : '',
+    pending.length ? `the first copy of ${pending.join(', ')} is being made in the background (a big shared memory); its memories come with the next session.` : '',
+    cloneErrors.length ? `can't clone the shared memory ${cloneErrors.join('; ')}; check the URL and your access (tried again in ten minutes).` : '',
+    mineErrors.length ? `shared memory unavailable (${mineErrors.join('; ')}); this session uses what was last synced.` : '',
     cfg.warning || '',
   ].filter(Boolean).join(' ');
   // Not listed, but a listed repo has the same owner and name under another host: said, never guessed.
@@ -251,7 +251,7 @@ export function startSession(data, project, cfg, { source = 'startup' } = {}) {
         if (!tr.ready()) continue;
         if (rootCommit === undefined) rootCommit = project.root ? firstCommit(project.root) : null;
         const [near] = nearMisses(manifest(tr.dir).repos, key, { rootCommit });
-        if (near) { hint = `this repo (${key}) isn't listed in ${t.url}, but "${near.name}" there is ${near.entry}, which looks like it (the same owner and name, or an entry an older version wrote). If it is the same repo (an ssh host alias, a url.insteadOf git didn't apply, or the same repo before it had a remote), connect it as "${near.name}": sutarta team connect --as ${near.name}. If it is a fork or a copy, it is a repo of its own.`; break; }
+        if (near) { hint = `this repo (${key}) isn't listed in ${t.url}, but "${near.name}" there is ${near.entry}, which looks like it (the same owner and name, or an entry an older version wrote). If it is the same repo (an ssh host alias, a url.insteadOf git didn't apply, or the same repo before it had a remote), connect it as "${near.name}": sutarta shared connect --as ${near.name}. If it is a fork or a copy, it is a repo of its own.`; break; }
       } catch { /* one unreadable room never hides the others */ }
     }
   }
@@ -261,13 +261,13 @@ export function startSession(data, project, cfg, { source = 'startup' } = {}) {
 // Which configured team `sutarta team connect --team x` means: its URL, or a part of it.
 export function pickTeam(cfg, want) {
   if (cfg.teams.length === 1 && !want) return { team: cfg.teams[0] };
-  if (!want) return { error: `there are ${cfg.teams.length} team repos; say which with --team <url>: ${cfg.teams.map((t) => t.url).join(', ')}` };
+  if (!want) return { error: `there are ${cfg.teams.length} shared memories; say which with --team <url>: ${cfg.teams.map((t) => t.url).join(', ')}` };
   const w = normaliseRemote(String(want)) || String(want).toLowerCase();
   const asFolder = parseLocation(String(want));
   const hits = cfg.teams.filter((t) => (t.kind === 'folder' && asFolder.path === t.path) || (normaliseRemote(t.url) || t.url.toLowerCase()) === w);
   const loose = hits.length ? hits : cfg.teams.filter((t) => (normaliseRemote(t.url) || t.url.toLowerCase()).includes(w));
   if (loose.length === 1) return { team: loose[0] };
-  return { error: `--team ${want} names ${loose.length ? 'more than one' : 'none'} of the team repos: ${cfg.teams.map((t) => t.url).join(', ')}` };
+  return { error: `--team ${want} names ${loose.length ? 'more than one' : 'none'} of the shared memories: ${cfg.teams.map((t) => t.url).join(', ')}` };
 }
 
 // `sutarta team connect`: the person's yes to sharing this project with a team. Adds it to that team's
@@ -280,7 +280,7 @@ export function pickTeam(cfg, want) {
 // only for a near miss, so it can't merge two different repos into one entry for everyone.
 export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [], consent = null } = {}) {
   const key = repoKey(project);
-  if (!key) return { error: 'this project has no git history yet, so teammates could not recognise it. Commit once, then connect.' };
+  if (!key) return { error: 'this project has no git history yet, so other checkouts could not recognise it. Commit once, then connect.' };
   const best = bestTeam(data, cfg, key);
   let pick;
   if (team) pick = pickTeam(cfg, team);
@@ -289,13 +289,13 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
   if (pick.error) return { error: pick.error };
   const t = pick.team;
   if (consent) { const no = consent(t); if (no) return { error: no, refused: true }; }
-  if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta team connect --team ${best.url}` };
+  if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta shared connect --team ${best.url}` };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
-  if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the team repo: ${c.error}` };
+  if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the shared memory: ${c.error}` };
   if (as) {
     const near = nearMisses(manifest(c.dir).repos, key, { rootCommit: project.root ? firstCommit(project.root) : null });
-    if (!near.some((n) => n.name === as)) return { error: `--as ${as}: "${as}" in that shared memory doesn't look like this repo (${key}): --as is only for the same repo under another URL (an ssh host alias) or an entry an older version wrote. A different repo is listed on its own: sutarta team connect`, refused: true };
+    if (!near.some((n) => n.name === as)) return { error: `--as ${as}: "${as}" in that shared memory doesn't look like this repo (${key}): --as is only for the same repo under another URL (an ssh host alias) or an entry an older version wrote. A different repo is listed on its own: sutarta shared connect`, refused: true };
     join = as;
   }
   const inFolder = !transport.leavesMachine;
@@ -314,7 +314,7 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
 // The repos.json part of connect: { name, already } or { error }.
 function addRepo(dir, key, { best, t, name, join, envValues }) {
   const have = repoMatch(dir, key);
-  if (have && join && have.exact && have.name !== join) return { error: `that team already lists this repo as "${have.name}". To join it to "${join}", move its line in repos.json.` };
+  if (have && join && have.exact && have.name !== join) return { error: `that shared memory already lists this repo as "${have.name}". To join it to "${join}", move its line in repos.json.` };
   if (have && (have.exact || !best || best.id === t.id) && (!join || have.name === join)) return { name: have.name, already: true };
   // Add the one entry to repos.json as the team wrote it: what this version doesn't read is kept.
   let raw = {};
@@ -324,7 +324,7 @@ function addRepo(dir, key, { best, t, name, join, envValues }) {
   let n;
   if (join) {
     const g = Object.hasOwn(raw.repos, join) ? raw.repos[join] : null;
-    if (!g || typeof g !== 'object' || !Array.isArray(g.match)) return { error: `no project "${join}" in that shared memory's repos.json (sutarta team status lists the names)` };
+    if (!g || typeof g !== 'object' || !Array.isArray(g.match)) return { error: `no project "${join}" in that shared memory's repos.json (sutarta shared status lists the names)` };
     g.match.push(key);
     n = join;
   } else {

@@ -217,7 +217,36 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   assert.match(outp, /Applies in: submodule-b \(kept in team\)\./);
   assert.doesNotMatch(outp, /push failed/);
   assert.match(execFileSync('git', ['--git-dir', bare, 'log', '--oneline', 'main']).toString(), /sutarta: add hold/);
+  // remove: a clone holding a commit that never reached the repo is not removed.
+  const clone = fs.readdirSync(path.join(data, 'shared')).map((d) => path.join(data, 'shared', d, 'repo')).find((d) => fs.existsSync(path.join(d, '.git')));
+  fs.writeFileSync(path.join(clone, 'memories', 'x.md'), 'x\n');
+  execFileSync('git', ['add', '-A'], { cwd: clone });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'unpushed'], { cwd: clone });
+  a.prompt('Please remove the team shared memory.');
+  const kept = a.sutarta('shared', 'remove', 'team');
+  assert.equal(kept.status, 4);
+  assert.match(kept.stderr, /never reached .* Removing it now loses them/);
+  assert.ok(fs.existsSync(clone));
+  execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: clone, stdio: 'ignore' });
+  assert.match(ok(a.sutarta('shared', 'remove', 'team')), /Removed this machine's copy of team/);
   later(data);
+});
+
+test('rooms: a note for one repo makes only that repo\'s reads go through Node', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  ok(m.sutarta('remember', '--kind', 'note', '--text', 'Invoice numbers come from the backend now', '--who', 'Bo', '--why', 'none', '--about', 'invoice numbering', '--files', 'src/billing/**', '--repos', 'submodule-b'));
+  const hotHas = (root) => {
+    const real = fs.realpathSync(root);
+    let files = [];
+    try { files = fs.readdirSync(path.join(data, 'hot')); } catch { /* none */ }
+    return files.some((f) => fs.readFileSync(path.join(data, 'hot', f), 'utf8').split('\n').some((l) => l === root || l === real || l.startsWith(`${real}/`) || l.startsWith(`${root}/`)));
+  };
+  session(w.a, data, w.env).prompt('Tidy the profile code.');
+  session(w.b, data, w.env).prompt('Tidy the billing code.');
+  assert.equal(hotHas(w.a), false, 'submodule-a: no note applies there');
+  assert.equal(hotHas(w.b), true);
 });
 
 test('rooms: shared show says what each room holds; shared remove needs the person\'s own words', () => {
@@ -235,9 +264,22 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
   assert.ok(!m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'never approved by itself');
   m.prompt('Please remove the restricted shared memory, we are done with it.');
-  assert.match(ok(m.sutarta('shared', 'remove', 'restricted')), /Removed what sutarta kept in/);
+  fs.writeFileSync(path.join(w.restricted, 'README'), 'Our own notes about this folder.\n');
+  const gone = ok(m.sutarta('shared', 'remove', 'restricted'));
+  assert.match(gone, /Moved what sutarta kept in .* the README there is not sutarta's, so it stays/);
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), false);
   assert.equal(fs.existsSync(path.join(w.restricted, 'memories')), false);
+  assert.equal(fs.readFileSync(path.join(w.restricted, 'README'), 'utf8'), 'Our own notes about this folder.\n');
+  // Nothing was deleted: the memories are in the data folder, to put back by hand.
+  const [moved] = fs.readdirSync(path.join(data, 'removed'));
+  assert.match(moved, /^restricted-\d{4}-\d\d-\d\d-/);
+  assert.equal(fs.readdirSync(path.join(data, 'removed', moved, 'memories')).filter((f) => f.endsWith('.md')).length, 1);
+  assert.ok(fs.existsSync(path.join(data, 'removed', moved, 'repos.json')));
+  // "don't forget to update the shared memory" is not a request to remove one.
+  m.prompt("Don't forget to update the shared memory when you are done.");
+  assert.equal(m.sutarta('shared', 'remove', 'shared').status, 4);
+  m.prompt('Remember to wipe nothing; never delete the shared memory.');
+  assert.equal(m.sutarta('shared', 'remove', 'shared').status, 4);
 });
 
 test('rooms: the start context stays small in a two-room workspace with rules in force', () => {

@@ -149,6 +149,13 @@ export function ahead(dir) {
   return up ? Number(run(dir, ['rev-list', '--count', `${up}..HEAD`]).out) || 0 : 1;
 }
 
+// Commits not pushed yet, or changes not committed: what removing the clone would lose.
+export function unsent(dir) {
+  if (!hasClone(dir)) return 0;
+  const dirty = run(dir, ['status', '--porcelain']);
+  return ahead(dir) + (dirty.ok && dirty.out.trim() ? 1 : 0);
+}
+
 // Fetch and merge what teammates pushed.
 export function pull(dir, { timeout = 3000, envValues = [], wait = true } = {}) {
   return lock(dir, () => {

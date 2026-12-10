@@ -227,7 +227,7 @@ test('teams: a machine that has not said yes changes team rules only for itself;
   assert.match(session(solo, tmpdir(), { SUTARTA_SHARED: 'shared-memory' }).first?.systemMessage || '', /neither a folder .* nor a git URL/);
   const missing = path.join(tmpdir(), 'nope.git');
   const s = session(solo, tmpdir(), { SUTARTA_SHARED: `file://${missing}` });
-  assert.match(s.first?.systemMessage || '', /can't clone team repo/);
+  assert.match(s.first?.systemMessage || '', /can't clone the shared memory/);
   assert.match(s.sutarta('team', 'status').stdout, /clone: failed/);
 });
 

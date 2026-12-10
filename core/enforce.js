@@ -212,14 +212,15 @@ export function blockBookkeeping({ rules, root, cwd, command, file, store }) {
 
 // The person's own words asking to lift a block. "Just this once" is not lifting it.
 const UNBLOCK = /\bunblock\b|\b(?:remove|lift|drop|delete|end|cancel|undo|clear|take (?:off|away))\b[^.?!\n]{0,40}\bblock(?:s|ed|ing)?\b/i;
-const NOT = /\b(?:don'?t|do not|never|no need to)\b[^.?!\n]{0,20}\b(?:unblock|remove|lift|drop|delete|end|cancel|undo|clear)\b/i;
+const NOT = /\b(?:don'?t|do not|never|no need to)\b[^.?!\n]{0,20}\b(?:unblock|remove|lift|drop|delete|end|cancel|undo|clear|forget|wipe|erase)\b/i;
 export function asksUnblock(prompt) {
   return statements(prompt).some((s) => UNBLOCK.test(s) && !NOT.test(s));
 }
 // The person's own words asking to remove a shared memory (what sutarta keeps there).
 const FORGET = /\b(?:remove|delete|forget|wipe|erase|clear|drop)\b[^.?!\n]{0,40}\b(?:shared memor(?:y|ies)|memory folder|sutarta(?:'s)? memor(?:y|ies))\b/i;
 export function asksForget(prompt) {
-  return statements(prompt).some((s) => FORGET.test(s) && !NOT.test(s));
+  // "forget to update the shared memory" is about doing something, not about forgetting it.
+  return statements(prompt).some((s) => FORGET.test(s) && !NOT.test(s) && !/\bforg[eo]t(?:ting)? to\b/i.test(s));
 }
 export const UNBLOCK_LINE = `${P}the person asked to lift a block. sutarta list --kind block shows the blocks; lift the one they mean with sutarta end <id> --why '<their words>'.`;
 

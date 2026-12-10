@@ -16,7 +16,7 @@ test('a host alias of a listed repo is said at session start, never guessed; --a
   fs.writeFileSync(path.join(folder, 'repos.json'), JSON.stringify({ version: 1, repos: { app: { match: ['github.com/acme/app'] } } }));
   const root = project(); git(root, 'remote', 'add', 'origin', 'git@github-work:acme/app.git');
   const s = session(root, tmpdir(), { SUTARTA_SHARED: folder });
-  assert.match(noticeOf(s.first), /isn't listed in .*"app" there is github\.com\/acme\/app.*sutarta team connect --as app/);
+  assert.match(noticeOf(s.first), /isn't listed in .*"app" there is github\.com\/acme\/app.*sutarta shared connect --as app/);
   assert.doesNotMatch(s.sutarta('team', 'status').stdout, /shared as/);
   const web = JSON.parse(fs.readFileSync(path.join(folder, 'repos.json'), 'utf8'));
   web.repos.web = { match: ['github.com/acme/web'] };

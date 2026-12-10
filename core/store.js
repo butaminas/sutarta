@@ -277,9 +277,11 @@ export class Store {
     }
     return own.concat(others);
   }
-  // Whether any note could reach this project, without cleaning one (for the hot-roots file).
+  // Whether any note could reach this project, without cleaning one (for the hot-roots file): its
+  // own, or a room's that names this repo in its repos or names none (those reach every listed repo).
   hasNotes() {
-    return this.listOwn({ kind: 'note' }).length > 0 || this.rooms.some((r) => r.store.listOwn({ kind: 'note' }).length > 0);
+    return this.listOwn({ kind: 'note' }).length > 0
+      || this.rooms.some((r) => r.store.listOwn({ kind: 'note' }).some((m) => !Array.isArray(m.meta.repos) || appliesIn(m.meta, r.names)));
   }
 
   listOwn({ status = 'active', kind = null } = {}) {

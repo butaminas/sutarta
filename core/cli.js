@@ -16,7 +16,9 @@ import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, nearby } from './route.js';
-import { markRoomAccepted, removeDir, removeFile, markHere } from './store.js';
+import { markRoomAccepted, removeDir, removeFile, moveDir, markHere } from './store.js';
+import { unsent } from './transports/git.js';
+import { README as FOLDER_README } from './transports/folder.js';
 import { parse as parseMemory } from './frontmatter.js';
 import { reposUnder } from './repos.js';
 
@@ -260,7 +262,7 @@ const commands = {
         const others = otherProjects(store.team.dir, store.team.names);
         if (others.length) hint = store.team.accepted
           ? `\nShared memory: ${noteHint(others)} If it is one, run that instead of the edit above; if it only concerns this repo, make the edit. A convention for other repos too: sutarta place … --repos <names>.`
-          : `\nShared memory: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to share this project first (sutarta team connect, with their yes); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
+          : `\nShared memory: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared memory first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
       out(r.text + hint);
       markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(opt.from !== undefined ? { placed_from: opt.from } : {}) });
@@ -582,12 +584,22 @@ const commands = {
       try { turn = sid ? (open(project, { push: 'none' }).getSession(sid).turn || {}) : {}; } catch { /* none */ }
       if (!turn.forget) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared memory, in their own message (for example "remove the ${r.name} shared memory"). Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
       if (r.transport.leavesMachine) {
+        // What this clone recorded but never pushed would be lost with it: push first.
+        const waiting = (() => { try { return unsent(r.transport.dir); } catch { return 0; } })();
+        if (waiting) throw new Refusal(4, `sutarta shared remove: this machine's copy of ${r.name} has memories that never reached ${r.url} (a push that failed). Removing it now loses them. Get the push through first (sutarta shared status says what failed), then remove it.`);
         removeDir(path.join(host.dataRoot, 'shared', r.id));
         out(`Removed this machine's copy of ${r.name} (${r.url}); the repo itself and what others read there are unchanged. The Shared memory setting still names it, so the next session copies it again: take it out of the setting to stop that.`);
       } else {
-        for (const f of ['repos.json', 'README']) removeFile(path.join(r.dir, f));
-        for (const d of ['memories', '.lock']) removeDir(path.join(r.dir, d));
-        out(`Removed what sutarta kept in ${r.dir} (repos.json, memories/, README). The Shared memory setting still names it: take it out of the setting, or the next connect starts it again.`);
+        // Nothing is deleted: repos.json and memories/ move to the data folder, where they can be put back.
+        const to = path.join(host.dataRoot, 'removed', `${r.name}-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`);
+        for (const f of ['repos.json', 'memories']) moveDir(path.join(r.dir, f), path.join(to, f));
+        removeDir(path.join(r.dir, '.lock'));
+        // The README only if it is the one sutarta wrote; a person's own stays.
+        let readme = null;
+        try { readme = fs.readFileSync(path.join(r.dir, 'README'), 'utf8'); } catch { /* none */ }
+        const ours = readme !== null && readme === FOLDER_README;
+        if (ours) removeFile(path.join(r.dir, 'README'));
+        out(`Moved what sutarta kept in ${r.dir} (repos.json, memories/) to ${to}${ours ? ', and removed its README' : readme !== null ? '; the README there is not sutarta\'s, so it stays' : ''}. To undo, move them back. The Shared memory setting still names it: take it out of the setting, or the next connect starts it again.`);
       }
       return 0;
     }
