@@ -20,7 +20,8 @@ import path from 'node:path';
 import { normaliseRemote } from './project.js';
 import { shortHash, writeChecked } from './store.js';
 import { findSecrets, redact } from './secrets.js';
-import { credentialed, teamRoot, clonePath, hasClone, ensureClone, pull, commit, push, ahead, syncLater, cloneLater, FETCH_AGE_MS } from './transports/git.js';
+import { credentialed } from './transports/git.js';
+import { transportFor } from './transports/index.js';
 
 export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneLater, main } from './transports/git.js';
 
@@ -40,7 +41,7 @@ export function teamConfig(env = process.env) {
   for (const url of urls) {
     if (credentialed(url) || findSecrets(url).length) { refused++; continue; }
     const id = shortHash(normaliseRemote(url) || url, 12);
-    if (!seen.has(id)) { seen.add(id); teams.push({ url, id }); }
+    if (!seen.has(id)) { seen.add(id); teams.push({ kind: 'git', url, id }); }
   }
   const warn = 'a team repo URL holds a password or token, which would be kept on disk, so that team is left out. Give the URL without it; git uses your credential helper or ssh key.';
   if (!teams.length) return { error: `team mode is off: ${warn}` };
@@ -116,10 +117,11 @@ function bestTeam(data, cfg, key) {
   const found = [];
   for (const t of cfg.teams || []) {
     try {
-      const dir = clonePath(data, t);
-      if (!hasClone(dir)) continue;
+      const transport = transportFor(t, data);
+      if (!transport.ready()) continue;
+      const dir = transport.dir;
       const m = repoMatch(dir, key);
-      if (m) found.push({ dir, id: t.id, url: t.url, name: m.name, score: m.score, exact: m.exact, key });
+      if (m) found.push({ dir, id: t.id, url: t.url, name: m.name, score: m.score, exact: m.exact, key, transport });
     } catch { /* one unreadable team never hides the others */ }
   }
   if (!found.length) return null;
@@ -134,7 +136,7 @@ export function teamFor(project, data, env = process.env) {
   const cfg = teamConfig(env);
   if (!cfg || cfg.error) return null;
   const b = bestTeam(data, cfg, repoKey(project));
-  return b ? { dir: b.dir, id: b.id, name: b.name, names: [...new Set([b.name, b.key])], url: b.url } : null;
+  return b ? { dir: b.dir, id: b.id, name: b.name, names: [...new Set([b.name, b.key])], url: b.url, transport: b.transport } : null;
 }
 
 
@@ -144,8 +146,6 @@ export function teamFor(project, data, env = process.env) {
 // session, and a repo that failed is left alone for ten minutes. Returns { name, dir, id, url } when
 // a team lists this project, and { error } only then (an unlisted project works as in solo mode).
 const BUDGET_MS = 6000;
-const failedRecently = (data, t) => { try { return Date.now() - fs.statSync(path.join(teamRoot(data, t), 'failed')).mtimeMs < FETCH_AGE_MS; } catch { return false; } };
-const failedWhy = (data, t) => { try { return fs.readFileSync(path.join(teamRoot(data, t), 'failed'), 'utf8').split('\n')[1] || 'unknown'; } catch { return null; } };
 export function startSession(data, project, cfg, { source = 'startup', timeout = 3000 } = {}) {
   if (cfg.error) return { error: cfg.error };
   const key = repoKey(project);
@@ -157,23 +157,12 @@ export function startSession(data, project, cfg, { source = 'startup', timeout =
   for (const t of order) {
     const left = BUDGET_MS - (Date.now() - start);
     if (left < 1000) break;
-    const isMine = mine && mine.id === t.id;
-    if (!hasClone(clonePath(data, t))) {
-      // A team repo that can't be cloned is the person's own setting going wrong: said in every project.
-      if (failedRecently(data, t)) { cloneErrors.push(`${t.url}: ${failedWhy(data, t)}`); continue; }
-      const c = ensureClone(data, t, { timeout: Math.min(5000, left) });
-      if (c.error === 'timed out') { cloneLater(data, t); pending.push(t.url); continue; }
-      if (c.error) { writeChecked(path.join(teamRoot(data, t), 'failed'), `${new Date().toISOString()}\n${c.error}\n`); cloneErrors.push(`${t.url}: ${c.error}`); continue; }
-    }
-    const dir = clonePath(data, t);
-    let fresh = false;
-    try { fresh = Date.now() - fs.statSync(path.join(dir, '.git', 'FETCH_HEAD')).mtimeMs < FETCH_AGE_MS; } catch { /* never fetched */ }
-    if (isMine ? source === 'startup' || !fresh : !fresh) {
-      let r;
-      try { r = pull(dir, { timeout: Math.min(timeout, left), wait: false }); } catch (e) { r = { error: e.message }; }
-      if (r.error && isMine) errors.push(`${t.url}: ${r.error}`);
-      if (r.error || ahead(dir)) syncLater(dir);
-    }
+    const isMine = !!(mine && mine.id === t.id);
+    let r;
+    try { r = transportFor(t, data).prepare({ left, timeout, source, primary: isMine }); } catch (e) { r = { error: e.message }; }
+    if (r.pending) pending.push(t.url);
+    if (r.cloneError) cloneErrors.push(`${t.url}: ${r.cloneError}`);
+    if (r.error && isMine) errors.push(`${t.url}: ${r.error}`);
   }
   mine = bestTeam(data, cfg, key);
   const mineErrors = mine ? errors.filter((e) => e.startsWith(`${mine.url}:`)) : [];
@@ -213,10 +202,9 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
   if (pick.error) return { error: pick.error };
   const t = pick.team;
   if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that team.json first, or share it there: sutarta team connect --team ${best.url}` };
-  const c = ensureClone(data, t);
-  if (c.error) return { error: `can't reach the team repo: ${c.error}` };
-  const p = pull(c.dir, { timeout: 10000, envValues });
-  if (p.error) return { error: `can't fetch the team repo: ${p.error}` };
+  const transport = transportFor(t, data);
+  const c = transport.ensure({ envValues });
+  if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the team repo: ${c.error}` };
   const have = repoMatch(c.dir, key);
   if (have && join && have.exact && have.name !== join) return { error: `that team already lists this repo as "${have.name}". To join it to "${join}", move its line in team.json.` };
   if (have && (have.exact || !best || best.id === t.id) && (!join || have.name === join)) return { dir: c.dir, id: t.id, name: have.name, url: t.url, already: true };
@@ -238,9 +226,9 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
   }
   raw.version = raw.version || 1;
   writeChecked(path.join(c.dir, 'team.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
-  const cm = commit(c.dir, `sutarta: share ${n}`, { envValues });
+  const cm = transport.record(`sutarta: share ${n}`, { envValues });
   if (cm.error) return { error: cm.error };
-  const ps = push(c.dir, { envValues });
+  const ps = transport.send({ envValues });
   return { dir: c.dir, id: t.id, name: n, url: t.url, pushed: !ps.error, pushError: ps.error };
 }
 
@@ -253,13 +241,10 @@ export function describe(data, project, env = process.env, accepted = null) {
   const lines = ['mode: team'];
   if (cfg.warning) lines.push(`warning: ${cfg.warning}`);
   for (const t of cfg.teams) {
-    const dir = clonePath(data, t);
-    lines.push(`team repo: ${t.url}`);
-    if (!hasClone(dir)) { const f = failedWhy(data, t); lines.push(f ? `  clone: failed (${f}); tried again at a session start after ten minutes` : '  clone: not made yet (it is made at the next session start)'); continue; }
-    const n = ahead(dir);
-    let last = null;
-    try { last = fs.statSync(path.join(dir, '.git', 'FETCH_HEAD')).mtime.toISOString(); } catch { /* never */ }
-    lines.push(`  clone: ${dir}`, `  last sync: ${last || 'never'}${n ? `, waiting to be pushed: ${n} commit(s)` : ''}`);
+    const transport = transportFor(t, data);
+    const dir = transport.dir;
+    lines.push(`team repo: ${t.url}`, ...transport.status());
+    if (!transport.ready()) continue;
     const names = Object.keys(manifest(dir).repos);
     lines.push(`  projects in team.json: ${names.length ? names.slice(0, 30).join(', ') + (names.length > 30 ? `, and ${names.length - 30} more` : '') : 'none yet'}`);
   }

@@ -224,3 +224,57 @@ export function main(argv) {
   if (!p.error) push(dir, { timeout: 10000 });
   return 0;
 }
+
+// A clone that failed is tried again after ten minutes; why it failed is kept for status.
+const failedFile = (data, t) => path.join(teamRoot(data, t), 'failed');
+export const failedRecently = (data, t) => { try { return Date.now() - fs.statSync(failedFile(data, t)).mtimeMs < FETCH_AGE_MS; } catch { return false; } };
+export const failedWhy = (data, t) => { try { return fs.readFileSync(failedFile(data, t), 'utf8').split('\n')[1] || 'unknown'; } catch { return null; } };
+
+// The git transport (transports/index.js describes the shape). loc: { kind: 'git', url, id }.
+export function gitTransport(loc, data) {
+  const t = { url: loc.url, id: loc.id };
+  const dir = clonePath(data, t);
+  return {
+    kind: 'git', id: loc.id, url: loc.url, location: loc.url, dir, leavesMachine: true, lockPath: lockOf(dir),
+    ready: () => hasClone(dir),
+    // Session start, within `left` ms: make the clone if it is missing (in the background when it is
+    // too big for that), then fetch and merge when the last fetch is old, or at every startup for the
+    // shared memory this project uses (primary). { cloneError } | { pending } | { error } | {}.
+    prepare({ left = 6000, timeout = 3000, source = 'startup', primary = false } = {}) {
+      if (!hasClone(dir)) {
+        // A repo that can't be cloned is the person's own setting going wrong: said in every project.
+        if (failedRecently(data, t)) return { cloneError: failedWhy(data, t) };
+        const c = ensureClone(data, t, { timeout: Math.min(5000, left) });
+        if (c.error === 'timed out') { cloneLater(data, t); return { pending: true }; }
+        if (c.error) { writeChecked(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); return { cloneError: c.error }; }
+      }
+      let fresh = false;
+      try { fresh = Date.now() - fs.statSync(path.join(dir, '.git', 'FETCH_HEAD')).mtimeMs < FETCH_AGE_MS; } catch { /* never fetched */ }
+      if (primary ? source === 'startup' || !fresh : !fresh) {
+        let r;
+        try { r = pull(dir, { timeout: Math.min(timeout, left), wait: false }); } catch (e) { r = { error: e.message }; }
+        if (r.error || ahead(dir)) syncLater(dir);
+        if (r.error) return { error: r.error };
+      }
+      return {};
+    },
+    // Before a project is added: a clone that is up to date. { dir } | { error, step: 'reach' | 'fetch' }.
+    ensure({ envValues = [] } = {}) {
+      const c = ensureClone(data, t);
+      if (c.error) return { error: c.error, step: 'reach' };
+      const p = pull(dir, { timeout: 10000, envValues });
+      if (p.error) return { error: p.error, step: 'fetch' };
+      return { dir };
+    },
+    record: (message, opts = {}) => commit(dir, message, opts),
+    send: (opts = {}) => push(dir, opts),
+    sendLater: () => syncLater(dir),
+    status() {
+      if (!hasClone(dir)) { const f = failedWhy(data, t); return [f ? `  clone: failed (${f}); tried again at a session start after ten minutes` : '  clone: not made yet (it is made at the next session start)']; }
+      const n = ahead(dir);
+      let last = null;
+      try { last = fs.statSync(path.join(dir, '.git', 'FETCH_HEAD')).mtime.toISOString(); } catch { /* never */ }
+      return [`  clone: ${dir}`, `  last sync: ${last || 'never'}${n ? `, waiting to be pushed: ${n} commit(s)` : ''}`];
+    },
+  };
+}

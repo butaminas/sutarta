@@ -14,7 +14,7 @@ import { PROV, rulePart, normLine } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
-import { teamConfig, connect, describe, push as teamPush, otherProjects, noteHint } from './team.js';
+import { teamConfig, connect, describe, otherProjects, noteHint } from './team.js';
 
 // A program name that resolves: a path to a file, or a name found on PATH.
 function onPath(prog) {
@@ -54,7 +54,7 @@ function shareNote(store) {
   if (!store.team) return '';
   const c = store.team.lastCommit || {};
   if (c.error) return ` Not shared: ${c.error}.`;
-  const p = teamPush(store.team.dir, { envValues: store.envValues });
+  const p = store.team.transport.send({ envValues: store.envValues });
   return p.error ? ` Saved for the team; the push failed (${p.error}) and is retried at the next session start.` : ' Shared with the team.';
 }
 

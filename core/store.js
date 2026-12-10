@@ -15,7 +15,7 @@ import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
 import { redact, redactDeep, findSecrets, guardSecrets, storeSecrets } from './secrets.js';
 import { localDate } from './render.js';
-import { teamFor, commit, syncLater, sanitize } from './team.js';
+import { teamFor, sanitize } from './team.js';
 
 export const FORMAT = 1;
 const BODY_MAX = 600;
@@ -300,14 +300,15 @@ export class Store {
     this.withLock(() => fs.rmSync(this.memoryFile(id), { force: true }));
   }
 
-  // Commit a change to the team clone; push it in the background unless the caller pushes itself.
+  // Record a change in the shared memory (git: a commit); send it in the background unless the caller sends it itself.
   teamChanged(what) {
     let r;
     // Busy (a sync in progress) or failing: the file stays in memories/ and the next sync commits it.
-    try { r = commit(this.team.dir, `sutarta: ${what}`, { envValues: this.envValues, wait: this.team.push !== 'later' }); } catch (e) { r = { error: e.message }; }
-    if (r.error && this.team.push === 'later') syncLater(this.team.dir);
+    const t = this.team.transport;
+    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: this.team.push !== 'later' }); } catch (e) { r = { error: e.message }; }
+    if (r.error && this.team.push === 'later') t.sendLater();
     this.team.lastCommit = r;
-    if (!r.error && !r.nothing && this.team.push === 'later') syncLater(this.team.dir);
+    if (!r.error && !r.nothing && this.team.push === 'later') t.sendLater();
     return r;
   }
 
