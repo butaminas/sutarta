@@ -150,10 +150,18 @@ export function ahead(dir) {
 }
 
 // Commits not pushed yet, or changes not committed: what removing the clone would lose.
+// null when git can't tell: the caller treats that as work that may be lost.
 export function unsent(dir) {
   if (!hasClone(dir)) return 0;
   const dirty = run(dir, ['status', '--porcelain']);
-  return ahead(dir) + (dirty.ok && dirty.out.trim() ? 1 : 0);
+  if (!dirty.ok) return null;
+  let n = dirty.out.trim() ? 1 : 0;
+  if (!run(dir, ['rev-parse', '--verify', '-q', 'HEAD']).ok) return n; // no commit yet
+  const { up } = upstream(dir);
+  if (!up) return n + 1; // commits that were never pushed anywhere
+  const c = run(dir, ['rev-list', '--count', `${up}..HEAD`]);
+  if (!c.ok || !/^\d+$/.test(c.out.trim())) return null;
+  return n + Number(c.out.trim());
 }
 
 // Fetch and merge what teammates pushed.

@@ -633,14 +633,21 @@ const commands = {
       if (!turn.forget) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared memory, in their own message (for example "remove the ${r.name} shared memory"). Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
       if (r.transport.leavesMachine) {
         // What this clone recorded but never pushed would be lost with it: push first.
-        const waiting = (() => { try { return unsent(r.transport.dir); } catch { return 0; } })();
+        const waiting = (() => { try { return unsent(r.transport.dir); } catch { return null; } })();
+        if (waiting === null) throw new Refusal(4, `sutarta shared remove: git can't say whether this machine's copy of ${r.name} (${r.transport.dir}) holds memories that never reached ${r.url}, so it isn't removed. Check it with git status and git log there, then ask the person again.`);
         if (waiting) throw new Refusal(4, `sutarta shared remove: this machine's copy of ${r.name} has memories that never reached ${r.url} (a push that failed). Removing it now loses them. Get the push through first (sutarta shared status says what failed), then remove it.`);
         removeDir(path.join(host.dataRoot, 'shared', r.id));
         out(`Removed this machine's copy of ${r.name} (${r.url}); the repo itself and what others read there are unchanged. The Shared memory setting still names it, so the next session copies it again: take it out of the setting to stop that.`);
       } else {
         // Nothing is deleted: repos.json and memories/ move to the data folder, where they can be put back.
         const to = path.join(host.dataRoot, 'removed', `${r.name}-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`);
-        for (const f of ['repos.json', 'memories']) moveDir(path.join(r.dir, f), path.join(to, f));
+        const moved = [], failed = [];
+        for (const f of ['memories', 'repos.json']) {
+          if (!fs.existsSync(path.join(r.dir, f))) continue;
+          if (failed.length) { failed.push(f); continue; }
+          (moveDir(path.join(r.dir, f), path.join(to, f)) ? moved : failed).push(f);
+        }
+        if (failed.length) throw new Refusal(1, `sutarta shared remove: couldn't move ${failed.join(' and ')} out of ${r.dir}${moved.length ? ` (${moved.join(' and ')} went to ${to}; move it back to undo)` : ''}. ${r.name} is still in use; nothing else was removed.`);
         removeDir(path.join(r.dir, '.lock'));
         // The README only if it is the one sutarta wrote; a person's own stays.
         let readme = null;

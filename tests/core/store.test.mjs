@@ -121,3 +121,14 @@ test('project.json and the identity cache write for a project under the temp fol
   assert.deepEqual(readIdentity(data, root), project);
   assert.equal(shortHash('x').length, 12);
 });
+
+test('moveDir: to another disk (rename refused with EXDEV) it copies, then deletes', async () => {
+  const { moveDir } = await import('../../core/store.js');
+  const from = path.join(tmpdir(), 'memories'), to = path.join(tmpdir(), 'removed', 'x', 'memories');
+  fs.mkdirSync(from); fs.writeFileSync(path.join(from, 'a.md'), 'a');
+  const rename = fs.renameSync;
+  fs.renameSync = () => { const e = new Error('cross-device link'); e.code = 'EXDEV'; throw e; };
+  try { assert.equal(moveDir(from, to), true); } finally { fs.renameSync = rename; }
+  assert.equal(fs.readFileSync(path.join(to, 'a.md'), 'utf8'), 'a');
+  assert.equal(fs.existsSync(from), false);
+});

@@ -77,8 +77,14 @@ export function appendTrace(file, obj, known = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, line + '\n');
 }
+// A rename, or (to another disk) a copy and then a delete. true when it is all at `to`.
 export function moveDir(from, to) {
-  try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(from, to); return true; } catch { return false; }
+  try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(from, to); return true; } catch (e) {
+    if (e.code !== 'EXDEV') return false;
+  }
+  try { fs.cpSync(from, to, { recursive: true, errorOnExist: true, force: false }); } catch { try { fs.rmSync(to, { recursive: true, force: true }); } catch { /* left */ } return false; }
+  try { fs.rmSync(from, { recursive: true, force: true }); } catch { return false; }
+  return true;
 }
 export function removeDir(dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } }
 export function removeFile(file) { try { fs.rmSync(file, { force: true }); } catch { /* gone */ } }
@@ -578,7 +584,10 @@ export function openStore(project, { data, env = process.env, push = 'later', ho
       const inFolder = !t.transport.leavesMachine;
       const shared = new Store({ data, project, envValues, guardValues, hostName, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache'), indexName: t.id });
       shared.shared = true;
-      if (!inFolder && old === t.id && !roomYes(data, t.id)) { try { markRoomAccepted(data, t.id); } catch { /* asked again */ } }
+      // Carried over once, then cleared: after `shared remove` and a new copy, it must not say yes again.
+      if (!inFolder && old === t.id) {
+        try { if (!roomYes(data, t.id)) markRoomAccepted(data, t.id); if (!store.readOnly) store.setState('team', {}); old = null; } catch { /* asked again */ }
+      }
       const accepted = inFolder || roomYes(data, t.id);
       return { ...t, push, store: shared, accepted, inFolder };
     });

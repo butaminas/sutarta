@@ -259,6 +259,14 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   assert.match(kept.stderr, /never reached .* Removing it now loses them/);
   assert.ok(fs.existsSync(clone));
   execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: clone, stdio: 'ignore' });
+  // git can't read the clone: not removed either.
+  const idx = path.join(clone, '.git', 'index');
+  const good = fs.readFileSync(idx);
+  fs.writeFileSync(idx, 'not an index');
+  const unread = a.sutarta('shared', 'remove', 'team');
+  assert.equal(unread.status, 4);
+  assert.match(unread.stderr, /git can't say whether/);
+  fs.writeFileSync(idx, good);
   assert.match(ok(a.sutarta('shared', 'remove', 'team')), /Removed this machine's copy of team/);
   later(data);
 });
@@ -301,6 +309,39 @@ test('rooms: the repos a session reaches are worked out once and kept while the 
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, file), 'utf8')).near.list.length, 4);
 });
 
+test('rooms: a yes given per project before it was per shared memory counts once, then is cleared', () => {
+  const w = workspace();
+  const bare = path.join(tmpdir(), 'room.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const work = tmpdir();
+  execFileSync('git', ['clone', '-q', bare, work], { stdio: 'ignore' });
+  fs.writeFileSync(path.join(work, 'repos.json'), JSON.stringify({ version: 1, name: 'team', repos: { 'submodule-b': { match: ['example.invalid/acme/submodule-b'] } } }));
+  execFileSync('git', ['add', '-A'], { cwd: work });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'room'], { cwd: work });
+  execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: work, stdio: 'ignore' });
+  const data = tmpdir();
+  const b = session(w.b, data, { SUTARTA_SHARED: `file://${bare}` });
+  b.start();
+  const until = Date.now() + 15000;
+  const cloned = () => (fs.existsSync(path.join(data, 'shared')) ? fs.readdirSync(path.join(data, 'shared')).find((d) => fs.existsSync(path.join(data, 'shared', d, 'repo', '.git'))) : null);
+  while (!cloned() && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  const id = cloned();
+  assert.ok(id, 'the clone was made');
+  const marker = path.join(data, 'shared', id, 'accepted');
+  const proj = fs.readdirSync(path.join(data, 'projects')).map((k) => path.join(data, 'projects', k)).find((d) => fs.existsSync(path.join(d, 'project.json')) && JSON.parse(fs.readFileSync(path.join(d, 'project.json'), 'utf8')).root === fs.realpathSync(w.b) || fs.existsSync(path.join(d, 'project.json')) && JSON.parse(fs.readFileSync(path.join(d, 'project.json'), 'utf8')).root === w.b);
+  assert.ok(proj, 'the project folder');
+  fs.rmSync(marker, { force: true });
+  fs.mkdirSync(path.join(proj, 'state'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'state', 'team.json'), JSON.stringify({ id }));
+  b.prompt('Tidy up.');
+  assert.ok(fs.existsSync(marker), 'the old yes is carried over');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(proj, 'state', 'team.json'), 'utf8')), {}, 'and cleared');
+  fs.rmSync(marker); // shared remove, and a new copy later
+  b.prompt('Next.');
+  assert.equal(fs.existsSync(marker), false, 'not a yes again');
+  later(data);
+});
+
 test('rooms: shared show says what each room holds; shared remove needs the person\'s own words', () => {
   const w = workspace();
   const data = tmpdir();
@@ -316,6 +357,13 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
   assert.ok(!m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'never approved by itself');
   m.prompt('Please remove the restricted shared memory, we are done with it.');
+  // A move that fails is said as one, and nothing else is removed.
+  fs.writeFileSync(path.join(data, 'removed'), 'a file in the way');
+  const stuck = m.sutarta('shared', 'remove', 'restricted');
+  assert.equal(stuck.status, 1);
+  assert.match(stuck.stderr, /couldn't move memories and repos\.json out of .* restricted is still in use; nothing else was removed/);
+  assert.ok(fs.existsSync(path.join(w.restricted, 'repos.json')) && fs.existsSync(path.join(w.restricted, 'memories')));
+  fs.rmSync(path.join(data, 'removed'));
   fs.writeFileSync(path.join(w.restricted, 'README'), 'Our own notes about this folder.\n');
   const gone = ok(m.sutarta('shared', 'remove', 'restricted'));
   assert.match(gone, /Moved what sutarta kept in .* the README there is not sutarta's, so it stays/);
