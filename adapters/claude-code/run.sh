@@ -48,32 +48,65 @@ esac
 
 # Fast path after a tool call: Node is needed only when the engine asked for it in this session (a
 # watched block or a moment rule the call reached, a failure noted this turn: the file after/<session>),
-# or the call's input names an instruction or memory file or sutarta, or reads like a failure. A shell
-# command skips Node only when it is a plain read (no redirect, pipe, chaining or expansion): any other
-# command could have written a secret into a knowledge file, which the after-hook sweeps. A tool not
-# named here always runs Node.
+# or the call names an instruction, memory or agent file or sutarta. A shell command skips Node only
+# as a chain of plain readers (; && || | between them, 2>/dev/null and 2>&1 allowed): any other
+# command could have written a secret into a knowledge file, which the after-hook sweeps, or failed
+# in a way its output shows (a reader's output is never a lesson: it has no command to learn about).
+# A tool not named here always runs Node. When Node runs, the reason goes with it
+# (SUTARTA_AFTER_WHY) into the trace: flag, knowledge, sutarta, write, program or tool.
+why=
 case "$event" in PostToolUse)
   sid=${input#*\"session_id\":\"}; sid=${sid%%\"*}
   case "$sid" in ''|*[!A-Za-z0-9_-]*) sid= ;; esac
-  if [ -n "$data" ] && [ -n "$sid" ] && [ ! -f "$data/after/$sid" ]; then
-    need=
-    # Only the call itself (from tool_input on): the transcript path and cwd say nothing about it.
-    call=${input#*\"tool_input\":}
-    case "$call" in *CLAUDE*|*AGENTS*|*'.claude/'*|*'/memory/'*|*MEMORY.md*|*'sutarta '*) need=1 ;; esac
+  if [ -n "$data" ] && [ -n "$sid" ]; then
+    if [ -f "$data/after/$sid" ]; then why=flag; else
+    # The input without the session's own paths (the transcript path and cwd say nothing about the call).
+    body=$input
+    for k in transcript_path cwd; do
+      case "$body" in *"\"$k\":\""*)
+        pre=${body%%\"$k\":\"*}; rest=${body#*\"$k\":\"}; rest=${rest#*\"}; body=$pre$rest ;;
+      esac
+    done
     tool=${input#*\"tool_name\":\"}; tool=${tool%%\"*}
+    reader=
     case "$tool" in
       Bash)
-        cmd=${call#*\"command\":\"}; cmd=${cmd%%\"*}
+        # The command up to its closing quote; an escaped quote inside it (\") is a plain quote, harmless
+        # once $ and backticks are refused. Any other escape stays a backslash: Node.
+        raw=${body#*\"command\":\"}; cmd=; n=0
+        while [ $n -lt 40 ]; do
+          n=$((n + 1)); seg=${raw%%\"*}; raw=${raw#*\"}
+          case "$seg" in *'\') cmd=$cmd${seg%?}Q ;; *) cmd=$cmd$seg; break ;; esac
+        done
+        for r in '2>/dev/null' '2>&1'; do
+          while :; do case "$cmd" in *"$r"*) cmd=${cmd%%"$r"*}${cmd#*"$r"} ;; *) break ;; esac; done
+        done
         case "$cmd" in
-          *'>'*|*'|'*|*';'*|*'&'*|*'$'*|*'`'*|*'\'*|'') need=1 ;;
-          ls|'ls '*|'cat '*|'head '*|'tail '*|'grep '*|'rg '*|'wc '*|pwd|'git status'*|'git diff'*|'git log'*|'git show'*|'git branch') ;;
-          *) need=1 ;;
-        esac
-        case "$call" in *rror*|*ERR*|*ailed*|*FAIL*|*atal*|*'not found'*|*'No such'*|*'xit code'*|*emoved*|*eprecated*|*'no longer'*|*issing*|*'Cannot'*|*'cannot'*) need=1 ;; esac ;;
+          *'>'*|*'$'*|*'`'*|*'\'*|*--output*|*--pre*|'') why=write ;;
+          *)
+            rest=$cmd
+            while [ -n "$rest" ]; do
+              part=${rest%%[;\|\&]*}; rest=${rest#"$part"}; rest=${rest#?}
+              part=${part#"${part%%[! ]*}"}
+              case "$part" in
+                '') ;;
+                ls|'ls '*|'cat '*|'head '*|'tail '*|'grep '*|'rg '*|'wc '*|pwd|echo|'echo '*|'git status'*|'git diff'*|'git log'*|'git show'*|'git branch'|'git branch '|'sort '*|'uniq'|'uniq '*) ;;
+                *) why=program; break ;;
+              esac
+            done
+            [ -z "$why" ] && reader=1 ;;
+        esac ;;
       Read|Glob|Grep|Edit|Write|MultiEdit|NotebookEdit|TodoWrite|WebFetch|WebSearch|Task|Agent) ;;
-      *) need=1 ;;
+      *) why=tool ;;
     esac
-    if [ -z "$need" ]; then
+    # A reader can't write a knowledge file; any other call that names one, or sutarta, needs Node.
+    if [ -z "$why" ] && [ -z "$reader" ]; then
+      case "$body" in
+        *[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]*|*[Gg][Ee][Mm][Ii][Nn][Ii].[Mm][Dd]*|*.[Cc][Uu][Rr][Ss][Oo][Rr]*|*[Cc][Oo][Pp][Ii][Ll][Oo][Tt]-[Ii][Nn][Ss][Tt][Rr][Uu][Cc][Tt][Ii][Oo][Nn][Ss]*|*/[Mm][Ee][Mm][Oo][Rr][Yy]/*|*[Mm][Ee][Mm][Oo][Rr][Yy].[Mm][Dd]*|*/[Rr][Uu][Ll][Ee][Ss]/*.[Mm][Dd]*|*/[Ss][Kk][Ii][Ll][Ll][Ss]/*|*/[Aa][Gg][Ee][Nn][Tt][Ss]/*.[Mm][Dd]*|*/[Cc][Oo][Mm][Mm][Aa][Nn][Dd][Ss]/*.[Mm][Dd]*) why=knowledge ;;
+      esac
+    fi
+    if [ -z "$why" ]; then case "$body" in *'sutarta '*) why=sutarta ;; esac; fi
+    if [ -z "$why" ]; then
       if [ -n "${SUTARTA_TRACE:-}" ]; then
         case "$input" in
           *'
@@ -83,8 +116,10 @@ case "$event" in PostToolUse)
       fi
       exit 0
     fi
+    fi
   fi ;;
 esac
+export SUTARTA_AFTER_WHY="$why"
 
 # The Node that worked last time first, with shell built-ins only; the full search only when it fails.
 if [ -z "${SUTARTA_NODE:-}" ] && [ -n "$data" ] && [ -f "$data/node-path" ]; then

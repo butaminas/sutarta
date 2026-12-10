@@ -101,7 +101,8 @@ export class Store {
   // transport holds its memory lock across a merge, longer than the default).
   // indexDir: where the scan index goes (a shared memory's is one per data folder, whatever project reads it).
   // hostName: the agent this store writes for (stamped on what it writes; a memory `for` other hosts is left out).
-  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null }) {
+  // indexName: what the scan index is called (a shared memory's id), so a copied or moved data folder keeps it.
+  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null, indexName = null }) {
     this.data = data;
     this.project = project;
     this.dir = path.join(data, 'projects', project.key);
@@ -109,6 +110,7 @@ export class Store {
     this.lockPath = lockDir || path.join(this.dir, '.lock');
     this.lockStaleMs = lockStaleMs;
     this.indexDir = indexDir || path.join(this.dir, 'cache');
+    this.indexName = indexName ? `room-${String(indexName).replace(/[^A-Za-z0-9_-]/g, '_')}` : memDir ? shortHash(memDir) : 'own';
     this.hostName = hostName;
     // The shared memories (rooms) that list this project, the best fit first: [{ store, dir, id, url,
     // name, names, transport, accepted, inFolder, push: 'later' | 'none' }]. team: the first, where
@@ -312,9 +314,10 @@ export class Store {
     const deep = this.deep || Date.now() - st.mtimeMs < 2000;
     // Two indexes: the active memories (what the hooks read) and all of them. After years most have
     // ended, so the hooks parse a fraction.
+    // One deep pass per store per folder state: later listings in the same hook reuse it.
     this._scan = this._scan && this._scan.key === key ? this._scan : { key };
-    if (!deep && this._scan[which]) return this._scan[which];
-    const base = path.join(this.indexDir, `scan-${shortHash(this.memDir)}`);
+    if ((!deep || this._scan.checked) && this._scan[which]) return this._scan[which];
+    const base = path.join(this.indexDir, `scan-${this.indexName}`);
     if (!deep) {
       const c = readJson(`${base}.${which}.json`, null);
       if (c && c.v === 3 && c.key === key && Array.isArray(c.items)) return (this._scan[which] = this.unskip(c.items));
@@ -325,18 +328,22 @@ export class Store {
     try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch { return []; }
     const known = new Map(ok ? cached.items.map((i) => [i.f, i]) : []);
     const items = [];
+    let changed = !ok || names.length !== cached.items.length;
     for (const f of names) {
       let s;
-      try { s = fs.statSync(path.join(this.memDir, f)); } catch { continue; }
+      try { s = fs.statSync(path.join(this.memDir, f)); } catch { changed = true; continue; }
       const prev = known.get(f);
       if (prev && !prev.skip && prev.t === s.mtimeMs && prev.n === s.size) { items.push(prev); continue; }
+      changed = true;
       const m = this.parseFile(f, s);
       if (m) items.push(m);
     }
     const active = items.filter((i) => i.meta.status === 'active');
-    this._scan = { key, all: items, active };
+    this._scan = { key, all: items, active, checked: deep };
     this.deep = false;
-    if (!this.readOnly) {
+    // Nothing changed and the folder may still change: the index stays as it is (writing it means a
+    // secret check of all of it). Once the folder has settled, it is written with the new key.
+    if (!this.readOnly && !(deep && !changed)) {
       try {
         this.writeIndex(`${base}.all.json`, key, items);
         this.writeIndex(`${base}.active.json`, key, active);
@@ -569,7 +576,7 @@ export function openStore(project, { data, env = process.env, push = 'later', ho
     try { old = store.getState('team', {}).id || null; } catch { /* none */ }
     store.rooms = found.map((t) => {
       const inFolder = !t.transport.leavesMachine;
-      const shared = new Store({ data, project, envValues, guardValues, hostName, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache') });
+      const shared = new Store({ data, project, envValues, guardValues, hostName, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache'), indexName: t.id });
       shared.shared = true;
       if (!inFolder && old === t.id && !roomYes(data, t.id)) { try { markRoomAccepted(data, t.id); } catch { /* asked again */ } }
       const accepted = inFolder || roomYes(data, t.id);

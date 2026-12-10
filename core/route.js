@@ -331,7 +331,7 @@ export function appliesLine(plan) {
 
 // A store over a room's memories (for writing a memory for other repos there, or ending one).
 export function roomStore(room, { data, project, envValues = [], hostName = null }) {
-  const s = new Store({ data, project, envValues, guardValues: envValues, hostName, memDir: path.join(room.dir, 'memories'), lockDir: room.transport.lockPath, lockStaleMs: room.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache') });
+  const s = new Store({ data, project, envValues, guardValues: envValues, hostName, memDir: path.join(room.dir, 'memories'), lockDir: room.transport.lockPath, lockStaleMs: room.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache'), indexName: room.id });
   s.shared = true;
   return s;
 }
@@ -393,18 +393,18 @@ export function findInRooms(data, env, id) {
   return null;
 }
 // The other parts of a split memory (the same group), in every room this machine reads: [{ room, m }].
-// A part of the same split memory that was ended, in any room this machine reads: { room, m } or null.
-export function endedPart(data, env, group, id) {
-  if (!group) return null;
+// The split memories with an ended part, in every room this machine reads, from each room's index
+// (one pass, not a parse of every file per rule): Map group → { room, m }. opened: stores already
+// open for some rooms ([{ id, store }]), reused.
+export function endedGroups(data, env, { project, envValues = [], hostName = null, opened = [] } = {}) {
+  const out = new Map();
   for (const r of rooms(data, env)) {
-    const d = path.join(r.dir, 'memories');
-    let names = [];
-    try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && f !== `${id}.md`); } catch { continue; }
-    for (const f of names) {
-      try { const m = parse(fs.readFileSync(path.join(d, f), 'utf8')); if (m.meta.group === group && m.meta.status === 'ended') return { room: r, m }; } catch { /* unreadable */ }
-    }
+    const st = opened.find((o) => o.id === r.id)?.store || roomStore(r, { data, project, envValues, hostName });
+    let list = [];
+    try { list = st.listOwn({ status: 'ended' }); } catch { continue; }
+    for (const m of list) if (m.meta.group && !out.has(m.meta.group)) out.set(m.meta.group, { room: r, m });
   }
-  return null;
+  return out;
 }
 export function siblings(data, env, group, id) {
   if (!group) return [];

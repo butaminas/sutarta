@@ -22,7 +22,7 @@ import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedPart } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups } from './route.js';
 import { matches } from './glob.js';
 
 const P = 'sutarta: ';
@@ -125,10 +125,12 @@ export function fileRoutes(ctx, file) {
 // machine that reads both.
 function endTravelled(store, host) {
   if (store.readOnly) return;
-  for (const m of store.list({ kind: ['hold', 'task', 'moment', 'block'] })) {
-    if (!m.room || !m.meta.group) continue;
-    const e = endedPart(host.dataRoot, host.env, m.meta.group, m.meta.id);
-    if (!e) continue;
+  const split = store.list({ kind: ['hold', 'task', 'moment', 'block'] }).filter((m) => m.room && m.meta.group);
+  if (!split.length) return;
+  const ended = endedGroups(host.dataRoot, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
+  for (const m of split) {
+    const e = ended.get(m.meta.group);
+    if (!e || e.m.meta.id === m.meta.id) continue;
     const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
     try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
   }
@@ -253,7 +255,10 @@ function declinesFor(store, project, host) {
   const out = [];
   for (const room of rooms(host.dataRoot, host.env)) {
     let list = [];
-    try { list = roomStore(room, { data: host.dataRoot, project, envValues: store.envValues, hostName: host.name }).listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
+    // The stores this session already opened (they keep their scan); a fresh one only for a shared
+    // memory that doesn't list this repo.
+    const have = store.rooms.find((r) => r.id === room.id)?.store;
+    try { list = (have || roomStore(room, { data: host.dataRoot, project, envValues: store.envValues, hostName: host.name })).listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
     for (const m of list) {
       if (m.meta.repo !== key || !m.meta.declined || typeof m.meta.declined !== 'object') continue;
       for (const [repo, d] of Object.entries(m.meta.declined)) {
@@ -421,7 +426,6 @@ export function sessionStart(ctx, { source = null } = {}) {
 export function prompt(ctx, text) {
   const { host, store, project, sessionId: sid, turnId } = ctx;
   const prompt = String(text || '');
-  if (!store.readOnly) setAfterFlag(host.dataRoot, sid, false); // a new turn: no failure noted yet
   let level = cue(prompt);
   const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
   let touched = null;
@@ -488,6 +492,12 @@ export function beforeTool(ctx, call) {
   const data = host.dataRoot || null;
   const { store, project } = ctx;
   const session = sid ? store.getSession(sid) : {};
+  // A new turn: the after-hook flag of the last one is cleared at its first call (not at the prompt,
+  // so a call that began before the prompt still gets its after-hook).
+  const tk = turnOf(session, ctx.turnId).p;
+  if (sid && tk && session.after_cleared !== tk && !store.readOnly) {
+    try { setAfterFlag(data, sid, false); store.updateSession(sid, (cur) => { cur.after_cleared = tk; }); session.after_cleared = tk; } catch { /* the flag only costs a Node start */ }
+  }
   const remember = (keys) => {
     if (keys && sid && !store.readOnly) {
       try { store.updateSession(sid, (cur) => { cur.refused = [...(cur.refused || []), ...keys].slice(-200); }); } catch { /* still deny */ }
@@ -674,7 +684,7 @@ export function afterTool(ctx, call) {
     if (turn && inProject) turn.recorded_project = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
-    if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); setAfterFlag(host.dataRoot, sid, true); }
+    if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command, cur }); }
   });
@@ -687,8 +697,10 @@ export function toolFailed(ctx, call) {
   if (!sid || store.readOnly || call.kind !== 'shell') return null;
   const c = String(call.command || '');
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
-  if (p) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) noteFailure(cur.turn, c, call.error, call.interrupted === true); });
-  setAfterFlag(host.dataRoot, sid, true);
+  // The flag only when a failure was noted (a lesson can follow); a grep with no match notes nothing.
+  let noted = false;
+  if (p) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0; } });
+  if (noted) setAfterFlag(host.dataRoot, sid, true);
   const context = removalLine(project.root, host.files.list, c, String(call.error || ''));
   return context ? contextOut(context) : null;
 }

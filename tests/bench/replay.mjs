@@ -19,15 +19,30 @@ const times = Number(opt('--times', 1));
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'sutarta-replay-'));
 if (opt('--data')) fs.cpSync(opt('--data'), data, { recursive: true });
 
+// A copied folder is "just changed" for two seconds, when every listing re-checks each file: real
+// warm starts don't look like that, so wait it out.
+if (opt('--data')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2500);
 const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 const groups = new Map();
 const add = (k, v) => { if (!groups.has(k)) groups.set(k, { wall: [], engine: [], ctx: 0, n: 0 }); const g = groups.get(k); g.n++; if (v.wall != null) g.wall.push(v.wall); if (v.engine != null) g.engine.push(v.engine); g.ctx += v.ctx || 0; };
+const inputOf = (l) => JSON.stringify({ ...l.input, ...(l.transcript ? { transcript_path: l.transcript } : {}), ...(l.tool_use_id ? { tool_use_id: l.tool_use_id } : {}) });
+const runOne = (l, traceFile = '') => spawnSync('sh', [RUN, l.event], { input: inputOf(l), encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: data, SUTARTA_TRACE: traceFile } });
+// One pass that isn't measured: a first listing builds each index (a real session has them).
+for (const l of lines) if (l.input) runOne(l);
 for (const l of lines) {
-  const key = `${l.event}${l.tool ? ` ${l.tool}` : ''}${l.fast ? ' (no Node)' : ''}${l.source ? ` (${l.source})` : ''}`;
+  // A synthetic line (added by a scenario, not from the run): whether Node ran is what run.sh traces now.
+  let fast = l.fast;
+  if (l.synthetic && l.input) {
+    const t = path.join(data, 'synthetic-trace.jsonl');
+    fs.rmSync(t, { force: true });
+    runOne(l, t);
+    try { fast = JSON.parse(fs.readFileSync(t, 'utf8').trim().split('\n').pop()).fast === true; } catch { fast = false; }
+  }
+  const key = `${l.event}${l.tool ? ` ${l.tool}` : ''}${fast ? ' (no Node)' : ''}${l.source ? ` (${l.source})` : ''}`;
   if (!l.input) { add(key, { engine: l.fast ? 0 : l.ms, ctx: l.ctx }); continue; }
   for (let i = 0; i < times; i++) {
     const a = process.hrtime.bigint();
-    spawnSync('sh', [RUN, l.event], { input: JSON.stringify({ ...l.input, ...(l.transcript ? { transcript_path: l.transcript } : {}), ...(l.tool_use_id ? { tool_use_id: l.tool_use_id } : {}) }), encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: data, SUTARTA_TRACE: '' } });
+    runOne(l);
     add(key, { wall: Number(process.hrtime.bigint() - a) / 1e6, engine: i === 0 ? l.ms : null, ctx: i === 0 ? l.ctx : 0 });
   }
 }

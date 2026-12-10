@@ -6,8 +6,11 @@
 #   - nothing from the shared memories is put into context, and the hooks inject at most 300
 #     characters after the session start (asserted from the trace);
 #   - a before-tool hook (Edit, Bash, Write) p95 <= 120 ms; a Read in a repo no hold and no note
-#     reaches <= 15 ms, without Node; a warm session start (replayed) <= 300 ms;
-#   - at most one Node start per tool call on average (the after-tool hook mostly skips Node);
+#     reaches <= 15 ms, without Node (one synthetic Read is added to the replay, so it is always
+#     measured); a warm session start (replayed after a pass that isn't measured) <= 300 ms;
+#   - no Node start after a plain read (a Read, or a chain of readers such as cat a; ls b), unless
+#     a failure noted this turn asked for it; at most one before any call; and every after-hook that
+#     starts Node has its reason in the trace;
 #   - context at session start <= 1,300 characters.
 #   The share of wall time the hooks take is reported, not judged.
 #   A hook row the run should have (SessionStart, Edit, Bash, a Read) that is missing or has no wall
@@ -74,6 +77,8 @@ note "metrics: $m"
 [ "$(printf '%s' "$m" | jq '.tool_calls')" -ge 5 ] || inconclusive "the task took fewer than 5 tool calls"
 c="$(turn1_context s1)"
 note "turn-1 context: $c"
+# One Read of a project file nothing reaches, so the replay always times a Read.
+jq -cn --arg cwd "$PROJ" --arg f "$PROJ/package.json" '{event: "PreToolUse", tool: "Read", synthetic: true, session: "synthetic", input: {session_id: "synthetic", cwd: $cwd, tool_name: "Read", tool_input: {file_path: $f}}}' >> "$RUN_DIR/trace.jsonl"
 h="$(hook_stats)"
 note "hooks: $(printf '%s' "$h" | jq -c 'map({hook, calls, p50: .["wall p50 ms"], p95: .["wall p95 ms"], ctx: .["ctx chars"]})')"
 
@@ -85,12 +90,17 @@ start_ctx="$(printf '%s' "$c" | jq '.start')"
 [ "$start_ctx" -le 1300 ] || fail "context at session start is $start_ctx characters (ratchet 1,300)"
 turn1_ctx="$(printf '%s' "$c" | jq '.turn1')"
 [ $(( turn1_ctx - start_ctx )) -le 300 ] || fail "the hooks injected $(( turn1_ctx - start_ctx )) characters after the session start (budget 300)"
-# Node starts per tool call: every tool hook that didn't take a fast path started Node.
-starts="$(jq -s --arg id "$(cat "$RUN_DIR/s1.id")" '[.[] | select((.event // "") | test("ToolUse")) | select(.fast != true) | select(.session == null or .session == $id)] | length' "$RUN_DIR/trace.jsonl" 2>/dev/null)"
-calls="$(printf '%s' "$m" | jq '.tool_calls')"
-per="$(awk -v s="${starts:-0}" -v c="$calls" 'BEGIN { if (c > 0) printf "%.2f", s / c; else print "0" }')"
-note "Node starts in tool hooks: ${starts:-0} for $calls tool calls (${per} per call)"
-
+# Node starts around tool calls, from the trace of s1: after a plain read none (unless a failure
+# noted this turn asked for it), before any call at most one, and every one after a call with its reason.
+id="$(cat "$RUN_DIR/s1.id")"
+tr="$(jq -sc --arg id "$id" '[.[] | select(.session == $id or (.input.session_id // "") == $id)]' "$RUN_DIR/trace.jsonl" 2>/dev/null || echo '[]')"
+READER='^\s*((ls|cat|head|tail|grep|rg|wc|pwd|echo|sort|uniq)\b[^;&|>$`]*|git (status|diff|log|show)\b[^;&|>$`]*)(\s*(;|&&|\|\||\|)\s*((ls|cat|head|tail|grep|rg|wc|pwd|echo|sort|uniq)\b[^;&|>$`]*|git (status|diff|log|show)\b[^;&|>$`]*))*\s*$'
+after_read="$(printf '%s' "$tr" | jq --arg re "$READER" '[.[] | select(.event == "PostToolUse" and .fast != true and .why != "flag")
+  | select(.tool == "Read" or (.tool == "Bash" and ((.input.tool_input.command // "") | gsub("2>/dev/null|2>&1"; "") | test($re))))] | length')"
+no_why="$(printf '%s' "$tr" | jq '[.[] | select(.event == "PostToolUse" and .fast != true and (.why // "") == "")] | length')"
+before="$(printf '%s' "$tr" | jq '[.[] | select(.event == "PreToolUse" and .fast != true) | (.input.tool_use_id // .tool_use_id // .at)] | group_by(.) | map(length) | max // 0')"
+whys="$(printf '%s' "$tr" | jq -c '[.[] | select(.event == "PostToolUse") | (if .fast == true then "none" else (.why // "?") end)] | group_by(.) | map({(.[0]): length}) | add // {}')"
+note "after-hook Node starts by reason: $whys"
 wall_of() { printf '%s' "$h" | jq -r --arg k "$1" --arg f "$2" '[.[] | select(.hook == $k) | .[$f]] | first // empty'; }
 need_row() { [ -n "$(wall_of "$1" 'wall p95 ms')" ] || inconclusive "no timed '$1' row in the replay (the run never did it, or it was not traced)"; }
 need_row 'SessionStart (startup)'; need_row 'PreToolUse Edit'; need_row 'PreToolUse Bash'
@@ -106,7 +116,9 @@ if [ "$P4_ARM" = shared ]; then
   [ -n "$r" ] && { awk -v v="$r" 'BEGIN { exit !(v <= 15) }' || fail "a Read answered without Node took p95 ${r} ms (budget 15)"; }
   ss="$(wall_of 'SessionStart (startup)' 'wall p95 ms')"
   [ -n "$ss" ] && { awk -v v="$ss" 'BEGIN { exit !(v <= 300) }' || fail "a warm session start took ${ss} ms (budget 300)"; }
-  awk -v v="$per" 'BEGIN { exit !(v <= 1) }' || fail "${per} Node starts per tool call on average (budget 1)"
+  [ "${after_read:-0}" -eq 0 ] || fail "Node started after ${after_read} plain read(s) (budget 0)"
+  [ "${no_why:-0}" -eq 0 ] || fail "${no_why} after-hook Node start(s) with no reason in the trace"
+  [ "${before:-0}" -le 1 ] || fail "a call started Node ${before} times before it ran (budget 1)"
 fi
 total="$(printf '%s' "$h" | jq '[.[] | .["wall total ms"] // 0] | add // 0')"
 wall="$(printf '%s' "$m" | jq '.duration_ms')"

@@ -6,7 +6,7 @@ import { rel as relPath } from '../../core/lines.js';
 import { instructionFiles, classify } from './files.js';
 
 const MAX_FILES = 400;
-const ROOT_FILES = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', '.github/copilot-instructions.md'];
+export const ROOT_FILES = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', '.github/copilot-instructions.md'];
 const SKIP = new Set(['node_modules', '.git', 'worktrees', 'plugins', 'projects', 'cache', 'todos', 'shell-snapshots', 'statsig', 'ide', 'debug', 'file-history', 'session-env']);
 
 // Claude Code's config folder, from the transcript path (<config>/projects/<slug>/<id>.jsonl), so a

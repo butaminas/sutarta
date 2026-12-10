@@ -3,7 +3,8 @@
 // project, as "app", in the first), holding MEMORIES memories after years of use (most ended), on
 // other repos, plus a few of the project's own about tasks and commands the task doesn't touch.
 // Nothing reaches the project's reads: none of its own memories is a hold or a note, and the first
-// room (the one listing it) has no active note, so a Read in the project never needs Node.
+// room (the one listing it) has no active note, so a Read in the project never needs Node. One
+// moment rule (before git tag) is split over the first two rooms.
 //   node tests/lib/make-rooms.mjs DIR ROOMS REPOS MEMORIES PROJECT_KEY   → prints the SUTARTA_SHARED value
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,6 +48,14 @@ for (let r = 0; r < R; r++) {
     const own = r === 0 && k < 20;
     const m = memory(i, own ? 'app' : names[1 + (k % (names.length - 1))], own, r === 0);
     fs.writeFileSync(path.join(work, 'memories', `${m.id}.md`), m.text);
+  }
+  // One rule split over the first two rooms (a group, no part ended): every session start looks for
+  // an ended part of it.
+  if (r < 2 && R > 1) {
+    const d = '2026-11-01T09:00:00.000Z';
+    const meta = { format: 1, id: `20261101-5b11700${r + 1}`, status: 'active', audience: 'team', recorded_at: d, kind: 'moment', decided_by: ['Ana'], said_at: d.slice(0, 10), recorded_by: 'Ana', why: 'a reason someone gave',
+      repo: r === 0 ? 'app' : key, repos: [r === 0 ? 'app' : names[1]], group: '5b117000', before: 'git tag', run: 'make release-check' };
+    fs.writeFileSync(path.join(work, 'memories', `${meta.id}.md`), serialize(meta, 'Before tagging a release, run the release check.'));
   }
   git(work, 'add', '-A'); git(work, 'commit', '-qm', 'years of memories'); git(work, 'push', '-q', 'origin', 'HEAD:main');
   fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
