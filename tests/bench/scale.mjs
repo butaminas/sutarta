@@ -10,7 +10,7 @@ import { project, session, git } from '../adapters/claude-code/flow.mjs';
 import { tmpdir } from '../helpers.mjs';
 import { serialize } from '../../core/frontmatter.js';
 import { identify } from '../../core/project.js';
-import { readIdentity } from '../../core/store.js';
+import { identityOf } from '../../core/repos.js';
 
 const TOPICS = ['login, logout, user session', 'horizon, queue workers', 'checkout, payment', 'invoices, billing', 'search index', 'image uploads', 'email templates', 'feature flags', 'rate limits', 'webhooks'];
 const args = process.argv.slice(2);
@@ -82,7 +82,8 @@ for (const n of sizes) for (const R of roomCounts) {
   const s2 = session(root, tmpdir(), env);
   const [, on] = time(() => s2.prompt('Fix the logout button on the login page.'), 1);
   const [ic] = time(() => identify(root), 5);
-  const [iw] = time(() => readIdentity(data, root), 5);
+  identityOf(root, data);
+  const [iw] = time(() => identityOf(root, data), 5);
   // A hold that reaches the file read.
   s.prompt('Leave the server code alone until the review is done.');
   s.sutarta('remember', '--kind', 'hold', '--text', 'Leave server code alone', '--who', 'me', '--why', 'review', '--until', 'the review is done', '--paths', 'server/**');

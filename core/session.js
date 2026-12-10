@@ -112,6 +112,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   const out = {};
   if (store.readOnly) out.notice = 'sutarta: this project\'s memory was written by a newer version of the plugin, so this version only reads it. Update the plugin to record new memories.';
   if (shared && shared.error && source === 'startup') out.notice = `sutarta: ${shared.error}`;
+  if (shared && shared.hint && source === 'startup') out.notice = [out.notice, `sutarta: ${shared.hint}`].filter(Boolean).join('\n');
   // A long main instruction file (if the host has a notice for it): told once at startup, and again
   // only if it keeps growing.
   if (source === 'startup' && !store.readOnly && host.sizeNotice) {

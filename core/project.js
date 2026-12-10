@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
+import { facts } from './repos.js';
 
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
 
@@ -37,15 +38,15 @@ export function identify(cwd) {
   }
   let common = git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!common) common = path.join(top, '.git');
-  const raw = git(dir, ['config', '--get', 'remote.origin.url']);
-  const origin = localRemote(raw) ? null : normaliseRemote(raw);
-  const roots = git(dir, ['rev-list', '--max-parents=0', 'HEAD']);
+  // Its name across machines (repos.js): the origin, else the first commit (never in a shallow clone).
+  const f = facts(real(top));
   return {
     key: hash('git:' + real(common)),
     root: real(top),
     git: true,
-    origin,
-    rootCommit: roots ? roots.split('\n').sort()[0].slice(0, 12) : null,
+    origin: f.origin,
+    rootCommit: f.rootCommit,
+    ...(f.shallow ? { shallow: true } : {}),
   };
 }
 

@@ -61,7 +61,7 @@ A folder stays on this machine; every agent here reads it, and being listed in i
     "ops": { "match": ["github.com/acme/ops"] } } }
 ```
 
-In a pattern, `*` is one whole path part and a final `**` any number; a pattern must name the host and the owner. With several team repos, each project uses the one whose `repos.json` lists it, and an exact entry wins over a pattern. A project none lists keeps its own memory. `sutarta team connect --team <url>` picks the team when there are several; `--join <project>` makes two repos (say a UI and its API) one project memory, holds and blocks included.
+In a pattern, `*` is one whole path part and a final `**` any number; a pattern must name the host and the owner. With several team repos, each project uses the one whose `repos.json` lists it, and an exact entry wins over a pattern. A project none lists keeps its own memory. `sutarta team connect --team <url>` picks the team when there are several; `--as <name>` says this repo is the listed repo `<name>` under another URL (an ssh host alias such as `git@github-work:acme/app.git`); a fork is a repo of its own.
 
 **Team notes.** Every repo a team lists is treated as part of one system. When something said in one repo is a fact the others must account for, Claude records it as a team note with the topics that bring it up (`sutarta remember --kind note --about 'login, logout, session'`). In the team's other repos, the note goes into Claude's context, with the repo it came from, who said it, when and why, when your prompt names a topic or Claude reads, edits or runs something whose path or command does. At most the 3 newest matching notes, once per session, and never in unrelated work or in projects the team doesn't list. Holds and blocks stay per project: their paths only mean something in the repo they were recorded in.
 
@@ -137,7 +137,7 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta status` | Where this project's memories are kept. |
 | `sutarta move <id> --to team\|me` | Team mode: share a memory with the team, or keep it just for you. |
 | `sutarta team status` | Team mode: the team repos, the projects each lists, which one this project uses, the last sync, anything waiting to be pushed. |
-| `sutarta team connect [--team <url>] [--join <project>]` | Team mode: share this project's memory with a team repo. |
+| `sutarta team connect [--team <url>] [--as <name>]` | Team mode: share this project's memory with a team repo. |
 
 ## Requirements
 
@@ -158,6 +158,8 @@ core/                    what sutarta does, whatever the agent
   guards.js, enforce.js  write checks, holds, blocks, moment and task rules
   place.js, learn.js     where a rule goes; lessons and stale lines
   store.js, team.js      the store on disk; team mode
+  project.js, repos.js   which repo a file belongs to (nearest git root, and the ones around it) and
+                         what it is called across machines (its origin; its first commit only without one)
   transports/            where a shared memory is kept: index.js (the interface), git.js (clone,
                          fetch, merge, commit, push), folder.js (a folder on this machine)
   host.js                the host interface (documentation only)

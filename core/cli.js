@@ -15,6 +15,7 @@ import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint } from './team.js';
+import { reposUnder } from './repos.js';
 
 // A program name that resolves: a path to a file, or a name found on PATH.
 function onPath(prog) {
@@ -54,7 +55,7 @@ const HELP = (title) => `${title}
   team mode only:
   sutarta remember … --audience me   keep it for yourself (personal, or only for today); default: the team
   sutarta move <id> --to team|me     share a memory with the team, or keep it just for yourself
-  sutarta team status|connect [--team <url>] [--join <project>]  the team repos, and sharing this project's memory with one of them (--join: one memory with another repo of the same project, e.g. its UI and its API)
+  sutarta team status|connect [--team <url>] [--as <name>]  the team repos, and sharing this project's memory with one of them (--as: this repo is the listed repo <name>, reached under another URL, such as an ssh host alias)
 `;
 
 const BOOLEAN = new Set(['all', 'as-is', 'json']);
@@ -298,7 +299,14 @@ const commands = {
   team({ pos, opt }) {
     const project = projectHere();
     const sub = pos[0] || 'status';
-    if (sub === 'status') { let acc = null; try { acc = open(project, { push: 'none' }).getState('team', {}).id || null; } catch { /* none */ } out(describe(host.dataRoot, project, host.env, acc)); return 0; }
+    if (sub === 'status') {
+      let acc = null; try { acc = open(project, { push: 'none' }).getState('team', {}).id || null; } catch { /* none */ }
+      let text = describe(host.dataRoot, project, host.env, acc);
+      // A folder that isn't a repo (a workspace of checkouts): the repos in it, each with its own memory.
+      if (!project.git) { const under = reposUnder(project.root); if (under.length) text += `\nthis folder is not a git repo; the repos in it: ${under.map((r) => path.relative(project.root, r)).join(', ')} (each is matched on its own)`; }
+      out(text);
+      return 0;
+    }
     if (sub === 'connect') {
       const cfg = teamConfig(host.env, { dataRoot: host.dataRoot });
       if (!cfg) throw new Refusal(2, `sutarta team connect: team mode is off. ${host.words.teamOff}`);
@@ -306,7 +314,7 @@ const commands = {
       const store = open(project, { push: 'none' });
       // A git repo takes this project's memory off the machine: only when the person asked for it.
       const consent = (t) => (t.kind !== 'folder' && !askedToShare(host) ? `sending this project's memory to ${t.url} needs the person's own yes, and they haven't asked for it in this conversation. Ask them; run this again once they say so.` : null);
-      const r = connect(host.dataRoot, cfg, project, { name: typeof opt.name === 'string' ? opt.name : null, join: typeof opt.join === 'string' ? opt.join : null, team: typeof opt.team === 'string' ? opt.team : null, envValues: store.envValues, consent });
+      const r = connect(host.dataRoot, cfg, project, { name: typeof opt.name === 'string' ? opt.name : null, join: typeof opt.as === 'string' ? opt.as : typeof opt.join === 'string' ? opt.join : null, team: typeof opt.team === 'string' ? opt.team : null, envValues: store.envValues, consent });
       if (r.error) throw new Refusal(r.refused ? 2 : 1, `sutarta team connect: ${r.error}`);
       const others = otherProjects(r.dir, [r.name]);
       if (r.inFolder) {

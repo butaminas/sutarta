@@ -23,6 +23,7 @@ import { shortHash, writeChecked, dirLock } from './store.js';
 import { findSecrets, redact } from './secrets.js';
 import { credentialed } from './transports/git.js';
 import { transportFor } from './transports/index.js';
+import { nearMisses } from './repos.js';
 
 export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneLater, main } from './transports/git.js';
 
@@ -185,7 +186,10 @@ function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0
 export function startSession(data, project, cfg, { source = 'startup' } = {}) {
   if (cfg.error) return { error: cfg.error };
   const key = repoKey(project);
-  if (!key) return cfg.warning ? { error: cfg.warning } : {};
+  if (!key) {
+    const why = project.shallow ? 'this repo is a shallow clone with no remote, so other machines can\'t recognise it (its first commit isn\'t known); its memories stay on this machine.' : '';
+    return cfg.warning || why ? { error: [why, cfg.warning].filter(Boolean).join(' ') } : {};
+  }
   const errors = [], cloneErrors = [], pending = [];
   const started = cfg.teams.map((t) => { try { return { t, r: transportFor(t, data).begin({ source }) }; } catch (e) { return { t, r: { error: e.message } }; } });
   const jobs = started.filter((x) => x.r.job);
@@ -205,7 +209,19 @@ export function startSession(data, project, cfg, { source = 'startup' } = {}) {
     mineErrors.length ? `team memory unavailable (${mineErrors.join('; ')}); this session uses what was last synced.` : '',
     cfg.warning || '',
   ].filter(Boolean).join(' ');
-  return { ...(mine ? { name: mine.name, dir: mine.dir, id: mine.id, url: mine.url, others: mine.others } : {}), ...(error ? { error } : {}) };
+  // Not listed, but a listed repo has the same owner and name under another host: said, never guessed.
+  let hint = null;
+  if (!mine) {
+    for (const t of cfg.teams) {
+      try {
+        const tr = transportFor(t, data);
+        if (!tr.ready()) continue;
+        const [near] = nearMisses(manifest(tr.dir).repos, key);
+        if (near) { hint = `this repo (${key}) isn't listed in ${t.url}, but "${near.name}" there is ${near.entry}, with the same owner and name. If it is the same repo (an ssh host alias, or a url.insteadOf git didn't apply), connect it as "${near.name}": sutarta team connect --as ${near.name}. If it is a fork or a copy, it is a repo of its own.`; break; }
+      } catch { /* one unreadable room never hides the others */ }
+    }
+  }
+  return { ...(mine ? { name: mine.name, dir: mine.dir, id: mine.id, url: mine.url, others: mine.others } : {}), ...(error ? { error } : {}), ...(hint ? { hint } : {}) };
 }
 
 // Which configured team `sutarta team connect --team x` means: its URL, or a part of it.
