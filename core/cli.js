@@ -24,6 +24,16 @@ function onPath(prog) {
 }
 import { splitGlobs, validGlob } from './glob.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
+
+// Whether the person's own messages in this session ask to share (or can't be read: then the
+// person's permission prompt for the command is the check).
+// 'yes!': a message that agreed to what was asked (host.heard marks it).
+const SHARE_WORDS = ['share', 'shari', 'conne', 'team', 'teamm', 'sync', 'synci', 'synce', 'yes!'];
+function askedToShare(host) {
+  let heard = null;
+  try { heard = host.heard ? host.heard() : null; } catch { /* unreadable */ }
+  return !heard || SHARE_WORDS.some((w) => heard.has(w));
+}
 import { TEMP } from './text.js';
 
 const HELP = (title) => `${title}
@@ -294,8 +304,10 @@ const commands = {
       if (!cfg) throw new Refusal(2, `sutarta team connect: team mode is off. ${host.words.teamOff}`);
       if (cfg.error) throw new Refusal(2, `sutarta team connect: ${cfg.error}`);
       const store = open(project, { push: 'none' });
-      const r = connect(host.dataRoot, cfg, project, { name: typeof opt.name === 'string' ? opt.name : null, join: typeof opt.join === 'string' ? opt.join : null, team: typeof opt.team === 'string' ? opt.team : null, envValues: store.envValues });
-      if (r.error) throw new Refusal(1, `sutarta team connect: ${r.error}`);
+      // A git repo takes this project's memory off the machine: only when the person asked for it.
+      const consent = (t) => (t.kind !== 'folder' && !askedToShare(host) ? `sending this project's memory to ${t.url} needs the person's own yes, and they haven't asked for it in this conversation. Ask them; run this again once they say so.` : null);
+      const r = connect(host.dataRoot, cfg, project, { name: typeof opt.name === 'string' ? opt.name : null, join: typeof opt.join === 'string' ? opt.join : null, team: typeof opt.team === 'string' ? opt.team : null, envValues: store.envValues, consent });
+      if (r.error) throw new Refusal(r.refused ? 2 : 1, `sutarta team connect: ${r.error}`);
       const others = otherProjects(r.dir, [r.name]);
       if (r.inFolder) {
         out(`This project now uses the shared memory in ${r.dir} as "${r.name}"${r.already ? ' (it was already listed)' : ''}. Holds, task and moment rules, blocks and notes recorded from now on are kept there, where every agent on this machine reads them, and notes reach the other repos it lists. It stays on this machine. To move one recorded earlier: sutarta move <id> --to team.${others.length ? ` ${noteHint(others)}` : ''}`);

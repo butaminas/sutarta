@@ -80,9 +80,12 @@ export function teamConfig(env = process.env, { dataRoot = null } = {}) {
   return { teams: p.locations, url: p.locations.map((l) => quoted(l.url || l.location)).join(' '), ...(p.warnings.length ? { warning: p.warnings.join(' ') } : {}) };
 }
 
-// The project as the team knows it: its origin (host/owner/name), else its first commit. Never a path.
+// The project as the team knows it: its origin (host/owner/name), else its first commit. Never a path:
+// an origin on this machine (a folder, file://) is no remote (an identity cached by an older version
+// may still hold one).
 export function repoKey(project) {
-  return project.origin || (project.rootCommit ? `root:${project.rootCommit}` : null);
+  const o = project.origin && !/^[/.~]/.test(project.origin) ? project.origin : null;
+  return o || (project.rootCommit ? `root:${project.rootCommit}` : null);
 }
 
 // repos.json, with entries that aren't { match: [strings] } left out (it is teammates' text).
@@ -222,7 +225,8 @@ export function pickTeam(cfg, want) {
 // as accepted on this machine.
 // `join`: the name of a project already in repos.json (say the UI repo) that this repo (the API) is part of:
 // the two then share one memory.
-export function connect(data, cfg, project, { name = null, join = null, team = null, envValues = [] } = {}) {
+// consent(team): the reason it may not be added, or null (a git repo needs the person's own words).
+export function connect(data, cfg, project, { name = null, join = null, team = null, envValues = [], consent = null } = {}) {
   const key = repoKey(project);
   if (!key) return { error: 'this project has no git history yet, so teammates could not recognise it. Commit once, then connect.' };
   const best = bestTeam(data, cfg, key);
@@ -232,6 +236,7 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
   else pick = pickTeam(cfg, null);
   if (pick.error) return { error: pick.error };
   const t = pick.team;
+  if (consent) { const no = consent(t); if (no) return { error: no, refused: true }; }
   if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta team connect --team ${best.url}` };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
@@ -306,7 +311,16 @@ export function describe(data, project, env = process.env, accepted = null) {
 // HTML comments are stripped; a value from this machine's .env is shown as [removed].
 const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note']);
 const LISTS = ['paths', 'run', 'decided_by'];
-const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since'];
+const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since', 'group', 'ends_in'];
+// Fields that say where a memory applies: a list of names, and only a list ("submodule-b-extra" as a
+// string would match "submodule-b" by .includes). Any other shape leaves the whole memory out.
+const NAME = /^[a-z0-9._-]{1,40}$/, HOST = /^[a-z0-9-]{1,32}$/;
+const SCOPES = { repos: (x) => x === '*' || NAME.test(x), pending: (x) => x === '*' || NAME.test(x), for: (x) => HOST.test(x), files: (x) => x.length > 0 && x.length <= 200 };
+// Who wrote, ended or broke it: a malformed one is dropped, the memory kept.
+const HOSTS = ['host', 'ended_host', 'breach_host'];
+const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+// placed: { <repo>: <date> | { by, date, hash } }; it only stops asking again, so a bad one is dropped.
+const placedOk = (v) => plain(v) && Object.keys(v).length <= 200 && Object.entries(v).every(([k, x]) => NAME.test(k) && (typeof x === 'string' || (plain(x) && Object.values(x).every((y) => typeof y === 'string'))));
 const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
 // A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
 export const unhidden = (v) => (typeof v === 'string' ? v.replace(HIDDEN, '') : '');
@@ -315,6 +329,8 @@ export function sanitize(m, envValues = []) {
   if (!KINDS.has(meta.kind) || typeof m.body !== 'string') return null;
   if (LISTS.some((k) => meta[k] != null && !(Array.isArray(meta[k]) && meta[k].every((x) => typeof x === 'string')))) return null;
   if (TEXTS.some((k) => meta[k] != null && typeof meta[k] !== 'string')) return null;
-  const clean = (v) => (typeof v === 'string' ? redact(v.replace(HIDDEN, ''), { envValues }).text : Array.isArray(v) ? v.map(clean) : v);
-  return { meta: Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, clean(v)])), body: clean(m.body).slice(0, 600) };
+  if (Object.entries(SCOPES).some(([k, ok]) => meta[k] != null && !(Array.isArray(meta[k]) && meta[k].length <= 50 && meta[k].every((x) => typeof x === 'string' && ok(x))))) return null;
+  const keep = Object.entries(meta).filter(([k, v]) => !(HOSTS.includes(k) && !(typeof v === 'string' && HOST.test(v))) && !(k === 'placed' && !placedOk(v)));
+  const clean = (v) => (typeof v === 'string' ? redact(v.replace(HIDDEN, ''), { envValues }).text : Array.isArray(v) ? v.map(clean) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
+  return { meta: Object.fromEntries(keep.map(([k, v]) => [k, clean(v)])), body: clean(m.body).slice(0, 600) };
 }

@@ -11,7 +11,7 @@
 import path from 'node:path';
 import { identify } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, otherProjects, unhidden } from './team.js';
+import { teamConfig, startSession, otherProjects, unhidden, pickTeam } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash } from './store.js';
 import { syncKnowledge } from './sweep.js';
 import { cue, statements, touches, WHY, PROV } from './text.js';
@@ -53,6 +53,17 @@ function dueNotes(store, root, sid, subject) {
     if (r.ids.length && sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.notes = [...new Set([...(cur.notes || []), ...r.ids])]; });
     return r.text;
   } catch { return ''; }
+}
+// `sutarta team connect` to a git repo (or one that can't be told yet): not approved silently.
+function connectsGit(command, host) {
+  if (!/^\s*sutarta\s+(?:team|shared)\s+connect\b/.test(command)) return false;
+  try {
+    const cfg = teamConfig(host.env, { dataRoot: host.dataRoot });
+    if (!cfg || cfg.error) return false; // refused by the command itself
+    const want = /--team[=\s]+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(command);
+    const pick = pickTeam(cfg, want ? want[1] ?? want[2] ?? want[3] : null);
+    return !(pick.team && pick.team.kind === 'folder');
+  } catch { return true; }
 }
 const relSubject = (root, cwd, file) => { if (!file) return ''; const abs = path.resolve(cwd || root, String(file)); return relPath(root, abs) || path.basename(abs); };
 
@@ -204,8 +215,9 @@ export function beforeTool(ctx, call) {
     const command = String(call.command || '');
     const d = checkBash({ host, command, envValues: store.guardValues, data });
     if (d) return d;
-    // Recording is approved silently; ending a rule goes through the person's normal permission flow.
-    if (SUTARTA_SAFE.test(command) && !/^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b)/.test(command)) {
+    // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
+    // go through the person's normal permission flow.
+    if (SUTARTA_SAFE.test(command) && !/^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b)/.test(command) && !connectsGit(command, host)) {
       return { allow: 'sutarta: recording command' };
     }
     const bl = checkBlock({ rules, root, cwd: ctx.cwd, command, session, turnKey });

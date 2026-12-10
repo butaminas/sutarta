@@ -13,6 +13,13 @@ const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0,
 
 function real(p) { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 
+// An origin on this machine (a folder, a file:// URL, a relative path): no remote. It would put a
+// machine path where teammates' machines look for the repo's name.
+export function localRemote(url) {
+  const u = String(url || '').trim();
+  return !!u && (/^(?:file:|[/.~])/i.test(u) || /^[a-z]:[\\/]/i.test(u) || !/[:@]/.test(u));
+}
+
 export function normaliseRemote(url) {
   if (!url) return null;
   let u = url.trim().replace(/\/+$/, '').replace(/\.git$/, '');
@@ -30,7 +37,8 @@ export function identify(cwd) {
   }
   let common = git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!common) common = path.join(top, '.git');
-  const origin = normaliseRemote(git(dir, ['config', '--get', 'remote.origin.url']));
+  const raw = git(dir, ['config', '--get', 'remote.origin.url']);
+  const origin = localRemote(raw) ? null : normaliseRemote(raw);
   const roots = git(dir, ['rev-list', '--max-parents=0', 'HEAD']);
   return {
     key: hash('git:' + real(common)),

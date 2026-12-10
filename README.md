@@ -49,7 +49,7 @@ A folder stays on this machine; every agent here reads it, and being listed in i
 
 1. Make an empty private git repo for the team's memory. Everyone needs push access, and `git clone <url>` must work without a prompt (ssh key or credential helper). Don't add anything to it: the plugin creates `repos.json` and `memories/`.
 2. On every teammate's machine, set **Shared memory** to the repo's git URL, then start a new session.
-3. One person, in each project: ask Claude to "share this project's memory with the team". It runs `sutarta team connect`, which creates `repos.json` in the team repo if there is none, adds this project to it, commits and pushes.
+3. One person, in each project: ask Claude to "share this project's memory with the team". It runs `sutarta team connect` (for a git repo, only after you asked for it in the conversation, and through your normal permission prompt), which creates `repos.json` in the team repo if there is none, adds this project to it, commits and pushes.
 4. Each teammate, once per project: the first session in a listed project says so, and the team's rules apply from then on. Their own rules are shared only after they say yes the same way.
 
 `repos.json` lists the projects a shared memory covers. `sutarta team connect` writes it; edit it by hand only for something the plugin doesn't do for you, for example to add a pattern such as `"match": ["github.com/acme/*"]`, which covers every repo of the org. It looks like this:

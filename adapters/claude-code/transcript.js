@@ -5,6 +5,11 @@ import { tokens } from '../../core/text.js';
 
 const TAIL = 16 * 1024 * 1024; // the last 16 MB: a long session with large tool output still keeps its earlier messages
 
+// A message that agrees to what was asked ("yes", "ok, go ahead"): its words are stop words, so it is
+// marked with YES_MARK, which no token can be.
+export const YES_MARK = 'yes!';
+const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
+
 // The words (as text.js tokens) of the person's messages, or null when the transcript can't be read.
 export function heardWords(transcriptPath) {
   if (!transcriptPath) return null;
@@ -33,6 +38,7 @@ export function heardWords(transcriptPath) {
       if (/^\s*<(?:command-|local-command-|system-reminder|bash-)/.test(p)) continue;
       seen++;
       for (const t of tokens(p)) out.add(t);
+      if (AGREE.test(p)) out.add(YES_MARK);
     }
   }
   return seen ? out : null;
