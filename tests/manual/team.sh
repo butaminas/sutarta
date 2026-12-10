@@ -32,8 +32,8 @@ if [ "$cmd" = setup ]; then
   # A second team repo that lists every acme-demo project, and a project no team lists.
   git init -q --bare -b main "$d/org.git"
   w=$(mktemp -d); git clone -q "$d/org.git" "$w/org" 2>/dev/null
-  printf '{ "version": 1, "repos": { "org": { "match": ["github.com/acme-demo/*"] } } }\n' > "$w/org/team.json"
-  git -C "$w/org" add team.json
+  printf '{ "version": 1, "repos": { "org": { "match": ["github.com/acme-demo/*"] } } }\n' > "$w/org/repos.json"
+  git -C "$w/org" add repos.json
   git -C "$w/org" -c user.name=lead -c user.email=lead@example.invalid commit -qm team
   git -C "$w/org" push -q origin HEAD:main
   mkdir "$d/solo" && git -C "$d/solo" init -q && git -C "$d/solo" -c user.name=dev -c user.email=dev@example.invalid commit -q --allow-empty -m init
@@ -51,7 +51,9 @@ fi
 d=$(project team 2>/dev/null) || { echo "Run tests/manual/team.sh setup first." >&2; exit 2; }
 start() { # <folder> <team repos> [claude options]
   local dir=$1 repos=$2; shift 2
-  export SUTARTA_MODE=team SUTARTA_TEAM_REPO="$repos"
+  # Local bare repos are git locations, so each goes in as a file:// URL (a plain path is a folder).
+  local urls="" r; for r in $repos; do urls="$urls file://$r"; done
+  export SUTARTA_SHARED="${urls# }"
   exec "$here/try.sh" "$dir" "$@"
 }
 org_flag() { if [ "${1:-}" = --with-org ]; then echo "$d/team.git $d/org.git"; else echo "$d/team.git"; fi; }

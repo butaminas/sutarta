@@ -1,4 +1,4 @@
-// Team notes: every repo a team's team.json lists is related (a UI and its API, the servers they run
+// Team notes: every repo a team's repos.json lists is related (a UI and its API, the servers they run
 // on). A note recorded in one comes up, for Claude, in the others when the work touches its topic:
 // in the prompt, a file read or edited, or a command. Once per session, and never elsewhere.
 import test from 'node:test';
@@ -15,8 +15,8 @@ function teamRepo(repos) {
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
   const work = tmpdir();
   execFileSync('git', ['clone', '-q', bare, work]);
-  fs.writeFileSync(path.join(work, 'team.json'), JSON.stringify({ version: 1, repos }, null, 2));
-  execFileSync('git', ['add', 'team.json'], { cwd: work });
+  fs.writeFileSync(path.join(work, 'repos.json'), JSON.stringify({ version: 1, repos }, null, 2));
+  execFileSync('git', ['add', 'repos.json'], { cwd: work });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'team'], { cwd: work });
   execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: work });
   return bare;
@@ -26,7 +26,7 @@ const note = (s, text, about, why = 'none') => s.sutarta('remember', '--kind', '
 
 test('notes: a fact said in the API reaches Claude in the UI when the work touches it, and only then', () => {
   const team = teamRepo({ api: { match: ['example.invalid/acme/api'] }, web: { match: ['example.invalid/acme/web'] }, ops: { match: ['example.invalid/acme/ops'] } });
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: team };
+  const env = { SUTARTA_SHARED: `file://${team}` };
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), env);
   assert.equal(api.sutarta('team', 'connect').status, 0);
   const r = note(api, 'User sessions are short now (15 minutes): expect quick logouts, and the UI should warn before it logs someone out', 'login, logout, user session, auth', 'security review asked for it');
@@ -56,7 +56,7 @@ test('notes: a fact said in the API reaches Claude in the UI when the work touch
 
 test('notes: a DevOps fact reaches the back end through a command or a config file', () => {
   const team = teamRepo({ api: { match: ['example.invalid/acme/api'] }, ops: { match: ['example.invalid/acme/ops'] } });
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: team };
+  const env = { SUTARTA_SHARED: `file://${team}` };
   const ops = session(at('https://example.invalid/acme/ops.git'), tmpdir(), env);
   assert.equal(ops.sutarta('team', 'connect').status, 0);
   assert.equal(note(ops, 'The testing server has 1 GB of RAM: Horizon supervisors there must stay within it', 'horizon, queue workers, supervisor', 'it is the smallest droplet').status, 0);
@@ -72,7 +72,7 @@ test('notes: a DevOps fact reaches the back end through a command or a config fi
 
 test('notes: an unlisted project never sees them; recording needs team mode and the yes; topics must be specific', () => {
   const team = teamRepo({ api: { match: ['example.invalid/acme/api'] } });
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: team };
+  const env = { SUTARTA_SHARED: `file://${team}` };
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), env);
   // No yes yet: refused, with the way to share.
   assert.match(note(api, 'Sessions are short', 'login').stderr, /sutarta team connect/);
@@ -100,7 +100,7 @@ test('notes: topic matching', () => {
 
 test('notes: a busy topic brings up the newest three, and says how many more there are', () => {
   const team = teamRepo({ api: { match: ['example.invalid/acme/api'] }, web: { match: ['example.invalid/acme/web'] } });
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: team };
+  const env = { SUTARTA_SHARED: `file://${team}` };
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), env);
   assert.equal(api.sutarta('team', 'connect').status, 0);
   for (let i = 1; i <= 6; i++) assert.equal(note(api, `Login fact number ${i}`, 'login').status, 0);

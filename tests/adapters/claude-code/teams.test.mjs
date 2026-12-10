@@ -1,4 +1,4 @@
-// Several teams on one machine: each team repo's team.json says which projects it covers (a repo, or
+// Several teams on one machine: each team repo's repos.json says which projects it covers (a repo, or
 // a pattern such as host/owner/*); a project uses the team that lists it most exactly; a project no
 // team lists works as in solo mode and sends nothing anywhere.
 import test from 'node:test';
@@ -10,14 +10,14 @@ import { project, session, denied, ctxOf, git } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { teamConfig, fit } from '../../../core/team.js';
 
-// A bare team repo whose team.json already lists `repos`.
+// A bare team repo whose repos.json already lists `repos`.
 function teamRepo(repos) {
   const bare = path.join(tmpdir(), 'team.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
   const work = tmpdir();
   execFileSync('git', ['clone', '-q', bare, work]);
-  fs.writeFileSync(path.join(work, 'team.json'), JSON.stringify({ version: 1, repos }, null, 2));
-  execFileSync('git', ['add', 'team.json'], { cwd: work });
+  fs.writeFileSync(path.join(work, 'repos.json'), JSON.stringify({ version: 1, repos }, null, 2));
+  execFileSync('git', ['add', 'repos.json'], { cwd: work });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'team'], { cwd: work });
   execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: work });
   return bare;
@@ -30,18 +30,18 @@ function memoriesIn(bare) {
   return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')) : [];
 }
 
-// A teammate edits team.json.
+// A teammate edits repos.json.
 function setTeam(bare, repos) {
   const work = tmpdir();
   execFileSync('git', ['clone', '-q', bare, work]);
-  fs.writeFileSync(path.join(work, 'team.json'), typeof repos === 'string' ? repos : JSON.stringify({ version: 1, repos }, null, 2));
+  fs.writeFileSync(path.join(work, 'repos.json'), typeof repos === 'string' ? repos : JSON.stringify({ version: 1, repos }, null, 2));
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qam', 'edit'], { cwd: work });
   execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: work });
 }
 
 // Make every clone's last fetch look eleven minutes old, as at a later session start.
 function age(data) {
-  const root = path.join(data, 'teams');
+  const root = path.join(data, 'shared');
   const old = new Date(Date.now() - 11 * 60 * 1000);
   for (const id of fs.readdirSync(root)) { const f = path.join(root, id, 'repo/.git/FETCH_HEAD'); if (fs.existsSync(f)) fs.utimesSync(f, old, old); }
 }
@@ -58,7 +58,7 @@ const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 test('teams: a pattern covers an org, an exact entry in another team wins, an unlisted project stays solo', () => {
   const org = teamRepo({ acme: { match: ['example.invalid/acme/*'] } });
   const shopTeam = teamRepo({ shop: { match: ['https://example.invalid/acme/shop.git'] } });
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: `${org} ${shopTeam}` };
+  const env = { SUTARTA_SHARED: `file://${org} file://${shopTeam}` };
   const data = tmpdir();
 
   // acme/web: only the org pattern fits. Its rules apply, but nothing is shared until the person says yes.
@@ -73,7 +73,7 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.equal(memoriesIn(org).length, 0);
   const c = web.sutarta('team', 'connect');
   assert.equal(c.status, 0, c.stderr);
-  assert.match(c.stdout, new RegExp(`shared as "example.invalid/acme/web" with ${esc(org)} \\(that team already listed it`));
+  assert.match(c.stdout, new RegExp(`shared as "example.invalid/acme/web" with file://${esc(org)} \\(that team already listed it`));
   assert.doesNotMatch(c.stdout, /push failed/);
   assert.match(ctxOf(web.start()), /team mode: holds/);
   const w = hold(web, 'Nobody changes server/api in web', 'server/api/**');
@@ -85,8 +85,8 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   const shop = session(shopRoot, data, env);
   const sc = shop.sutarta('team', 'connect');
   assert.equal(sc.status, 0, sc.stderr);
-  assert.match(sc.stdout, new RegExp(`shared as "shop" with ${esc(shopTeam)}`));
-  assert.doesNotMatch(shop.sutarta('team', 'status').stdout, /other team repo/, 'a looser pattern elsewhere is not a tie');
+  assert.match(sc.stdout, new RegExp(`shared as "shop" with file://${esc(shopTeam)}`));
+  assert.doesNotMatch(shop.sutarta('team', 'status').stdout, /other shared memor/, 'a looser pattern elsewhere is not a tie');
   assert.equal(hold(shop, 'Nobody changes server/api in shop', 'server/api/**').status, 0);
   shop.prompt('Change the export.');
   assert.ok(denied(shop.pre('Edit', { file_path: path.join(shopRoot, 'server/api/checks.js'), old_string: 'a', new_string: 'b' })), "shop's own hold applies");
@@ -129,23 +129,23 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.equal(c1.status, 0, c1.stderr);
   assert.match(c1.stdout, /shared as "tool" with /);
   assert.match(c1.stdout, /Everyone with access to that team repo/);
-  assert.match(later.sutarta('team', 'status').stdout, new RegExp(`shared as "tool" with ${esc(shopTeam)}`));
+  assert.match(later.sutarta('team', 'status').stdout, new RegExp(`shared as "tool" with file://${esc(shopTeam)}`));
 });
 
-test('teams: a tie goes to the same team whatever the order; a broken team.json hides only its own team', () => {
+test('teams: a tie goes to the same team whatever the order; a broken repos.json hides only its own team', () => {
   const a = teamRepo({ shop: { match: ['example.invalid/acme/shop'] } });
   const b = teamRepo({ shop: { match: ['example.invalid/acme/shop'] } });
   const root = at('https://example.invalid/acme/shop.git');
   const first = [a, b].sort((x, y) => (x.toLowerCase() < y.toLowerCase() ? -1 : 1))[0]; // as the plugin compares them: normalised
-  for (const order of [`${a} ${b}`, `${b} ${a}`]) {
-    const s = session(root, tmpdir(), { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: order });
+  for (const order of [`file://${a} file://${b}`, `file://${b} file://${a}`]) {
+    const s = session(root, tmpdir(), { SUTARTA_SHARED: order });
     const st = s.sutarta('team', 'status').stdout;
-    assert.match(st, new RegExp(`listed by ${esc(first)}`));
-    assert.match(st, /1 other team repo/);
+    assert.match(st, new RegExp(`listed by file://${esc(first)}`));
+    assert.match(st, /1 other shared memor/);
   }
   setTeam(a, '{ "version": 1, "repos": null }');
-  const s = session(root, tmpdir(), { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: `${a} ${b}` });
-  assert.match(s.sutarta('team', 'status').stdout, new RegExp(`listed by ${esc(b)}`));
+  const s = session(root, tmpdir(), { SUTARTA_SHARED: `file://${a} file://${b}` });
+  assert.match(s.sutarta('team', 'status').stdout, new RegExp(`listed by file://${esc(b)}`));
 });
 
 test('teams: patterns go part by part, need a host and an owner, and stay fast; a URL with a token is left out', () => {
@@ -165,20 +165,20 @@ test('teams: patterns go part by part, need a host and an owner, and stay fast; 
   assert.ok(Date.now() - t0 < 1000, 'hostile patterns stay fast');
 
   const bad = ['https://user', 'secret-value@example.invalid/acme/memory.git'].join(':');
-  const cfg = teamConfig({ SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: `${bad}, git@example.invalid:acme/memory.git` });
+  const cfg = teamConfig({ SUTARTA_SHARED: `${bad} git@example.invalid:acme/memory.git` });
   assert.equal(cfg.teams.length, 1);
   assert.match(cfg.warning, /password or token/);
   assert.doesNotMatch(cfg.url, /secret-value/);
-  assert.match(teamConfig({ SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: bad }).error, /team mode is off/);
-  assert.equal(teamConfig({ SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: 'a.invalid:x/m.git a.invalid:x/m.git' }).teams.length, 1);
+  assert.match(teamConfig({ SUTARTA_SHARED: bad }).error, /no shared memory can be used/);
+  assert.equal(teamConfig({ SUTARTA_SHARED: 'a.invalid:x/m.git a.invalid:x/m.git' }).teams.length, 1);
 });
 
-test('teams: a machine that has not said yes changes team rules only for itself; setup errors are said; connect keeps team.json as written', () => {
+test('teams: a machine that has not said yes changes team rules only for itself; setup errors are said; connect keeps repos.json as written', () => {
   const team = teamRepo({ shop: { match: ['example.invalid/acme/shop'] }, odd: { match: ['x'.repeat(250)], note: 'kept' } });
-  const raw = JSON.parse(execFileSync('git', ['--git-dir', team, 'show', 'main:team.json']).toString());
+  const raw = JSON.parse(execFileSync('git', ['--git-dir', team, 'show', 'main:repos.json']).toString());
   raw.extra = { anything: true }; raw.repos['Bad Name'] = { match: ['example.invalid/acme/bad'] };
   setTeam(team, JSON.stringify(raw));
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: team };
+  const env = { SUTARTA_SHARED: `file://${team}` };
 
   // Ana says yes and records a hold and a watched block.
   const anaRoot = at('https://example.invalid/acme/shop.git');
@@ -213,26 +213,26 @@ test('teams: a machine that has not said yes changes team rules only for itself;
   // Connect keeps what this version doesn't read.
   const other = session(at('https://example.invalid/acme/tool.git'), tmpdir(), env);
   assert.equal(other.sutarta('team', 'connect').status, 0);
-  const after = JSON.parse(execFileSync('git', ['--git-dir', team, 'show', 'main:team.json']).toString());
+  const after = JSON.parse(execFileSync('git', ['--git-dir', team, 'show', 'main:repos.json']).toString());
   assert.deepEqual(after.extra, { anything: true });
   assert.equal(after.repos.odd.note, 'kept');
   assert.equal(after.repos.odd.match[0].length, 250);
   assert.ok(after.repos['Bad Name']);
   assert.ok(after.repos.tool);
-  assert.doesNotMatch(other.sutarta('team', 'status').stdout, /other team repo/);
+  assert.doesNotMatch(other.sutarta('team', 'status').stdout, /other shared memor/);
 
   // Setup errors are said, in any project: no URL; a repo that can't be cloned.
   const solo = at('https://example.invalid/someone/x.git');
-  assert.match(session(solo, tmpdir(), { SUTARTA_MODE: 'team' }).first?.systemMessage || '', /no team repo is set/);
+  assert.match(session(solo, tmpdir(), { SUTARTA_SHARED: 'shared-memory' }).first?.systemMessage || '', /neither a folder .* nor a git URL/);
   const missing = path.join(tmpdir(), 'nope.git');
-  const s = session(solo, tmpdir(), { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: missing });
+  const s = session(solo, tmpdir(), { SUTARTA_SHARED: `file://${missing}` });
   assert.match(s.first?.systemMessage || '', /can't clone team repo/);
   assert.match(s.sutarta('team', 'status').stdout, /clone: failed/);
 });
 
-test('teams: one team.json entry listing two repos (UI and API) makes them one project memory', () => {
+test('teams: one repos.json entry listing two repos (UI and API) makes them one project memory', () => {
   const team = teamRepo({ shop: { match: ['example.invalid/acme/shop-ui', 'example.invalid/acme/shop-api'] } });
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: team };
+  const env = { SUTARTA_SHARED: `file://${team}` };
   const ui = session(at('https://example.invalid/acme/shop-ui.git'), tmpdir(), env);
   assert.equal(ui.sutarta('team', 'connect').status, 0);
   assert.equal(hold(ui, 'Nobody changes the checkout API contract', 'api/checkout/**').status, 0);
@@ -245,19 +245,19 @@ test('teams: one team.json entry listing two repos (UI and API) makes them one p
 
 test('teams: connect --join puts a second repo into an existing project, so the two share one memory', () => {
   const team = teamRepo({});
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: team };
+  const env = { SUTARTA_SHARED: `file://${team}` };
   const ui = session(at('https://example.invalid/acme/shop-ui.git'), tmpdir(), env);
   assert.match(ui.sutarta('team', 'connect').stdout, /shared as "shop-ui"/);
   assert.equal(hold(ui, 'Nobody changes the checkout API contract', 'api/checkout/**').status, 0);
   const api = session(at('https://example.invalid/acme/shop-api.git'), tmpdir(), env);
-  assert.match(api.sutarta('team', 'status').stdout, /projects in team\.json: shop-ui/);
+  assert.match(api.sutarta('team', 'status').stdout, /projects in repos\.json: shop-ui/);
   assert.equal(api.sutarta('team', 'connect', '--join', 'nope').status, 1);
   const j = api.sutarta('team', 'connect', '--join', 'shop-ui');
   assert.equal(j.status, 0, j.stderr);
   assert.match(j.stdout, /shared as "shop-ui"/);
   api.start();
   assert.match(api.sutarta('list').stdout, /checkout API contract/);
-  const raw = JSON.parse(execFileSync('git', ['--git-dir', team, 'show', 'main:team.json']).toString());
+  const raw = JSON.parse(execFileSync('git', ['--git-dir', team, 'show', 'main:repos.json']).toString());
   assert.deepEqual(raw.repos['shop-ui'].match, ['example.invalid/acme/shop-ui', 'example.invalid/acme/shop-api']);
 });
 
@@ -267,7 +267,7 @@ test('teams: a team repo too big to clone at session start is cloned in the back
   const data = tmpdir();
   const id = 'bigrepo00001';
   assert.equal(main(['--clone', data, team, id]), 0);
-  assert.ok(fs.existsSync(path.join(data, 'teams', id, 'repo', '.git')), 'cloned');
-  assert.ok(!fs.existsSync(path.join(data, 'teams', id, 'cloning')));
+  assert.ok(fs.existsSync(path.join(data, 'shared', id, 'repo', '.git')), 'cloned');
+  assert.ok(!fs.existsSync(path.join(data, 'shared', id, 'cloning')));
   assert.equal(typeof cloneLater, 'function');
 });

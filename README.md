@@ -31,27 +31,28 @@ In Claude Code:
 /plugin install sutarta@sutarta
 ```
 
-Then start a new session in your project. Nothing needs configuring: it runs in solo mode.
+Then start a new session in your project. Nothing needs configuring: each repo keeps its own memory.
 
 ## Configuration
 
-Two options:
+One option:
 
-| Option | Values | Default |
+| Option | Value | Default |
 |---|---|---|
-| **Mode** (`mode`) | `solo`: memories stay on this machine. `team`: they are shared through a git repo. | `solo` |
-| **Team memory repos** (`team_repo`) | Team mode only. The git URL of your team memory repo, or several separated by spaces, one per team. | none |
+| **Shared memory** (`shared_memory`) | Where memory shared by several repos is kept: a folder on this machine (`/…` or `~/…`), or a git URL, or several of them separated by spaces. Put a folder with a space in its name in double quotes. | empty: each repo keeps its own memory, on this machine |
 
-Some Claude Code versions ask for these during install; others pick the default without asking. To change them later: `/plugin` → **Installed** → **sutarta** → **Configure options**. Or set `SUTARTA_MODE=team` and `SUTARTA_TEAM_REPO=<url>` in the environment Claude Code starts in. Start a new session after a change. `sutarta team status` shows the mode in use.
+Some Claude Code versions ask for it during install; others leave it empty without asking. To change it later: `/plugin` → **Installed** → **sutarta** → **Configure options**. Or set `SUTARTA_SHARED=<locations>` in the environment Claude Code starts in. Start a new session after a change. `sutarta team status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
+
+A folder stays on this machine; every agent here reads it, and being listed in its `repos.json` is all a repo needs. A folder that a sync tool copies (iCloud Drive, Dropbox, OneDrive, Google Drive) leaves the machine with no yes asked, and two machines writing at once can leave conflicted copies, which are ignored: for more than one machine, use a git repo. Uninstalling the plugin never removes a shared memory folder.
 
 ### Team mode
 
-1. Make an empty private git repo for the team's memory. Everyone needs push access, and `git clone <url>` must work without a prompt (ssh key or credential helper). Don't add anything to it: the plugin creates `team.json` and `memories/`.
-2. On every teammate's machine, set **Mode** to `team` and **Team memory repos** to the repo's URL, then start a new session.
-3. One person, in each project: ask Claude to "share this project's memory with the team". It runs `sutarta team connect`, which creates `team.json` in the team repo if there is none, adds this project to it, commits and pushes.
+1. Make an empty private git repo for the team's memory. Everyone needs push access, and `git clone <url>` must work without a prompt (ssh key or credential helper). Don't add anything to it: the plugin creates `repos.json` and `memories/`.
+2. On every teammate's machine, set **Shared memory** to the repo's git URL, then start a new session.
+3. One person, in each project: ask Claude to "share this project's memory with the team". It runs `sutarta team connect`, which creates `repos.json` in the team repo if there is none, adds this project to it, commits and pushes.
 4. Each teammate, once per project: the first session in a listed project says so, and the team's rules apply from then on. Their own rules are shared only after they say yes the same way.
 
-`team.json` lists the projects a team repo covers. `sutarta team connect` writes it; edit it by hand only for something the plugin doesn't do for you, for example to add a pattern such as `"match": ["github.com/acme/*"]`, which covers every repo of the org. It looks like this:
+`repos.json` lists the projects a shared memory covers. `sutarta team connect` writes it; edit it by hand only for something the plugin doesn't do for you, for example to add a pattern such as `"match": ["github.com/acme/*"]`, which covers every repo of the org. It looks like this:
 
 ```json
 { "version": 1, "repos": {
@@ -60,7 +61,7 @@ Some Claude Code versions ask for these during install; others pick the default 
     "ops": { "match": ["github.com/acme/ops"] } } }
 ```
 
-In a pattern, `*` is one whole path part and a final `**` any number; a pattern must name the host and the owner. With several team repos, each project uses the team whose `team.json` lists it, and an exact entry wins over a pattern. A project no team lists works as in solo mode. `sutarta team connect --team <url>` picks the team when there are several; `--join <project>` makes two repos (say a UI and its API) one project memory, holds and blocks included.
+In a pattern, `*` is one whole path part and a final `**` any number; a pattern must name the host and the owner. With several team repos, each project uses the one whose `repos.json` lists it, and an exact entry wins over a pattern. A project none lists keeps its own memory. `sutarta team connect --team <url>` picks the team when there are several; `--join <project>` makes two repos (say a UI and its API) one project memory, holds and blocks included.
 
 **Team notes.** Every repo a team lists is treated as part of one system. When something said in one repo is a fact the others must account for, Claude records it as a team note with the topics that bring it up (`sutarta remember --kind note --about 'login, logout, session'`). In the team's other repos, the note goes into Claude's context, with the repo it came from, who said it, when and why, when your prompt names a topic or Claude reads, edits or runs something whose path or command does. At most the 3 newest matching notes, once per session, and never in unrelated work or in projects the team doesn't list. Holds and blocks stay per project: their paths only mean something in the repo they were recorded in.
 
@@ -100,8 +101,8 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 | `hot/<key>` | An empty marker: this project has an active hold (file reads skip Node otherwise) | While a hold is active |
 | `cache/`, `node-path` | Project identity cache; the Node path that worked | Until removed |
 | `no-node-notice` | The day the "needs Node 22+" notice was last shown | Until removed |
-| `.lock`, `teams/<id>/lock` | Short-lived lock folders, so two sessions don't write at once | Removed when done |
-| `teams/<id>/repo/`, `README`, `cloning`, `failed` | Team mode only: a clone of each team repo, a note saying what the folder is, a marker while cloning, the last clone error | Until removed |
+| `.lock`, `shared/<id>/lock` | Short-lived lock folders, so two sessions don't write at once | Removed when done |
+| `shared/<id>/repo/`, `README`, `cloning`, `failed` | A git shared memory only: a clone of each one, a note saying what the folder is, a marker while cloning, the last clone error | Until removed |
 
 Nothing stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
 
@@ -109,19 +110,19 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 - the lines in `CLAUDE.md` (or `.claude/CLAUDE.md`)
 - the files in `.claude/rules/`
-- in team mode, what was pushed to the team repo: `memories/<id>.md` and the project's entry in `team.json`
+- in team mode, what was pushed to the team repo: `memories/<id>.md` and the project's entry in `repos.json`
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST` (and in team mode `SUTARTA_MODE`, `SUTARTA_TEAM_REPO`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a team rule to just you, and any command with a pipe or substitution still ask.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST` (and with a shared memory, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a team rule to just you, and any command with a pipe or substitution still ask.
 
 ## Network
 
-**Solo mode (the default): none.** The hooks run `git` read-only on your local repository (`rev-parse`, `log`, `status`, `diff`, `show`, `merge-base`, `cherry`, `for-each-ref`, `rev-list`, `symbolic-ref`, `config --get`, `stash show`), with a time limit and prompts off. They never fetch, pull or push. No model or web calls; the secret check runs locally.
+**Without a shared memory, or with a folder: none.** The hooks run `git` read-only on your local repository (`rev-parse`, `log`, `status`, `diff`, `show`, `merge-base`, `cherry`, `for-each-ref`, `rev-list`, `symbolic-ref`, `config --get`, `stash show`), with a time limit and prompts off. They never fetch, pull or push. No model or web calls; the secret check runs locally.
 
-**Team mode (only when you turn it on):** `git clone`, `fetch` and `push` to the team repo URLs you configured, nowhere else.
+**With a git shared memory (only when you set one):** `git clone`, `fetch` and `push` to the git URLs you configured, nowhere else.
 
 - At session start: clone each team repo the first time (a clone too big for a few seconds is made in the background, for the next session); fetch and merge the one this project belongs to, waiting at most about 3 seconds before carrying on from the last copy; fetch the others at most every 10 minutes, to learn that a project was added. A fetch sends nothing about the project.
 - After a rule is recorded, ended or moved: commit in the local clone and push.
-- Every git call runs with prompts off (no terminal, no askpass, ssh in batch mode) and a time limit. Only `team.json` and `memories/` are committed. A team repo URL holding a password or token is left out with a warning.
+- Every git call runs with prompts off (no terminal, no askpass, ssh in batch mode) and a time limit. Only `repos.json` and `memories/` are committed. A team repo URL holding a password or token is left out with a warning.
 
 ## The `sutarta` command
 
@@ -179,7 +180,7 @@ scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cj
 
 **The host interface** (`core/host.js`) is a plain object the adapter builds and passes to core:
 
-- `dataRoot` and `env`: where the store lives, and the settings core reads (`SUTARTA_MODE`, `SUTARTA_TEAM_REPO`), already mapped from the host's own.
+- `dataRoot` and `env`: where the store lives, and the settings core reads (`SUTARTA_SHARED`), already mapped from the host's own.
 - `files`: the host's instruction files. Which ones it loads, what kind a path is, the main file, and how a rule is scoped to one folder.
 - `writeKind`, `isAgentMemory`, `knowledgeFiles`, `writesKnowledge`: what a write touches, and which files the sweep checks.
 - `heard`: the person's words this session, so a recorded reason is one they gave.

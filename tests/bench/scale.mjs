@@ -34,14 +34,14 @@ for (const n of sizes) {
   const w = tmpdir();
   execFileSync('git', ['clone', '-q', bare, w]);
   const repos = Object.fromEntries(Array.from({ length: 40 }, (_, k) => [`p${k}`, { match: [`example.invalid/acme/p${k}`] }]));
-  fs.writeFileSync(path.join(w, 'team.json'), JSON.stringify({ version: 1, repos }));
+  fs.writeFileSync(path.join(w, 'repos.json'), JSON.stringify({ version: 1, repos }));
   fs.mkdirSync(path.join(w, 'memories'));
   for (let i = 0; i < n; i++) fs.writeFileSync(path.join(w, 'memories', `m${i}.md`), memory(i, `p${i % 40}`));
   execFileSync('git', ['add', '-A'], { cwd: w });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'years'], { cwd: w });
   execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: w });
   const root = project(); git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/p0.git');
-  const env = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: bare };
+  const env = { SUTARTA_SHARED: `file://${bare}` };
   const t0 = Date.now();
   const s = session(root, tmpdir(), env);
   const start = Date.now() - t0;
@@ -56,7 +56,7 @@ for (const n of sizes) {
   const [tl, ol] = time(() => s.prompt('Is there anything on hold?'), 1);
   const s2 = session(root, tmpdir(), env);
   const [tn, on] = time(() => s2.prompt('Fix the logout button on the login page.'), 1);
-  rows.push({ memories: n, 'first start ms': start, 'later start ms': Math.round(warm), 'after a write ms': Math.round(first), 'prompt ms': Math.round(tp), 'edit ms': Math.round(te), 'read ms': Math.round(tr), 'prompt ctx chars': size(op), 'topic prompt ctx chars': size(on), '"on hold?" ctx chars': size(ol), 'team clone MB': +(Number(execFileSync('du', ['-sk', path.join(s.data, 'teams')]).toString().split('\t')[0]) / 1024).toFixed(1) });
+  rows.push({ memories: n, 'first start ms': start, 'later start ms': Math.round(warm), 'after a write ms': Math.round(first), 'prompt ms': Math.round(tp), 'edit ms': Math.round(te), 'read ms': Math.round(tr), 'prompt ctx chars': size(op), 'topic prompt ctx chars': size(on), '"on hold?" ctx chars': size(ol), 'team clone MB': +(Number(execFileSync('du', ['-sk', path.join(s.data, 'shared')]).toString().split('\t')[0]) / 1024).toFixed(1) });
   process.stderr.write(`done ${n}\n`);
 }
 console.table(rows);

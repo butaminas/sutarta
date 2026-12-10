@@ -20,7 +20,7 @@ function setup() {
   git(ben, 'remote', 'set-url', 'origin', ORIGIN);
   git(ben, 'config', 'user.name', 'Ben');
   git(ana, 'config', 'user.name', 'Ana');
-  const team = { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: bare };
+  const team = { SUTARTA_SHARED: `file://${bare}` };
   return { bare, ana, ben, team, anaData: tmpdir(), benData: tmpdir() };
 }
 
@@ -31,7 +31,7 @@ function remote(bare) {
   const dir = path.join(out, 'memories');
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')) : [];
   const log = execFileSync('git', ['log', '-p', '--all'], { cwd: out }).toString();
-  return { files, log, team: fs.existsSync(path.join(out, 'team.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'team.json'), 'utf8')) : null };
+  return { files, log, team: fs.existsSync(path.join(out, 'repos.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'repos.json'), 'utf8')) : null };
 }
 
 const idOf = (stdout) => stdout.match(/\b(\d{8}-[0-9a-f]{6})\b/)[1];
@@ -121,9 +121,9 @@ test('team: solo makes no clone; a URL with a password is refused; nothing is sh
   const s = session(t.ana, t.anaData);
   s.prompt('Hold ui.');
   s.sutarta('remember', '--kind', 'hold', '--text', 'Leave ui alone', '--who', 'me', '--why', 'y', '--until', 'end of today', '--paths', 'ui/**');
-  assert.ok(!fs.existsSync(path.join(t.anaData, 'teams')));
+  assert.ok(!fs.existsSync(path.join(t.anaData, 'shared')));
   const url = ['https://ana', 'pw' + Date.now().toString(36)].join(':') + '@example.invalid/acme/team.git';
-  assert.match(teamConfig({ SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: url }).error, /password or token/);
+  assert.match(teamConfig({ SUTARTA_SHARED: url }).error, /password or token/);
   const b = session(t.ben, t.benData, t.team);
   const r = b.sutarta('remember', '--kind', 'hold', '--text', 'Leave ui alone', '--who', 'me', '--why', 'y', '--until', 'end of today', '--paths', 'ui/**');
   assert.equal(r.status, 0, r.stderr);
@@ -174,8 +174,8 @@ test('team: a malformed or hostile teammate file never switches off the checks o
   assert.ok(!denied(b.pre('Edit', { file_path: path.join(t.ben, 'README.md'), old_string: 'a', new_string: 'b' })), '** is not a pattern');
   assert.ok(!denied(b.pre('Bash', { command: 'git status' })), 'a bare program is not a pattern');
   assert.ok(!denied(b.pre('Bash', { command: "sutarta end 20261201-bbbbbb --why 'x'" })), 'sutarta is never blocked');
-  // Broken team.json: still solo-safe.
-  pushRaw(t.bare, { 'team.json': JSON.stringify({ version: 1, repos: { x: null, shop: { match: ['example.invalid/acme/shop'] } } }) });
+  // Broken repos.json: still solo-safe.
+  pushRaw(t.bare, { 'repos.json': JSON.stringify({ version: 1, repos: { x: null, shop: { match: ['example.invalid/acme/shop'] } } }) });
   const c = session(t.ben, t.benData, t.team);
   c.prompt('Note the token.');
   assert.ok(denied(c.pre('Write', { file_path: path.join(t.ben, 'CLAUDE.md'), content: `token ${token}` })));
@@ -183,9 +183,9 @@ test('team: a malformed or hostile teammate file never switches off the checks o
 
 test('team: credential-shaped URLs, git hooks in the clone, a late connect, moving a block', () => {
   for (const u of ['https://' + 'abc123' + '@example.invalid/t.git', 'https://example.invalid/t.git?t=' + 'abc', 'https://example.invalid/t.git#x']) {
-    assert.ok(teamConfig({ SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: u }).error, u);
+    assert.ok(teamConfig({ SUTARTA_SHARED: u }).error, u);
   }
-  assert.ok(!teamConfig({ SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: 'git@example.invalid:acme/team.git' }).error);
+  assert.ok(!teamConfig({ SUTARTA_SHARED: 'git@example.invalid:acme/team.git' }).error);
   const t = setup();
   // A global pre-commit hook that always fails doesn't apply in the clone.
   const hooks = path.join(tmpdir(), 'hooks'); fs.mkdirSync(hooks);
@@ -201,7 +201,7 @@ test('team: credential-shaped URLs, git hooks in the clone, a late connect, movi
   assert.equal(r.status, 0, r.stderr);
   const id = idOf(r.stdout);
   // Ben's clone was fetched just now: make it look ten minutes old, as at a later session start.
-  const fh = path.join(t.benData, 'teams'); const dir = path.join(fh, fs.readdirSync(fh)[0], 'repo/.git/FETCH_HEAD');
+  const fh = path.join(t.benData, 'shared'); const dir = path.join(fh, fs.readdirSync(fh)[0], 'repo/.git/FETCH_HEAD');
   const old = new Date(Date.now() - 11 * 60 * 1000); fs.utimesSync(dir, old, old);
   b.start();
   b.prompt('Reset the database.');

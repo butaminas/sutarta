@@ -15,23 +15,13 @@
     "rules",
     "claude-md",
     "hooks",
-    "team"
+    "shared-memory"
   ],
   "userConfig": {
-    "mode": {
+    "shared_memory": {
       "type": "string",
-      "title": "Mode",
-      "description": "solo: memories stay on this machine. team: memories are shared with your team through a git repo.",
-      "options": [
-        "solo",
-        "team"
-      ],
-      "default": "solo"
-    },
-    "team_repo": {
-      "type": "string",
-      "title": "Team memory repos",
-      "description": "Team mode only: the git URL of your team memory repo, or several separated by spaces (one per team). Each repo's team.json lists the projects it covers; other projects stay on this machine. Your git must already have access to them."
+      "title": "Shared memory",
+      "description": "Empty: memory stays per repo, on this machine. Otherwise one or more locations, separated by spaces: a folder (/… or ~/…) or a git URL. Each one's repos.json lists the repos it covers. A git repo must already be reachable by your git (ssh key or credential helper)."
     }
   }
 }

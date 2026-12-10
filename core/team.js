@@ -1,21 +1,22 @@
-// Team mode: kept rules (holds, task and moment rules, blocks) shared through a git repo the team
-// owns. Off unless the person turns it on (plugin option mode = team, plus team_repo: one or more
-// team repo URLs); solo never runs anything here, and makes no network call. A project belongs to
-// the team whose team.json lists it (exactly, or by a pattern such as github.com/acme/*); a project
-// no team lists works exactly as in solo mode.
+// Shared memory: kept rules (holds, task and moment rules, blocks) and notes shared by several repos,
+// kept in a folder on this machine or in a git repo (transports/). Off unless the person sets one
+// (the setting SUTARTA_SHARED); without one nothing here runs and nothing leaves the machine. A
+// project belongs to the shared memory whose repos.json lists it (exactly, or by a pattern such as
+// github.com/acme/*); a project none lists keeps its memory to itself.
 //
-// The git work (clone, fetch, merge, commit, push) is in transports/git.js.
+// In a shared memory (a folder, or a git repo's clone under <data root>/shared/<id>/repo):
+//   repos.json           which project repos it covers ({ repos: { name: { match } } }); a match is a
+//                        repo (github.com/acme/app, or its git URL) or a pattern (github.com/acme/*:
+//                        * is one path part, a final ** any number)
+//   memories/<id>.md     one file per memory, the same format as per repo, with `repo: <name>`
 //
-// Layout: <data root>/teams/<id>/repo is the clone; <id> is a hash of the repo URL. In it:
-//   team.json            which project repos share this team memory ({ repos: { name: { match } } });
-//                        a match is a repo (github.com/acme/app, or its git URL) or a pattern
-//                        (github.com/acme/*: * is one path part, a final ** any number)
-//
-// Reading follows team.json: a project a team lists sees that team's rules. Writing needs the
-// person's yes once per project and team (sutarta team connect), kept on this machine: a line a
-// teammate adds to team.json never sends this person's rules anywhere by itself.
-//   memories/<id>.md     one file per memory, the same format as solo, with `repo: <name>`
+// Reading follows repos.json: a project it lists gets its rules. Writing to a git repo needs the
+// person's yes once per project and repo (sutarta team connect), kept on this machine: a line a
+// teammate adds to repos.json never sends this person's rules anywhere by itself. A folder stays on
+// this machine, so being listed in its repos.json is the yes, and every memory of a listed project
+// is kept there, where every agent on this machine reads it.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { normaliseRemote } from './project.js';
 import { shortHash, writeChecked } from './store.js';
@@ -27,38 +28,68 @@ export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneL
 
 // --- configuration -------------------------------------------------------------------------------
 
-// null in solo mode; { teams: [{ url, id }], url } in team mode (url: all of them, for the env
-// file); { error } when team mode is on but no team can work. A URL holding a password or token is
-// left out (with a warning): it would be kept on disk.
-// The host maps its own settings to SUTARTA_MODE and SUTARTA_TEAM_REPO (host.env).
-export function teamConfig(env = process.env) {
-  const mode = String(env.SUTARTA_MODE || '').trim().toLowerCase();
-  if (mode !== 'team') return null;
-  const urls = String(env.SUTARTA_TEAM_REPO || '').split(/[\s,;]+/).filter(Boolean);
-  if (!urls.length) return { error: 'team mode is on, but no team repo is set (the plugin option "Team memory repos"). Memories stay on this machine until it is.' };
-  const teams = [], seen = new Set();
-  let refused = 0;
-  for (const url of urls) {
-    if (credentialed(url) || findSecrets(url).length) { refused++; continue; }
-    const id = shortHash(normaliseRemote(url) || url, 12);
-    if (!seen.has(id)) { seen.add(id); teams.push({ kind: 'git', url, id }); }
-  }
-  const warn = 'a team repo URL holds a password or token, which would be kept on disk, so that team is left out. Give the URL without it; git uses your credential helper or ssh key.';
-  if (!teams.length) return { error: `team mode is off: ${warn}` };
-  return { teams, url: teams.map((t) => t.url).join(' '), ...(refused ? { warning: warn } : {}) };
+// Where shared memories are kept: the setting SUTARTA_SHARED (the host maps its own option to it),
+// one or more locations separated by spaces, each a folder (/… or ~/…) or a git URL. A location
+// with a space in it goes in double quotes. What can't be used is left out with a warning.
+const SCHEMES = new Set(['ssh', 'git+ssh', 'ssh+git', 'git', 'http', 'https', 'file']);
+const CREDENTIAL = 'a shared memory URL holds a password or token, which would be kept on disk, so it is left out. Give the URL without it; git uses your credential helper or ssh key.';
+export function splitLocations(raw) {
+  return [...String(raw || '').matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] ?? m[2]).trim()).filter(Boolean);
 }
+// One location: { kind: 'folder', location, path, id } | { kind: 'git', url, id } | { warning }.
+export function parseLocation(x, { dataRoot = null, home = os.homedir() } = {}) {
+  if (x.startsWith('/') || x.startsWith('~/')) {
+    const p = path.resolve(x.startsWith('~/') ? path.join(home, x.slice(2)) : x);
+    if (findSecrets(p).length) return { warning: 'a folder in the Shared memory setting looks like it holds a password or token, so it is left out.' };
+    if (p === path.parse(p).root || p === path.resolve(home)) return { warning: `${x} in the Shared memory setting is ${p === path.resolve(home) ? 'your home folder' : 'the root folder'}, so it is left out. Choose a folder of its own, such as ~/sutarta-memory.` };
+    const d = dataRoot ? path.resolve(dataRoot) : null;
+    if (d && (p === d || p.startsWith(d + path.sep))) return { warning: `${x} is inside the plugin's data folder, which is deleted on uninstall, so it is left out. Choose a folder of your own.` };
+    return { kind: 'folder', location: x, path: p, id: shortHash('folder:' + p, 12) };
+  }
+  const git = () => (credentialed(x) || findSecrets(x).length ? { warning: CREDENTIAL } : { kind: 'git', url: x, id: shortHash(normaliseRemote(x) || x, 12) });
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(x);
+  if (scheme) {
+    if (!SCHEMES.has(scheme[1].toLowerCase())) return { warning: `"${scheme[1]}://" in the Shared memory setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
+    return git();
+  }
+  // git's own rule for the scp form (git@host:owner/repo): a colon before any slash. A drive letter
+  // (C:/x) or a backslash is a Windows path, which is not read.
+  const c = x.indexOf(':'), sl = x.indexOf('/');
+  if (c > 1 && (sl === -1 || c < sl) && c < x.length - 1 && !x.includes('\\')) return git();
+  return { warning: `"${x}" in the Shared memory setting is neither a folder (starting with / or ~/) nor a git URL, so it is left out.` };
+}
+export function parseLocations(raw, opts = {}) {
+  const items = splitLocations(raw);
+  if (!items.length) return null;
+  const locations = [], warnings = [], seen = new Set();
+  for (const x of items) {
+    const r = parseLocation(x, opts);
+    if (r.warning) { if (!warnings.includes(r.warning)) warnings.push(r.warning); continue; }
+    if (!seen.has(r.id)) { seen.add(r.id); locations.push(r.kind === 'folder' ? { ...r, url: r.location } : r); }
+  }
+  return { locations, warnings };
+}
+const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
 
+// null when no shared memory is set; { teams: [location], url, warning? } (url: the usable ones, for
+// the hand-off to the command); { error } when none of them can be used.
+export function teamConfig(env = process.env, { dataRoot = null } = {}) {
+  const p = parseLocations(env.SUTARTA_SHARED, { dataRoot });
+  if (!p) return null;
+  if (!p.locations.length) return { error: `no shared memory can be used: ${p.warnings.join(' ')}` };
+  return { teams: p.locations, url: p.locations.map((l) => quoted(l.url || l.location)).join(' '), ...(p.warnings.length ? { warning: p.warnings.join(' ') } : {}) };
+}
 
 // The project as the team knows it: its origin (host/owner/name), else its first commit. Never a path.
 export function repoKey(project) {
   return project.origin || (project.rootCommit ? `root:${project.rootCommit}` : null);
 }
 
-// team.json, with entries that aren't { match: [strings] } left out (it is teammates' text).
+// repos.json, with entries that aren't { match: [strings] } left out (it is teammates' text).
 export function manifest(dir) {
   const out = { version: 1, repos: {} };
   let m;
-  try { m = JSON.parse(fs.readFileSync(path.join(dir, 'team.json'), 'utf8')); } catch { return out; }
+  try { m = JSON.parse(fs.readFileSync(path.join(dir, 'repos.json'), 'utf8')); } catch { return out; }
   if (!m || !m.repos || typeof m.repos !== 'object' || Array.isArray(m.repos)) return out;
   for (const [name, r] of Object.entries(m.repos).slice(0, 1000)) {
     if (/^[a-z0-9._-]{1,40}$/.test(name) && r && Array.isArray(r.match)) out.repos[name] = { ...r, match: r.match.filter((x) => typeof x === 'string' && x.length <= 200).slice(0, 50) };
@@ -67,7 +98,7 @@ export function manifest(dir) {
 }
 
 // How well one match entry fits a project key, or null. An exact repo beats any pattern; a pattern
-// with more fixed path parts beats a looser one. Patterns go part by part (no regex: team.json is
+// with more fixed path parts beats a looser one. Patterns go part by part (no regex: repos.json is
 // teammates' text): a fixed host and owner first, then fixed parts or *, and ** only last.
 export function fit(entry, key) {
   if (typeof entry !== 'string' || !key || entry.length > 200) return null;
@@ -91,7 +122,7 @@ export function fit(entry, key) {
 
 // The name this project's rules carry in the team, and how well it fits, or null. An exact entry
 // names it (so several URLs of one repo share it); a pattern names it by its own origin, which no
-// edit of team.json changes. Its rules are found under either name.
+// edit of repos.json changes. Its rules are found under either name.
 export function repoMatch(dir, key) {
   if (!key) return null;
   let best = null;
@@ -133,7 +164,7 @@ function bestTeam(data, cfg, key) {
 // What openStore needs, from what is on disk (no git call, no network): null unless team mode is on,
 // a clone exists and lists this project.
 export function teamFor(project, data, env = process.env) {
-  const cfg = teamConfig(env);
+  const cfg = teamConfig(env, { dataRoot: data });
   if (!cfg || cfg.error) return null;
   const b = bestTeam(data, cfg, repoKey(project));
   return b ? { dir: b.dir, id: b.id, name: b.name, names: [...new Set([b.name, b.key])], url: b.url, transport: b.transport } : null;
@@ -180,16 +211,17 @@ export function pickTeam(cfg, want) {
   if (cfg.teams.length === 1 && !want) return { team: cfg.teams[0] };
   if (!want) return { error: `there are ${cfg.teams.length} team repos; say which with --team <url>: ${cfg.teams.map((t) => t.url).join(', ')}` };
   const w = normaliseRemote(String(want)) || String(want).toLowerCase();
-  const hits = cfg.teams.filter((t) => (normaliseRemote(t.url) || t.url.toLowerCase()) === w);
+  const asFolder = parseLocation(String(want));
+  const hits = cfg.teams.filter((t) => (t.kind === 'folder' && asFolder.path === t.path) || (normaliseRemote(t.url) || t.url.toLowerCase()) === w);
   const loose = hits.length ? hits : cfg.teams.filter((t) => (normaliseRemote(t.url) || t.url.toLowerCase()).includes(w));
   if (loose.length === 1) return { team: loose[0] };
   return { error: `--team ${want} names ${loose.length ? 'more than one' : 'none'} of the team repos: ${cfg.teams.map((t) => t.url).join(', ')}` };
 }
 
 // `sutarta team connect`: the person's yes to sharing this project with a team. Adds it to that team's
-// team.json when it isn't listed there exactly yet. Returns the team ({ id, url, name }) to record
+// repos.json when it isn't listed there exactly yet. Returns the team ({ id, url, name }) to record
 // as accepted on this machine.
-// `join`: the name of a project already in team.json (say the UI repo) that this repo (the API) is part of:
+// `join`: the name of a project already in repos.json (say the UI repo) that this repo (the API) is part of:
 // the two then share one memory.
 export function connect(data, cfg, project, { name = null, join = null, team = null, envValues = [] } = {}) {
   const key = repoKey(project);
@@ -201,22 +233,23 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
   else pick = pickTeam(cfg, null);
   if (pick.error) return { error: pick.error };
   const t = pick.team;
-  if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that team.json first, or share it there: sutarta team connect --team ${best.url}` };
+  if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta team connect --team ${best.url}` };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
   if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the team repo: ${c.error}` };
   const have = repoMatch(c.dir, key);
-  if (have && join && have.exact && have.name !== join) return { error: `that team already lists this repo as "${have.name}". To join it to "${join}", move its line in team.json.` };
-  if (have && (have.exact || !best || best.id === t.id) && (!join || have.name === join)) return { dir: c.dir, id: t.id, name: have.name, url: t.url, already: true };
-  // Add the one entry to team.json as the team wrote it: what this version doesn't read is kept.
+  if (have && join && have.exact && have.name !== join) return { error: `that team already lists this repo as "${have.name}". To join it to "${join}", move its line in repos.json.` };
+  const inFolder = !transport.leavesMachine;
+  if (have && (have.exact || !best || best.id === t.id) && (!join || have.name === join)) return { dir: c.dir, id: t.id, name: have.name, url: t.url, already: true, inFolder };
+  // Add the one entry to repos.json as the team wrote it: what this version doesn't read is kept.
   let raw = {};
-  try { raw = JSON.parse(fs.readFileSync(path.join(c.dir, 'team.json'), 'utf8')); } catch { /* none yet */ }
+  try { raw = JSON.parse(fs.readFileSync(path.join(c.dir, 'repos.json'), 'utf8')); } catch { /* none yet */ }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
   if (!raw.repos || typeof raw.repos !== 'object' || Array.isArray(raw.repos)) raw.repos = {};
   let n;
   if (join) {
     const g = Object.hasOwn(raw.repos, join) ? raw.repos[join] : null;
-    if (!g || typeof g !== 'object' || !Array.isArray(g.match)) return { error: `no project "${join}" in that team's team.json (sutarta team status lists the names)` };
+    if (!g || typeof g !== 'object' || !Array.isArray(g.match)) return { error: `no project "${join}" in that shared memory's repos.json (sutarta team status lists the names)` };
     g.match.push(key);
     n = join;
   } else {
@@ -225,34 +258,35 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
     raw.repos[n] = { match: [key] };
   }
   raw.version = raw.version || 1;
-  writeChecked(path.join(c.dir, 'team.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
+  writeChecked(path.join(c.dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
   const cm = transport.record(`sutarta: share ${n}`, { envValues });
   if (cm.error) return { error: cm.error };
   const ps = transport.send({ envValues });
-  return { dir: c.dir, id: t.id, name: n, url: t.url, pushed: !ps.error, pushError: ps.error };
+  return { dir: c.dir, id: t.id, name: n, url: t.url, pushed: !ps.error, pushError: ps.error, inFolder };
 }
 
 // For `sutarta team status`.
 export function describe(data, project, env = process.env, accepted = null) {
-  const cfg = teamConfig(env);
-  if (!cfg) return 'mode: solo (memories stay on this machine)';
-  if (cfg.error) return `mode: team, not working: ${cfg.error}`;
+  const cfg = teamConfig(env, { dataRoot: data });
+  if (!cfg) return 'shared memory: none set (memories stay per repo, on this machine)';
+  if (cfg.error) return `shared memory: not working: ${cfg.error}`;
   const mine = bestTeam(data, cfg, repoKey(project));
-  const lines = ['mode: team'];
+  const lines = [];
   if (cfg.warning) lines.push(`warning: ${cfg.warning}`);
   for (const t of cfg.teams) {
     const transport = transportFor(t, data);
     const dir = transport.dir;
-    lines.push(`team repo: ${t.url}`, ...transport.status());
+    lines.push(`shared memory: ${t.url} (${t.kind})`, ...transport.status());
+    if (t.kind === 'folder' && project.root && (dir === project.root || dir.startsWith(project.root + path.sep))) lines.push(`  warning: ${dir} is inside this project's repo; its memories would be committed with the code.`);
     if (!transport.ready()) continue;
     const names = Object.keys(manifest(dir).repos);
-    lines.push(`  projects in team.json: ${names.length ? names.slice(0, 30).join(', ') + (names.length > 30 ? `, and ${names.length - 30} more` : '') : 'none yet'}`);
+    lines.push(`  projects in repos.json: ${names.length ? names.slice(0, 30).join(', ') + (names.length > 30 ? `, and ${names.length - 30} more` : '') : 'none yet'}`);
   }
   if (!mine) lines.push(`this project: not shared (memories stay on this machine; to share it: sutarta team connect${cfg.teams.length > 1 ? ' --team <url>' : ''})`);
   else {
-    lines.push(accepted === mine.id ? `this project: shared as "${mine.name}" with ${mine.url}; everyone with access to that repo reads its kept rules`
+    lines.push(accepted === mine.id || !mine.transport.leavesMachine ? `this project: shared as "${mine.name}" with ${mine.url}; everyone with access to that repo reads its kept rules`
       : `this project: listed by ${mine.url} as "${mine.name}"; its team's rules apply here, but what you record stays on this machine until you share it (sutarta team connect)`);
-    if (mine.others) lines.push(`warning: ${mine.others} other team repo(s) list this project too; it uses ${mine.url}. Remove it from the others' team.json.`);
+    if (mine.others) lines.push(`warning: ${mine.others} other shared memories list this project too; it uses ${mine.url}. Remove it from the others' repos.json.`);
   }
   return lines.join('\n');
 }

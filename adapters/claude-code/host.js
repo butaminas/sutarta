@@ -15,12 +15,14 @@ export const NAME = 'claude-code';
 // (~/.claude/plugins/data/sutarta-sutarta/, deleted when the plugin is uninstalled unless --keep-data).
 export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || null;
 
-// Plugin options (set in /plugin → sutarta → Configure options) as the SUTARTA_* names core reads.
+// Plugin options (set in /plugin → sutarta → Configure options) as the SUTARTA_* names core reads:
+// the option "Shared memory" (shared_memory) is SUTARTA_SHARED.
+const OPTIONS = { SHARED_MEMORY: 'SHARED' };
 export function coreEnv(env) {
   const out = { ...env };
-  for (const k of ['MODE', 'TEAM_REPO']) {
-    const v = env[`CLAUDE_PLUGIN_OPTION_${k}`] || env[`SUTARTA_${k}`];
-    if (v) out[`SUTARTA_${k}`] = v; else delete out[`SUTARTA_${k}`];
+  for (const [option, name] of Object.entries(OPTIONS)) {
+    const v = env[`CLAUDE_PLUGIN_OPTION_${option}`] || env[`SUTARTA_${name}`];
+    if (v && String(v).trim()) out[`SUTARTA_${name}`] = v; else delete out[`SUTARTA_${name}`];
   }
   return out;
 }
@@ -38,7 +40,7 @@ export const words = {
   scopedTo: (glob) => `with paths: "${glob}"`,
   longFile: (n) => `Claude Code's docs suggest under ${n}; longer files are followed less closely`,
   noData: 'the plugin data folder is unknown (run inside a Claude Code session with the plugin enabled)',
-  teamOff: 'Turn it on in /plugin → sutarta → Configure options (Mode: team, Team memory repos: their git URLs), then start a new session.',
+  teamOff: 'Set one in /plugin → sutarta → Configure options (Shared memory: a folder such as ~/sutarta-memory, or a git URL), then start a new session.',
 };
 
 // env: the process environment; transcriptPath: the session transcript (hook input, or
@@ -66,7 +68,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
         SUTARTA_PROJECT_ROOT: project.root,
         SUTARTA_SESSION: sessionId || null,
         SUTARTA_TRANSCRIPT: transcriptPath || null, // read by sutarta to check a reason was said; never written
-        ...(team && !team.error ? { SUTARTA_MODE: 'team', SUTARTA_TEAM_REPO: team.url } : {}),
+        ...(team && !team.error ? { SUTARTA_SHARED: team.url } : {}),
         SUTARTA_HOST: NAME,
       }, { pathPrepend: scripts });
     },

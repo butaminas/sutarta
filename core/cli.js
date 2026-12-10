@@ -50,8 +50,9 @@ const HELP = (title) => `${title}
 const BOOLEAN = new Set(['all', 'as-is', 'json']);
 
 // After a change to the team clone: push it now, and say what happened.
-function shareNote(store) {
+function shareNote(store, { ended = false } = {}) {
   if (!store.team) return '';
+  if (store.team.inFolder) return ended ? '' : ` Kept in the shared memory in ${store.team.dir}.`;
   const c = store.team.lastCommit || {};
   if (c.error) return ` Not shared: ${c.error}.`;
   const p = store.team.transport.send({ envValues: store.envValues });
@@ -248,7 +249,7 @@ const commands = {
     if (findSecrets(String(opt.why), { envValues: store.envValues }).length) throw new Refusal(3, 'sutarta end: the reason holds what looks like a secret. Run it again without the value.');
     const by = opt.who ? resolveWho(opt.who, project.root) : whoami(project.root);
     const r = store.end(id, { by, why: opt.why });
-    out(`Ended ${id} (${cur.meta.kind}): "${cur.body.split('\n')[0]}". Reason: ${opt.why}.${r.team ? shareNote(store).replace('Shared with', 'Ended for') : r.local ? ' Ended on this machine only: this project isn\'t shared from here, so the team still has it (to share: sutarta team connect).' : ''}`);
+    out(`Ended ${id} (${cur.meta.kind}): "${cur.body.split('\n')[0]}". Reason: ${opt.why}.${r.team ? shareNote(store, { ended: true }).replace('Shared with', 'Ended for') : r.local ? ' Ended on this machine only: this project isn\'t shared from here, so the team still has it (to share: sutarta team connect).' : ''}`);
     markTurn(store, { recorded: true });
     return 0;
   },
@@ -261,6 +262,7 @@ const commands = {
     if (!id || !['team', 'me'].includes(to)) throw new Refusal(2, 'sutarta move: give the id and --to team or --to me (sutarta list shows the ids).');
     const cur = /^\d{8}-[0-9a-f]{6}$/.test(id) ? store.read(id) : null;
     if (!cur || cur.meta.status !== 'active') throw new Refusal(2, `sutarta move: no active memory ${id} (sutarta list shows the ids).`);
+    if (store.team.inFolder && (to === 'me' || !store.hasOwn(id))) { out(`${id} is already in the shared memory in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
     if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: this project isn't shared from this machine yet. If the person wants it shared with ${store.team.url}: sutarta team connect, then move it.`);
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'shared with the team' : 'just yours'}.`); return 0; }
     if (to === 'me' && cur.meta.kind === 'block') {
@@ -288,14 +290,18 @@ const commands = {
     const sub = pos[0] || 'status';
     if (sub === 'status') { let acc = null; try { acc = open(project, { push: 'none' }).getState('team', {}).id || null; } catch { /* none */ } out(describe(host.dataRoot, project, host.env, acc)); return 0; }
     if (sub === 'connect') {
-      const cfg = teamConfig(host.env);
+      const cfg = teamConfig(host.env, { dataRoot: host.dataRoot });
       if (!cfg) throw new Refusal(2, `sutarta team connect: team mode is off. ${host.words.teamOff}`);
       if (cfg.error) throw new Refusal(2, `sutarta team connect: ${cfg.error}`);
       const store = open(project, { push: 'none' });
       const r = connect(host.dataRoot, cfg, project, { name: typeof opt.name === 'string' ? opt.name : null, join: typeof opt.join === 'string' ? opt.join : null, team: typeof opt.team === 'string' ? opt.team : null, envValues: store.envValues });
       if (r.error) throw new Refusal(1, `sutarta team connect: ${r.error}`);
-      store.setState('team', { id: r.id, url: r.url, name: r.name, at: new Date().toISOString() });
       const others = otherProjects(r.dir, [r.name]);
+      if (r.inFolder) {
+        out(`This project now uses the shared memory in ${r.dir} as "${r.name}"${r.already ? ' (it was already listed)' : ''}. Holds, task and moment rules, blocks and notes recorded from now on are kept there, where every agent on this machine reads them, and notes reach the other repos it lists. It stays on this machine. To move one recorded earlier: sutarta move <id> --to team.${others.length ? ` ${noteHint(others)}` : ''}`);
+        return 0;
+      }
+      store.setState('team', { id: r.id, url: r.url, name: r.name, at: new Date().toISOString() });
       out(`This project is now shared as "${r.name}" with ${r.url}${r.already ? ' (that team already listed it; from now on this machine shares too)' : ''}. Holds, task and moment rules and blocks recorded from now on are shared${r.already || r.pushed ? '' : ` (the push failed: ${r.pushError}; it is retried at the next session start)`}. To share one recorded earlier: sutarta move <id> --to team. Everyone with access to that team repo reads them, also people who can't open this project's own repo.${others.length ? ` ${noteHint(others)}` : ''}`);
       return 0;
     }

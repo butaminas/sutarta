@@ -84,7 +84,7 @@ export class Store {
     this.project = project;
     this.dir = path.join(data, 'projects', project.key);
     this.memDir = memDir || path.join(this.dir, 'memories');
-    this.team = null; // { store, dir, name, push: 'later' | 'none' } in team mode, for a shared project
+    this.team = null; // { store, dir, name, transport, accepted, inFolder, push: 'later' | 'none' } for a project a shared memory lists
     this.envValues = envValues;
     this.guardValues = guardValues;
     // A store written by a newer version of the plugin is left alone: every write becomes a no-op.
@@ -136,7 +136,9 @@ export class Store {
 
   write(meta, body = '') {
     if (this.team && meta.audience === 'team' && !this.team.accepted) meta = { ...meta, audience: 'me' }; // not yet shared from this machine
-    if (this.team && meta.audience === 'team') {
+    // A shared memory in a folder stays on this machine: every memory of the project goes there, where
+    // every agent reads it. In a git repo only what is shared does; the rest stays in this store.
+    if (this.team && (meta.audience === 'team' || this.team.inFolder)) {
       const r = this.team.store.write({ ...meta, repo: this.team.name }, body);
       this.teamChanged(`add ${r.meta.kind} ${r.meta.id}`);
       return { ...r, team: true };
@@ -294,6 +296,9 @@ export class Store {
     return this.update(id, { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null });
   }
 
+  // Whether this store itself holds the memory (not a shared memory's copy).
+  hasOwn(id) { try { return fs.existsSync(this.memoryFile(id)); } catch { return false; } }
+
   // A personal memory taken out (it moved to the team).
   remove(id) {
     if (this.readOnly) return;
@@ -416,20 +421,22 @@ export function sweepLines(file, envValues, keep = null) {
   return { removed, text: removed ? out : text };
 }
 
-// data: the data root (host.dataRoot). env: the environment with the team settings (host.env).
+// data: the data root (host.dataRoot). env: the environment with the shared-memory setting (host.env).
 export function openStore(project, { data, env = process.env, push = 'later' } = {}) {
   if (!data) throw new Error('the data folder is unknown');
   const envValues = storeSecrets(project.root), guardValues = guardSecrets(project.root);
   const store = new Store({ data, project, envValues, guardValues });
-  // Team mode, for a project listed in the team repo: a second store over the clone's memories/.
+  // A project a shared memory lists: a second store over its memories/. Sending this project's memory
+  // to a git repo needs the person's yes; a folder stays on this machine, so being listed is the yes.
   let t = null;
-  try { t = teamFor(project, data, env); } catch { /* an unreadable team repo: solo for this session */ }
+  try { t = teamFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
   if (t) {
     const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories') });
     shared.shared = true;
-    let accepted = false;
-    try { accepted = store.getState('team', {}).id === t.id; } catch { /* not yet */ }
-    store.team = { ...t, push, store: shared, accepted };
+    const inFolder = !t.transport.leavesMachine;
+    let accepted = inFolder;
+    if (!inFolder) { try { accepted = store.getState('team', {}).id === t.id; } catch { /* not yet */ } }
+    store.team = { ...t, push, store: shared, accepted, inFolder };
   }
   return store;
 }

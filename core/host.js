@@ -6,7 +6,7 @@
 // @property {string} name            the adapter's name (adapters/<name>/)
 // @property {string|null} dataRoot   where sutarta keeps its store; null when unknown (core never
 //                                    picks a default)
-// @property {object} env             the environment core reads (SUTARTA_MODE, SUTARTA_TEAM_REPO, …),
+// @property {object} env             the environment core reads (SUTARTA_SHARED, …),
 //                                    already mapped from the host's own settings
 // @property {object} files           the host's instruction files:
 //   list(root) → relative paths of the files the agent loads
@@ -42,7 +42,7 @@
 //   scopedTo(glob)  how a folder rule is scoped
 //   longFile(n)     why a file past n lines is a problem
 //   noData          the error when dataRoot is unknown
-//   teamOff         how to turn team mode on
+//   teamOff         how to set a shared memory
 //
 // A tool call, as the engine sees it (an adapter maps its host's tools onto this):
 // @typedef {object} ToolCall

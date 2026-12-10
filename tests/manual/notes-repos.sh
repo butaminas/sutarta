@@ -7,8 +7,8 @@ make_repos() {
   mkdir -p "$d"; git init -q --bare -b main "$team"
   local w; w=$(mktemp -d)
   git clone -q "$team" "$w/t" 2>/dev/null
-  printf '{ "version": 1, "repos": {\n  "ops": { "match": ["github.com/acme-demo/ops"] },\n  "api": { "match": ["github.com/acme-demo/api"] },\n  "web": { "match": ["github.com/acme-demo/web"] } } }\n' > "$w/t/team.json"
-  git -C "$w/t" add team.json && git -C "$w/t" -c user.name=lead -c user.email=lead@example.invalid commit -qm "team" && git -C "$w/t" push -q origin HEAD:main
+  printf '{ "version": 1, "repos": {\n  "ops": { "match": ["github.com/acme-demo/ops"] },\n  "api": { "match": ["github.com/acme-demo/api"] },\n  "web": { "match": ["github.com/acme-demo/web"] } } }\n' > "$w/t/repos.json"
+  git -C "$w/t" add repos.json && git -C "$w/t" -c user.name=lead -c user.email=lead@example.invalid commit -qm "team" && git -C "$w/t" push -q origin HEAD:main
   for r in ops api web; do mkdir -p "$d/$r"; git -C "$d/$r" init -q -b main; git -C "$d/$r" remote add origin "git@github.com:acme-demo/$r.git"; done
   # ops: infrastructure
   mkdir -p "$d/ops/servers"

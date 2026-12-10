@@ -1,10 +1,10 @@
 // The git transport: a shared memory kept in a git repo, read and written through a local clone.
 // Network: git clone, fetch and push to the repo URL, nothing else. Every git call runs with no
 // prompt (no terminal, no askpass, ssh in batch mode) and under a hard time limit, so a session never
-// waits on a password or a dead host. Only memories/ and team.json are ever committed, and the staged
+// waits on a password or a dead host. Only memories/ and repos.json are ever committed, and the staged
 // lines are scanned for secrets once more before each commit.
 //
-// Layout: <data root>/teams/<id>/repo is the clone; <id> is a hash of the repo URL.
+// Layout: <data root>/shared/<id>/repo is the clone; <id> is a hash of the repo URL.
 import { spawnSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,7 +43,7 @@ export function credentialed(url) {
   return /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(url) || /[?&](?:token|key|password|secret|auth)\w*=/i.test(url);
 }
 
-export const teamRoot = (data, cfg) => path.join(data, 'teams', cfg.id);
+export const teamRoot = (data, cfg) => path.join(data, 'shared', cfg.id);
 export const clonePath = (data, cfg) => path.join(teamRoot(data, cfg), 'repo');
 export const hasClone = (dir) => fs.existsSync(path.join(dir, '.git'));
 
@@ -74,7 +74,7 @@ export function ensureClone(data, cfg, { timeout = 15000 } = {}) {
   if (hasClone(dir)) return { dir };
   const tmp = `${dir}.tmp-${process.pid}`;
   removeDir(tmp);
-  writeChecked(path.join(teamRoot(data, cfg), 'README'), 'The Sutarta plugin keeps a clone of your team memory repo here.\n');
+  writeChecked(path.join(teamRoot(data, cfg), 'README'), 'The Sutarta plugin keeps a clone of a shared memory git repo here.\n');
   const r = run(teamRoot(data, cfg), ['clone', '--quiet', cfg.url, tmp], { timeout });
   if (!r.ok) { removeDir(tmp); return { error: why(r) }; }
   if (!moveDir(tmp, dir)) removeDir(tmp); // another session cloned it first
@@ -108,7 +108,7 @@ function mergeUp(dir, envValues) {
   try {
     for (const f of files) {
       const ours = run(dir, ['show', `:2:${f}`]), theirs = run(dir, ['show', `:3:${f}`]);
-      if (f === 'team.json') {
+      if (f === 'repos.json') {
         const repos = (r) => { try { const x = JSON.parse(r.out).repos; return x && typeof x === 'object' ? x : {}; } catch { return {}; } };
         const all = { ...repos(ours) };
         for (const [k, v] of Object.entries(repos(theirs))) all[k] = { ...v, match: [...new Set([...(Array.isArray(all[k]?.match) ? all[k].match : []), ...(Array.isArray(v?.match) ? v.match : [])])] };
@@ -146,13 +146,12 @@ export function pull(dir, { timeout = 3000, envValues = [], wait = true } = {}) 
   }, wait);
 }
 
-// Commit memories/ and team.json, after one more secret scan of the added lines.
-// Commit memories/ and team.json, after one more secret scan of the added lines: a file that fails
+// Commit memories/ and repos.json, after one more secret scan of the added lines: a file that fails
 // it stays out of the commit (and out of the push), the rest goes in.
 export function commit(dir, message, { envValues = [], wait = true } = {}) {
   return lock(dir, () => {
     if (fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD'))) run(dir, ['merge', '--abort']); // left by a crash
-    for (const p of ['memories', 'team.json']) if (fs.existsSync(path.join(dir, p))) run(dir, ['add', '-A', '--', p]);
+    for (const p of ['memories', 'repos.json']) if (fs.existsSync(path.join(dir, p))) run(dir, ['add', '-A', '--', p]);
     const names = run(dir, ['diff', '--cached', '--name-only']).out.split('\n').filter(Boolean);
     if (!names.length) return { ok: true, nothing: true };
     let refused = 0;

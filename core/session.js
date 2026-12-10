@@ -77,7 +77,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   const data = host.dataRoot;
   if (!data) throw new Error('the data folder is unknown');
   const project = identify(dir);
-  const team = teamConfig(host.env);
+  const team = teamConfig(host.env, { dataRoot: data });
   host.handOff({ project, team, sessionId });
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
   let shared = null;
