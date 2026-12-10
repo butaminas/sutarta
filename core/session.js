@@ -215,7 +215,7 @@ function pendingFor(store, root, host) {
   return out;
 }
 const homeOf = (m) => String(m.meta.repo || 'another repo').split('/').pop();
-const pendingLine = (c, repo, w) => `${P}a ${c.meta.kind} recorded in ${homeOf(c)} applies to ${repo || 'this repo'} and isn't in its instruction files yet: "${c.body.split('\n')[0]}" — ${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}${c.meta.why ? `: ${c.meta.why}` : ''}. Follow it in this work${repo ? ` on ${repo}` : ''}. ${repo ? `It is placed in a session in ${repo}` : `Place it now: sutarta place --from ${c.meta.id} --where <folder>|all, then make the edit it prints. If the person doesn't want it here, ask them; on their no: sutarta place --from ${c.meta.id} --decline '<their words>'`}.`;
+const pendingLine = (c, repo, w) => `${P}a ${c.meta.kind} recorded in ${homeOf(c)} applies to ${repo || 'this repo'} and isn't in its instruction files yet: "${c.body.split('\n')[0]}" — ${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}${c.meta.why ? `: ${c.meta.why}` : ''}. Follow it in this work${repo ? ` on ${repo}` : ''}. ${repo ? `It is placed in a session in ${repo}` : `Tell the person; when the task at hand is done (or now, if there is none), place it: sutarta place --from ${c.meta.id} --where <folder>|all, then make the edit it prints. If the person doesn't want it here: on their no, sutarta place --from ${c.meta.id} --decline '<their words>'`}.`;
 const PENDING_SHOWN = 3;
 
 // --- the repos a session reaches, as its start line and prompts give them -------------------------------
@@ -273,7 +273,7 @@ function reachLines(ctx, store) {
     return { line };
   }
   if (t) {
-    const line = `${P}${roomName} (${t.url}) lists this project, so its rules apply here, but the person hasn't said yes to sharing this project's memory from this machine: what is recorded stays here. If they ask to share it: sutarta team connect.${reach}`;
+    const line = `${P}${roomName} (${t.url}) lists this project, so its rules apply here, but the person hasn't said yes to sharing this project's memory from this machine: what is recorded stays here. If they ask to share it: sutarta shared connect.${reach}`;
     let notice = null;
     try {
       const seen = store.getState('team-seen', {});
@@ -306,7 +306,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   host.handOff({ project, team, sessionId });
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
   let shared = null;
-  if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `team memory unavailable (${e.message}).` }; } }
+  if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared memory unavailable (${e.message}).` }; } }
   const store = openStore(project, { data, env: host.env, hostName: host.name });
   store.alias = dir;
   // Once per session: check every memory file, so one edited by hand is picked up.

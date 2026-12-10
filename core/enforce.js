@@ -5,10 +5,10 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, runsCommand, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords } from './rules.js';
+import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
-import { tokens, statements } from './text.js';
+import { statements } from './text.js';
 import { commands } from './shell.js';
 
 const P = 'sutarta: ';
@@ -48,7 +48,7 @@ export function refresh(store, root, now = new Date()) {
 function said(m, root) {
   const me = whoami(root);
   const why = m.meta.why ? `: ${m.meta.why}` : '';
-  return `${m.meta.audience === 'team' ? 'team rule ' : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${why}`;
+  return `${m.meta.audience === 'team' ? 'shared rule ' : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${why}`;
 }
 
 // repo: the repo the path is in, when it isn't the session's (its rules apply there).
@@ -102,7 +102,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
   const lines = shown.map((m) => `- ${m.meta.repo ? `from ${m.meta.repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
   return {
     ids: due.map((m) => m.meta.id),
-    text: `${P}the team keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo of the team)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nIt is a fact about the system this code is part of. Let it shape what you build here, without being asked (for example handle the case it describes), and tell the person in one line how it did. Don't record it again.`,
+    text: `${P}the shared memory keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nIt is a fact about the system this code is part of. Let it shape what you build here, without being asked (for example handle the case it describes), and tell the person in one line how it did. Don't record it again.`,
   };
 }
 
@@ -187,7 +187,7 @@ function blockHit({ rules, root, cwd, command, file }) {
   return null;
 }
 
-const blockedText = (b, root, what, repo) => `${P}stopped before it ran: ${what} breaks a rule that was broken before in ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')${b.meta.audience === 'team' ? '; that lifts it for the whole team' : ''}.`;
+const blockedText = (b, root, what, repo) => `${P}stopped before it ran: ${what} breaks a rule that was broken before in ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')${b.meta.audience === 'team' ? '; that lifts it for everyone who shares it' : ''}.`;
 const watchText = (b, root, what, repo) => `${P}held back: ${what} would break a rule recorded for ${repo || 'this project'}: ${said(b, root)}. Tell the person. If they have changed the rule, record that (sutarta end ${b.meta.id}); running it anyway counts as breaking it again, and from then on it is blocked.`;
 
 export function checkBlock({ rules, root, cwd, command, file, session, turnKey, repo = null }) {

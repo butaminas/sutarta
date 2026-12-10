@@ -5,7 +5,7 @@
 
 Tell Claude to leave the footer alone until the `footer-redesign` branch merges. Sutarta keeps that hold for your next sessions, refuses edits to the footer while it lasts, and lifts it once git shows the branch merged. It also keeps project decisions with who made them, when and why, and when a command fails and then works once it is run differently, it has Claude record the lesson.
 
-Turn on team mode and a note can travel between repos. Say in the API repo, "Sessions now expire after 15 minutes. The UI should warn people before logout." When a teammate works on the login screen in the web repo, Claude gets that note with who said it, when and why. Team notes are Markdown files in a git repo your team owns.
+Turn on shared memory and a rule or a note can reach your other repos. Say in the main repo, "make sure all the submodules now use the term member instead of user", and each submodule's next session places that convention in its own `CLAUDE.md`; until then it applies there anyway, also when Claude edits the submodule from the main repo. A shared memory is a folder on your machine or a git repo shared with people.
 
 Sutarta is a Claude Code plugin: hooks, a skill and a small CLI (`sutarta`). The understanding is done by Claude in your session. Sutarta calls no model and no service of its own.
 
@@ -18,7 +18,7 @@ Sutarta is a Claude Code plugin: hooks, a skill and a small CLI (`sutarta`). The
 - **Instruction files without duplicates.** Before a rule is written, `sutarta place` finds the line it replaces, so an old line is edited instead of joined by a duplicate or a contradiction. A write that would add a duplicate, or put a rule in the wrong place, is refused once with the reason.
 - **Blocks a rule that keeps getting broken.** When Claude breaks a rule and you object, it is recorded as a block. A watched block holds Claude back once with a reminder; broken again, or already written down as a rule, it becomes firm and stops every spelling of the command (`npm run x`, the script's body, `bash -c …`, `sail artisan …`) and every write to the protected path before it runs. Only you can lift it, in your own words.
 - **Never keeps a secret.** Every write the plugin makes, and every line Claude adds to an instruction or memory file, is checked for values from your `.env` files, known key and token shapes, `Bearer …`, passwords in URLs, secret-named assignments, and secrets given in words ("the staging DB password is …"). A rule holding one is refused before it is written. A secret Claude adds to an instruction file is replaced with `[removed]`. Your own lines are never touched.
-- **Team mode (optional).** Holds, task and moment rules, blocks and team notes are shared through a git repo your team owns. A hold one person records stops a teammate's Claude too, with the name and date. A team note recorded in one repo comes up in the team's other repos when the work touches its topic.
+- **Shared memory (optional).** One memory across repos, in a folder on this machine or a git repo shared with people. A hold, block or task rule can be for other repos (`--repos`), a convention said in one repo is placed by each repo it is for, and a note recorded in one repo comes up in the others when the work touches its topic or files. A hold one person records stops a teammate's Claude too, with the name and date.
 
 Ask "is there anything on hold?" and Claude gets the rules in force and the ones that ended recently, so it answers without searching.
 
@@ -41,39 +41,62 @@ One option:
 |---|---|---|
 | **Shared memory** (`shared_memory`) | Where memory shared by several repos is kept: a folder on this machine (`/…` or `~/…`), or a git URL, or several of them separated by spaces. Put a folder with a space in its name in double quotes. | empty: each repo keeps its own memory, on this machine |
 
-Some Claude Code versions ask for it during install; others leave it empty without asking. To change it later: `/plugin` → **Installed** → **sutarta** → **Configure options**. Or set `SUTARTA_SHARED=<locations>` in the environment Claude Code starts in. Start a new session after a change. `sutarta team status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
+Some Claude Code versions ask for it during install; others leave it empty without asking. To change it later: `/plugin` → **Installed** → **sutarta** → **Configure options**. Or set `SUTARTA_SHARED=<locations>` in the environment Claude Code starts in. Start a new session after a change. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
 
 A folder stays on this machine; every agent here reads it, and being listed in its `repos.json` is all a repo needs. A folder that a sync tool copies (iCloud Drive, Dropbox, OneDrive, Google Drive) leaves the machine with no yes asked, and two machines writing at once can leave conflicted copies, which are ignored: for more than one machine, use a git repo. Uninstalling the plugin never removes a shared memory folder.
 
-### Team mode
+## Ways to use shared memory
 
-1. Make an empty private git repo for the team's memory. Everyone needs push access, and `git clone <url>` must work without a prompt (ssh key or credential helper). Don't add anything to it: the plugin creates `repos.json` and `memories/`.
-2. On every teammate's machine, set **Shared memory** to the repo's git URL, then start a new session.
-3. One person, in each project: ask Claude to "share this project's memory with the team". It runs `sutarta team connect` (for a git repo, only after you asked for it in the conversation, and through your normal permission prompt), which creates `repos.json` in the team repo if there is none, adds this project to it, commits and pushes.
-4. Each teammate, once per project: the first session in a listed project says so, and the team's rules apply from then on. Their own rules are shared only after they say yes the same way.
+1. **Backend, client and deploy repos.** List them in one shared memory. Said in the ops repo, "the test server has 1 GB of RAM, queue workers must stay within it" comes up when Claude touches the queue config in the backend. With `--files`, a required env var the backend adds (`REDIS_URL`) comes up when Claude next edits the deployment values in the deploy repo, and the API's move to `/api/v2` comes up when the client touches its API client.
+2. **A main repo with submodules side by side.** "Make sure all the submodules now use the term member instead of user", said in the main repo, is kept for each submodule. Each places it in its own instruction files at its next session, and until then it applies, also when Claude edits them through the submodule paths.
+3. **An orchestrator repo.** A repo with its own `CLAUDE.md` and helper scripts holds symlinks to the other checkouts (`submodule-a`, `backend`, …) and launches agents in them. "submodule-a must not change its billing calls, because backend is changing the invoice API", said there, is kept for `submodule-a` and stops the edit in a session opened in `submodule-a`, and in the orchestrator session when it edits through the link. The orchestrator itself needs no entry.
+4. **A game split into engine, tools and server.** "Nobody touches the network protocol until the refactor merges" with `--repos all` stops edits to it in all three, and ends when the branch merges.
+5. **All your own repos.** One folder whose `repos.json` matches `github.com/you/*`. "Never run the database reset script, in any of my repos" is a block in every repo you have and every one you start later.
+6. **Client work kept apart.** One folder per client, each matching that client's org. Nothing recorded for one client ever reaches another's repos.
+7. **A team.** A git repo the team owns. A hold one person sets stops a teammate's Claude, with name, date and reason.
 
-`repos.json` lists the projects a shared memory covers. `sutarta team connect` writes it; edit it by hand only for something the plugin doesn't do for you, for example to add a pattern such as `"match": ["github.com/acme/*"]`, which covers every repo of the org. It looks like this:
+## Shared memory
+
+**A folder.** Set **Shared memory** to a folder (`~/sutarta-memory`) and start a new session. In each repo, ask Claude to "share this project's memory"; it runs `sutarta shared connect`, which creates the folder's `repos.json`, `memories/` and a `README` saying what the folder is, and lists the repo. Being listed is all a repo needs.
+
+**A git repo.**
+
+1. Make an empty private git repo. Everyone needs push access, and `git clone <url>` must work without a prompt (ssh key or credential helper). Don't add anything to it: the plugin creates `repos.json` and `memories/`.
+2. On every machine, set **Shared memory** to the repo's git URL, then start a new session.
+3. One person, in each project: ask Claude to "share this project's memory". It runs `sutarta shared connect` (only after you asked for it in the conversation, and through your normal permission prompt), which lists this project in `repos.json`, commits and pushes.
+4. Everyone else, once per machine: the first session in a listed project says so, and its rules apply from then on. Their own rules are sent only after they say yes (`sutarta shared accept <name>` on their words).
+
+**`repos.json`** lists the repos a shared memory covers, under the names Claude uses for them. `sutarta shared connect` writes it; edit it by hand for a pattern, a name for the shared memory, or a one-line `about` that helps Claude map your words ("the billing repo") to a name:
 
 ```json
-{ "version": 1, "repos": {
-    "web": { "match": ["github.com/acme/web"] },
-    "api": { "match": ["github.com/acme/api"] },
-    "ops": { "match": ["github.com/acme/ops"] } } }
+{ "version": 1, "name": "shared", "repos": {
+    "main":        { "match": ["github.com/acme/main"] },
+    "submodule-a": { "match": ["github.com/acme/submodule-a"], "about": "the app people open, which runs the others" },
+    "submodule-b": { "match": ["github.com/acme/submodule-b"], "about": "billing and member profiles" },
+    "backend":     { "match": ["github.com/acme/*-api"] } } }
 ```
 
-In a pattern, `*` is one whole path part and a final `**` any number; a pattern must name the host and the owner. With several team repos, each project uses the one whose `repos.json` lists it, and an exact entry wins over a pattern. A project none lists keeps its own memory. `sutarta team connect --team <url>` picks the team when there are several; `--as <name>` says this repo is the listed repo `<name>` under another URL (an ssh host alias such as `git@github-work:acme/app.git`); a fork is a repo of its own.
+In a pattern, `*` is one whole path part and a final `**` any number; a pattern must name the host and the owner. A repo can be listed in several shared memories; the narrowest entry (an exact one before a pattern) is where its own rules go. A repo none lists keeps its own memory. `--as <name>` on connect says this repo is the listed repo `<name>` under another URL (an ssh host alias); a fork is a repo of its own.
 
-**Team notes.** Every repo a team lists is treated as part of one system. When something said in one repo is a fact the others must account for, Claude records it as a team note with the topics that bring it up (`sutarta remember --kind note --about 'login, logout, session'`). In the team's other repos, the note goes into Claude's context, with the repo it came from, who said it, when and why, when your prompt names a topic or Claude reads, edits or runs something whose path or command does. At most the 3 newest matching notes, once per session, and never in unrelated work or in projects the team doesn't list. Holds and blocks stay per project: their paths only mean something in the repo they were recorded in.
+**Rules for other repos.** `sutarta remember … --repos <names>|all` keeps a hold, block, task or moment rule for the repos named, in the shared memory that lists them; without `--repos` it applies where it was said. Claude maps your words ("all the submodules") to the names the session start lists, says back where the rule applies (`Applies in: submodule-a, submodule-b (kept in shared).`), and asks when your words could mean different repos. Paths are read as Claude sees them from where it works (`../submodule-b/src/**`, `packages/submodule-b/src/**`) or from each repo's root, and kept per repo. When no one shared memory lists every repo named, the rule is split into one linked part per shared memory, and ending one part ends all; a repo no shared memory you can read lists is left out, and you are told.
 
-**What is shared and who sees it.**
+**Conventions and decisions for other repos.** A line can't be written into another repo's `CLAUDE.md` from here: you wouldn't see the edit, and that repo may not be on this machine. `sutarta place … --repos <names>` keeps it pending; each repo's next session asks Claude to place it in that repo's own files (or, on your no, to decline it), and until then it applies there through the plugin.
 
-- Shared: holds, task and moment rules, blocks and team notes, as `memories/<id>.md` in the team repo, with who said it, who recorded it, when and why. A personal or one-day remark stays on your machine (`sutarta move <id> --to team|me` moves one). Lasting decisions go to `CLAUDE.md` or `.claude/rules/`, which reach the team when you commit them.
-- Everyone with access to a team repo reads every rule in it, for every project it lists. Git can't grant access to part of a repo, so make one team repo per group of people who see the same projects.
-- Your rules are only sent after you said yes for that project. Until then, ending a team rule or breaking a team block changes it on your machine only.
-- Anyone with push access can add, end or lift a rule; there is no review step. Teammates' text is shown to Claude as a labelled rule with its author, with hidden characters and HTML comments stripped. A file without the shape the plugin writes is ignored. A block must name the command with its arguments: a bare `git` or `npm` is refused.
+**Notes.** When something said in one repo is a fact the others must account for, Claude records a note with the topics (`--about 'login, logout, session'`) and, when it knows them, the files in the other repos it concerns (`--files '**/values*.yaml'`). In the other repos it goes into Claude's context, with the repo it came from, who said it, when and why, when your prompt names a topic or Claude reads, edits or runs something that does, or touches one of its files. At most the 3 newest matching notes, once per session.
+
+**Submodules and linked repos.** A file or command is checked as the repo it really is in: a submodule path, a symlink to another checkout (resolved first, so an orchestrator repo's link counts as the linked repo), `node_modules/@scope/pkg` linked to a sibling, `cd x && …`, `npm --prefix`, `pnpm --filter`, `git -C`, `make -C`. A rule for `submodule-b` applies when Claude edits it from the main repo, and a block on its reset script stops every one of those spellings.
+
+**Only for one agent.** `--for claude-code` keeps a rule from other agents that read the same shared memory.
+
+**What is shared and who sees it (git).**
+
+- Shared: holds, task and moment rules, blocks, notes and pending conventions, as `memories/<id>.md`, with who said it, who recorded it, which agent, when and why. A personal or one-day remark stays on your machine (`--audience me`; `sutarta move <id> --to shared|me` moves one). Lasting decisions go to `CLAUDE.md` or `.claude/rules/`, which reach people when you commit them.
+- Everyone with access to the repo reads every rule in it, for every repo it lists. Git can't grant access to part of a repo, so make one shared memory per group of people who see the same projects. A repo you can't read is never named in what Claude sees.
+- Your rules are only sent after you said yes on this machine. Until then, ending a shared rule or breaking a shared block changes it on your machine only.
+- Anyone with push access can add, end or lift a rule; there is no review step. Other people's text is shown to Claude as a labelled rule with its author, with hidden characters and HTML comments stripped. A file without the shape the plugin writes is ignored. A block must name the command with its arguments: a bare `git` or `npm` is refused.
 - When two people change the same rule, ended beats active and a firm block beats a watched one. Offline, the session starts from the last copy and what you recorded is pushed at the next session start.
 - A hold "until Friday" ends when that day is over on the machine that checks it first, so across time zones it can end a few hours early for others.
-- Secrets are checked before a rule is written and again on the added lines before each commit. Each machine only knows its own `.env`, so a plain-looking value that is only in a teammate's `.env` can still get through; only rewriting the team repo's history removes it.
+- Secrets are checked before a rule is written and again on the added lines before each commit. Each machine only knows its own `.env`, so a plain-looking value that is only in someone else's `.env` can still get through; only rewriting the repo's history removes it.
 
 ## What it writes where
 
@@ -96,7 +119,7 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 | `projects/<key>/memories/<id>.md` | Holds, task and moment rules, blocks, notes: text, who, when, why, what ends it, status | Until removed |
 | `projects/<key>/sessions/<id>.json` | Per-session bookkeeping: hashes of what this turn did, the instruction file a rule was just placed in, ids of rules already mentioned, flags. No message text. | 3 days |
 | `projects/<key>/sessions/<id>.lines.json` | Hashes of the lines in your instruction files at each turn's start, so your lines are told from Claude's. Hashes only. | 3 days |
-| `projects/<key>/state/` | Small per-project state: the last branch-merge check per hold, team consent, local changes to team rules, the `CLAUDE.md` length you were last told about | While needed |
+| `projects/<key>/state/` | Small per-project state: the last branch-merge check per hold, shared-memory consent, local changes to shared rules, the `CLAUDE.md` length you were last told about | While needed |
 | `projects/<key>/cache/` | An index of the parsed memories, so hooks don't reread every file. A memory that would put a secret in it is listed by name only and read from its file. | Rebuilt when memories change |
 | `hot/<key>` | The folders under which a file read can bring something up (a hold's folders, or the whole repo while a note can come up; `*` for every read); a read anywhere else doesn't start Node | While one is active |
 | `cache/`, `node-path` | Project identity cache; one index per shared memory (as above); the Node path that worked | Until removed |
@@ -106,13 +129,13 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 
 Nothing stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
 
-**On uninstall**, Claude Code deletes the plugin's data folder when the plugin is removed from its last scope, and with it the holds, task and moment rules, blocks and anything not yet shared with a team. To keep it: `claude plugin uninstall sutarta@sutarta --keep-data`. Claude Code does not delete a folder set with `SUTARTA_DATA`. What lives in your repos stays either way:
+**On uninstall**, Claude Code deletes the plugin's data folder when the plugin is removed from its last scope, and with it the holds, task and moment rules, blocks and anything not yet sent to a shared memory. To keep it: `claude plugin uninstall sutarta@sutarta --keep-data`. Claude Code does not delete a folder set with `SUTARTA_DATA`. What lives in your repos stays either way:
 
 - the lines in `CLAUDE.md` (or `.claude/CLAUDE.md`)
 - the files in `.claude/rules/`
-- in team mode, what was pushed to the team repo: `memories/<id>.md` and the project's entry in `repos.json`
+- a shared memory folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` lists what each holds and `sutarta shared remove <name>` deletes what the plugin put there (only on your words); afterwards, delete them by hand.
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST` (and with a shared memory, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a team rule to just you, and any command with a pipe or substitution still ask.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST` (and with a shared memory, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a shared rule to just you, `sutarta shared remove`, and any command with a pipe or substitution still ask.
 
 ## Network
 
@@ -120,9 +143,9 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 **With a git shared memory (only when you set one):** `git clone`, `fetch` and `push` to the git URLs you configured, nowhere else.
 
-- At session start: clone each team repo the first time (a clone too big for a few seconds is made in the background, for the next session); fetch and merge the one this project belongs to, waiting at most about 3 seconds before carrying on from the last copy; fetch the others at most every 10 minutes, to learn that a project was added. A fetch sends nothing about the project.
+- At session start: clone each git shared memory the first time (a clone too big for a few seconds is made in the background, for the next session); fetch and merge the one this project belongs to, waiting at most about 3 seconds before carrying on from the last copy; fetch the others at most every 10 minutes, to learn that a project was added. A fetch sends nothing about the project.
 - After a rule is recorded, ended or moved: commit in the local clone and push.
-- Every git call runs with prompts off (no terminal, no askpass, ssh in batch mode) and a time limit. Only `repos.json` and `memories/` are committed. A team repo URL holding a password or token is left out with a warning.
+- Every git call runs with prompts off (no terminal, no askpass, ssh in batch mode) and a time limit. Only `repos.json` and `memories/` are committed. A git URL holding a password or token is left out with a warning.
 
 ## The `sutarta` command
 
@@ -135,9 +158,12 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta end <id> --why …` | A kept rule no longer applies. |
 | `sutarta list [--all] [--kind k]` | What is recorded (`--all` includes ended ones). |
 | `sutarta status` | Where this project's memories are kept. |
-| `sutarta move <id> --to team\|me` | Team mode: share a memory with the team, or keep it just for you. |
-| `sutarta team status` | Team mode: the team repos, the projects each lists, which one this project uses, the last sync, anything waiting to be pushed. |
-| `sutarta team connect [--team <url>] [--as <name>]` | Team mode: share this project's memory with a team repo. |
+| `sutarta remember … --repos <names>\|all [--room <name>] [--for <agent>]` | With a shared memory: a rule for other repos (`--room` picks the shared memory when two list them; `--for` keeps it to one agent). Notes also take `--files`. |
+| `sutarta place … --repos <names>\|all` / `--from <id> [--decline '…']` | A convention or decision for other repos, placed by each at its next session; placing (or declining) one here. |
+| `sutarta move <id> --to shared\|me` | Share a memory, or keep it just for you. |
+| `sutarta shared status` | The shared memories, the repos each lists, which this project uses, the last sync, anything waiting to be pushed. |
+| `sutarta shared connect [--team <url>] [--as <name>]` | Share this project's memory in a shared memory. |
+| `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared memory holds; your yes to one on this machine; deleting what the plugin put in one (only on your words). |
 
 ## Requirements
 
@@ -157,7 +183,9 @@ core/                    what sutarta does, whatever the agent
   cli.js                 the sutarta command
   guards.js, enforce.js  write checks, holds, blocks, moment and task rules
   place.js, learn.js     where a rule goes; lessons and stale lines
-  store.js, team.js      the store on disk; team mode
+  store.js, team.js      the store on disk; the shared memories a repo is listed in
+  route.js               the repo a file or command reaches (links, submodules, --prefix, -C, cd);
+                         which shared memory a rule for other repos goes to
   project.js, repos.js   which repo a file belongs to (nearest git root, and the ones around it) and
                          what it is called across machines (its origin; its first commit only without one)
   transports/            where a shared memory is kept: index.js (the interface), git.js (clone,

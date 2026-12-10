@@ -224,7 +224,7 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
   const listing = (n) => all.filter((r) => Object.hasOwn(r.repos, n));
   const left = names.filter((n) => !listing(n).length);
   names = names.filter((n) => listing(n).length);
-  if (!names.length) return { error: `no shared memory this machine reads lists ${left.join(', ')}. The repos they list: ${[...new Set(all.flatMap((r) => Object.keys(r.repos)))].slice(0, 30).join(', ') || 'none'}`, rooms: all.map((r) => r.name) };
+  if (!names.length) return { error: `no shared memory this machine reads lists ${left.join(', ')}. The repos they list: ${[...new Set(all.flatMap((r) => Object.keys(r.repos)))].slice(0, 30).join(', ') || 'none'}. Map the person's words to these names, or ask them which repos they meant; don't drop repos to get past this`, rooms: all.map((r) => r.name) };
   const home = (r) => homeName(r) || key;
   // One room for all of them: the one asked for, the one picked before, the only one, or the one
   // whose repos are a strict subset of every other candidate's.

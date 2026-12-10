@@ -61,7 +61,7 @@ test('rooms: no one room lists them all: one part per room, linked; ending one e
   const outp = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the header', '--who', 'Ana', '--why', 'she is redesigning it', '--until', 'Friday', '--paths', 'src/header/**', '--repos', 'submodule-a,submodule-b,submodule-c,frontend'));
   assert.match(outp, /Recorded hold \S+ and \S+ /);
   assert.match(outp, /Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted\)\. Left out: frontend \(no shared memory you can read lists it\)\./);
-  assert.match(outp, /Tell the person what was left out\./);
+  assert.match(outp, /Tell the person where it applies and what was left out\./);
   const [s1] = roomFiles(w.shared), [r1] = roomFiles(w.restricted);
   const group = /group: "([0-9a-f]+)"/.exec(s1.text)[1];
   assert.match(r1.text, new RegExp(`group: "${group}"`));

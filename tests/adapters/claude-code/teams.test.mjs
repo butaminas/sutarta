@@ -73,12 +73,12 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.equal(memoriesIn(org).length, 0);
   const c = web.sutarta('team', 'connect');
   assert.equal(c.status, 0, c.stderr);
-  assert.match(c.stdout, new RegExp(`shared as "example.invalid/acme/web" with file://${esc(org)} \\(that team already listed it`));
+  assert.match(c.stdout, new RegExp(`shared as "example.invalid/acme/web" with file://${esc(org)} \\(it was already listed`));
   assert.doesNotMatch(c.stdout, /push failed/);
   assert.match(ctxOf(web.start()), /shared memory: holds/);
   const w = hold(web, 'Nobody changes server/api in web', 'server/api/**');
   assert.equal(w.status, 0, w.stderr);
-  assert.match(w.stdout, /Shared with the team/);
+  assert.match(w.stdout, /Sent to the shared memory/);
 
   // acme/shop: the org pattern fits too, but the other team lists it by name.
   const shopRoot = at('git@example.invalid:acme/shop.git');
@@ -128,7 +128,7 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   const c1 = later.sutarta('team', 'connect', '--team', shopTeam);
   assert.equal(c1.status, 0, c1.stderr);
   assert.match(c1.stdout, /shared as "tool" with /);
-  assert.match(c1.stdout, /Everyone with access to that team repo/);
+  assert.match(c1.stdout, /Everyone with access to that repo/);
   assert.match(later.sutarta('team', 'status').stdout, new RegExp(`shared as "tool" with file://${esc(shopTeam)}`));
 });
 

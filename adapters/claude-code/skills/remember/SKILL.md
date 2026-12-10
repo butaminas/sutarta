@@ -1,11 +1,11 @@
 ---
 name: remember
-description: Record what should outlast this task. Use when the person, in passing or directly, states a decision, convention, rule, hold, deadline or correction about the project ("we agreed…", "from now on…", "always…", "never…", "leave X alone until…", "you missed…"), reverses or repeats one, or when a command failed because of how the project really works. Also to share this project's memory with a team. Records it once, in the right place, with who said it, when and why. Don't ask first. Not for facts that only matter to the current task, and never for secrets.
+description: Record what should outlast this task. Use when the person, in passing or directly, states a decision, convention, rule, hold, deadline or correction about the project ("we agreed…", "from now on…", "always…", "never…", "leave X alone until…", "you missed…"), reverses or repeats one, or when a command failed because of how the project really works. Also for rules meant for other repos, and to share this project's memory. Records it once, in the right place, with who said it, when and why, without asking first unless sutarta says to ask. Not for facts that only matter to the current task, and never for secrets.
 ---
 
 # Record it once, in the right place
 
-Record it now, in this turn, without asking first: the person sees the edit and can undo it.
+Record it now, in this turn, without asking first: the person sees the edit and can undo it. When sutarta's output says to ask the person, ask them and wait for their answer.
 Never record a secret (a key, token, password or `.env` value), even when the person says it in passing. Tell them the value isn't kept. Record the rest only if it still says something useful without it, naming the secret instead ("the staging DB password").
 If it only matters for the task at hand, or it is already recorded as it stands, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
 `--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. sutarta refuses a reason that isn't in what they said.
@@ -21,7 +21,7 @@ If it only matters for the task at hand, or it is already recorded as it stands,
 | Only for one kind of task | `task` | "every hotfix also gets a changelog line" |
 | Only at one moment | `moment` | "run the linter before any commit" |
 | A rule you broke, and the person objects ("again?!", "don't do that again") | `block` | "never wipe the local database, even when I ask" |
-| Team mode only: a fact the team's other repos must account for | `note` | "sessions are short now; the UI should warn before logging out" |
+| A fact other repos must account for (with a shared memory) | `note` | "sessions are short now; the UI should warn before logging out" |
 
 ## 2. Lasting kinds (decision, convention, lesson): ask where it goes, then make the edit
 
@@ -61,15 +61,18 @@ sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<c
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.
 When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids).
 
-When the person asks to share this project's memory with their team: `sutarta team connect` (`--team <url>` when `sutarta team status` lists several team repos). Tell them everyone with access to that team repo will read its rules.
+When the person asks to share this project's memory: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). Tell them everyone with access to it will read its rules. Only the person can remove a shared memory.
 
-## Team note (team mode only): what the team's other repos must account for
+## Other repos (with a shared memory)
 
-```
-sutarta remember --kind note --text '<the fact, their words>' --who '…' --why '…' --about '<topics, comma-separated, as someone in the other repo would name them: login, logout, user session>'
-```
+The session start lists the repos you reach. A rule said here can be for them:
 
-It comes up, for you, in every repo the team lists when a prompt, file or command touches a topic. Record it instead of a `CLAUDE.md` line, not as well.
+- `--repos <names>|all` on `remember` and `place`. Without it, the rule applies in this repo only, also when you work in a submodule or linked repo from here: a rule about that repo names it. The person names repos in their own words ("all the submodules", "the backend too"): map them to the listed names. If the words could mean different repos, ask. sutarta refuses a name it doesn't know and prints the list; never drop a repo to get past a refusal.
+- `--paths` as you see them from here (`../submodule-b/src/**`, `packages/submodule-b/src/**`), or from each target repo's root (`src/billing/**`). sutarta makes them per repo.
+- A decision or convention for other repos: `sutarta place … --repos <names>`. Each repo places it in its own files at its next session. When a session start says one is pending here, tell the person and place it once the task at hand is done.
+- A fact other repos must account for is a note: `sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics, as someone working there would name them>' --files '<the files there it concerns: **/values*.yaml>'`. Record it instead of a `CLAUDE.md` line, not as well.
+- Tell the person the `Applies in:` line sutarta prints, so a wrong reading of their words is caught.
+- Only for you ("only for Claude", "Codex can ignore this"): add `--for claude-code`.
 
 ## 4. A rule that got broken (block): the plugin stops it next time
 

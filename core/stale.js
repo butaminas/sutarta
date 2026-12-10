@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
 import { readSafe } from './lines.js';
-import { commands, scriptName, packageScripts } from './shell.js';
+import { commands, scriptName } from './shell.js';
 
 const PATHISH = /(?:^|[\s(`'"])((?:\.{1,2}\/)?[\w@.+-]+(?:\/[\w@.+-]+)+\/?)(?=$|[\s)`'",;:!?]|\.(?:\s|$))/g;
 const FILEISH = /(?:^|[\s(`'"])([\w@+-]+\.(?:js|mjs|cjs|ts|tsx|jsx|vue|py|php|go|rb|rs|java|kt|json|ya?ml|toml|md|sql|sh|css|scss|html))(?=$|[\s)`'",;:!?]|\.(?:\s|$))/g;

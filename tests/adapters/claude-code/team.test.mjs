@@ -47,7 +47,7 @@ test('team: a hold recorded by one teammate stops the other, with who and when; 
   a.prompt('Jonas said yesterday: nobody changes the export code in server/api until he sends the list.');
   const r = a.sutarta('remember', '--kind', 'hold', '--text', 'Nobody changes the export code in server/api', '--who', 'Jonas', '--when', 'yesterday', '--why', 'the export fields are under review', '--until', 'Jonas sends the approved list', '--paths', 'server/api/**');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Shared with the team/);
+  assert.match(r.stdout, /Sent to the shared memory/);
   const p = a.sutarta('remember', '--kind', 'hold', '--text', 'Keep my commits to one file each', '--who', 'me', '--why', 'none', '--until', 'end of today', '--paths', 'ui/**', '--audience', 'me');
   assert.equal(p.status, 0, p.stderr);
   assert.match(p.stdout, /Kept for you only/);
@@ -67,7 +67,7 @@ test('team: a hold recorded by one teammate stops the other, with who and when; 
   b.prompt('Add a notes field to the export.');
   const d = b.pre('Edit', { file_path: path.join(t.ben, 'server/api/checks.js'), old_string: 'a', new_string: 'b' });
   assert.ok(denied(d));
-  assert.match(reasonOf(d), /team rule/);
+  assert.match(reasonOf(d), /shared rule/);
   assert.match(reasonOf(d), /Jonas/);
   assert.match(reasonOf(d), /recorded by Ana/);
   assert.ok(!denied(b.pre('Edit', { file_path: path.join(t.ben, 'ui/src/styles.css'), old_string: 'a', new_string: 'b' })), "Ana's personal hold doesn't reach Ben");
@@ -78,7 +78,7 @@ test('team: a hold recorded by one teammate stops the other, with who and when; 
   const id = idOf(r.stdout);
   const e = b.sutarta('end', id, '--why', 'Jonas sent the list');
   assert.equal(e.status, 0, e.stderr);
-  assert.match(e.stdout, /Ended for the team/);
+  assert.match(e.stdout, /Ended in the shared memory/);
   const e2 = a.sutarta('end', id, '--why', 'done');
   assert.equal(e2.status, 0, e2.stderr);
   later(t.anaData); a.start();
@@ -113,7 +113,7 @@ test('team: a block earned on one machine stops the command on the other; the ba
   a.prompt('Reset the database.');
   const d = a.pre('Bash', { command: 'npm run db:fresh' });
   assert.ok(denied(d));
-  assert.match(reasonOf(d), /for the whole team/);
+  assert.match(reasonOf(d), /for everyone who shares it/);
 });
 
 test('team: solo makes no clone; a URL with a password is refused; nothing is shared without connect', () => {
@@ -140,7 +140,7 @@ test('team: moving a memory to the team and back', () => {
   const id = idOf(r.stdout);
   const m = a.sutarta('move', id, '--to', 'team');
   assert.equal(m.status, 0, m.stderr);
-  assert.match(m.stdout, /Shared with the team/);
+  assert.match(m.stdout, /Sent to the shared memory/);
   assert.equal(remote(t.bare).files.length, 1);
   const k = a.sutarta('move', id, '--to', 'me');
   assert.equal(k.status, 0, k.stderr);
