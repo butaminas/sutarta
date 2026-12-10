@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from '../helpers.mjs';
-import { chainOf, rootOf, gitDirs, facts, identityOf, submodules, resolveSubmoduleUrl, reposUnder, nearMisses, realish } from '../../core/repos.js';
+import { chainOf, rootOf, repoChain, gitDirs, facts, identityOf, submodules, resolveSubmoduleUrl, reposUnder, nearMisses, realish, withoutUser } from '../../core/repos.js';
 import { identify } from '../../core/project.js';
 
 const ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x.invalid', GIT_CONFIG_NOSYSTEM: '1' };
@@ -172,4 +172,42 @@ test('identity: a folder that is not a repo holds repos, found two levels down',
   assert.deepEqual(reposUnder(ws).map((p) => path.relative(ws, p)), ['backend', 'deploy/charts']);
   assert.equal(rootOf(path.join(ws, 'notes.md')), null);
   assert.equal(identify(ws).git, false);
+});
+
+test('identity: an empty or broken .git is not a root; a worktree inside its own checkout is one repo in the chain', () => {
+  const r = remotes();
+  const main = checkout(r);
+  const broken = path.join(main, 'packages/submodule-a/tmp-clone');
+  fs.mkdirSync(path.join(broken, '.git'), { recursive: true });
+  assert.equal(rootOf(path.join(broken, 'x.js')), path.join(main, 'packages/submodule-a'), 'an interrupted clone (empty .git) is not a root');
+  const nofile = path.join(main, 'packages/submodule-a/half');
+  fs.mkdirSync(nofile, { recursive: true }); fs.writeFileSync(path.join(nofile, '.git'), 'not a gitdir line\n');
+  assert.equal(rootOf(path.join(nofile, 'x.js')), path.join(main, 'packages/submodule-a'), 'a .git file with no gitdir is not a root');
+  const b = path.join(main, 'packages/submodule-b');
+  g(b, 'worktree', 'add', '-q', 'wt', '-b', 'side');
+  const chain = repoChain(path.join(b, 'wt/src/index.js'), tmpdir());
+  assert.deepEqual(chain.map((f) => [f.root, f.key]), [[path.join(b, 'wt'), 'example.invalid/acme/submodule-b'], [main, 'example.invalid/acme/main']], 'the checkout around its own worktree is not counted twice; nearest wins');
+});
+
+test('identity: cached with an origin even in a shallow clone; credentials never kept; an initialised submodule is its own origin', () => {
+  const r = remotes();
+  const data = tmpdir();
+  const shallow = path.join(tmpdir(), 'shallow');
+  g(path.dirname(shallow), ...via(r), 'clone', '-q', '--depth', '1', `file://${r}/submodule-b.git`, 'shallow');
+  g(shallow, 'remote', 'set-url', 'origin', 'https://ana:tok3n-x9@example.invalid/acme/submodule-b.git');
+  const f = identityOf(shallow, data);
+  assert.equal(f.key, 'example.invalid/acme/submodule-b');
+  assert.equal(f.rawOrigin, 'https://example.invalid/acme/submodule-b.git', 'the user part is stripped');
+  const cached = fs.readdirSync(path.join(data, 'cache')).filter((x) => x.startsWith('root-'));
+  assert.equal(cached.length, 1, 'cached although shallow: the key comes from the origin');
+  assert.doesNotMatch(fs.readFileSync(path.join(data, 'cache', cached[0]), 'utf8'), /tok3n|ana:/);
+  assert.equal(withoutUser('git@example.invalid:acme/x.git'), 'git@example.invalid:acme/x.git', 'scp-style user is not a credential');
+
+  const main = checkout(r);
+  g(path.join(main, 'packages/submodule-b'), 'remote', 'set-url', 'origin', 'https://example.invalid/acme/submodule-b-moved.git');
+  const subs = submodules(main, data);
+  assert.equal(subs.find((x) => x.path === 'packages/submodule-b').key, 'example.invalid/acme/submodule-b-moved', 'what it really is, not what .gitmodules says');
+  assert.ok(fs.readdirSync(path.join(data, 'cache')).some((x) => x.startsWith('modules-')), '.gitmodules cached');
+  assert.equal(resolveSubmoduleUrl('../../../../x.git', 'https://example.invalid/acme/main.git'), null, 'more ../ than path parts never eats the host');
+  assert.equal(resolveSubmoduleUrl('../../x.git', 'git@example.invalid:main.git'), null);
 });
