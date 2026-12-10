@@ -157,6 +157,7 @@ core/                    what sutarta does, whatever the agent
   guards.js, enforce.js  write checks, holds, blocks, moment and task rules
   place.js, learn.js     where a rule goes; lessons and stale lines
   store.js, team.js      the store on disk; team mode
+  transports/git.js      the git transport: clone, fetch, merge, commit, push
   host.js                the host interface (documentation only)
   entry.cjs              the Node entry point for hooks and the command
 adapters/
