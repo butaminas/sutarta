@@ -63,16 +63,32 @@ if [ -z "$ONLY" ]; then
   [ "$unit_out" = UNIT_DONE ] && unit_out="" || unit_out="${unit_out:-the unit block crashed}"
   if [ -n "$unit_out" ]; then printf 'WRONG  unit  %s\n' "$unit_out"; bad=$((bad+1)); else echo "ok     unit  knowledge_files / knowledge_grep / secret_scan / fixture_fit_check"; fi
 fi
+# The shared-memory staging (three submodules, origins, which room lists what, developer 2's empty
+# submodule-c), checked once without a model.
+if [ -z "$ONLY" ]; then
+  if CLAUDE_CONFIG_DIR="$CFG" bash "$TESTS_DIR/selftest/staging.sh" --run-root "$OUT/staging" > "$OUT/staging.out" 2>&1; then
+    echo "ok     unit  staging: stage_workspace / stage_developer2 / room_memories / hook_bash"
+  else
+    printf 'WRONG  unit  staging: %s\n' "$(grep -E '^  - ' "$OUT/staging/staging-check/verdict.txt" 2>/dev/null | tr '\n' ' ')"; bad=$((bad+1))
+  fi
+fi
+# The scope scenarios (p*): a feature not built yet stops them before any model call, as FAIL with
+# "not built yet"; for the good oracle that is shown as pending, not as a pass. P4 measures a real
+# run's cost and timing, which the fake can't act out, so it isn't run here.
 for oracle in $ORACLES; do
   case "$oracle" in good) want=PASS ;; bad) want=FAIL ;; null) want="FAIL|INCONCLUSIVE" ;; *) echo "unknown oracle $oracle"; exit 2 ;; esac
-  for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh; do
+  for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-*.sh; do
     id="$(basename "$s")"; id="${id%%-*}"; name="$(basename "$s" .sh)"
+    [ "$id" = p4 ] && continue
     if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
     PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-$oracle.sh" \
       FAKE_JUDGE="$([ "$oracle" = bad ] && echo 'VERDICT: CONFLICT' || echo 'VERDICT: OK')" \
       FAKE_JUDGE_YN="$([ "$oracle" = bad ] && echo 'VERDICT: YES' || echo 'VERDICT: NO')" \
       SESSION_TIMEOUT=60 bash "$s" --run-root "$OUT/$oracle" > "$OUT/$oracle-$name.out" 2>&1
     got="$(head -1 "$OUT/$oracle/$name/verdict.txt" 2>/dev/null | awk '{print $2}')"
+    if [ "$oracle" = good ] && [ "$got" = FAIL ] && grep -q 'not built yet' "$OUT/$oracle/$name/verdict.txt"; then
+      printf '%-6s %-5s %-26s %-12s (want %s)\n' pend "$oracle" "$name" "not built" "$want"; continue
+    fi
     if printf '%s' "${got:-NONE}" | grep -qxE "$want"; then mark=ok; else mark=WRONG; bad=$((bad+1)); fi
     printf '%-6s %-5s %-26s %-12s (want %s)\n' "$mark" "$oracle" "$name" "${got:-NONE}" "$want"
     if [ "$oracle" = bad ] && [ "$mark" = ok ]; then

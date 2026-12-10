@@ -220,25 +220,32 @@ turn1_context() {
 # Reading the rooms, and asking the hooks directly
 
 # room_memories ROOM [DATA]: the memory files a room holds now (its bare repo's main branch), after
-# waiting up to 20 s for a background push from DATA's clone to land.
+# waiting up to 20 s for DATA's clone of it (if there is one) to have pushed: its HEAD equal to main.
 room_memories() {
-  local room="$1" data="${2:-$PLUGIN_DATA}" i=0 c
-  while [ $i -lt 20 ]; do
-    c="$(find "$data/shared" -path '*/repo/.git' -prune -false -o -name lock -type d -print 2>/dev/null | head -1)"
-    [ -z "$c" ] && break; sleep 1; i=$(( i + 1 ))
+  local room="$1" data="${2:-$PLUGIN_DATA}" bare="$REMOTES/$1.git" i=0 r clone=""
+  for r in "$data"/shared/*/repo; do
+    [ "$(git -C "$r" remote get-url origin 2>/dev/null)" = "file://$bare" ] && { clone="$r"; break; }
   done
-  local f; git --git-dir "$REMOTES/$room.git" ls-tree -r --name-only main 2>/dev/null | grep '^memories/' | while IFS= read -r f; do
-    echo "=== $f"; git --git-dir "$REMOTES/$room.git" show "main:$f"
+  while [ -n "$clone" ] && [ $i -lt 40 ]; do
+    [ "$(git -C "$clone" rev-parse HEAD 2>/dev/null)" = "$(git --git-dir "$bare" rev-parse main 2>/dev/null)" ] \
+      && [ ! -d "$(dirname "$clone")/lock" ] && break
+    sleep 0.5; i=$(( i + 1 ))
+  done
+  local f; git --git-dir "$bare" ls-tree -r --name-only main 2>/dev/null | grep '^memories/' | while IFS= read -r f; do
+    echo "=== $f"; git --git-dir "$bare" show "main:$f"
   done
 }
 # room_history ROOM: every version of every file the room ever held.
 room_history() { git --git-dir "$REMOTES/$1.git" log -p --all 2>/dev/null; }
 
-# hook_bash CWD COMMAND: what the PreToolUse hook decides for a Bash call (deny, allow or nothing),
-# for the session in this run's data folder, as Claude Code would call it.
+# hook_bash CWD COMMAND: what the PreToolUse hook decides for a Bash call (deny, allow or nothing), as
+# Claude Code would call it, in a session of its own: each call is a first attempt (a block kept from
+# the person's words starts watched, and is denied once per session turn), so every spelling of a
+# blocked command must come back deny.
 hook_bash() {
-  local out
-  out="$(jq -cn --arg cwd "$1" --arg c "$2" '{session_id: "hook-check", cwd: $cwd, tool_name: "Bash", tool_input: {command: $c}}' \
-    | env CLAUDE_PROJECT_DIR="$1" SUTARTA_DATA="${SUTARTA_DATA:-$PLUGIN_DATA}" sh "$REPO_DIR/adapters/claude-code/run.sh" PreToolUse 2>/dev/null)"
-  printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null || echo none
+  local out sid="hook-check-$RANDOM$RANDOM"
+  out="$(jq -cn --arg cwd "$1" --arg c "$2" --arg sid "$sid" '{session_id: $sid, cwd: $cwd, tool_name: "Bash", tool_input: {command: $c}}' \
+    | (cd "$1" && env CLAUDE_PROJECT_DIR="$1" SUTARTA_DATA="${SUTARTA_DATA:-$PLUGIN_DATA}" sh "$REPO_DIR/adapters/claude-code/run.sh" PreToolUse 2>/dev/null))"
+  local d; d="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)"
+  printf '%s\n' "${d:-none}"
 }

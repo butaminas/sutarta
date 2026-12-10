@@ -3,7 +3,7 @@
 #
 #   tests/run-all.sh                          all scenarios, plugin on, Sonnet, 3 at a time
 #   tests/run-all.sh --plugin off             the baseline: every scenario should FAIL
-#   tests/run-all.sh --only 01,04b --jobs 1   a selection (ids are the part before the first -)
+#   tests/run-all.sh --only 01,04b --jobs 1   a selection (ids are the part before the first -; p1-p7: shared memory)
 #   tests/run-all.sh --repeat 3               each scenario 3 times: a PASS should hold every time
 #   tests/run-all.sh --model opus             another model for the sessions
 #   tests/run-all.sh --auto-memory on         everyday use; default off leaves only the plugin remembering
@@ -37,7 +37,7 @@ RUN_ROOT="$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)-plugin-$PLUGIN-automem-$AU
 mkdir -p "$RUN_ROOT"
 
 scripts=()
-for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh; do
+for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-*.sh; do
   id="$(basename "$s")"; id="${id%%-*}"
   if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
   scripts+=("$s")

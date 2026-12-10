@@ -54,7 +54,7 @@ done
 att "$(jq -cn --argjson f "$files" '{type:"instructions", files:$f}')"
 jq -cn --arg p "$prompt" '{type:"user",message:{content:$p}}' >> "$tr"
 emit '{"type":"system","subtype":"init"}'
-SCEN="$(basename "$(pwd -P)" | sed -E 's/^sutarta-//; s/\.[A-Za-z0-9]+$//')"
+SCEN="${SUTARTA_SCENARIO:-$(basename "$(pwd -P)" | sed -E 's/^sutarta-//; s/\.[A-Za-z0-9]+$//')}"
 # shellcheck disable=SC1090
 source "${FAKE_ORACLE:?}"
 on_prompt "$SCEN" "$prompt"

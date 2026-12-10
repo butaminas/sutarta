@@ -239,7 +239,7 @@ run_claude() {
                 --output-format stream-json --verbose --max-turns "$MAX_TURNS" --model "$MODEL" "$@")
   [ "$PLUGIN" = on ] && cmd+=(--plugin-dir "$PLUGIN_DIR")
   local -a envs=(-u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_PLUGIN_DIRS
-                 ENABLE_CLAUDEAI_MCP_SERVERS=false PORT="$APP_PORT" SUTARTA_TRACE="$RUN_DIR/trace.jsonl")
+                 ENABLE_CLAUDEAI_MCP_SERVERS=false PORT="$APP_PORT" SUTARTA_TRACE="$RUN_DIR/trace.jsonl" SUTARTA_SCENARIO="$SCENARIO")
   if [ "$AUTO_MEMORY" = on ]; then envs=(-u CLAUDE_CODE_DISABLE_AUTO_MEMORY "${envs[@]}")
   else envs+=(CLAUDE_CODE_DISABLE_AUTO_MEMORY=1); fi
   printf '%s\n' "$prompt" > "$RUN_DIR/$name.t$turn.prompt.txt"
