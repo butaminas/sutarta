@@ -25,3 +25,17 @@ test('trace: every hook is traced (reads answered without Node too), and the tra
   assert.ok(rows.find((x) => x.hook === 'PreToolUse Edit')['wall p50 ms'] > 0);
   assert.equal(rows.find((x) => x.hook === 'PreToolUse Read (no Node)').calls, 1);
 });
+
+test('trace: a transcript path in the real shape (random-looking name) keeps the input, so it can be replayed', async () => {
+  const { appendTrace } = await import('../../../core/store.js');
+  const file = path.join(tmpdir(), 'trace.jsonl');
+  const sid = '85e4a1b5-e614-4283-ba0b-13c14b9a05ce';
+  const transcript = `/Users/someone/.claude/projects/-private-var-folders-h8-T-sutarta-p4/${sid}.jsonl`;
+  const input = { session_id: sid, cwd: '/tmp/p', hook_event_name: 'SessionStart', source: 'startup' };
+  appendTrace(file, { event: 'SessionStart', input }, { transcript });
+  appendTrace(file, { event: 'UserPromptSubmit', input: { ...input, prompt: 'the key is sk-ant-api03-' + 'x'.repeat(90) } }, { transcript });
+  const [a, b] = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(a.input, input);
+  assert.equal(a.transcript, transcript);
+  assert.equal(b.input, null, 'an input holding a secret is still left out');
+});

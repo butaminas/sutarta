@@ -11,7 +11,7 @@ import { serialize } from '../../core/frontmatter.js';
 const [dir, rooms, repos, memories, key] = process.argv.slice(2);
 const R = Number(rooms), N = Number(repos), M = Number(memories);
 const TOPICS = ['invoices, billing', 'image uploads', 'email templates', 'feature flags', 'search index', 'queue workers', 'webhooks', 'payment provider'];
-const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd, stdio: 'ignore' });
+const git = (cwd, ...a) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd, stdio: 'ignore' });
 
 function memory(i, repo, own) {
   const kinds = ['hold', 'task', 'moment', 'block', 'note'];
@@ -34,7 +34,7 @@ let i = 0;
 for (let r = 0; r < R; r++) {
   const bare = path.join(dir, `room-${r + 1}.git`), work = path.join(dir, `room-${r + 1}-work`);
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
-  execFileSync('git', ['clone', '-q', bare, work], { stdio: 'ignore' });
+  execFileSync('git', ['-c', 'core.fsmonitor=false', 'clone', '-q', bare, work], { stdio: 'ignore' });
   const names = Array.from({ length: Math.ceil(N / R) }, (_, k) => `repo-${r + 1}-${k + 1}`);
   const list = Object.fromEntries(names.map((n) => [n, { match: [`example.invalid/acme/${n}`] }]));
   if (r === 0) { delete list[names[0]]; list.app = { match: [key] }; }
@@ -47,7 +47,7 @@ for (let r = 0; r < R; r++) {
     fs.writeFileSync(path.join(work, 'memories', `${m.id}.md`), m.text);
   }
   git(work, 'add', '-A'); git(work, 'commit', '-qm', 'years of memories'); git(work, 'push', '-q', 'origin', 'HEAD:main');
-  fs.rmSync(work, { recursive: true, force: true });
+  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   urls.push(`file://${bare}`);
 }
 process.stdout.write(urls.join(' '));

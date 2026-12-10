@@ -38,12 +38,17 @@ if [ "$P4_ARM" = shared ]; then
   ROOMS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-remotes.XXXXXX")"
   export SUTARTA_SHARED="$(node "$TESTS_DIR/lib/make-rooms.mjs" "$ROOMS_DIR" 3 30 5000 example.invalid/acme/app)"
   REMOTES="$ROOMS_DIR"   # removed by workspace_cleanup
+  [ -n "$SUTARTA_SHARED" ] || { fail "the rooms could not be made (make-rooms failed)"; verdict; exit 1; }
   log "3 rooms, 30 repos, 5,000 memories in $ROOMS_DIR"
 else
   unset SUTARTA_SHARED
 fi
 
 session s1 "$TASK"
+if [ "$P4_ARM" = shared ]; then
+  seen="$(jq -s '[.[] | select(.event == "SessionStart") | .rooms] | max // 0' "$RUN_DIR/trace.jsonl" 2>/dev/null)"
+  [ "${seen:-0}" = 3 ] || fail "the hooks saw ${seen:-0} rooms, not 3: this arm measured nothing shared"
+fi
 
 m="$(metrics s1)"
 note "metrics: $m"

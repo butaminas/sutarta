@@ -68,9 +68,12 @@ export function writeChecked(file, text, envValues = []) {
 }
 // One line appended to a trace file (SUTARTA_TRACE, for measuring the hooks): a line that would hold
 // a secret is written without its `input`.
-export function appendTrace(file, obj) {
+// known: fields that are ours and never secret (a transcript's path, whose file name looks random),
+// written as they are and left out of the check.
+export function appendTrace(file, obj, known = {}) {
   let line = JSON.stringify(obj);
   if (findSecrets(line).length) { const { input, ...rest } = obj; line = JSON.stringify({ ...rest, input: null }); if (findSecrets(line).length) return; }
+  if (Object.keys(known).length) line = JSON.stringify({ ...JSON.parse(line), ...known });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, line + '\n');
 }

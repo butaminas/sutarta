@@ -27,7 +27,7 @@ for (const l of lines) {
   if (!l.input) { add(key, { engine: l.fast ? 0 : l.ms, ctx: l.ctx }); continue; }
   for (let i = 0; i < times; i++) {
     const a = process.hrtime.bigint();
-    spawnSync('sh', [RUN, l.event], { input: JSON.stringify(l.input), encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: data, SUTARTA_TRACE: '' } });
+    spawnSync('sh', [RUN, l.event], { input: JSON.stringify({ ...l.input, ...(l.transcript ? { transcript_path: l.transcript } : {}) }), encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: data, SUTARTA_TRACE: '' } });
     add(key, { wall: Number(process.hrtime.bigint() - a) / 1e6, engine: i === 0 ? l.ms : null, ctx: i === 0 ? l.ctx : 0 });
   }
 }
