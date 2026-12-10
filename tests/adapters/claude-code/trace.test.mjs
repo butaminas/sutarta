@@ -23,7 +23,10 @@ test('trace: every hook is traced (reads answered without Node too), and the tra
   assert.equal(r.status, 0, r.stderr);
   const rows = JSON.parse(r.stdout);
   assert.ok(rows.find((x) => x.hook === 'PreToolUse Edit')['wall p50 ms'] > 0);
-  assert.equal(rows.find((x) => x.hook === 'PreToolUse Read (no Node)').calls, 1);
+  const fast = rows.find((x) => x.hook === 'PreToolUse Read (no Node)');
+  assert.equal(fast.calls, 1);
+  assert.ok(fast['wall p50 ms'] > 0, 'a read answered without Node is replayed and timed too');
+  assert.ok(lines[2].input?.tool_input?.file_path, 'the fast path traces its input');
 });
 
 test('trace: a transcript path and a tool call id in their real shapes (random-looking) keep the input, so it can be replayed', async () => {

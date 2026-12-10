@@ -32,6 +32,8 @@ for (const l of lines) {
   }
 }
 const pct = (xs, p) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return Math.round(s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] * 10) / 10; };
-const rows = [...groups.entries()].map(([k, g]) => ({ hook: k, calls: g.n, 'wall p50 ms': pct(g.wall, 50), 'wall p95 ms': pct(g.wall, 95), 'engine p95 ms': pct(g.engine, 95), 'ctx chars': g.ctx }));
+// wall total: what the hooks of this kind took in the run (every sample, divided by --times).
+const rows = [...groups.entries()].map(([k, g]) => ({ hook: k, calls: g.n / (g.wall.length ? times : 1), 'wall p50 ms': pct(g.wall, 50), 'wall p95 ms': pct(g.wall, 95),
+  'wall total ms': g.wall.length ? Math.round(g.wall.reduce((a, b) => a + b, 0) / times) : null, 'engine p95 ms': pct(g.engine, 95), 'ctx chars': g.ctx }));
 if (args.includes('--json')) console.log(JSON.stringify(rows)); else console.table(rows);
 fs.rmSync(data, { recursive: true, force: true });

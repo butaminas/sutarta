@@ -30,8 +30,15 @@ case "$event" in PreToolUse|PostToolUse)
       done < "$f"
     done
     if [ -z "$hot" ]; then
-      # SUTARTA_TRACE (measuring only): a read answered here, without Node.
-      [ -n "${SUTARTA_TRACE:-}" ] && printf '{"event":"PreToolUse","tool":"Read","fast":true}\n' >> "$SUTARTA_TRACE"
+      # SUTARTA_TRACE (measuring only): a read answered here, without Node, with its input (one line
+      # of JSON from Claude Code; a read's input is a path and ids) so a replay can time it.
+      if [ -n "${SUTARTA_TRACE:-}" ]; then
+        case "$input" in
+          *'
+'*|'') printf '{"event":"PreToolUse","tool":"Read","fast":true}\n' >> "$SUTARTA_TRACE" ;;
+          *) printf '{"event":"PreToolUse","tool":"Read","fast":true,"input":%s}\n' "$input" >> "$SUTARTA_TRACE" ;;
+        esac
+      fi
       exit 0
     fi ;;
   esac ;;

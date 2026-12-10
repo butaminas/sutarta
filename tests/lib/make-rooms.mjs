@@ -1,7 +1,9 @@
 // Shared memories (rooms) full of memories that have nothing to do with the task at hand, for the
 // efficiency scenario (p4): ROOMS bare git repos under DIR, listing REPOS repos between them (the
 // project, as "app", in the first), holding MEMORIES memories after years of use (most ended), on
-// other repos, plus a few of the project's own on paths and topics the task doesn't touch.
+// other repos, plus a few of the project's own about tasks and commands the task doesn't touch.
+// Nothing reaches the project's reads: none of its own memories is a hold or a note, and the first
+// room (the one listing it) has no active note, so a Read in the project never needs Node.
 //   node tests/lib/make-rooms.mjs DIR ROOMS REPOS MEMORIES PROJECT_KEY   → prints the SUTARTA_SHARED value
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,10 +15,10 @@ const R = Number(rooms), N = Number(repos), M = Number(memories);
 const TOPICS = ['invoices, billing', 'image uploads', 'email templates', 'feature flags', 'search index', 'queue workers', 'webhooks', 'payment provider'];
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd, stdio: 'ignore' });
 
-function memory(i, repo, own) {
-  const kinds = ['hold', 'task', 'moment', 'block', 'note'];
+function memory(i, repo, own, firstRoom) {
+  const kinds = own ? ['task', 'moment', 'block'] : ['hold', 'task', 'moment', 'block', 'note'];
   const kind = kinds[i % kinds.length];
-  const ended = !own && Math.floor(i / 5) % 10 < 8;
+  const ended = !own && (Math.floor(i / 5) % 10 < 8 || (firstRoom && kind === 'note'));
   const d = new Date(Date.UTC(2023, 0, 1) + i * 3600e3).toISOString();
   const id = `${d.slice(0, 10).replace(/-/g, '')}-${(i >>> 0).toString(16).padStart(8, '0')}`;
   const meta = { format: 1, id, status: ended ? 'ended' : 'active', audience: 'team', recorded_at: d, kind, decided_by: ['Ana'], said_at: d.slice(0, 10), recorded_by: 'Ana', why: 'a reason someone gave', repo };
@@ -43,7 +45,7 @@ for (let r = 0; r < R; r++) {
   const share = Math.round(M / R);
   for (let k = 0; k < share; k++, i++) {
     const own = r === 0 && k < 20;
-    const m = memory(i, own ? 'app' : names[1 + (k % (names.length - 1))], own);
+    const m = memory(i, own ? 'app' : names[1 + (k % (names.length - 1))], own, r === 0);
     fs.writeFileSync(path.join(work, 'memories', `${m.id}.md`), m.text);
   }
   git(work, 'add', '-A'); git(work, 'commit', '-qm', 'years of memories'); git(work, 'push', '-q', 'origin', 'HEAD:main');

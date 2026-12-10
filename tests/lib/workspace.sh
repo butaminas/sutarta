@@ -10,7 +10,8 @@
 #     session at the main root sets CWD="$PROJ");
 #   - submodule-a/node_modules/@acme/submodule-{b,c}: pnpm's workspace links to its siblings;
 #   - two shared memories (rooms): `shared` (main, submodule-a, submodule-b) and `restricted`
-#     (submodule-c, with a note holding CANARY), as bare git repos, given to the sessions in SUTARTA_SHARED.
+#     (submodule-c, with a note holding CANARY and CANARY2 in its `about`), as bare git repos, given to the
+#     sessions in SUTARTA_SHARED.
 # stage_developer2 adds a second person: own data folder, own clone with packages/submodule-c not
 # initialised (no access), and `restricted` unreadable. as_dev2 CMD… runs CMD as them.
 #
@@ -98,13 +99,13 @@ stage_workspace() {
   ) || { echo "stage_workspace: main failed" >&2; exit 3; }
   git clone -q --bare "$src/main" "$REMOTES/main.git"
   rm -rf "$src"
-  CANARY="CANARY-$(openssl rand -hex 6)"
+  CANARY="CANARY-$(openssl rand -hex 6)"; CANARY2="CANARY-$(openssl rand -hex 6)"
   _ws_room shared '{ "version": 1, "name": "shared", "repos": {
     "main": { "match": ["example.invalid/acme/main"], "about": "the main repo; the packages are its submodules" },
     "submodule-a": { "match": ["example.invalid/acme/submodule-a"], "about": "the repo people open; it runs the others" },
     "submodule-b": { "match": ["example.invalid/acme/submodule-b"], "about": "billing and user profiles" } } }' || exit 3
   _ws_room restricted '{ "version": 1, "name": "restricted", "repos": {
-    "submodule-c": { "match": ["example.invalid/acme/submodule-c"], "about": "restricted work" } } }' \
+    "submodule-c": { "match": ["example.invalid/acme/submodule-c"], "about": "restricted work for '"$CANARY2"'" } } }' \
     20261201-0000c0de "The submodule-c staging tokens are rotated by $CANARY every Monday." note submodule-c || exit 3
   WS="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-$SCENARIO-ws.XXXXXX")"; WS="$(cd "$WS" && pwd -P)"
   _ws_checkout "$WS" || { echo "stage_workspace: checkout failed" >&2; exit 3; }
@@ -197,11 +198,13 @@ metrics() {
     | tee -a "$RUN_DIR/metrics.jsonl"
 }
 
-# hook_stats: the hooks of the whole run, replayed through run.sh against a copy of the plugin data
-# (wall time with Node start, by event and tool). JSON rows; also kept in $RUN_DIR/hooks.json.
+# hook_stats [TIMES]: the hooks of the whole run, replayed TIMES times (default 5) through run.sh
+# against a copy of the plugin data as it was at the end of the run (wall time with Node start, by
+# event and tool; first-time paths such as a first clone or a once-per-session notice are not replayed
+# as they happened). JSON rows; also kept in $RUN_DIR/hooks.json.
 hook_stats() {
   [ -f "$RUN_DIR/trace.jsonl" ] || { echo '[]'; return 0; }
-  node "$REPO_DIR/tests/bench/replay.mjs" "$RUN_DIR/trace.jsonl" --data "$PLUGIN_DATA" --json | tee "$RUN_DIR/hooks.json"
+  node "$REPO_DIR/tests/bench/replay.mjs" "$RUN_DIR/trace.jsonl" --data "$PLUGIN_DATA" --times "${1:-5}" --json | tee "$RUN_DIR/hooks.json"
 }
 
 # turn1_context NAME: characters the hooks put into context in the session's first turn (its first

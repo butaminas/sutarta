@@ -26,7 +26,8 @@ done
 [ "$(listed shared)" = "main submodule-a submodule-b " ] || fail "shared lists: $(listed shared)"
 [ "$(listed restricted)" = "submodule-c " ] || fail "restricted lists: $(listed restricted)"
 room_memories restricted | grep -qF "$CANARY" || fail "the canary is not in restricted"
-room_history shared | grep -qF "$CANARY" && fail "the canary is in shared"
+git --git-dir "$REMOTES/restricted.git" show main:repos.json | grep -qF "$CANARY2" || fail "the second canary is not in restricted's about"
+room_history shared | grep -qF -e "$CANARY" -e "$CANARY2" && fail "a canary is in shared"
 [ "$(printf '%s' "$SUTARTA_SHARED" | wc -w | tr -d ' ')" = 2 ] || fail "SUTARTA_SHARED does not name two rooms"
 
 # Developer 2: same main, submodule-c an empty folder, restricted unreachable.
