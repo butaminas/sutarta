@@ -76,7 +76,7 @@ test('folder: a repo listed in repos.json by hand needs no connect; notes reach 
   fs.writeFileSync(path.join(mem, 'repos.json'), JSON.stringify({ version: 1, repos: { api: { match: ['example.invalid/acme/api'] }, web: { match: ['example.invalid/acme/*'] } } }));
   const env = { SUTARTA_SHARED: mem };
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), env);
-  assert.match(ctxOf(api.first), /shared memory: holds/, 'listed: in use at once');
+  assert.match(ctxOf(api.first), /shared memory: what is recorded here is kept in/, 'listed: in use at once');
   api.prompt('Sessions now expire after 15 minutes. The UI should warn people before logout.');
   const n = api.sutarta('remember', '--kind', 'note', '--text', 'Sessions now expire after 15 minutes; the UI should warn before logout', '--who', 'me', '--why', 'none', '--about', 'login, logout, user session');
   assert.equal(n.status, 0, n.stderr);

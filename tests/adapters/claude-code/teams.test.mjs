@@ -75,7 +75,7 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.equal(c.status, 0, c.stderr);
   assert.match(c.stdout, new RegExp(`shared as "example.invalid/acme/web" with file://${esc(org)} \\(it was already listed`));
   assert.doesNotMatch(c.stdout, /push failed/);
-  assert.match(ctxOf(web.start()), /shared memory: holds/);
+  assert.match(ctxOf(web.start()), /shared memory: what is recorded here is kept in/);
   const w = hold(web, 'Nobody changes server/api in web', 'server/api/**');
   assert.equal(w.status, 0, w.stderr);
   assert.match(w.stdout, /Sent to the shared memory/);
@@ -121,7 +121,7 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   setTeam(org, { acme: { match: ['example.invalid/acme/*'] }, web: { match: ['example.invalid/acme/web'] }, grab: { match: ['example.invalid/someone-else/*'] } });
   age(data);
   const later = session(otherRoot, data, env);
-  assert.match(ctxOf(later.first) || '', /recorded here are kept in /);
+  assert.match(ctxOf(later.first) || '', /recorded here is kept in /);
   assert.match(hold(later, 'Nobody changes docs in tool', 'docs/**').stdout, /Sent to the shared memory/);
   assert.equal(memoriesIn(org).length, 2);
 

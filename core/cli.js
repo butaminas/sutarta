@@ -16,7 +16,7 @@ import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, nearby } from './route.js';
-import { markRoomAccepted, removeDir, removeFile } from './store.js';
+import { markRoomAccepted, removeDir, removeFile, markHere } from './store.js';
 import { parse as parseMemory } from './frontmatter.js';
 import { reposUnder } from './repos.js';
 
@@ -146,6 +146,9 @@ function forOption(cmd, opt) {
 // A shared memory by its name (repos.json `name`, else the last part of its location).
 const roomLabel = (t) => rooms(host.dataRoot, host.env).find((r) => r.id === t.id)?.name || t.url;
 // The agent says the scope back to the person, so a wrong reading of their words is caught at once.
+const homeName = (m) => String(m.meta.repo || 'the repo it was said in').split('/').pop();
+// A rule against running a command or changing files, kept as a decision, stops nothing by itself.
+const FORBIDS = /\b(?:never|don'?t|do not|must not|mustn'?t|no one|nobody)\b[^.]{0,40}\b(?:run|runs|running|execute|call|delete|wipe|reset|drop|touch|change|edit|modify|push|deploy)\b/i;
 const tellWhere = (plan) => ` Tell the person where it applies${plan.left.length ? ' and what was left out' : ''}.`;
 // --repos / --room as given, or null for this repo only (no --repos, or --repos this).
 function scopeSpec(cmd, opt) {
@@ -237,8 +240,10 @@ const commands = {
         if (opt.decline === true || unsaidWords(String(opt.decline), heard).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
         if (!roomAccepted(host.dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: host.dataRoot, project, envValues: store.envValues, hostName: host.name });
-        rs.update(opt.from, (m) => ({ placed: { ...(m.placed || {}), [mine[0]]: { by: whoami(project.root), date: localDate(new Date()), declined: String(opt.decline).slice(0, 200) } } }));
-        out(`Declined for ${mine[0]}: "${found.m.body.split('\n')[0]}" won't be asked about here again.${sendRoom(found.room, `decline ${opt.from} for ${mine[0]}`, store.envValues)}`);
+        // Declined in this checkout; the repo where it was said hears of it at its next session.
+        markHere(store, project.root, opt.from, { declined: String(opt.decline).slice(0, 200) });
+        rs.update(opt.from, (m) => ({ declined: { ...(m.declined || {}), [mine[0]]: { by: whoami(project.root), date: localDate(new Date()), words: String(opt.decline).slice(0, 200) } } }));
+        out(`Declined here: "${found.m.body.split('\n')[0]}" won't be asked about in this checkout again; ${homeName(found.m)} is told at its next session.${sendRoom(found.room, `decline ${opt.from} for ${mine[0]}`, store.envValues)}`);
         markTurn(store, { recorded: true });
         return 0;
       }
@@ -289,7 +294,8 @@ const commands = {
     const meta = { kind: opt.kind, decided_by: String(resolveWho(opt.who, project.root)).split(/, | and /), said_at: when, recorded_by: me, why: /^none$/i.test(opt.why) ? null : opt.why, audience: 'team', pending: true };
     const w = writeRouted(project, store, { ...plan, parts }, meta, String(opt.text).trim());
     const names = parts.flatMap((p) => (p.names.includes('*') ? [`every repo ${p.room.name} lists`] : p.names));
-    out(`${edit}Kept ${opt.kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${w.sent}${tellWhere(plan)}`);
+    const stops = FORBIDS.test(String(opt.text)) ? ` A ${opt.kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${names.join(',')}.` : '';
+    out(`${edit}Kept ${opt.kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${w.sent}${tellWhere(plan)}${stops}`);
     if (!here) markTurn(store, { recorded: true });
     return 0;
   },
@@ -650,7 +656,10 @@ const FLAGS = {
 export async function main(argv, { host: h }) {
   host = h;
   const { pos, opt } = parseArgs(argv);
-  const name = pos.shift() || 'help';
+  let name = pos.shift() || 'help';
+  if (name === '--help' || name === '-h') name = 'help';
+  // --help on any subcommand: the help, not an "unknown option".
+  if (opt.help !== undefined || pos.includes('-h')) return commands.help({ pos: [], opt: {} });
   const cmd = commands[name];
   if (!cmd) { err(`sutarta: unknown command "${name}". Run: sutarta help`); return 2; }
   const unknown = Object.keys(opt).filter((k) => !(FLAGS[name] || []).includes(k));

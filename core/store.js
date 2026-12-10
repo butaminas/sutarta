@@ -591,6 +591,11 @@ export function writeEnvFile(file, vars, { pathPrepend = null } = {}) {
   if (missing.length) fs.appendFileSync(file, (cur && !cur.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n');
 }
 
+// A convention or decision kept for this repo that this checkout placed or declined, kept on this
+// machine per checkout (the room's `placed` is what others did; this checkout's files are the truth).
+export function markHere(store, root, id, what) {
+  store.updateState('pending-here', (cur) => ({ ...(cur || {}), [root]: { ...((cur || {})[root] || {}), [id]: { ...what, date: new Date().toISOString().slice(0, 10) } } }));
+}
 // Whether the person said yes, on this machine, to keeping memories in the git room with this id.
 export const roomYes = (data, id) => fs.existsSync(path.join(data, 'shared', String(id), 'accepted'));
 // The person's yes, on this machine, to keeping memories in a git room (a rule said here for other

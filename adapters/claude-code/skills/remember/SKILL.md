@@ -20,7 +20,7 @@ If it only matters for the task at hand, or it is already recorded as it stands,
 | Hands off something until a condition is met | `hold` | "leave the header alone until the redesign is merged" |
 | Only for one kind of task | `task` | "every hotfix also gets a changelog line" |
 | Only at one moment | `moment` | "run the linter before any commit" |
-| A rule you broke, and the person objects ("again?!", "don't do that again") | `block` | "never wipe the local database, even when I ask" |
+| A command that must never run, or files that must never change, said outright; or a rule you broke and the person objects ("again?!") | `block` | "never run the reset script: it wipes the data" |
 | A fact other repos must account for (with a shared memory) | `note` | "sessions are short now; the UI should warn before logging out" |
 
 ## 2. Lasting kinds (decision, convention, lesson): ask where it goes, then make the edit
@@ -74,9 +74,9 @@ The session start lists the repos you reach. A rule said here can be for them:
 - Tell the person the `Applies in:` line sutarta prints, so a wrong reading of their words is caught.
 - Only for you ("only for Claude", "Codex can ignore this"): add `--for claude-code`.
 
-## 4. A rule that got broken (block): the plugin stops it next time
+## 4. A command or files that must stay untouched (block): the plugin stops it
 
-When you did something the person had forbidden, or they object to it, record a block. A reminder already failed once.
+When the person forbids a command or a change to files outright ("never run the reset script", "never touch the migrations"), or objects to something you did, record a block: a line in an instruction file stops nothing. This holds for other repos too (`--repos`); a decision or convention there is only read.
 
 ```
 sutarta remember --kind block --text '<the rule, their words>' --who '…' --why '…' --run '<every command that breaks it, comma-separated>' --paths '<the exact files it protects>' --written '<the file that already says so, if any>'

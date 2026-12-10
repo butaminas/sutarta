@@ -9,10 +9,10 @@
 //   turnEnd(ctx, { quiet })         →  { block }
 // Any of them may return null (nothing to say). `call` is a tool call as host.js describes it.
 import path from 'node:path';
-import { identify } from './project.js';
+import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash } from './store.js';
+import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey } from './team.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere } from './store.js';
 import { syncKnowledge } from './sweep.js';
 import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
@@ -21,7 +21,7 @@ import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish } from './repos.js';
-import { partsOf, nearby, rooms } from './route.js';
+import { partsOf, nearby, rooms, roomStore } from './route.js';
 import { matches } from './glob.js';
 
 const P = 'sutarta: ';
@@ -187,35 +187,70 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
 }
 
 // --- conventions and decisions kept for this repo (said in another one) --------------------------------
-// Pending in a room for this repo, not yet in its instruction files. One that is there (placed here, or
-// pulled from a teammate who placed it) is marked placed, where this machine may write to that room.
+// Pending in a room for this repo, and not in this checkout's instruction files. The truth is this
+// checkout: one placed by someone else (on a branch not merged yet, say) is still given, without the
+// ask to place it. What this checkout placed or declined is kept on this machine ('pending-here'), so a
+// line reworded while placing isn't asked about again. Nothing is written here: no room write at a
+// session start.
+const hereOf = (store, root) => { try { return (store.getState('pending-here', {}) || {})[root] || {}; } catch { return {}; } };
 function pendingFor(store, root, host) {
   const out = [];
   let lines = null;
   const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => normLine(l.text)));
+  const here = hereOf(store, root);
   for (const r of store.rooms) {
     let list = [];
     try { list = r.store.listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
     for (const m of list) {
       const pend = m.meta.pending;
       if (!Array.isArray(pend) || !(pend.includes('*') || pend.some((n) => r.names.includes(n)))) continue;
-      if (m.meta.placed && typeof m.meta.placed === 'object' && m.meta.placed[r.name]) continue;
+      if (here[m.meta.id]) continue;
       const c = store.fromRoom(r, m, { scoped: false });
       if (!c) continue;
       const text = normLine(c.body.split('\n')[0]);
-      if (text && have().some((l) => l.includes(text))) {
-        if (r.accepted && !store.readOnly) {
-          try { r.store.update(c.meta.id, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: 'sutarta', date: new Date().toISOString().slice(0, 10), hash: shortHash(text) } } })); store.teamChanged(`placed ${c.meta.id} in ${r.name}`, r); } catch { /* next time */ }
-        }
-        continue;
-      }
+      if (text && have().some((l) => l.includes(text))) continue;
+      const p = m.meta.placed && typeof m.meta.placed === 'object' ? m.meta.placed[r.name] : null;
+      c.placedBy = p && !p.declined && p.by !== 'sutarta' ? p : null;
       out.push(c);
     }
   }
   return out;
 }
 const homeOf = (m) => String(m.meta.repo || 'another repo').split('/').pop();
-const pendingLine = (c, repo, w) => `${P}a ${c.meta.kind} recorded in ${homeOf(c)} applies to ${repo || 'this repo'} and isn't in its instruction files yet: "${c.body.split('\n')[0]}" — ${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}${c.meta.why ? `: ${c.meta.why}` : ''}. Follow it in this work${repo ? ` on ${repo}` : ''}. ${repo ? `It is placed in a session in ${repo}` : `Tell the person; when the task at hand is done (or now, if there is none), place it: sutarta place --from ${c.meta.id} --where <folder>|all, then make the edit it prints. If the person doesn't want it here: on their no, sutarta place --from ${c.meta.id} --decline '<their words>'`}.`;
+const cut = (t, n = 120) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+const pendingItem = (c) => `- ${c.meta.kind} ${c.meta.id} from ${homeOf(c)} (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}): "${cut(c.body.split('\n')[0])}"${c.placedBy ? ` (placed by ${c.placedBy.by} on ${c.placedBy.date}; it arrives with their change: don't place it again)` : ''}`;
+// At a session start in the repo: one short line each, and one how-to.
+function pendingLines(list, extra) {
+  const ask = list.some((c) => !c.placedBy);
+  return [`${P}not yet in this repo's instruction files (kept in a shared memory); follow in this work:`, ...list.map(pendingItem),
+    ...(extra > 0 ? [`(and ${extra} more)`] : []),
+    ...(ask ? ['Tell the person; after the task at hand, place each: sutarta place --from <id> --where <folder>|all, then make the edit it prints (on their no: --decline \'<their words>\').'] : [])];
+}
+// When a call reaches another repo: what it has pending, for this work there.
+const pendingThere = (c, repo) => `${P}${repo} has a ${c.meta.kind} from ${homeOf(c)} not yet in its instruction files: "${cut(c.body.split('\n')[0])}" (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}). Follow it in this work on ${repo}; it is placed in a session there.`;
+// Declines of what was said in this repo, from the repos it was for: once each.
+// Every shared memory this machine reads, not only those listing this repo: what was said here for a
+// restricted repo is kept where that repo is listed.
+function declinesFor(store, project, host) {
+  const key = repoKey(project);
+  if (!key) return [];
+  let seen = [];
+  try { seen = store.getState('declines-seen', {}).ids || []; } catch { /* none */ }
+  const out = [];
+  for (const room of rooms(host.dataRoot, host.env)) {
+    let list = [];
+    try { list = roomStore(room, { data: host.dataRoot, project, envValues: store.envValues, hostName: host.name }).listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
+    for (const m of list) {
+      if (m.meta.repo !== key || !m.meta.declined || typeof m.meta.declined !== 'object') continue;
+      for (const [repo, d] of Object.entries(m.meta.declined)) {
+        const k = `${m.meta.id}:${repo}`;
+        if (seen.includes(k)) continue;
+        out.push({ k, text: `${P}${repo} declined the ${m.meta.kind} said here, "${cut(m.body.split('\n')[0], 120)}": ${d.by}, ${d.date}: "${cut(String(d.words || ''), 120)}". Tell the person.` });
+      }
+    }
+  }
+  return out;
+}
 const PENDING_SHOWN = 3;
 
 // --- the repos a session reaches, as its start line and prompts give them -------------------------------
@@ -259,7 +294,7 @@ const byRoom = (named) => {
   for (const x of named) { if (!g.has(x.room.name)) g.set(x.room.name, []); g.get(x.room.name).push(x.self ? `${x.name} (this repo)` : x.name); }
   return [...g].map(([room, names]) => `${room}: ${names.join(', ')}`).join('; ');
 };
-const RECORD_FOR = (w) => `For other repos: ${w.remember} with --repos <names from this list> (a rule or a note they must account for), or sutarta place … --repos <names> (a convention for them); it is kept in the shared memory that lists them and applies there. If the person's words could mean different repos, ask which.`;
+const RECORD_FOR = (w) => `For them: --repos <names> with the ${w.remember} (a rule, a note) or sutarta place (a convention); if the person's words could mean different repos, ask which.`;
 // The start line: where what is recorded here goes, the repos the session reaches, and how to record
 // for them. One line, small: the repos' descriptions come with a message that is meant to last.
 function reachLines(ctx, store) {
@@ -269,7 +304,7 @@ function reachLines(ctx, store) {
   const t = store.team;
   const roomName = t ? (rooms(ctx.host.dataRoot, ctx.host.env).find((r) => r.id === t.id)?.name || t.url) : null;
   if (t && t.accepted) {
-    const line = `${P}shared memory: holds, task and moment rules, blocks and notes recorded here are kept in ${roomName} (${t.inFolder ? 'a folder every agent on this machine reads' : 'shared with everyone who can read it'}); --audience me keeps one for the person only. A teammate's rule is theirs: name them when it applies.${reach}${reach ? ` ${RECORD_FOR(w)}` : ''}`;
+    const line = `${P}shared memory: what is recorded here is kept in ${roomName} (${t.inFolder ? 'a folder every agent on this machine reads' : 'everyone who can read it reads it'}; --audience me: the person only).${reach}${reach ? ` ${RECORD_FOR(w)}` : ''}`;
     return { line };
   }
   if (t) {
@@ -337,7 +372,11 @@ export function sessionStart(ctx, { source = null } = {}) {
   }
   const lines = [staleLines(project.root, host.files.list)];
   if (team) {
-    try { for (const c of pendingFor(store, project.root, host).slice(0, PENDING_SHOWN)) lines.push(pendingLine(c, null, host.words)); } catch { /* next session */ }
+    try { const all = pendingFor(store, project.root, host); if (all.length) lines.push(...pendingLines(all.slice(0, PENDING_SHOWN), all.length - PENDING_SHOWN)); } catch { /* next session */ }
+    try {
+      const ds = declinesFor(store, project, host);
+      if (ds.length) { lines.push(...ds.slice(0, 2).map((d) => d.text)); if (!store.readOnly) store.updateState('declines-seen', (cur) => ({ ids: [...new Set([...((cur && cur.ids) || []), ...ds.slice(0, 2).map((d) => d.k)])] })); }
+    } catch { /* next session */ }
     try {
       const r = reachLines(ctx, store);
       if (r.line) lines.push(r.line);
@@ -467,6 +506,7 @@ export function beforeTool(ctx, call) {
       } catch { /* optional */ }
     }
     for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
+    texts.push(...pendingReached(ctx, rs, session));
     return texts.length ? contextOut(texts.join('\n')) : null;
   }
   if (call.kind !== 'write') return null;
@@ -502,18 +542,44 @@ export function beforeTool(ctx, call) {
     const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? relSubject(root, ctx.cwd, call.file) : subjectIn(r), { ...opts, file: r.file, text: call.text });
     if (n) texts.push(n);
   }
-  // A convention kept for a repo this write reaches (a submodule edited from its parent): once per session.
+  texts.push(...pendingReached(ctx, rs, session));
+  return texts.length ? contextOut(texts.join('\n')) : null;
+}
+// A convention or decision kept for a repo this call reaches (a submodule edited or run from its
+// parent): once per session each.
+function pendingReached(ctx, rs, session) {
+  const { store, host, sessionId: sid } = ctx;
+  const texts = [];
   for (const r of rs) {
     if (r.s.own || !r.s.store.rooms.length) continue;
     try {
       const told = session.pending || [];
       const due = pendingFor(r.s.store, r.s.root, host).filter((c) => !told.includes(c.meta.id)).slice(0, PENDING_SHOWN);
       if (!due.length) continue;
-      texts.push(...due.map((c) => pendingLine(c, r.s.repo, host.words)));
+      texts.push(...due.map((c) => pendingThere(c, r.s.repo)));
       if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.pending = [...new Set([...(cur.pending || []), ...due.map((c) => c.meta.id)])]; });
+      session.pending = [...told, ...due.map((c) => c.meta.id)];
     } catch { /* optional */ }
   }
-  return texts.length ? contextOut(texts.join('\n')) : null;
+  return texts;
+}
+
+// The edit `sutarta place --from <id>` printed has landed in an instruction file: placed in this
+// checkout (kept here, so rewording it later doesn't bring the ask back), and in the room for this repo.
+function placedHere(ctx, call) {
+  const { store, project, sessionId: sid } = ctx;
+  let t = null;
+  try { t = turnOf(store.getSession(sid), ctx.turnId); } catch { return; }
+  if (!t || !t.placed_from || !t.placed_line) return;
+  if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === t.placed_line)) return;
+  try { markHere(store, project.root, t.placed_from, { placed: true }); } catch { /* asked again */ }
+  for (const r of store.rooms) {
+    if (!r.accepted || !r.store.hasOwn(t.placed_from)) continue;
+    try {
+      r.store.update(t.placed_from, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: whoami(project.root), date: new Date().toISOString().slice(0, 10) } } }));
+      store.teamChanged(`placed ${t.placed_from} in ${r.name}`, r);
+    } catch { /* this checkout knows */ }
+  }
 }
 
 // After a tool call worked.
@@ -540,6 +606,7 @@ export function afterTool(ctx, call) {
         // stale line is upkeep: a remark in the same turn still has to be recorded.
         if (String(call.text || '').split('\n').some((l) => PROV.test(l))) recorded = true;
         inProject = true;
+        placedHere(ctx, call);
       }
       else edited = true;
     }

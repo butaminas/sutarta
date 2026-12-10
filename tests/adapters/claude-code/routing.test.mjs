@@ -115,7 +115,7 @@ test('routing: the orchestrator is told the repos it reaches through its links, 
   const start = ctxOf(o.first);
   assert.match(start, /no shared memory lists this repo/);
   assert.match(start, /Repos you reach, by shared memory: shared: backend, submodule-a, submodule-b\./);
-  assert.match(start, /--repos <names from this list>/);
+  assert.match(start, /--repos <names>/);
   assert.ok(start.length < 700, `start line ${start.length} characters`);
   // The session's hot file names the held folder by the link's path, so the runner sends that read to Node.
   const r = o.pre('Read', { file_path: path.join(w.orchestrator, 'submodule-a/src/billing/invoice.js') });
@@ -132,7 +132,7 @@ test('routing: in main, the start line lists the repos by room; a repo in no rea
   const data = tmpdir();
   const m = session(w.main, data, { SUTARTA_SHARED: w.shared });
   const start = ctxOf(m.first);
-  assert.match(start, /kept in shared \(a folder every agent on this machine reads\)/);
+  assert.match(start, /kept in shared \(a folder every agent on this machine reads;/);
   assert.match(start, /Repos you reach, by shared memory: shared: main \(this repo\), submodule-a, submodule-b\./);
   assert.doesNotMatch(start, /submodule-c|restricted/);
 });
