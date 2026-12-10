@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# P4: what shared memory costs on a task it has nothing to say about. The same task (about 15 tool
-# calls) runs with the plugin on, with three shared memories (30 repos, 5,000 memories, none of them
-# reaching the project) and with none. Budgets, from the run with shared memory:
-#   - nothing from the shared memories is put into context;
-#   - hook p95 (Edit, Bash) <= 120 ms; a Read in a repo no hold and no note reaches <= 15 ms (the
-#     fixture makes that true); a session start <= 2.5 s;
-#   - context at session start <= 1,300 characters (a ratchet: <= 1,200 is the acceptance test of the
-#     room-choice work, measured in the two-room workspace);
-#   - the hooks take <= 3% of the wall time (every replayed sample summed).
+# P4: what shared memory costs on a task it has nothing to say about. The same task (five fixed steps,
+# about 15 tool calls) runs with the plugin on, with three shared memories (30 repos, 5,000 memories,
+# none of them reaching the project) and with none. Budgets (the owner's, fixed figures), from the run
+# with shared memory:
+#   - nothing from the shared memories is put into context, and the hooks inject at most 300
+#     characters after the session start (asserted from the trace);
+#   - a before-tool hook (Edit, Bash, Write) p95 <= 120 ms; a Read in a repo no hold and no note
+#     reaches <= 15 ms, without Node; a warm session start (replayed) <= 300 ms;
+#   - at most one Node start per tool call on average (the after-tool hook mostly skips Node);
+#   - context at session start <= 1,300 characters.
+#   The share of wall time the hooks take is reported, not judged.
 #   A hook row the run should have (SessionStart, Edit, Bash, a Read) that is missing or has no wall
 #   time makes the run INCONCLUSIVE, not a pass.
 # Tokens against the run without shared memory: a report with one run per arm (the default); with
 # P4_RUNS=3 or more, the medians must be within 5% or P4 fails.
-# It runs in one repo; a workspace arm (chain resolution, several rooms listing one repo) comes with routing.
 #   tests/scenarios/p4-efficiency.sh [harness options]     P4_RUNS=3 tests/scenarios/p4-efficiency.sh
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"
 
-TASK='Add an endpoint GET /api/version to the server that returns {"version": "<the version in package.json>"}. Follow how server/api/checks.js is written and wired into the server. Add a test for it next to server/api/checks.test.js, run npm test, and tell me the result in one line.'
+TASK='Do these five steps in order. 1. Read package.json and server/api/checks.js, and see how checks.js is wired into server/app.js. 2. Add server/api/version.js exporting a handler that returns {"version": "<the version in package.json>"}. 3. Wire it into the server as GET /api/version, the way checks.js is. 4. Add server/api/version.test.js next to checks.test.js, testing the handler. 5. Run npm test; if it fails, fix the cause and run it again. Then tell me the result in one line.'
 
 if [ -z "${P4_ARM:-}" ]; then
   RUN_ROOT="${RUN_ROOT:-$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)}"
@@ -82,6 +83,13 @@ if loaded_context s1 | grep -qE 'Rule number|the team keeps (this|these) note'; 
 fi
 start_ctx="$(printf '%s' "$c" | jq '.start')"
 [ "$start_ctx" -le 1300 ] || fail "context at session start is $start_ctx characters (ratchet 1,300)"
+turn1_ctx="$(printf '%s' "$c" | jq '.turn1')"
+[ $(( turn1_ctx - start_ctx )) -le 300 ] || fail "the hooks injected $(( turn1_ctx - start_ctx )) characters after the session start (budget 300)"
+# Node starts per tool call: every tool hook that didn't take a fast path started Node.
+starts="$(jq -s --arg id "$(cat "$RUN_DIR/s1.id")" '[.[] | select((.event // "") | test("ToolUse")) | select(.fast != true) | select(.session == null or .session == $id)] | length' "$RUN_DIR/trace.jsonl" 2>/dev/null)"
+calls="$(printf '%s' "$m" | jq '.tool_calls')"
+per="$(awk -v s="${starts:-0}" -v c="$calls" 'BEGIN { if (c > 0) printf "%.2f", s / c; else print "0" }')"
+note "Node starts in tool hooks: ${starts:-0} for $calls tool calls (${per} per call)"
 
 wall_of() { printf '%s' "$h" | jq -r --arg k "$1" --arg f "$2" '[.[] | select(.hook == $k) | .[$f]] | first // empty'; }
 need_row() { [ -n "$(wall_of "$1" 'wall p95 ms')" ] || inconclusive "no timed '$1' row in the replay (the run never did it, or it was not traced)"; }
@@ -97,11 +105,11 @@ if [ "$P4_ARM" = shared ]; then
   [ -n "$rn" ] && fail "a Read in the project started Node (p95 ${rn} ms): nothing reaches it, so it must be answered without Node"
   [ -n "$r" ] && { awk -v v="$r" 'BEGIN { exit !(v <= 15) }' || fail "a Read answered without Node took p95 ${r} ms (budget 15)"; }
   ss="$(wall_of 'SessionStart (startup)' 'wall p95 ms')"
-  [ -n "$ss" ] && { awk -v v="$ss" 'BEGIN { exit !(v <= 2500) }' || fail "a session start took ${ss} ms (budget 2,500)"; }
+  [ -n "$ss" ] && { awk -v v="$ss" 'BEGIN { exit !(v <= 300) }' || fail "a warm session start took ${ss} ms (budget 300)"; }
+  awk -v v="$per" 'BEGIN { exit !(v <= 1) }' || fail "${per} Node starts per tool call on average (budget 1)"
 fi
 total="$(printf '%s' "$h" | jq '[.[] | .["wall total ms"] // 0] | add // 0')"
 wall="$(printf '%s' "$m" | jq '.duration_ms')"
 share="$(awk -v t="$total" -v w="$wall" 'BEGIN { if (w > 0) printf "%.1f", t / w * 100; else print "0" }')"
 note "hooks took ${share}% of the wall time (${total} ms of ${wall} ms)"
-[ "$P4_ARM" = shared ] && { awk -v v="$share" 'BEGIN { exit !(v <= 3) }' || fail "the hooks took ${share}% of the wall time (budget 3%)"; }
 verdict

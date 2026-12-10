@@ -12,7 +12,7 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere } from './store.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag } from './store.js';
 import { syncKnowledge } from './sweep.js';
 import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
@@ -396,6 +396,7 @@ export function sessionStart(ctx, { source = null } = {}) {
 export function prompt(ctx, text) {
   const { host, store, project, sessionId: sid, turnId } = ctx;
   const prompt = String(text || '');
+  if (!store.readOnly) setAfterFlag(host.dataRoot, sid, false); // a new turn: no failure noted yet
   let level = cue(prompt);
   const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
   let touched = null;
@@ -492,6 +493,7 @@ export function beforeTool(ctx, call) {
       return { allow: 'sutarta: recording command' };
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
+    afterNeeded(ctx, rs, session);
     const each = (fn) => { for (const r of rs) { try { const x = fn(r, { rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
     const bl = each((r, a) => checkBlock({ ...a, session, turnKey }));
     if (bl) { remember(bl.keys); return bl.out; }
@@ -515,6 +517,7 @@ export function beforeTool(ctx, call) {
   }
   if (call.kind !== 'write') return null;
   const rs = routesOr(ctx, () => fileRoutes(ctx, call.file), { cwd: ctx.cwd, file: call.file });
+  afterNeeded(ctx, rs, session);
   // A kept rule that can't be read must never switch off the checks below it.
   for (const r of rs) {
     try {
@@ -548,6 +551,15 @@ export function beforeTool(ctx, call) {
   }
   texts.push(...pendingReached(ctx, rs, session));
   return texts.length ? contextOut(texts.join('\n')) : null;
+}
+// The hook after this call needs Node when the call reaches a watched block or a moment rule, or a
+// failure was noted this turn (a success or an edit then counts for a lesson).
+function afterNeeded(ctx, rs, session) {
+  try {
+    const t = turnOf(session, ctx.turnId);
+    const need = (t.fails || []).length > 0 || rs.some((r) => { const m = r.s.rules(); return m.moment.length > 0 || m.block.some((b) => b.meta.state !== 'active'); });
+    if (need) setAfterFlag(ctx.host.dataRoot, ctx.sessionId, true);
+  } catch { setAfterFlag(ctx.host.dataRoot, ctx.sessionId, true); }
 }
 // A convention or decision kept for a repo this call reaches (a submodule edited or run from its
 // parent): once per session each.
@@ -637,7 +649,7 @@ export function afterTool(ctx, call) {
     if (turn && inProject) turn.recorded_project = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
-    if (turn && masked) noteFailure(turn, c, 'Exit code 1', false);
+    if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command, cur }); }
   });
@@ -651,6 +663,7 @@ export function toolFailed(ctx, call) {
   const c = String(call.command || '');
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   if (p) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) noteFailure(cur.turn, c, call.error, call.interrupted === true); });
+  setAfterFlag(host.dataRoot, sid, true);
   const context = removalLine(project.root, host.files.list, c, String(call.error || ''));
   return context ? contextOut(context) : null;
 }

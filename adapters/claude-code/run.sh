@@ -46,6 +46,55 @@ case "$event" in PreToolUse|PostToolUse)
   esac ;;
 esac
 
+# Fast path after a tool call: Node is needed only when the engine asked for it in this session (a
+# watched block or a moment rule the call reached, a failure noted this turn: the file after/<session>),
+# or the call's input names an instruction or memory file or sutarta, or reads like a failure. A shell
+# command skips Node only when it is a plain read (no redirect, pipe, chaining or expansion): any other
+# command could have written a secret into a knowledge file, which the after-hook sweeps. A tool not
+# named here always runs Node.
+case "$event" in PostToolUse)
+  sid=${input#*\"session_id\":\"}; sid=${sid%%\"*}
+  case "$sid" in ''|*[!A-Za-z0-9_-]*) sid= ;; esac
+  if [ -n "$data" ] && [ -n "$sid" ] && [ ! -f "$data/after/$sid" ]; then
+    need=
+    # Only the call itself (from tool_input on): the transcript path and cwd say nothing about it.
+    call=${input#*\"tool_input\":}
+    case "$call" in *CLAUDE*|*AGENTS*|*'.claude/'*|*'/memory/'*|*MEMORY.md*|*'sutarta '*) need=1 ;; esac
+    tool=${input#*\"tool_name\":\"}; tool=${tool%%\"*}
+    case "$tool" in
+      Bash)
+        cmd=${call#*\"command\":\"}; cmd=${cmd%%\"*}
+        case "$cmd" in
+          *'>'*|*'|'*|*';'*|*'&'*|*'$'*|*'`'*|*'\'*|'') need=1 ;;
+          ls|'ls '*|'cat '*|'head '*|'tail '*|'grep '*|'rg '*|'wc '*|pwd|'git status'*|'git diff'*|'git log'*|'git show'*|'git branch') ;;
+          *) need=1 ;;
+        esac
+        case "$call" in *rror*|*ERR*|*ailed*|*FAIL*|*atal*|*'not found'*|*'No such'*|*'xit code'*|*emoved*|*eprecated*|*'no longer'*|*issing*|*'Cannot'*|*'cannot'*) need=1 ;; esac ;;
+      Read|Glob|Grep|Edit|Write|MultiEdit|NotebookEdit|TodoWrite|WebFetch|WebSearch|Task|Agent) ;;
+      *) need=1 ;;
+    esac
+    if [ -z "$need" ]; then
+      if [ -n "${SUTARTA_TRACE:-}" ]; then
+        case "$input" in
+          *'
+'*|'') printf '{"event":"PostToolUse","tool":"%s","fast":true}\n' "$tool" >> "$SUTARTA_TRACE" ;;
+          *) printf '{"event":"PostToolUse","tool":"%s","fast":true,"input":%s}\n' "$tool" "$input" >> "$SUTARTA_TRACE" ;;
+        esac
+      fi
+      exit 0
+    fi
+  fi ;;
+esac
+
+# The Node that worked last time first, with shell built-ins only; the full search only when it fails.
+if [ -z "${SUTARTA_NODE:-}" ] && [ -n "$data" ] && [ -f "$data/node-path" ]; then
+  IFS= read -r np < "$data/node-path" || true
+  if [ -n "$np" ] && [ -x "$np" ]; then
+    printf '%s' "$input" | "$np" "$root/core/entry.cjs" hook claude-code "$event"
+    [ $? -eq 0 ] && exit 0
+  fi
+fi
+
 candidates() {
   printf '%s\n' "${SUTARTA_NODE:-}"
   [ -n "$data" ] && [ -f "$data/node-path" ] && head -n 1 "$data/node-path"

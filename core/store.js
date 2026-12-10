@@ -591,6 +591,17 @@ export function writeEnvFile(file, vars, { pathPrepend = null } = {}) {
   if (missing.length) fs.appendFileSync(file, (cur && !cur.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n');
 }
 
+// Whether the hook after a tool call needs Node in this session (run.sh skips it when this file is
+// missing and the call's input gives no other reason): set when a call reaches a watched block or a
+// moment rule, or a failure was noted this turn; cleared at the next prompt.
+export function setAfterFlag(data, sid, on) {
+  const id = String(sid || '').replace(/[^A-Za-z0-9_-]/g, '');
+  if (!data || !id) return;
+  const f = path.join(data, 'after', id);
+  if (!on) { removeFile(f); return; }
+  if (fs.existsSync(f)) return;
+  try { fs.mkdirSync(path.dirname(f), { recursive: true }); atomicWrite(f, '1\n'); } catch { /* Node runs after every call then */ }
+}
 // A convention or decision kept for this repo that this checkout placed or declined, kept on this
 // machine per checkout (the room's `placed` is what others did; this checkout's files are the truth).
 export function markHere(store, root, id, what) {
