@@ -122,5 +122,10 @@ test('route: two rooms that list the same repos: the narrower wins, a real tie i
   assert.deepEqual(where(p('submodule-b', { room: 'also' })), ['also:submodule-b@example.invalid/acme/submodule-a']);
   assert.deepEqual(where(p('submodule-b', { pick: { 'submodule-b': 'shared' } })), ['shared:submodule-b@submodule-a']);
   assert.match(p('submodule-b', { room: 'restricted' }).error, /--room restricted doesn't list submodule-b/);
+  // A split with a tie: --room settles the repos it lists; the others go where they would anyway.
+  assert.match(p('submodule-b,submodule-c').error, /more than one shared memory lists submodule-b/);
+  assert.deepEqual(where(p('submodule-b,submodule-c', { room: 'also' })).sort(), ['also:submodule-b@example.invalid/acme/submodule-a', 'restricted:submodule-c@example.invalid/acme/submodule-a']);
+  assert.deepEqual(where(p('submodule-b,submodule-c', { pick: { 'submodule-b': 'shared' } })).sort(), ['restricted:submodule-c@example.invalid/acme/submodule-a', 'shared:submodule-b@submodule-a']);
+  assert.match(p('submodule-b,submodule-c', { room: 'nowhere' }).error, /--room nowhere doesn't list/);
   assert.deepEqual(rooms(tmpdir(), env).map((r) => r.name), ['shared', 'restricted', 'also']);
 });

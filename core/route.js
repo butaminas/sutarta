@@ -283,29 +283,34 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
   if (!names.length) return { error: `no shared memory this machine reads lists ${left.join(', ')}. The repos they list: ${[...new Set(all.flatMap((r) => Object.keys(r.repos)))].slice(0, 30).join(', ') || 'none'}. Map the person's words to these names, or ask them which repos they meant; don't drop repos to get past this`, rooms: all.map((r) => r.name) };
   const home = (r) => homeName(r) || key;
   // One room for all of them: the one asked for, the one picked before, the only one, or the one
-  // whose repos are a strict subset of every other candidate's.
+  // whose repos are a strict subset of every other candidate's. In a split, the same per repo: --room
+  // settles only the repos it lists, and a pick is remembered per repo (and per set).
   const covering = all.filter((r) => names.every((n) => Object.hasOwn(r.repos, n)));
-  const choose = (cands, label) => {
-    if (room) { const r = cands.find((x) => x.name === room); return r ? { r } : { error: `--room ${room} doesn't list ${label}; the rooms that do: ${cands.map((x) => x.name).join(', ')}`, rooms: cands.map((x) => x.name) }; }
+  const choose = (cands, label, k) => {
+    if (room) { const r = cands.find((x) => x.name === room); if (r) return { r }; }
     if (cands.length === 1) return { r: cands[0] };
-    const prev = pick[names.slice().sort().join(',')];
+    const prev = pick[k];
     if (prev && cands.some((x) => x.name === prev)) return { r: cands.find((x) => x.name === prev) };
     const sub = cands.filter((c) => cands.every((o) => o === c || (Object.keys(c.repos).every((n) => Object.hasOwn(o.repos, n)) && Object.keys(c.repos).length < Object.keys(o.repos).length)));
     if (sub.length === 1) return { r: sub[0] };
+    if (room) return { error: `--room ${room} doesn't list ${label}; the rooms that do: ${cands.map((x) => x.name).join(', ')}`, rooms: cands.map((x) => x.name) };
     return { error: `more than one shared memory lists ${label}: ${cands.map((x) => x.name).join(', ')}. Ask the person which; then run this again with --room <name>`, rooms: cands.map((x) => x.name), tie: true };
   };
-  if (covering.length) {
-    const c = choose(covering, names.join(', '));
+  if (covering.length && (!room || covering.some((r) => r.name === room))) {
+    const c = choose(covering, names.join(', '), names.slice().sort().join(','));
     if (c.error) return c;
     return { parts: [{ room: c.r, names, home: home(c.r) }], left };
   }
   // Split: each repo in the room that lists it (the same tie rules, per repo).
   const by = new Map();
   for (const n of names) {
-    const c = choose(listing(n), n);
+    const c = choose(listing(n), n, n);
     if (c.error) return c;
     if (!by.has(c.r.id)) by.set(c.r.id, { room: c.r, names: [], home: home(c.r) });
     by.get(c.r.id).names.push(n);
+  }
+  if (room && ![...by.values()].some((p) => p.room.name === room)) {
+    return { error: `--room ${room} doesn't list ${names.join(', ')}; the rooms that do: ${[...new Set(names.flatMap((n) => listing(n).map((x) => x.name)))].join(', ')}`, rooms: all.map((x) => x.name) };
   }
   return { parts: [...by.values()], left };
 }

@@ -189,7 +189,12 @@ function planFor(cmd, project, store, spec, opt) {
     markTurn(store, { asked: true });
     throw new Refusal(2, `sutarta ${cmd}: it would be kept in ${p.room.name} (${p.room.url}), which sends it off this machine, and the person hasn't said yes to that here. Ask them; on their yes: sutarta shared accept ${p.room.name}, then run this again.`);
   }
-  if (typeof opt.room === 'string' && spec.names.length) { try { store.setState('room-pick', { ...pick, [spec.names.slice().sort().join(',')]: opt.room }); } catch { /* asked again next time */ } }
+  // The person's pick, remembered for this set of repos and for each repo it settled.
+  if (typeof opt.room === 'string' && spec.names.length) {
+    const next = { ...pick };
+    for (const p of plan.parts) if (p.room.name === opt.room) { for (const n of p.names) next[n] = opt.room; if (plan.parts.length === 1) next[spec.names.slice().sort().join(',')] = opt.room; }
+    try { store.setState('room-pick', next); } catch { /* asked again next time */ }
+  }
   return plan;
 }
 // This repo's names in a room (its name there, its key), or [].
