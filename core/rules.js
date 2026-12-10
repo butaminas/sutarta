@@ -71,16 +71,17 @@ export function parseUntil(until, { root, now = new Date() } = {}) {
   // A last day.
   let m;
   const today = /\b(?:today|tonight|this (?:morning|afternoon|evening)|end of (?:the )?day)\b/.exec(lower);
-  if (/\b(?:until|till) tomorrow (?:evening|night|afternoon|end of (?:the )?day|eod)\b/.test(lower)) out.last_day = localDate(addDays(now, 1));
-  else if (/\b(?:until|till) tomorrow\b/.test(lower) || (today && !/\bnot\s+$/.test(lower.slice(0, today.index)))) out.last_day = localDate(now);
+  // "until <day>" and "till <day>" include that day; only "before <day>" ends the day before it.
+  if (/\b(?:until|till|through)\s+(?:the\s+end\s+of\s+)?tomorrow\b/.test(lower)) out.last_day = localDate(addDays(now, 1));
+  else if (/\bbefore tomorrow\b/.test(lower) || (today && !/\bnot\s+$/.test(lower.slice(0, today.index)))) out.last_day = localDate(now);
   else if ((m = lower.match(/\b(\d{4}-\d{2}-\d{2})\b/))) {
     if (!validDay(m[1])) out.invalid = m[1];
-    else out.last_day = /\b(?:until|till|before)\s+\d/.test(lower) ? localDate(addDays(new Date(m[1] + 'T12:00:00'), -1)) : m[1];
+    else out.last_day = /\bbefore\s+\d/.test(lower) ? localDate(addDays(new Date(m[1] + 'T12:00:00'), -1)) : m[1];
   } else if ((m = lower.match(/\b(?:until|till|before|through|end of|on)\s+(?:next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/))) {
     const want = WEEKDAYS.indexOf(m[1]);
     const ahead = ((want - now.getDay() + 7) % 7) || 7;
     const day = addDays(now, ahead);
-    out.last_day = /^(?:until|till|before)\b/.test(m[0]) ? localDate(addDays(day, -1)) : localDate(day);
+    out.last_day = /^before\b/.test(m[0]) ? localDate(addDays(day, -1)) : localDate(day);
   } else if (/\bthis week\b/.test(lower)) out.last_day = localDate(addDays(now, (7 - now.getDay()) % 7));
   return out;
 }

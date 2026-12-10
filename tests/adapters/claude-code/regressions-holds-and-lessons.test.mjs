@@ -182,9 +182,16 @@ test('day wordings', async () => {
   const day = (u) => parseUntil(u, { root: process.cwd(), now }).last_day;
   assert.equal(day('until end of friday'), '2026-12-11');
   assert.equal(day('until the release on friday'), '2026-12-11');
-  assert.equal(day('until friday'), '2026-12-10');
+  // "until" and "till" include the day named; only "before" ends the day before it.
+  assert.equal(day('until friday'), '2026-12-11');
+  assert.equal(day('till Friday'), '2026-12-11');
+  assert.equal(day('before friday'), '2026-12-10');
   assert.equal(day('until tomorrow evening'), '2026-12-06');
-  assert.equal(day('until tomorrow'), '2026-12-05');
+  assert.equal(day('until tomorrow'), '2026-12-06');
+  assert.equal(day('before tomorrow'), '2026-12-05');
+  assert.equal(day('until 2026-12-09'), '2026-12-09');
+  assert.equal(day('before 2026-12-09'), '2026-12-08');
+  assert.equal(day('for today'), '2026-12-05');
   assert.equal(day('until Ben is back (not today)'), undefined);
   assert.equal(parseUntil('until 2026-13-45', { root: process.cwd(), now }).invalid, '2026-13-45');
 });
