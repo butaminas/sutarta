@@ -283,6 +283,9 @@ export function parseRepos(spec) {
 // pick: the person's earlier choice of room for this set of repos ({ "<names>": roomName }).
 export function planRooms({ data, env, project, spec, room = null, pick = {} }) {
   const all = rooms(data, env);
+  // --room, once or more (or comma-separated): the rooms the person chose, one per tie.
+  const want = room ? [].concat(room).flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean) : [];
+  room = want.length ? want.join(', ') : null;
   const key = repoKey(project);
   const homeName = (r) => (key ? repoMatch(r.dir, key)?.name || null : null);
   const mine = all.filter((r) => homeName(r));
@@ -294,7 +297,7 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
   }
   if (spec.all) {
     if (!mine.length) return { error: "--repos all means every repo of the shared memory this repo is in, and no shared memory this machine reads lists it", rooms: all.map((r) => r.name) };
-    const r = room ? mine.find((x) => x.name === room) : mine.length === 1 ? mine[0] : null;
+    const r = want.length ? mine.find((x) => want.includes(x.name)) : mine.length === 1 ? mine[0] : null;
     if (!r) return { error: `--repos all: this repo is in ${mine.map((x) => x.name).join(' and ')}; say which with --room <name>, or name the repos`, rooms: mine.map((x) => x.name) };
     return { parts: [{ room: r, names: ['*'], home: homeName(r) }], left: [] };
   }
@@ -308,17 +311,18 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
   // whose repos are a strict subset of every other candidate's. In a split, the same per repo: --room
   // settles only the repos it lists, and a pick is remembered per repo (and per set).
   const covering = all.filter((r) => names.every((n) => Object.hasOwn(r.repos, n)));
+  // The narrowest room comes before an earlier pick: a pick only settles a real tie.
   const choose = (cands, label, k) => {
-    if (room) { const r = cands.find((x) => x.name === room); if (r) return { r }; }
+    if (want.length) { const r = cands.find((x) => want.includes(x.name)); if (r) return { r }; }
     if (cands.length === 1) return { r: cands[0] };
-    const prev = pick[k];
-    if (prev && cands.some((x) => x.name === prev)) return { r: cands.find((x) => x.name === prev) };
     const sub = cands.filter((c) => cands.every((o) => o === c || (Object.keys(c.repos).every((n) => Object.hasOwn(o.repos, n)) && Object.keys(c.repos).length < Object.keys(o.repos).length)));
     if (sub.length === 1) return { r: sub[0] };
-    if (room) return { error: `--room ${room} doesn't list ${label}; the rooms that do: ${cands.map((x) => x.name).join(', ')}`, rooms: cands.map((x) => x.name) };
+    const prev = pick[k];
+    if (prev && cands.some((x) => x.name === prev)) return { r: cands.find((x) => x.name === prev) };
+    if (room) return { error: `--room ${room} doesn't list ${label}; the rooms that do: ${cands.map((x) => x.name).join(', ')} (give --room once for each tie)`, rooms: cands.map((x) => x.name), tie: true };
     return { error: `more than one shared memory lists ${label}: ${cands.map((x) => x.name).join(', ')}. Ask the person which; then run this again with --room <name>`, rooms: cands.map((x) => x.name), tie: true };
   };
-  if (covering.length && (!room || covering.some((r) => r.name === room))) {
+  if (covering.length && (!want.length || covering.some((r) => want.includes(r.name)))) {
     const c = choose(covering, names.join(', '), names.slice().sort().join(','));
     if (c.error) return c;
     return { parts: [{ room: c.r, names, home: home(c.r) }], left };
@@ -331,7 +335,9 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
     if (!by.has(c.r.id)) by.set(c.r.id, { room: c.r, names: [], home: home(c.r) });
     by.get(c.r.id).names.push(n);
   }
-  if (room && ![...by.values()].some((p) => p.room.name === room)) {
+  const unused = want.filter((w) => ![...by.values()].some((p) => p.room.name === w));
+  if (unused.length) {
+    room = unused.join(', ');
     return { error: `--room ${room} doesn't list ${names.join(', ')}; the rooms that do: ${[...new Set(names.flatMap((n) => listing(n).map((x) => x.name)))].join(', ')}`, rooms: all.map((x) => x.name) };
   }
   return { parts: [...by.values()], left };

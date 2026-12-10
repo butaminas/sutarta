@@ -125,6 +125,7 @@ test('route: two rooms that list the same repos: the narrower wins, a real tie i
   const env = { SUTARTA_SHARED: `${w.shared} ${w.restricted} ${also}` };
   const p = (spec, more = {}) => planRooms({ data: tmpdir(), env, project: project(w.a), spec: parseRepos(spec), ...more });
   assert.deepEqual(where(p('submodule-b')), ['also:submodule-b@example.invalid/acme/submodule-a'], 'the narrower room (a strict subset) wins');
+  assert.deepEqual(where(p('submodule-b', { pick: { 'submodule-b': 'shared' } })), ['also:submodule-b@example.invalid/acme/submodule-a'], 'a pick settles only a real tie: the narrower room still wins');
   fs.writeFileSync(path.join(also, 'repos.json'), JSON.stringify({ version: 1, name: 'also', repos: { 'submodule-b': { match: ['example.invalid/acme/submodule-b'] }, backend: { match: ['example.invalid/acme/backend'] }, x: { match: ['example.invalid/acme/x'] }, y: { match: ['example.invalid/acme/y'] } } }));
   const tie = p('submodule-b');
   assert.ok(tie.tie);
@@ -137,5 +138,17 @@ test('route: two rooms that list the same repos: the narrower wins, a real tie i
   assert.deepEqual(where(p('submodule-b,submodule-c', { room: 'also' })).sort(), ['also:submodule-b@example.invalid/acme/submodule-a', 'restricted:submodule-c@example.invalid/acme/submodule-a']);
   assert.deepEqual(where(p('submodule-b,submodule-c', { pick: { 'submodule-b': 'shared' } })).sort(), ['restricted:submodule-c@example.invalid/acme/submodule-a', 'shared:submodule-b@submodule-a']);
   assert.match(p('submodule-b,submodule-c', { room: 'nowhere' }).error, /--room nowhere doesn't list/);
+  // Two ties: one --room each (given twice, or comma-separated).
+  const third = path.join(w.base, 'rooms', 'third');
+  fs.mkdirSync(path.join(third, 'memories'), { recursive: true });
+  fs.writeFileSync(path.join(third, 'repos.json'), JSON.stringify({ version: 1, name: 'third', repos: { 'submodule-c': { match: ['example.invalid/acme/submodule-c'] } } }));
+  const env3 = { SUTARTA_SHARED: `${w.shared} ${w.restricted} ${also} ${third}` };
+  const p3 = (spec, more = {}) => planRooms({ data: tmpdir(), env: env3, project: project(w.a), spec: parseRepos(spec), ...more });
+  const one = p3('submodule-b,submodule-c', { room: 'also' });
+  assert.ok(one.tie);
+  assert.match(one.error, /more than one shared memory lists submodule-c: restricted, third|--room also doesn't list submodule-c; the rooms that do: restricted, third \(give --room once for each tie\)/);
+  assert.deepEqual(where(p3('submodule-b,submodule-c', { room: ['also', 'third'] })).sort(), ['also:submodule-b@example.invalid/acme/submodule-a', 'third:submodule-c@example.invalid/acme/submodule-a']);
+  assert.deepEqual(where(p3('submodule-b,submodule-c', { room: 'also,third' })).sort(), ['also:submodule-b@example.invalid/acme/submodule-a', 'third:submodule-c@example.invalid/acme/submodule-a']);
+  fs.rmSync(third, { recursive: true, force: true });
   assert.deepEqual(rooms(tmpdir(), env).map((r) => r.name), ['shared', 'restricted', 'also']);
 });

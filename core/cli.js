@@ -89,9 +89,11 @@ export function parseArgs(argv) {
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split(/=(.*)/s);
       if (BOOLEAN.has(k)) opt[k] = v === undefined ? true : !/^(0|false|no)$/i.test(v);
-      else if (v !== undefined) opt[k] = v;
-      else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) opt[k] = argv[++i];
-      else opt[k] = true;
+      else {
+        const val = v !== undefined ? v : i + 1 < argv.length && !argv[i + 1].startsWith('--') ? argv[++i] : true;
+        // --room can be given more than once (one per tie): the names add up.
+        opt[k] = k === 'room' && typeof opt.room === 'string' && typeof val === 'string' ? `${opt.room},${val}` : val;
+      }
     } else pos.push(a);
   }
   return { pos, opt };
@@ -222,10 +224,13 @@ function planFor(cmd, project, store, spec, opt) {
     markTurn(store, { asked: true });
     throw new Refusal(2, `sutarta ${cmd}: it would be kept in ${p.room.name} (${p.room.url}), which sends it off this machine, and the person hasn't said yes to that here. Ask them; on their yes: sutarta shared accept ${p.room.name}, then run this again.`);
   }
-  // The person's pick, remembered for this set of repos and for each repo it settled.
+  // The person's pick, remembered for this set of repos (one room for all of them) or, in a split,
+  // for each repo it settled.
   if (typeof opt.room === 'string' && spec.names.length) {
+    const want = opt.room.split(',').map((x) => x.trim()).filter(Boolean);
     const next = { ...pick };
-    for (const p of plan.parts) if (p.room.name === opt.room) { for (const n of p.names) next[n] = opt.room; if (plan.parts.length === 1) next[spec.names.slice().sort().join(',')] = opt.room; }
+    if (plan.parts.length === 1) { if (want.includes(plan.parts[0].room.name)) next[spec.names.slice().sort().join(',')] = plan.parts[0].room.name; }
+    else for (const p of plan.parts) if (want.includes(p.room.name)) for (const n of p.names) next[n] = p.room.name;
     try { store.setState('room-pick', next); } catch { /* asked again next time */ }
   }
   return plan;
