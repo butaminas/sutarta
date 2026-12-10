@@ -17,6 +17,8 @@ import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
 import { transportFor } from './transports/index.js';
 import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
 import { splitCommands, simple } from './shell.js';
+import { Store } from './store.js';
+import { parse } from './frontmatter.js';
 
 // --- rooms ------------------------------------------------------------------------------------------
 
@@ -39,7 +41,7 @@ export function rooms(data, env) {
 }
 // Whether the person has said yes to keeping memories in this room on this machine (a folder never
 // leaves the machine: always).
-export const roomAccepted = (data, room) => room.kind === 'folder' || fs.existsSync(path.join(data, 'shared', room.id, 'accepted'));
+export const roomAccepted = (data, room) => !room.transport.leavesMachine || fs.existsSync(path.join(data, 'shared', room.id, 'accepted'));
 
 // --- what runs where --------------------------------------------------------------------------------
 
@@ -260,4 +262,84 @@ export function appliesLine(plan) {
   const where = plan.parts.map((p) => `${p.names.includes('*') ? `every repo ${p.room.name} lists` : p.names.join(', ')}${plan.parts.length > 1 || p.room ? ` (kept in ${p.room.name})` : ''}`);
   const left = plan.left.length ? ` Left out: ${plan.left.join(', ')} (no shared memory you can read lists ${plan.left.length > 1 ? 'them' : 'it'}).` : '';
   return `Applies in: ${where.join('; ')}.${left}`;
+}
+
+// --- writing to a room --------------------------------------------------------------------------------
+
+// A store over a room's memories (for writing a memory for other repos there, or ending one).
+export function roomStore(room, { data, project, envValues = [], hostName = null }) {
+  const s = new Store({ data, project, envValues, guardValues: envValues, hostName, memDir: path.join(room.dir, 'memories'), lockDir: room.transport.lockPath, lockStaleMs: room.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache') });
+  s.shared = true;
+  return s;
+}
+// After a write to a room: committed, and (git) pushed now. → '' or why it isn't shared yet.
+export function sendRoom(room, what, envValues = []) {
+  let r;
+  try { r = room.transport.record(`sutarta: ${what}`, { envValues, wait: true }); } catch (e) { r = { error: e.message }; }
+  if (r.error) { try { room.transport.sendLater(); } catch { /* next session */ } return ` (not sent yet: ${r.error}; sent at the next session start)`; }
+  if (!room.transport.leavesMachine) return '';
+  const p = room.transport.send({ envValues });
+  return p.error ? ` (the push failed: ${p.error}; it is retried at the next session start)` : '';
+}
+
+// --paths and --files written from this repo, made per repo: a glob that leads into another repo
+// (../submodule-b/src/**, packages/submodule-b/src/**, a link) becomes `<name>:<glob from its root>`;
+// one that stays in this repo is kept as written and applies in every repo in scope. → { globs } or
+// { error }. names: the repos in scope (or ['*']); nameOf(key): that repo's name in the rooms.
+export function rebaseGlobs(globs, { root, names, nameOf, data = null }) {
+  const out = [];
+  const here = realish(root);
+  for (const g of globs) {
+    if (/^[a-z0-9._-]{1,40}:/.test(g)) {
+      const n = g.split(':')[0];
+      if (!names.includes('*') && !names.includes(n)) return { error: `'${g}' is for ${n}, which isn't in --repos (${names.join(', ')})` };
+      out.push(g); continue;
+    }
+    const abs = realish(path.resolve(root, g));
+    const r = chainOf(abs)[0];
+    if (!r || r === here || !(abs === r || abs.startsWith(r + '/'))) { out.push(g); continue; }
+    const name = nameOf(identityOf(r, data).key);
+    if (!name) return { error: `'${g}' is in ${path.relative(root, r) || r}, which no shared memory you can read lists` };
+    if (!names.includes('*') && !names.includes(name)) return { error: `'${g}' is in ${name}, which isn't in --repos (${names.join(', ')}); add it, or give the path in the repos you meant` };
+    out.push(`${name}:${path.relative(r, abs).split(path.sep).join('/') || '**'}`);
+  }
+  return { globs: out };
+}
+// The globs one part of a split keeps: plain ones, and those for its own repos (a name in another
+// room never reaches this one).
+export const globsFor = (globs, names) => globs.filter((g) => { const m = /^([a-z0-9._-]{1,40}):/.exec(g); return !m || names.includes('*') || names.includes(m[1]); });
+
+// A block's command as typed from here, as the repo it runs in spells it (npm --prefix
+// packages/submodule-c run reset → npm run reset): a command for another repo is matched there.
+export function runIn(cmd, root) {
+  let parts = [];
+  try { parts = partsOf(cmd, root); } catch { return cmd; }
+  const here = realish(root);
+  const away = parts.filter((p) => chainOf(realish(p.dir))[0] !== here);
+  return parts.length === 1 && away.length === 1 ? away[0].text : cmd;
+}
+
+// A memory by id in any room this machine reads: { room, m } or null.
+export function findInRooms(data, env, id) {
+  for (const r of rooms(data, env)) {
+    try {
+      const f = path.join(r.dir, 'memories', `${id}.md`);
+      if (fs.existsSync(f)) return { room: r, m: parse(fs.readFileSync(f, 'utf8')) };
+    } catch { /* the next room */ }
+  }
+  return null;
+}
+// The other parts of a split memory (the same group), in every room this machine reads: [{ room, m }].
+export function siblings(data, env, group, id) {
+  if (!group) return [];
+  const out = [];
+  for (const r of rooms(data, env)) {
+    const d = path.join(r.dir, 'memories');
+    let names = [];
+    try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && f !== `${id}.md`); } catch { continue; }
+    for (const f of names) {
+      try { const m = parse(fs.readFileSync(path.join(d, f), 'utf8')); if (m.meta.group === group && m.meta.status === 'active') out.push({ room: r, m }); } catch { /* unreadable */ }
+    }
+  }
+  return out;
 }

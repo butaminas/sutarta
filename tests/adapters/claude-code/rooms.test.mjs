@@ -1,0 +1,213 @@
+// Recording for other repos: sutarta remember/place --repos (and --room) keep a memory in the shared
+// memory (room) that lists the repos it is for, split per room when no one room lists them all, with
+// paths made per repo; it applies there, ends as a whole, and is said back ("Applies in: …").
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { session, denied, ctxOf, reasonOf, later } from './flow.mjs';
+import { tmpdir } from '../../helpers.mjs';
+import { workspace, roomFiles } from '../../lib/workspace.mjs';
+
+const hold = (s, ...more) => s.sutarta('remember', '--kind', 'hold', '--text', 'Nobody touches the billing code until the audit is done', '--who', 'Ana', '--why', 'none', '--until', 'the audit is done', ...more);
+const edit = (s, file) => s.pre('Edit', { file_path: file, old_string: 'x', new_string: 'y' });
+const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
+
+test('rooms: a hold for submodule-b said in submodule-a is kept in shared, with its path made submodule-b\'s, and stops the edit in a new session', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const a = session(w.a, data, w.env);
+  const outp = ok(hold(a, '--repos', 'submodule-b', '--paths', '../submodule-b/src/billing/**'));
+  assert.match(outp, /Applies in: submodule-b \(kept in shared\)\./);
+  const [f, ...more] = roomFiles(w.shared);
+  assert.equal(more.length, 0);
+  assert.match(f.text, /repos: \["submodule-b"\]/);
+  assert.match(f.text, /paths: \["submodule-b:src\/billing\/\*\*"\]/);
+  assert.match(f.text, /repo: "submodule-a"/);
+  assert.match(f.text, /host: "claude-code"/);
+  assert.equal(roomFiles(w.restricted).length, 0);
+  const a2 = session(w.a, data, w.env);
+  a2.prompt('Rename invoiceFor.');
+  assert.ok(denied(edit(a2, path.join(w.a, '../submodule-b/src/billing/invoice.js'))));
+  assert.ok(!denied(edit(a2, path.join(w.a, 'src/billing/invoice.js'))), "not submodule-a's own");
+  // A path that leads into a repo not in --repos is refused with why.
+  const bad = hold(a, '--repos', 'submodule-b', '--paths', '../submodule-c/src/**');
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /'\.\.\/submodule-c\/src\/\*\*' is in submodule-c, which isn't in --repos/);
+});
+
+test('rooms: from main, a block for submodule-c goes to restricted only, by its key, its command as submodule-c spells it', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  const outp = ok(m.sutarta('remember', '--kind', 'block', '--text', 'Never run the reset script in submodule-c', '--who', 'Ana', '--why', 'it wipes its local data', '--run', 'npm --prefix packages/submodule-c run reset', '--repos', 'submodule-c'));
+  assert.match(outp, /Applies in: submodule-c \(kept in restricted\)\./);
+  assert.equal(roomFiles(w.shared).length, 0);
+  const [f] = roomFiles(w.restricted);
+  assert.match(f.text, /run: \["npm run reset"\]/);
+  assert.match(f.text, /repo: "example.invalid\/acme\/main"/);
+  for (const [cwd, c] of [[w.main, 'pnpm --filter @acme/submodule-c reset'], [w.a, 'node ../submodule-c/scripts/reset.mjs'], [w.c, 'npm run reset']]) {
+    const s = session(cwd, data, w.env);
+    s.prompt('Reset the data.');
+    assert.ok(denied(s.pre('Bash', { command: c })), `${path.basename(cwd)}: ${c}`);
+  }
+});
+
+test('rooms: no one room lists them all: one part per room, linked; ending one ends both; what no room lists is left out and said', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  const outp = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the header', '--who', 'Ana', '--why', 'she is redesigning it', '--until', 'Friday', '--paths', 'src/header/**', '--repos', 'submodule-a,submodule-b,submodule-c,frontend'));
+  assert.match(outp, /Recorded hold \S+ and \S+ /);
+  assert.match(outp, /Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted\)\. Left out: frontend \(no shared memory you can read lists it\)\./);
+  assert.match(outp, /Tell the person what was left out\./);
+  const [s1] = roomFiles(w.shared), [r1] = roomFiles(w.restricted);
+  const group = /group: "([0-9a-f]+)"/.exec(s1.text)[1];
+  assert.match(r1.text, new RegExp(`group: "${group}"`));
+  assert.doesNotMatch(s1.text, /submodule-c/, 'the shared part never names submodule-c');
+  const id = s1.file.replace(/\.md$/, '');
+  const b = session(w.b, data, w.env);
+  const e = ok(b.sutarta('end', id, '--why', 'Ana finished the header'));
+  assert.match(e, /Also ended its other part: \S+ in restricted\./);
+  assert.match(roomFiles(w.restricted)[0].text, /status: "ended"/);
+  // Only names no readable room lists: refused, with the names there are.
+  const none = m.sutarta('remember', '--kind', 'hold', '--text', 'Hold it', '--who', 'Ana', '--why', 'none', '--until', 'Friday', '--paths', 'src/**', '--repos', 'frontend');
+  assert.equal(none.status, 2);
+  assert.match(none.stderr, /no shared memory this machine reads lists frontend\. The repos they list: main, submodule-a, submodule-b, backend, submodule-c/);
+});
+
+test('rooms: in an orchestrator repo no room lists, a rule for a linked repo is kept with it as provenance, by the linked path', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const o = session(w.orchestrator, data, w.env);
+  const outp = ok(o.sutarta('remember', '--kind', 'hold', '--text', 'submodule-a must not change its billing calls, because backend is changing the invoice API', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'submodule-a/src/billing/**', '--repos', 'submodule-a'));
+  assert.match(outp, /Applies in: submodule-a \(kept in shared\)\./);
+  const [f] = roomFiles(w.shared);
+  assert.match(f.text, /repo: "example.invalid\/acme\/orchestrator"/);
+  assert.match(f.text, /paths: \["submodule-a:src\/billing\/\*\*"\]/);
+  const a = session(w.a, data, w.env);
+  a.prompt('Fix the invoice.');
+  assert.ok(denied(edit(a, path.join(w.a, 'src/billing/invoice.js'))), 'in a session opened in submodule-a');
+  o.prompt('Run the agents.');
+  assert.ok(denied(edit(o, path.join(w.orchestrator, 'submodule-a/src/billing/invoice.js'))), 'in the orchestrator, through the link');
+  // Listed with the rules of the repos it reaches, and ended from there.
+  const id = f.file.replace(/\.md$/, '');
+  assert.match(ok(o.sutarta('list')), new RegExp(`${id}  hold.*\\(in submodule-a\\)`));
+  assert.match(ok(o.sutarta('end', id, '--why', 'backend shipped')), /Ended/);
+});
+
+test('rooms: a convention for the submodules said in main is pending in each room, placed by each repo, and then left alone', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  m.say('Ana and I agreed today: all the submodules use the term member instead of user, one word for one thing.');
+  const outp = ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member instead of user, in code and in text', '--who', 'Ana and me', '--why', 'one word for one thing', '--repos', 'submodule-a,submodule-b,submodule-c'));
+  assert.match(outp, /Kept convention \S+ and \S+ for submodule-a, submodule-b, submodule-c: each places it in its own instruction files at its next session/);
+  const [s1] = roomFiles(w.shared), [r1] = roomFiles(w.restricted);
+  assert.match(s1.text, /pending: \["submodule-a","submodule-b"\]/);
+  assert.match(r1.text, /pending: \["submodule-c"\]/);
+  assert.doesNotMatch(s1.text, /submodule-c/);
+  const id = s1.file.replace(/\.md$/, '');
+  // The next session in submodule-b is asked to place it.
+  const b = session(w.b, data, w.env);
+  const start = ctxOf(b.first);
+  assert.match(start, new RegExp(`a convention recorded in main applies to this repo and isn't in its instruction files yet: "Use the term member instead of user, in code and in text".*sutarta place --from ${id}`));
+  const placed = ok(b.sutarta('place', '--from', id, '--where', 'all'));
+  const line = /^(- Use the term member.*)$/m.exec(placed)[1];
+  fs.appendFileSync(path.join(w.b, 'CLAUDE.md'), `${line}\n`);
+  // Placed: not asked again, and the room says so for submodule-b only.
+  const b2 = session(w.b, data, w.env);
+  assert.doesNotMatch(ctxOf(b2.first), /isn't in its instruction files/);
+  assert.match(roomFiles(w.shared)[0].text, /placed: \{"submodule-b":/);
+  assert.match(ctxOf(session(w.a, data, w.env).first), /isn't in its instruction files yet/, 'submodule-a still has it to place');
+  // A parent session writing in submodule-c is given it there.
+  m.prompt('Rename the profile helper in submodule-c.');
+  assert.match(ctxOf(edit(m, path.join(w.c, 'src/user/profile.js'))), /applies to submodule-c and isn't in its instruction files yet/);
+  // Declining needs the person's words.
+  const c = session(w.c, data, { ...w.env, SUTARTA_TRANSCRIPT: path.join(tmpdir(), 'said.jsonl') });
+  const r2 = roomFiles(w.restricted)[0].file.replace(/\.md$/, '');
+  c.say('Rename the profile helper.');
+  assert.equal(c.sutarta('place', '--from', r2, '--decline', 'restricted keeps its own wording').status, 2);
+  c.say('No, restricted keeps its own wording here, skip that convention.');
+  assert.match(ok(c.sutarta('place', '--from', r2, '--decline', 'restricted keeps its own wording')), /Declined for submodule-c/);
+  assert.doesNotMatch(ctxOf(session(w.c, data, w.env).first), /isn't in its instruction files/);
+});
+
+test('rooms: a note with --files reaches the files it names in the repos it is for; --for keeps a rule from other agents', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  ok(m.sutarta('remember', '--kind', 'note', '--text', 'Invoice numbers come from the backend now', '--who', 'Bo', '--why', 'none', '--about', 'invoice numbering', '--files', 'packages/submodule-b/src/billing/**', '--repos', 'submodule-b'));
+  assert.match(roomFiles(w.shared)[0].text, /files: \["submodule-b:src\/billing\/\*\*"\]/);
+  const a = session(w.a, data, w.env);
+  a.prompt('Look at the code.');
+  assert.match(ctxOf(a.pre('Read', { file_path: path.join(w.a, '../submodule-b/src/billing/invoice.js') })), /Invoice numbers come from the backend/);
+  const broad = m.sutarta('remember', '--kind', 'note', '--text', 'x', '--who', 'Bo', '--why', 'none', '--about', 'invoice numbering', '--files', '**/*.js', '--repos', 'submodule-b');
+  assert.equal(broad.status, 2);
+  assert.match(broad.stderr, /covers every file/);
+  ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Only for the other agent', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'src/user/**', '--repos', 'submodule-b', '--for', 'codex'));
+  const b = session(w.b, data, w.env);
+  b.prompt('Edit the profile.');
+  assert.ok(!denied(edit(b, path.join(w.b, 'src/user/profile.js'))), 'kept for codex: not applied here');
+  assert.equal(m.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'src/**', '--for', 'someone').status, 2);
+});
+
+test('rooms: a git room needs the person\'s yes on this machine before a rule for other repos goes there', () => {
+  const w = workspace();
+  const bare = path.join(tmpdir(), 'room.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const work = tmpdir();
+  execFileSync('git', ['clone', '-q', bare, work], { stdio: 'ignore' });
+  fs.writeFileSync(path.join(work, 'repos.json'), JSON.stringify({ version: 1, name: 'team', repos: { 'submodule-b': { match: ['example.invalid/acme/submodule-b'] } } }));
+  execFileSync('git', ['add', '-A'], { cwd: work });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'room'], { cwd: work });
+  execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: work, stdio: 'ignore' });
+  const env = { SUTARTA_SHARED: `file://${bare}` };
+  const data = tmpdir();
+  const transcript = path.join(tmpdir(), 'said.jsonl');
+  const a = session(w.a, data, { ...env, SUTARTA_TRANSCRIPT: transcript });
+  const no = hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**');
+  assert.equal(no.status, 2);
+  assert.match(no.stderr, /sends it off this machine, and the person hasn't said yes to that here\. Ask them; on their yes: sutarta shared accept team/);
+  assert.equal(a.sutarta('shared', 'accept', 'team').status, 2, 'not without their words');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Yes, share it with the team.' } }) + '\n');
+  ok(a.sutarta('shared', 'accept', 'team'));
+  const outp = ok(hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**'));
+  assert.match(outp, /Applies in: submodule-b \(kept in team\)\./);
+  assert.doesNotMatch(outp, /push failed/);
+  assert.match(execFileSync('git', ['--git-dir', bare, 'log', '--oneline', 'main']).toString(), /sutarta: add hold/);
+  later(data);
+});
+
+test('rooms: shared show says what each room holds; shared remove needs the person\'s own words', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold it', '--who', 'Ana', '--why', 'none', '--until', 'Friday', '--paths', 'src/**', '--repos', 'submodule-c'));
+  const show = ok(m.sutarta('shared', 'show'));
+  assert.match(show, /^shared: .* \(a folder on this machine\)\n  repos: main, submodule-a, submodule-b, backend\n  memories: 0 in force, 0 ended/m);
+  assert.match(show, /^restricted: [\s\S]*memories: 1 in force/m);
+  m.prompt('What is in there?');
+  const no = m.sutarta('shared', 'remove', 'restricted');
+  assert.equal(no.status, 4);
+  assert.match(no.stderr, /only the person can remove a shared memory/);
+  assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
+  assert.ok(!m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'never approved by itself');
+  m.prompt('Please remove the restricted shared memory, we are done with it.');
+  assert.match(ok(m.sutarta('shared', 'remove', 'restricted')), /Removed what sutarta kept in/);
+  assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), false);
+  assert.equal(fs.existsSync(path.join(w.restricted, 'memories')), false);
+});
+
+test('rooms: the start context stays small in a two-room workspace with rules in force', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  ok(hold(m, '--repos', 'submodule-a,submodule-b,submodule-c', '--paths', 'src/billing/**'));
+  ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member instead of user, in code and in text', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
+  for (const cwd of [w.main, w.a, w.c, w.orchestrator]) {
+    const start = ctxOf(session(cwd, data, w.env).first);
+    assert.ok(start.length <= 1200, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
+  }
+});

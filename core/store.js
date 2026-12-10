@@ -588,3 +588,10 @@ export function writeEnvFile(file, vars, { pathPrepend = null } = {}) {
   const missing = lines.filter((l) => !cur.split('\n').includes(l));
   if (missing.length) fs.appendFileSync(file, (cur && !cur.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n');
 }
+
+// The person's yes, on this machine, to keeping memories in a git room (a rule said here for other
+// repos goes there). A folder never leaves the machine: it needs none.
+export function markRoomAccepted(data, id) {
+  if (!/^[0-9a-f]{6,32}$/.test(String(id))) throw new Error('bad room id');
+  atomicWrite(path.join(data, 'shared', id, 'accepted'), new Date().toISOString() + '\n');
+}

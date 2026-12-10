@@ -49,6 +49,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
   const data = dataRoot(env);
   return {
     name: NAME,
+    knownHosts: ['claude-code', 'codex'], // the agents sutarta has adapters for (or will): --for names one
     dataRoot: data,
     env: coreEnv(env),
     files,

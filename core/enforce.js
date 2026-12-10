@@ -216,6 +216,11 @@ const NOT = /\b(?:don'?t|do not|never|no need to)\b[^.?!\n]{0,20}\b(?:unblock|re
 export function asksUnblock(prompt) {
   return statements(prompt).some((s) => UNBLOCK.test(s) && !NOT.test(s));
 }
+// The person's own words asking to remove a shared memory (what sutarta keeps there).
+const FORGET = /\b(?:remove|delete|forget|wipe|erase|clear|drop)\b[^.?!\n]{0,40}\b(?:shared memor(?:y|ies)|memory folder|sutarta(?:'s)? memor(?:y|ies))\b/i;
+export function asksForget(prompt) {
+  return statements(prompt).some((s) => FORGET.test(s) && !NOT.test(s));
+}
 export const UNBLOCK_LINE = `${P}the person asked to lift a block. sutarta list --kind block shows the blocks; lift the one they mean with sutarta end <id> --why '<their words>'.`;
 
 // The words of a held path someone would use for it: the last one or two named segments, skipping

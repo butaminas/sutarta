@@ -14,12 +14,12 @@ import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash } from './store.js';
 import { syncKnowledge } from './sweep.js';
-import { cue, statements, touches, WHY, PROV } from './text.js';
+import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, SUTARTA_SAFE } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish } from './repos.js';
 import { partsOf, nearby, rooms } from './route.js';
 import { matches } from './glob.js';
@@ -186,6 +186,38 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
   };
 }
 
+// --- conventions and decisions kept for this repo (said in another one) --------------------------------
+// Pending in a room for this repo, not yet in its instruction files. One that is there (placed here, or
+// pulled from a teammate who placed it) is marked placed, where this machine may write to that room.
+function pendingFor(store, root, host) {
+  const out = [];
+  let lines = null;
+  const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => normLine(l.text)));
+  for (const r of store.rooms) {
+    let list = [];
+    try { list = r.store.listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
+    for (const m of list) {
+      const pend = m.meta.pending;
+      if (!Array.isArray(pend) || !(pend.includes('*') || pend.some((n) => r.names.includes(n)))) continue;
+      if (m.meta.placed && typeof m.meta.placed === 'object' && m.meta.placed[r.name]) continue;
+      const c = store.fromRoom(r, m, { scoped: false });
+      if (!c) continue;
+      const text = normLine(c.body.split('\n')[0]);
+      if (text && have().some((l) => l.includes(text))) {
+        if (r.accepted && !store.readOnly) {
+          try { r.store.update(c.meta.id, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: 'sutarta', date: new Date().toISOString().slice(0, 10), hash: shortHash(text) } } })); store.teamChanged(`placed ${c.meta.id} in ${r.name}`, r); } catch { /* next time */ }
+        }
+        continue;
+      }
+      out.push(c);
+    }
+  }
+  return out;
+}
+const homeOf = (m) => String(m.meta.repo || 'another repo').split('/').pop();
+const pendingLine = (c, repo, w) => `${P}a ${c.meta.kind} recorded in ${homeOf(c)} applies to ${repo || 'this repo'} and isn't in its instruction files yet: "${c.body.split('\n')[0]}" — ${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}${c.meta.why ? `: ${c.meta.why}` : ''}. Follow it in this work${repo ? ` on ${repo}` : ''}. ${repo ? `It is placed in a session in ${repo}` : `Place it now: sutarta place --from ${c.meta.id} --where <folder>|all, then make the edit it prints. If the person doesn't want it here, ask them; on their no: sutarta place --from ${c.meta.id} --decline '<their words>'`}.`;
+const PENDING_SHOWN = 3;
+
 // --- the repos a session reaches, as its start line and prompts give them -------------------------------
 function reachable(ctx) {
   if (!ctx._near) { try { ctx._near = nearby(ctx.project.root, ctx.host.dataRoot); } catch { ctx._near = []; } }
@@ -305,6 +337,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   }
   const lines = [staleLines(project.root, host.files.list)];
   if (team) {
+    try { for (const c of pendingFor(store, project.root, host).slice(0, PENDING_SHOWN)) lines.push(pendingLine(c, null, host.words)); } catch { /* next session */ }
     try {
       const r = reachLines(ctx, store);
       if (r.line) lines.push(r.line);
@@ -341,8 +374,11 @@ export function prompt(ctx, text) {
       // "Yes, go ahead" after a remark that wasn't recorded carries it, once: a carried turn never carries.
       let carried = false;
       if (level !== 'strong' && prev.cue === 'strong' && !prev.recorded && !prev.carried && prompt.length < 80 && YES.test(prompt)) { level = 'strong'; carried = true; }
+      // The answer to a question the agent asked about what was to be recorded (which repos, which
+      // shared memory) carries the remark: it still has to be recorded.
+      if (level !== 'strong' && prev.asked && prev.cue === 'strong' && !prev.recorded && !prev.carried && prompt.length < 300) { level = 'strong'; carried = true; }
       cur.prev = { cue: prev.cue || 'none', recorded: !!prev.recorded };
-      cur.turn = { p: shortHash(turnId), cue: level, carried, recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt) };
+      cur.turn = { p: shortHash(turnId), cue: level, carried, recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
     });
   }
   const lines = [];
@@ -409,7 +445,7 @@ export function beforeTool(ctx, call) {
     if (d) return d;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
-    if (SUTARTA_SAFE.test(command) && !/^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b)/.test(command) && !connectsGit(command, host)) {
+    if (SUTARTA_SAFE.test(command) && !/^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b)/.test(command) && !connectsGit(command, host)) {
       return { allow: 'sutarta: recording command' };
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
@@ -465,6 +501,17 @@ export function beforeTool(ctx, call) {
   for (const r of rs) {
     const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? relSubject(root, ctx.cwd, call.file) : subjectIn(r), { ...opts, file: r.file, text: call.text });
     if (n) texts.push(n);
+  }
+  // A convention kept for a repo this write reaches (a submodule edited from its parent): once per session.
+  for (const r of rs) {
+    if (r.s.own || !r.s.store.rooms.length) continue;
+    try {
+      const told = session.pending || [];
+      const due = pendingFor(r.s.store, r.s.root, host).filter((c) => !told.includes(c.meta.id)).slice(0, PENDING_SHOWN);
+      if (!due.length) continue;
+      texts.push(...due.map((c) => pendingLine(c, r.s.repo, host.words)));
+      if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.pending = [...new Set([...(cur.pending || []), ...due.map((c) => c.meta.id)])]; });
+    } catch { /* optional */ }
   }
   return texts.length ? contextOut(texts.join('\n')) : null;
 }
@@ -553,7 +600,9 @@ export function turnEnd(ctx, { quiet = false } = {}) {
   let block = null;
   store.updateSession(sid, (cur) => {
     const t = cur.turn;
-    if (!t || t.p !== p || t.recorded || t.blocked) return;
+    // asked: sutarta refused and said to ask the person (which repos, which shared memory): the turn
+    // ends with that question, and their answer carries the remark to the next turn.
+    if (!t || t.p !== p || t.recorded || t.blocked || t.asked) return;
     if (t.cue === 'strong') block = t.placed ? stopPlaced(t.placed) : STOP_LINE(host.words);
     else if (t.lesson) block = lessonLine(host.words);
     if (block) t.blocked = true;

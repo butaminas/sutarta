@@ -3,7 +3,8 @@
 // host's environment variables, file names, tool names or event names itself; it asks this object.
 //
 // @typedef {object} Host
-// @property {string} name            the adapter's name (adapters/<name>/)
+// @property {string} name            the adapter's name (adapters/<name>/), stamped on what it records
+// @property {string[]} [knownHosts]  the agents a rule can be kept for (remember --for)
 // @property {string|null} dataRoot   where sutarta keeps its store; null when unknown (core never
 //                                    picks a default)
 // @property {object} env             the environment core reads (SUTARTA_SHARED, …),

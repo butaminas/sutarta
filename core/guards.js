@@ -170,5 +170,5 @@ export function checkBash({ host, command, envValues, data }) {
 }
 
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
-export const SUTARTA_SAFE = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team)\b[^;&|`$<>\n]*$/;
+export const SUTARTA_SAFE = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared)\b[^;&|`$<>\n]*$/;
 
