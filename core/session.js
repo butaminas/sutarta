@@ -20,7 +20,7 @@ import { checkWrite, checkBash, SUTARTA_SAFE } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
-import { chainOf, realish } from './repos.js';
+import { chainOf, realish, repoChain, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore } from './route.js';
 import { matches } from './glob.js';
 
@@ -278,16 +278,19 @@ function hotExtra(ctx, store) {
 // repo is not shown).
 function reachNames(ctx) {
   const all = rooms(ctx.host.dataRoot, ctx.host.env);
-  if (!all.length) return { all, named: [] };
-  const named = [];
+  if (!all.length) return { all, named: [], unread: [] };
+  const named = [], unread = new Set();
   for (const n of reachable(ctx)) {
     if (!n.key) continue;
     const hits = all.map((r) => ({ r, m: repoMatch(r.dir, n.key) })).filter((x) => x.m).sort((x, y) => Object.keys(x.r.repos).length - Object.keys(y.r.repos).length);
-    if (!hits.length) continue;
+    if (!hits.length) { if (n.root !== ctx.project.root) unread.add(path.basename(n.via || n.root)); continue; }
     const { r, m } = hits[0];
     named.push({ name: m.name, room: r, about: (r.repos[m.name] || {}).about || '', self: n.root === ctx.project.root, via: n.via });
   }
-  return { all, named };
+  // Submodules not checked out here (no access, or not initialised): by the last part of their path.
+  try { for (const f of repoChain(ctx.project.root, ctx.host.dataRoot)) for (const sm of submodules(f.root, ctx.host.dataRoot)) if (!sm.initialised) unread.add(path.basename(sm.path)); } catch { /* none */ }
+  for (const x of named) unread.delete(x.name);
+  return { all, named, unread: [...unread].slice(0, 12) };
 }
 const byRoom = (named) => {
   const g = new Map();
@@ -298,8 +301,9 @@ const RECORD_FOR = (w) => `For them: --repos <names> with the ${w.remember} (a r
 // The start line: where what is recorded here goes, the repos the session reaches, and how to record
 // for them. One line, small: the repos' descriptions come with a message that is meant to last.
 function reachLines(ctx, store) {
-  const { named } = reachNames(ctx);
-  const reach = named.length > 1 || (named.length && !named[0].self) ? ` Repos you reach, by shared memory: ${byRoom(named)}.` : '';
+  const { named, unread } = reachNames(ctx);
+  const none = unread.length ? ` In no shared memory you can read: ${unread.join(', ')} (if the person means them too, name them in --repos; sutarta says what was left out).` : '';
+  const reach = (named.length > 1 || (named.length && !named[0].self) ? ` Repos you reach, by shared memory: ${byRoom(named)}.` : '') + none;
   const w = ctx.host.words;
   const t = store.team;
   const roomName = t ? (rooms(ctx.host.dataRoot, ctx.host.env).find((r) => r.id === t.id)?.name || t.url) : null;
@@ -323,9 +327,9 @@ function reachLines(ctx, store) {
 // submodules") can be mapped to names. At most 12.
 function reachAbout(ctx) {
   try {
-    const { named } = reachNames(ctx);
-    if (named.length < 2) return '';
-    return `${P}the repos you reach, for --repos: ${named.slice(0, 12).map((x) => `${x.name} (${x.room.name}${x.self ? ', this repo' : ''})${x.about ? `: ${unhidden(x.about)}` : ''}`).join('; ')}.`;
+    const { named, unread } = reachNames(ctx);
+    if (named.length < 2 && !unread.length) return '';
+    return `${P}the repos you reach, for --repos: ${named.slice(0, 12).map((x) => `${x.name} (${x.room.name}${x.self ? ', this repo' : ''})${x.about ? `: ${unhidden(x.about)}` : ''}`).join('; ')}.${unread.length ? ` In no shared memory you can read: ${unread.join(', ')}.` : ''}`;
   } catch { return ''; }
 }
 

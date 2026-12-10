@@ -127,12 +127,13 @@ test('routing: the orchestrator is told the repos it reaches through its links, 
   assert.match(ctxOf(o.prompt('From now on, never change the user profile pages without asking Ana.')), /the repos you reach, for --repos: .*submodule-b \(shared\): billing and user profiles/);
 });
 
-test('routing: in main, the start line lists the repos by room; a repo in no readable room is not named', () => {
+test('routing: in main, the start line lists the repos by room; a repo in no readable room is named by its folder, its room never', () => {
   const w = workspace();
   const data = tmpdir();
   const m = session(w.main, data, { SUTARTA_SHARED: w.shared });
   const start = ctxOf(m.first);
   assert.match(start, /kept in shared \(a folder every agent on this machine reads;/);
   assert.match(start, /Repos you reach, by shared memory: shared: main \(this repo\), submodule-a, submodule-b\./);
-  assert.doesNotMatch(start, /submodule-c|restricted/);
+  assert.match(start, /In no shared memory you can read: submodule-c \(/);
+  assert.doesNotMatch(start, /restricted/);
 });

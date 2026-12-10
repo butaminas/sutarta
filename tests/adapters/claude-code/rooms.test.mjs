@@ -162,6 +162,18 @@ test('rooms: a decision for other repos that forbids a command says a block is w
   for (const args of [['place', '--help'], ['remember', '--help', '--kind', 'hold'], ['--help'], ['shared', 'show', '-h']]) assert.match(ok(m.sutarta(...args)), /sutarta place --kind decision/, args.join(' '));
 });
 
+test('rooms: a repo no shared memory this person can read lists is named at the start, and left out and said when meant', () => {
+  const w = workspace();
+  assert.doesNotMatch(ctxOf(session(w.a, tmpdir(), w.env).first), /In no shared memory you can read/, 'one who reads every room');
+  // A second person: no access to restricted, submodule-c not checked out.
+  execFileSync('git', ['-C', w.main, 'submodule', 'deinit', '-q', '-f', 'packages/submodule-c'], { stdio: 'ignore' });
+  const env2 = { SUTARTA_SHARED: w.shared };
+  const a = session(w.a, tmpdir(), env2);
+  assert.match(ctxOf(a.first), /In no shared memory you can read: submodule-c \(if the person means them too, name them in --repos/);
+  const o = ok(a.sutarta('place', '--kind', 'convention', '--text', 'Use the term member', '--who', 'Ana', '--why', 'none', '--where', 'all', '--repos', 'submodule-a,submodule-b,submodule-c'));
+  assert.match(o, /Left out: submodule-c \(no shared memory you can read lists it\)\. Tell the person where it applies and what was left out\./);
+});
+
 test('rooms: a note with --files reaches the files it names in the repos it is for; --for keeps a rule from other agents', () => {
   const w = workspace();
   const data = tmpdir();
