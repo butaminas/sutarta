@@ -273,11 +273,11 @@ function reachLines(ctx, store) {
     return { line };
   }
   if (t) {
-    const line = `${P}${roomName} (${t.url}) lists this project, so its rules apply here, but the person hasn't said yes to sharing this project's memory from this machine: what is recorded stays here. If they ask to share it: sutarta shared connect.${reach}`;
+    const line = `${P}${roomName} lists this project, so its rules apply here, but the person hasn't said yes to it on this machine: nothing recorded goes there yet, it stays here. If they ask to share: sutarta shared accept ${roomName}.${reach}`;
     let notice = null;
     try {
       const seen = store.getState('team-seen', {});
-      if (seen.id !== t.id) { store.setState('team-seen', { id: t.id }); notice = `sutarta: the shared memory ${t.url} lists this project, so its rules apply here. What you record stays on this machine until you share it (ask ${w.agent} to share this project's memory).`; }
+      if (seen.id !== t.id) { store.setState('team-seen', { id: t.id }); notice = `sutarta: the shared memory ${roomName} (${t.url}) lists this project, so its rules apply here. What you record stays on this machine until you say yes to it (ask ${w.agent} to share memory with ${roomName}).`; }
     } catch { /* shown next time */ }
     return { line, notice };
   }

@@ -75,7 +75,7 @@ test('notes: an unlisted project never sees them; recording needs team mode and 
   const env = { SUTARTA_SHARED: `file://${team}` };
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), env);
   // No yes yet: refused, with the way to share.
-  assert.match(note(api, 'Sessions are short', 'login').stderr, /sutarta shared connect/);
+  assert.match(note(api, 'Sessions are short', 'login').stderr, /sutarta shared accept/);
   assert.equal(api.sutarta('team', 'connect').status, 0);
   assert.match(note(api, 'Sessions are short', 'user, server, test page').stderr, /everyday words/);
   assert.equal(note(api, 'Sessions are short', 'login, logout').status, 0);

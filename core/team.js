@@ -338,7 +338,7 @@ function addRepo(dir, key, { best, t, name, join, envValues }) {
 }
 
 // For `sutarta team status`.
-export function describe(data, project, env = process.env, accepted = null) {
+export function describe(data, project, env = process.env) {
   const cfg = teamConfig(env, { dataRoot: data });
   if (!cfg) return 'shared memory: none set (memories stay per repo, on this machine)';
   if (cfg.error) return `shared memory: not working: ${cfg.error}`;
@@ -354,10 +354,11 @@ export function describe(data, project, env = process.env, accepted = null) {
     const names = Object.keys(manifest(dir).repos);
     lines.push(`  projects in repos.json: ${names.length ? names.slice(0, 30).join(', ') + (names.length > 30 ? `, and ${names.length - 30} more` : '') : 'none yet'}`);
   }
-  if (!mine) lines.push(`this project: not shared (memories stay on this machine; to share it: sutarta team connect${cfg.teams.length > 1 ? ' --team <url>' : ''})`);
+  if (!mine) lines.push(`this project: not shared (memories stay on this machine; to share it: sutarta shared connect${cfg.teams.length > 1 ? ' --team <url>' : ''})`);
   else {
-    lines.push(accepted === mine.id || !mine.transport.leavesMachine ? `this project: shared as "${mine.name}" with ${mine.url}; everyone with access to that repo reads its kept rules`
-      : `this project: listed by ${mine.url} as "${mine.name}"; its team's rules apply here, but what you record stays on this machine until you share it (sutarta team connect)`);
+    const yes = !mine.transport.leavesMachine || fs.existsSync(path.join(data, 'shared', String(mine.id), 'accepted'));
+    lines.push(yes ? `this project: shared as "${mine.name}" with ${mine.url}; everyone with access to that repo reads its kept rules`
+      : `this project: listed by ${mine.url} as "${mine.name}"; its rules apply here, but what you record stays on this machine until the person says yes to it here (sutarta shared accept)`);
     if (mine.others) lines.push(`warning: ${mine.others} other shared memories list this project too; it uses ${mine.url}. Remove it from the others' repos.json.`);
   }
   return lines.join('\n');

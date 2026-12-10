@@ -556,19 +556,21 @@ export function openStore(project, { data, env = process.env, push = 'later', ho
   if (!data) throw new Error('the data folder is unknown');
   const envValues = storeSecrets(project.root), guardValues = guardSecrets(project.root);
   const store = new Store({ data, project, envValues, guardValues, hostName });
-  // Each shared memory that lists the project: a second store over its memories/. Sending this
-  // project's memory to a git repo needs the person's yes; a folder stays on this machine, so being
-  // listed is the yes.
+  // Each shared memory that lists the project: a second store over its memories/. Sending memory to
+  // a git repo needs the person's yes, given once per shared memory on this machine (sutarta shared
+  // accept, or connect); a folder stays on this machine, so being listed is the yes.
   let found = [];
   try { found = teamsFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
   if (found.length) {
-    let yes = {}, more = {};
-    try { yes = store.getState('team', {}); more = store.getState('shared-yes', {}); } catch { /* not yet */ }
+    // A yes given before it was per shared memory (per project, by connect) still counts, once.
+    let old = null;
+    try { old = store.getState('team', {}).id || null; } catch { /* none */ }
     store.rooms = found.map((t) => {
       const inFolder = !t.transport.leavesMachine;
       const shared = new Store({ data, project, envValues, guardValues, hostName, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache') });
       shared.shared = true;
-      const accepted = inFolder || yes.id === t.id || (Array.isArray(more.ids) && more.ids.includes(t.id));
+      if (!inFolder && old === t.id && !roomYes(data, t.id)) { try { markRoomAccepted(data, t.id); } catch { /* asked again */ } }
+      const accepted = inFolder || roomYes(data, t.id);
       return { ...t, push, store: shared, accepted, inFolder };
     });
     store.team = store.rooms[0];
@@ -589,6 +591,8 @@ export function writeEnvFile(file, vars, { pathPrepend = null } = {}) {
   if (missing.length) fs.appendFileSync(file, (cur && !cur.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n');
 }
 
+// Whether the person said yes, on this machine, to keeping memories in the git room with this id.
+export const roomYes = (data, id) => fs.existsSync(path.join(data, 'shared', String(id), 'accepted'));
 // The person's yes, on this machine, to keeping memories in a git room (a rule said here for other
 // repos goes there). A folder never leaves the machine: it needs none.
 export function markRoomAccepted(data, id) {

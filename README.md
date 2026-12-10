@@ -64,7 +64,7 @@ A folder stays on this machine; every agent here reads it, and being listed in i
 1. Make an empty private git repo. Everyone needs push access, and `git clone <url>` must work without a prompt (ssh key or credential helper). Don't add anything to it: the plugin creates `repos.json` and `memories/`.
 2. On every machine, set **Shared memory** to the repo's git URL, then start a new session.
 3. One person, in each project: ask Claude to "share this project's memory". It runs `sutarta shared connect` (only after you asked for it in the conversation, and through your normal permission prompt), which lists this project in `repos.json`, commits and pushes.
-4. Everyone else, once per machine: the first session in a listed project says so, and its rules apply from then on. Their own rules are sent only after they say yes (`sutarta shared accept <name>` on their words).
+4. Everyone else: the first session in a listed project says so, and its rules apply from then on. Their own rules are sent only after they say yes, once per shared memory on each machine (`sutarta shared accept <name>` on their words, or `connect`). That one yes covers every project the shared memory lists, also ones listed later.
 
 **`repos.json`** lists the repos a shared memory covers, under the names Claude uses for them. `sutarta shared connect` writes it; edit it by hand for a pattern, a name for the shared memory, or a one-line `about` that helps Claude map your words ("the billing repo") to a name:
 
@@ -92,7 +92,7 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 - Shared: holds, task and moment rules, blocks, notes and pending conventions, as `memories/<id>.md`, with who said it, who recorded it, which agent, when and why. A personal or one-day remark stays on your machine (`--audience me`; `sutarta move <id> --to shared|me` moves one). Lasting decisions go to `CLAUDE.md` or `.claude/rules/`, which reach people when you commit them.
 - Everyone with access to the repo reads every rule in it, for every repo it lists. Git can't grant access to part of a repo, so make one shared memory per group of people who see the same projects. A repo you can't read is never named in what Claude sees.
-- Your rules are only sent after you said yes on this machine. Until then, ending a shared rule or breaking a shared block changes it on your machine only.
+- Your rules are only sent after you said yes to that shared memory on this machine (one yes per shared memory, for every project it lists). Until then, ending a shared rule or breaking a shared block changes it on your machine only.
 - Anyone with push access can add, end or lift a rule; there is no review step. Other people's text is shown to Claude as a labelled rule with its author, with hidden characters and HTML comments stripped. A file without the shape the plugin writes is ignored. A block must name the command with its arguments: a bare `git` or `npm` is refused.
 - When two people change the same rule, ended beats active and a firm block beats a watched one. Offline, the session starts from the last copy and what you recorded is pushed at the next session start.
 - A hold "until Friday" ends when that day is over on the machine that checks it first, so across time zones it can end a few hours early for others.

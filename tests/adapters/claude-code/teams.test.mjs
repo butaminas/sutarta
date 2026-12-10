@@ -115,14 +115,15 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.doesNotMatch(o.stdout, /team/i);
   assert.match(other.sutarta('team', 'status').stdout, /not shared/);
 
-  // A teammate then lists it by a pattern in the org team: its rules would apply, but nothing of
-  // this person's is sent there, and the person is told.
+  // A teammate then lists it by a pattern in the org team. The person said yes to that shared memory
+  // on this machine (for web): one yes per shared memory, so this project's rules go there too, and
+  // the session start says so.
   setTeam(org, { acme: { match: ['example.invalid/acme/*'] }, web: { match: ['example.invalid/acme/web'] }, grab: { match: ['example.invalid/someone-else/*'] } });
   age(data);
   const later = session(otherRoot, data, env);
-  assert.match(later.first?.systemMessage || '', /lists this project/);
-  assert.match(hold(later, 'Nobody changes docs in tool', 'docs/**').stdout, /Kept on this machine/);
-  assert.equal(memoriesIn(org).length, 1);
+  assert.match(ctxOf(later.first) || '', /recorded here are kept in /);
+  assert.match(hold(later, 'Nobody changes docs in tool', 'docs/**').stdout, /Sent to the shared memory/);
+  assert.equal(memoriesIn(org).length, 2);
 
   // Connecting it to the shop team, by name: an exact entry there wins over the org pattern.
   const c1 = later.sutarta('team', 'connect', '--team', shopTeam);

@@ -17,7 +17,7 @@ import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
 import { transportFor } from './transports/index.js';
 import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
 import { splitCommands, simple } from './shell.js';
-import { Store } from './store.js';
+import { Store, roomYes } from './store.js';
 import { parse } from './frontmatter.js';
 
 // --- rooms ------------------------------------------------------------------------------------------
@@ -41,7 +41,7 @@ export function rooms(data, env) {
 }
 // Whether the person has said yes to keeping memories in this room on this machine (a folder never
 // leaves the machine: always).
-export const roomAccepted = (data, room) => !room.transport.leavesMachine || fs.existsSync(path.join(data, 'shared', room.id, 'accepted'));
+export const roomAccepted = (data, room) => !room.transport.leavesMachine || roomYes(data, room.id);
 
 // --- what runs where --------------------------------------------------------------------------------
 

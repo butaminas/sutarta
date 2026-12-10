@@ -143,6 +143,8 @@ function forOption(cmd, opt) {
   if (!hosts.length || bad) throw new Refusal(2, `sutarta ${cmd}: --for takes the agents it is only for: ${HOSTS.join(', ')}${bad ? ` ("${bad}" is not one)` : ''}. Leave it out for a rule every agent follows.`);
   return [...new Set(hosts)];
 }
+// A shared memory by its name (repos.json `name`, else the last part of its location).
+const roomLabel = (t) => rooms(host.dataRoot, host.env).find((r) => r.id === t.id)?.name || t.url;
 // The agent says the scope back to the person, so a wrong reading of their words is caught at once.
 const tellWhere = (plan) => ` Tell the person where it applies${plan.left.length ? ' and what was left out' : ''}.`;
 // --repos / --room as given, or null for this repo only (no --repos, or --repos this).
@@ -216,7 +218,7 @@ const commands = {
     const project = projectHere();
     const store = open(project, { push: 'none' });
     const active = store.list().length, all = store.list({ status: null }).length;
-    out(`project: ${project.root}\nstore: ${store.dir}\nmemories: ${active} active, ${all - active} ended\nnode: ${process.version}\n${describe(host.dataRoot, project, host.env, store.getState('team', {}).id || null)}`);
+    out(`project: ${project.root}\nstore: ${store.dir}\nmemories: ${active} active, ${all - active} ended\nnode: ${process.version}\n${describe(host.dataRoot, project, host.env)}`);
     return 0;
   },
 
@@ -300,7 +302,7 @@ const commands = {
     if (!KEPT[kind]) throw new Refusal(2, 'sutarta remember: --kind must be hold, task, moment, block or note. For a decision, convention or lesson use: sutarta place');
     const spec = scopeSpec('remember', opt);
     if (kind === 'note' && !spec && !store.team) throw new Refusal(2, "sutarta remember: a note reaches the other repos of a shared memory, and this project isn't in one. For other repos it reaches: --repos <names> (the start of the session lists them). A decision for this project goes to its files: sutarta place --kind decision …");
-    if (kind === 'note' && !spec && !store.team.accepted) throw new Refusal(2, `sutarta remember: a note is shared with every repo ${store.team.url} lists, and this project isn't shared from this machine yet. Ask the person; if they want it shared, run sutarta shared connect, then this again. Otherwise record it for this project only: sutarta place --kind decision …`);
+    if (kind === 'note' && !spec && !store.team.accepted) throw new Refusal(2, `sutarta remember: a note is shared with every repo ${store.team.url} lists, and the person hasn't said yes to it on this machine. Ask them; on their yes: sutarta shared accept ${roomLabel(store.team)}, then this again. Otherwise record it for this project only: sutarta place --kind decision …`);
     if (!opt.text || opt.text === true) throw new Refusal(2, "sutarta remember: add --text '<the rule in one sentence, in the person's words>'");
     if (!opt.who || opt.who === true) throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
     if (!opt.why || opt.why === true) throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
@@ -342,7 +344,7 @@ const commands = {
     if (plan && opt.audience === 'me' && plan.parts.some((p) => p.room.transport.leavesMachine)) throw new Refusal(2, 'sutarta remember: a rule for other repos is kept in the shared memory that lists them, so it is never just for the person. For them only: leave out --repos (it then applies in this repo).');
     if (!plan) {
       // In a shared memory a kept rule is for everyone unless it is personal; elsewhere every memory is personal.
-      if (opt.audience === 'team' && store.team && !store.team.accepted) throw new Refusal(2, `sutarta remember: this project isn't shared from this machine yet (${store.team.url} lists it, but the person hasn't said yes). Ask them; if they want it shared, run: sutarta shared connect. Or record it with --audience me.`);
+      if (opt.audience === 'team' && store.team && !store.team.accepted) throw new Refusal(2, `sutarta remember: ${store.team.url} lists this project, but the person hasn't said yes to it on this machine. Ask them; on their yes: sutarta shared accept ${roomLabel(store.team)}. Or record it with --audience me.`);
       meta.audience = store.team && store.team.accepted && opt.audience !== 'me' ? 'team' : 'me';
     }
     const names = plan ? [...new Set(plan.parts.flatMap((p) => p.names))] : null;
@@ -417,7 +419,7 @@ const commands = {
     const saved_ = store.write(meta, String(opt.text));
     const saved = saved_.meta;
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
-    const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ' Kept on this machine: sharing this project with the team needs the person\'s yes (sutarta team connect).' : store.team ? ' Kept for you only, not shared with the team.' : '';
+    const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared memory.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
     out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.`);
     markTurn(store, { recorded: true });
@@ -479,7 +481,7 @@ const commands = {
     const cur = ID_RE.test(id) ? store.read(id) : null;
     if (!cur || cur.meta.status !== 'active') throw new Refusal(2, `sutarta move: no active memory ${id} (sutarta list shows the ids).`);
     if (store.team.inFolder && (to === 'me' || !store.hasOwn(id))) { out(`${id} is already in the shared memory in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
-    if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: this project isn't shared from this machine yet. If the person wants it shared with ${store.team.url}: sutarta shared connect, then move it.`);
+    if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${store.team.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(store.team)}, then move it.`);
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared memory' : 'just yours'}.`); return 0; }
     if (to === 'me' && cur.meta.kind === 'block') {
       const sid = process.env.SUTARTA_SESSION;
@@ -505,8 +507,7 @@ const commands = {
     const project = projectHere();
     const sub = pos[0] || 'status';
     if (sub === 'status') {
-      let acc = null; try { acc = open(project, { push: 'none' }).getState('team', {}).id || null; } catch { /* none */ }
-      let text = describe(host.dataRoot, project, host.env, acc);
+      let text = describe(host.dataRoot, project, host.env);
       // A folder that isn't a repo (a workspace of checkouts): the repos in it, each with its own memory.
       if (!project.git) { const under = reposUnder(project.root); if (under.length) text += `\nthis folder is not a git repo; the repos in it: ${under.map((r) => path.relative(project.root, r)).join(', ')} (each is matched on its own)`; }
       out(text);
@@ -526,8 +527,7 @@ const commands = {
         out(`This project now uses the shared memory in ${r.dir} as "${r.name}"${r.already ? ' (it was already listed)' : ''}. Holds, task and moment rules, blocks and notes recorded from now on are kept there, where every agent on this machine reads them, and notes reach the other repos it lists. It stays on this machine. To move one recorded earlier: sutarta move <id> --to shared.${others.length ? ` ${noteHint(others)}` : ''}`);
         return 0;
       }
-      store.setState('team', { id: r.id, url: r.url, name: r.name, at: new Date().toISOString() });
-      try { store.updateState('shared-yes', (cur) => ({ ids: [...new Set([...(Array.isArray(cur.ids) ? cur.ids : []), r.id])] })); markRoomAccepted(host.dataRoot, r.id); } catch { /* the per-project yes stands */ }
+      markRoomAccepted(host.dataRoot, r.id);
       out(`This project is now shared as "${r.name}" with ${r.url}${r.already ? ' (it was already listed; from now on this machine shares too)' : ''}. Holds, task and moment rules and blocks recorded from now on are shared${r.already || r.pushed ? '' : ` (the push failed: ${r.pushError}; it is retried at the next session start)`}. To share one recorded earlier: sutarta move <id> --to shared. Everyone with access to that repo reads them, also people who can't open this project's own repo.${others.length ? ` ${noteHint(others)}` : ''}`);
       return 0;
     }
