@@ -90,7 +90,7 @@ export function parseArgs(argv) {
 
 // The host this run serves (set by main).
 let host = null;
-const open = (project, opts) => openStore(project, { data: host.dataRoot, env: host.env, ...opts });
+const open = (project, opts) => openStore(project, { data: host.dataRoot, env: host.env, hostName: host.name, ...opts });
 
 function projectHere(env = process.env) {
   const dir = env.SUTARTA_PROJECT_ROOT || process.cwd();

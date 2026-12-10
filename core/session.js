@@ -11,7 +11,7 @@
 import path from 'node:path';
 import { identify } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, otherProjects, unhidden, pickTeam } from './team.js';
+import { teamConfig, startSession, unhidden, pickTeam, repoMatch } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash } from './store.js';
 import { syncKnowledge } from './sweep.js';
 import { cue, statements, touches, WHY, PROV } from './text.js';
@@ -20,6 +20,9 @@ import { checkWrite, checkBash, SUTARTA_SAFE } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { chainOf, realish } from './repos.js';
+import { partsOf, nearby, rooms } from './route.js';
+import { matches } from './glob.js';
 
 const P = 'sutarta: ';
 // A shell write that changes the project's code (a sed -i fix), not its setup (npm install writing a
@@ -31,8 +34,6 @@ const touchLine = (f, w) => `${P}part of this message is on the same topic as a 
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
 const STOP_LINE = (w) => `${P}the last message read like something meant to outlast this task (a decision, convention, hold, deadline or correction), and nothing was recorded in this turn. If it should last, record it now with the ${w.remember}; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts this task: record it as a hold with that end. If it is already recorded as it stands, or it only concerned this task, say so in one line.`;
 const stopPlaced = (file) => `${P}sutarta place named a file and a line (${file}), but that edit was not made in this turn. Make it now, exactly as printed, or say in one line why not.`;
-const listedLine = (url) => `${P}team mode: the team repo ${url} lists this project, so its teammates' rules apply here, but the person hasn't shared this project from this machine: what is recorded stays here (--audience team is refused). If they ask to share it: sutarta team connect.`;
-const TEAM_LINE = (w) => `${P}team mode: holds, task and moment rules and blocks recorded with sutarta remember are shared with the team. A rule that is only the person's own (\"just for me\") gets --audience me. "Share that with the team": sutarta move <id> --to team; "keep that just for me": sutarta move <id> --to me. A teammate's rule is theirs: name them when it applies. The team's other repos (the UI of this API, the API of this UI, the servers they run on) never load this project's files: when the person states something they must account for ("sessions are short, the UI should warn before logging out", "the test server has 1 GB of RAM"), record it as a team note instead of ${w.mainLine}, with the topics someone working there would touch: sutarta remember --kind note --about '<login, logout, user session>' …`;
 const SECRET_LINE = `${P}this message holds what looks like a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
 const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 
@@ -41,19 +42,116 @@ const turnOf = (session, turnId) => {
   return turnId && t.p === shortHash(turnId) ? t : {};
 };
 
-// Team notes due for this prompt, file or command; marked as told for the session.
-function dueNotes(store, root, sid, subject) {
+// Notes due for this prompt, file or command; marked as told for the session (in its own store,
+// scratch). file: the path touched, relative to the store's repo (a note's --files are matched on it);
+// text: what a write adds (its first 4 KB count as words of the subject too).
+function dueNotes(store, root, sid, subject, { scratch = store, file = null, text = '' } = {}) {
   try {
-    if (!subject) return '';
-    const have = subjectWords(subject);
-    const notes = store.notes((m) => noteMatches(have, unhidden(m.meta.about)));
+    if (!subject && !file) return '';
+    const have = subjectWords(`${subject || ''} ${String(text || '').slice(0, 4096)}`);
+    const names = new Set(store.rooms.flatMap((r) => r.names));
+    const named = (m) => filesHit(m.meta.files, file, names);
+    const notes = store.notes((m) => noteMatches(have, unhidden(m.meta.about)) || named(m));
     if (!notes.length) return '';
-    const told = sid ? store.getSession(sid).notes || [] : [];
-    const r = noteLines({ notes, root, subject, told });
-    if (r.ids.length && sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.notes = [...new Set([...(cur.notes || []), ...r.ids])]; });
+    const told = sid ? scratch.getSession(sid).notes || [] : [];
+    const r = noteLines({ notes, root, subject: have, told, also: named });
+    if (r.ids.length && sid && !scratch.readOnly) scratch.updateSession(sid, (cur) => { cur.notes = [...new Set([...(cur.notes || []), ...r.ids])]; });
     return r.text;
   } catch { return ''; }
 }
+// Does a path (relative to its repo) fall under one of a note's --files globs? `<repo>:glob` counts
+// only in that repo (names: this repo's names in its rooms).
+function filesHit(globs, file, names) {
+  if (!file || !Array.isArray(globs)) return false;
+  return globs.some((g) => {
+    const m = /^([a-z0-9._-]{1,40}):(.+)$/.exec(String(g));
+    if (m && !names.has(m[1])) return false;
+    try { return matches(m ? m[2] : String(g), file); } catch { return false; }
+  });
+}
+
+// --- the repos a call reaches ------------------------------------------------------------------------
+// A file belongs to the repo it is in once links are resolved (an orchestrator's link to a checkout
+// leads into that checkout's repo, never the orchestrator's), and to every repo around that one (a path
+// rule of a parent repo still covers it). A command runs where its parts run (route.js). Each reached
+// repo's rules are checked with paths relative to it; the session's scratch stays in its own store.
+const EMPTY = () => ({ hold: [], moment: [], task: [], block: [] });
+const within = (root, real) => { const r = path.relative(root, real); return r.startsWith('..') || path.isAbsolute(r) ? null : r.split(path.sep).join('/'); };
+export function scopeOf(ctx, root) {
+  ctx._scopes = ctx._scopes || new Map();
+  if (ctx._scopes.has(root)) return ctx._scopes.get(root);
+  let sc;
+  if (root === ctx.project.root) sc = { root, project: ctx.project, store: ctx.store, own: true };
+  else {
+    const data = ctx.host.dataRoot;
+    let project = data ? readIdentity(data, root) : null;
+    if (!project) { project = identify(root); try { writeIdentity(data, root, project); } catch { /* the cache is optional */ } }
+    sc = { root: project.root, project, store: openStore(project, { data, env: ctx.host.env, hostName: ctx.host.name }), own: false };
+  }
+  // The name the person and the rooms know it by (for the texts), when it isn't the session's repo.
+  sc.repo = sc.own ? null : (sc.store.team?.name || path.basename(sc.root));
+  let rules = null;
+  sc.rules = () => { if (!rules) { try { rules = refresh(sc.store, sc.root); } catch { rules = EMPTY(); } } return rules; };
+  sc.setRules = (r) => { rules = r; };
+  ctx._scopes.set(root, sc);
+  return sc;
+}
+// Roots that hold a real path: its chain, and the session's folder when the path is under it (a
+// folder that is no repo, or a file in no repo).
+function rootsOf(ctx, real) {
+  const roots = chainOf(real);
+  const own = ctx.project.root;
+  if (!roots.includes(own) && within(own, real) !== null) roots.push(own);
+  return roots;
+}
+const MAX_SCOPES = 8;
+// [{ s, cwd, file }] for a file read or written.
+export function fileRoutes(ctx, file) {
+  const real = realish(path.resolve(ctx.cwd || ctx.project.root, String(file)));
+  const out = [], keys = new Set();
+  for (const r of rootsOf(ctx, real)) {
+    if (out.length >= MAX_SCOPES) break;
+    const sc = scopeOf(ctx, r);
+    if (keys.has(sc.project.key)) continue; // a worktree inside its own checkout: the nearest
+    keys.add(sc.project.key);
+    const rel = within(sc.root, real);
+    if (rel !== null) out.push({ s: sc, cwd: sc.root, file: rel || '.' });
+  }
+  return out;
+}
+// [{ s, cwd, command }] for a shell command: the repos around the folder it runs in get the line as
+// typed; a repo only a part of it reaches (cd x &&, --prefix, -C, a path into it) gets those parts.
+export function shellRoutes(ctx, command) {
+  const cwd = ctx.cwd || ctx.project.root;
+  const map = new Map();
+  for (const r of rootsOf(ctx, realish(cwd))) map.set(r, { cwd, texts: null });
+  let parts = [];
+  try { parts = partsOf(command, cwd); } catch { /* the line as typed still counts */ }
+  for (const p of parts) {
+    for (const r of rootsOf(ctx, realish(p.dir))) {
+      if (!map.has(r)) map.set(r, { cwd: p.dir, texts: [] });
+      const e = map.get(r);
+      if (e.texts && !e.texts.includes(p.text)) e.texts.push(p.text);
+    }
+  }
+  const out = [], keys = new Set();
+  for (const [r, e] of map) {
+    if (out.length >= MAX_SCOPES) break;
+    const sc = scopeOf(ctx, r);
+    if (keys.has(sc.project.key)) continue;
+    keys.add(sc.project.key);
+    out.push({ s: sc, cwd: e.cwd, command: e.texts ? e.texts.join(' && ') : command });
+  }
+  return out;
+}
+// The routes, or the session's own repo as before when they can't be worked out.
+function routesOr(ctx, fn, fallback) {
+  try { const r = fn(); if (r.length) return r; } catch { /* below */ }
+  return [{ s: scopeOf(ctx, ctx.project.root), ...fallback }];
+}
+// What a note is matched on in a repo: its name there and the path.
+const subjectIn = (r) => `${r.s.repo || ''} ${r.file || ''}`.trim();
+
 // `sutarta team connect` to a git repo (or one that can't be told yet): not approved silently.
 function connectsGit(command, host) {
   if (!/^\s*sutarta\s+(?:team|shared)\s+connect\b/.test(command)) return false;
@@ -80,11 +178,88 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
     },
     get store() {
       if (store) return store;
-      store = openStore(this.project, { data: host.dataRoot, env: host.env });
+      store = openStore(this.project, { data: host.dataRoot, env: host.env, hostName: host.name });
       store.alias = dir; // the project as the host names it, for the hot-roots file
       return store;
     },
+    adopt(p, s) { project = p; store = s; }, // the session start opens them itself
   };
+}
+
+// --- the repos a session reaches, as its start line and prompts give them -------------------------------
+function reachable(ctx) {
+  if (!ctx._near) { try { ctx._near = nearby(ctx.project.root, ctx.host.dataRoot); } catch { ctx._near = []; } }
+  return ctx._near;
+}
+function hotExtra(ctx, store) {
+  const extra = [];
+  for (const n of reachable(ctx)) {
+    if (n.root === ctx.project.root) continue;
+    const sc = scopeOf(ctx, n.root);
+    sc.rules();
+    if (n.via === sc.root) continue; // its own hot file names it as reached
+    for (const l of sc.store.hotLines()) {
+      if (l === '*') extra.push(n.via);
+      else if (l === sc.root || l.startsWith(sc.root + '/')) extra.push(n.via + l.slice(sc.root.length));
+    }
+  }
+  const before = store.getState('hot-extra', []);
+  if (JSON.stringify(before) !== JSON.stringify(extra) && !store.readOnly) store.setState('hot-extra', extra);
+}
+// The repos this session reaches, as the readable rooms name them: [{ name, room, about, self, via }].
+// A repo's about comes from the narrowest room that lists it (a wider room's text about a restricted
+// repo is not shown).
+function reachNames(ctx) {
+  const all = rooms(ctx.host.dataRoot, ctx.host.env);
+  if (!all.length) return { all, named: [] };
+  const named = [];
+  for (const n of reachable(ctx)) {
+    if (!n.key) continue;
+    const hits = all.map((r) => ({ r, m: repoMatch(r.dir, n.key) })).filter((x) => x.m).sort((x, y) => Object.keys(x.r.repos).length - Object.keys(y.r.repos).length);
+    if (!hits.length) continue;
+    const { r, m } = hits[0];
+    named.push({ name: m.name, room: r, about: (r.repos[m.name] || {}).about || '', self: n.root === ctx.project.root, via: n.via });
+  }
+  return { all, named };
+}
+const byRoom = (named) => {
+  const g = new Map();
+  for (const x of named) { if (!g.has(x.room.name)) g.set(x.room.name, []); g.get(x.room.name).push(x.self ? `${x.name} (this repo)` : x.name); }
+  return [...g].map(([room, names]) => `${room}: ${names.join(', ')}`).join('; ');
+};
+const RECORD_FOR = (w) => `For other repos: ${w.remember} with --repos <names from this list> (a rule or a note they must account for), or sutarta place … --repos <names> (a convention for them); it is kept in the shared memory that lists them and applies there. If the person's words could mean different repos, ask which.`;
+// The start line: where what is recorded here goes, the repos the session reaches, and how to record
+// for them. One line, small: the repos' descriptions come with a message that is meant to last.
+function reachLines(ctx, store) {
+  const { named } = reachNames(ctx);
+  const reach = named.length > 1 || (named.length && !named[0].self) ? ` Repos you reach, by shared memory: ${byRoom(named)}.` : '';
+  const w = ctx.host.words;
+  const t = store.team;
+  const roomName = t ? (rooms(ctx.host.dataRoot, ctx.host.env).find((r) => r.id === t.id)?.name || t.url) : null;
+  if (t && t.accepted) {
+    const line = `${P}shared memory: holds, task and moment rules, blocks and notes recorded here are kept in ${roomName} (${t.inFolder ? 'a folder every agent on this machine reads' : 'shared with everyone who can read it'}); --audience me keeps one for the person only. A teammate's rule is theirs: name them when it applies.${reach}${reach ? ` ${RECORD_FOR(w)}` : ''}`;
+    return { line };
+  }
+  if (t) {
+    const line = `${P}${roomName} (${t.url}) lists this project, so its rules apply here, but the person hasn't said yes to sharing this project's memory from this machine: what is recorded stays here. If they ask to share it: sutarta team connect.${reach}`;
+    let notice = null;
+    try {
+      const seen = store.getState('team-seen', {});
+      if (seen.id !== t.id) { store.setState('team-seen', { id: t.id }); notice = `sutarta: the shared memory ${t.url} lists this project, so its rules apply here. What you record stays on this machine until you share it (ask ${w.agent} to share this project's memory).`; }
+    } catch { /* shown next time */ }
+    return { line, notice };
+  }
+  if (!reach) return {};
+  return { line: `${P}shared memory: no shared memory lists this repo, so what is recorded for it alone stays here.${reach} ${RECORD_FOR(w)}` };
+}
+// On a message meant to last: the repos' descriptions, so the person's words ("the backend", "all the
+// submodules") can be mapped to names. At most 12.
+function reachAbout(ctx) {
+  try {
+    const { named } = reachNames(ctx);
+    if (named.length < 2) return '';
+    return `${P}the repos you reach, for --repos: ${named.slice(0, 12).map((x) => `${x.name} (${x.room.name}${x.self ? ', this repo' : ''})${x.about ? `: ${unhidden(x.about)}` : ''}`).join('; ')}.`;
+  } catch { return ''; }
 }
 
 // A session starts (source: 'startup', 'resume', 'clear' or 'compact'). First the host gets what
@@ -100,7 +275,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
   let shared = null;
   if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `team memory unavailable (${e.message}).` }; } }
-  const store = openStore(project, { data, env: host.env });
+  const store = openStore(project, { data, env: host.env, hostName: host.name });
   store.alias = dir;
   // Once per session: check every memory file, so one edited by hand is picked up.
   store.deep = true; if (store.team) store.team.store.deep = true;
@@ -108,6 +283,11 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (source === 'startup') { try { store.pruneSessions(); } catch { /* next time */ } }
   if (sessionId) { try { store.updateSession(sessionId, (cur) => { cur.started = cur.started || Date.now(); }); } catch { /* optional */ } }
   try { syncKnowledge(store, sessionId, host.knowledgeFiles(project.root), 'baseline'); } catch { /* the guards still apply */ }
+  if (ctx.adopt) ctx.adopt(project, store);
+  // The repos this session reaches: their rules are worked out now (each keeps its hot file), and the
+  // folders where a read can bring one up are added to this project's hot file by the path the
+  // session reaches them (a link to a checkout).
+  if (ctx.adopt) { try { hotExtra(ctx, store); } catch { /* reads still go through Node where a rule is */ } }
   try { refresh(store, project.root); } catch { /* holds are checked again on use */ }
   const out = {};
   if (store.readOnly) out.notice = 'sutarta: this project\'s memory was written by a newer version of the plugin, so this version only reads it. Update the plugin to record new memories.';
@@ -124,17 +304,12 @@ export function sessionStart(ctx, { source = null } = {}) {
     } catch { /* shown next time */ }
   }
   const lines = [staleLines(project.root, host.files.list)];
-  if (shared && shared.name && store.team) {
-    const others = otherProjects(store.team.dir, store.team.names);
-    if (store.team.accepted) lines.push(TEAM_LINE(host.words) + (others.length ? ` The team's other repos: ${others.join(', ')}.` : ''));
-    else {
-      lines.push(listedLine(shared.url) + (others.length ? ` The team also lists ${others.join(', ')}: once this project is shared, a fact said here that those repos must account for is recorded as a team note (sutarta remember --kind note), not in this project's files.` : ''));
-      // Tell the person once per team: a teammate's team.json line brings its rules here.
-      try {
-        const seen = store.getState('team-seen', {});
-        if (seen.id !== shared.id) { store.setState('team-seen', { id: shared.id }); out.notice = [out.notice, `sutarta: the team repo ${shared.url} lists this project, so its team's rules apply here. What you record stays on this machine until you share it (ask ${host.words.agent} to share this project's memory with the team).`].filter(Boolean).join('\n'); }
-      } catch { /* shown next time */ }
-    }
+  if (team) {
+    try {
+      const r = reachLines(ctx, store);
+      if (r.line) lines.push(r.line);
+      if (r.notice && source === 'startup') out.notice = [out.notice, r.notice].filter(Boolean).join('\n');
+    } catch { /* the rules still apply */ }
   }
   const text = lines.filter(Boolean).join('\n');
   if (text) out.context = text;
@@ -181,16 +356,28 @@ export function prompt(ctx, text) {
       try { store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; }); } catch { /* optional */ }
     }
   }
+  // The rules of the other repos the session reaches (its parents, submodules, linked checkouts).
+  for (const n of reachable(ctx)) {
+    if (n.root === project.root) continue;
+    try {
+      const sc = scopeOf(ctx, n.root);
+      const r = promptLines({ rules: sc.rules(), root: sc.root, prompt, store: sc.store, repo: sc.repo });
+      lines.push(...r.lines);
+      if (r.told.length && sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; });
+    } catch { /* the next repo */ }
+  }
   const notes = dueNotes(store, project.root, sid, prompt);
   if (notes) lines.push(notes);
   if (touched) lines.push(touchLine(touched, host.words));
   else if (level !== 'none') lines.push(CUE_LINE(host.words));
+  if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
   return lines.length ? contextOut(lines.join('\n')) : null;
 }
 
-// Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context.
+// Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context. The checks run
+// in every repo the call reaches (fileRoutes, shellRoutes).
 export function beforeTool(ctx, call) {
   const { host, sessionId: sid } = ctx;
   const data = host.dataRoot || null;
@@ -202,15 +389,19 @@ export function beforeTool(ctx, call) {
     }
   };
   // A kept rule that can't be read (a malformed file, a teammate's) must never switch off the secret checks.
-  let rules = { hold: [], moment: [], task: [], block: [] };
+  let rules = EMPTY();
   try { rules = refresh(store, project.root); } catch { /* the secret checks still run */ }
+  scopeOf(ctx, project.root).setRules(rules);
   const root = project.root;
   const turnKey = turnOf(session, ctx.turnId).p || 'none';
+  const opts = { scratch: store };
   if (call.kind === 'read') {
-    const h = checkHoldRead({ rules, root, cwd: ctx.cwd, file: call.file });
-    if (h) return h;
-    const n = dueNotes(store, root, sid, relSubject(root, ctx.cwd, call.file));
-    return n ? contextOut(n) : null;
+    const rs = routesOr(ctx, () => fileRoutes(ctx, call.file), { cwd: ctx.cwd, file: call.file });
+    for (const r of rs) {
+      try { const h = checkHoldRead({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo }); if (h) return h; } catch { /* the next repo */ }
+    }
+    const texts = rs.map((r) => dueNotes(r.s.store, r.s.root, sid, r.s.own ? relSubject(root, ctx.cwd, call.file) : subjectIn(r), { ...opts, file: r.file })).filter(Boolean);
+    return texts.length ? contextOut(texts.join('\n')) : null;
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
@@ -221,13 +412,14 @@ export function beforeTool(ctx, call) {
     if (SUTARTA_SAFE.test(command) && !/^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b)/.test(command) && !connectsGit(command, host)) {
       return { allow: 'sutarta: recording command' };
     }
-    const bl = checkBlock({ rules, root, cwd: ctx.cwd, command, session, turnKey });
+    const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
+    const each = (fn) => { for (const r of rs) { try { const x = fn(r, { rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
+    const bl = each((r, a) => checkBlock({ ...a, session, turnKey }));
     if (bl) { remember(bl.keys); return bl.out; }
-    const held = checkHoldBash({ rules, root, cwd: ctx.cwd, command });
+    const held = each((r, a) => checkHoldBash(a));
     if (held) return held;
-    for (const r of [checkMoment({ rules, root, command, session, turnKey }), checkTaskTrigger({ rules, root, command, session })]) {
-      if (r) { remember(r.keys); return r.out; }
-    }
+    const rule = each((r, a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
+    if (rule) { remember(rule.keys); return rule.out; }
     const texts = [];
     if (host.scoped) {
       try {
@@ -238,18 +430,21 @@ export function beforeTool(ctx, call) {
         }
       } catch { /* optional */ }
     }
-    const n = dueNotes(store, root, sid, command);
-    if (n) texts.push(n);
+    for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
     return texts.length ? contextOut(texts.join('\n')) : null;
   }
   if (call.kind !== 'write') return null;
+  const rs = routesOr(ctx, () => fileRoutes(ctx, call.file), { cwd: ctx.cwd, file: call.file });
   // A kept rule that can't be read must never switch off the checks below it.
-  try {
-    const bl = checkBlock({ rules, root, cwd: ctx.cwd, file: call.file, session, turnKey });
-    if (bl) { remember(bl.keys); return bl.out; }
-    const held = checkHoldWrite({ rules, root, cwd: ctx.cwd, file: call.file });
-    if (held) return held;
-  } catch { /* the write checks still run */ }
+  for (const r of rs) {
+    try {
+      const a = { rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo };
+      const bl = checkBlock({ ...a, session, turnKey });
+      if (bl) { remember(bl.keys); return bl.out; }
+      const held = checkHoldWrite(a);
+      if (held) return held;
+    } catch { /* the write checks still run */ }
+  }
   const res = checkWrite({
     host, call, cwd: ctx.cwd, root: project.root, data, envValues: store.guardValues,
     turn: turnOf(session, ctx.turnId), refused: session.refused || [],
@@ -257,15 +452,20 @@ export function beforeTool(ctx, call) {
   remember(res.keys);
   if (res.out) return res.out;
   const texts = [];
-  try {
-    const e = endedHoldNote({ store, root, cwd: ctx.cwd, file: call.file, told: session.endedTold || [] });
-    if (e) {
-      texts.push(e.text);
-      if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.endedTold = [...(cur.endedTold || []), e.id]; });
-    }
-  } catch { /* optional */ }
-  const n = dueNotes(store, root, sid, relSubject(root, ctx.cwd, call.file));
-  if (n) texts.push(n);
+  for (const r of rs) {
+    try {
+      const e = endedHoldNote({ store: r.s.store, root: r.s.root, cwd: r.cwd, file: r.file, told: session.endedTold || [] });
+      if (e) {
+        texts.push(e.text);
+        if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.endedTold = [...(cur.endedTold || []), e.id]; });
+        break;
+      }
+    } catch { /* optional */ }
+  }
+  for (const r of rs) {
+    const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? relSubject(root, ctx.cwd, call.file) : subjectIn(r), { ...opts, file: r.file, text: call.text });
+    if (n) texts.push(n);
+  }
   return texts.length ? contextOut(texts.join('\n')) : null;
 }
 
@@ -305,7 +505,14 @@ export function afterTool(ctx, call) {
   }
   let rules = null;
   try { rules = refresh(store, project.root); } catch { /* none */ }
-  if (rules) blockBookkeeping({ rules, root: project.root, cwd: ctx.cwd, command: shell ? c : null, file: shell ? null : call.file, store });
+  if (rules) scopeOf(ctx, project.root).setRules(rules);
+  // In every repo the call reached: a watched block it broke becomes active there.
+  let rs = [];
+  if (shell || call.file) { try { rs = shell ? shellRoutes(ctx, c) : fileRoutes(ctx, call.file); } catch { rs = []; } }
+  if (!rs.length && rules) rs = [{ s: scopeOf(ctx, project.root), cwd: ctx.cwd, command: c, file: call.file }];
+  for (const r of rs) {
+    try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
+  }
   store.updateSession(sid, (cur) => {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;
     if (turn && recorded) turn.recorded = true;
@@ -314,7 +521,7 @@ export function afterTool(ctx, call) {
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
     if (turn && masked) noteFailure(turn, c, 'Exit code 1', false);
     else if (turn && shell && !edited) noteSuccess(turn, c);
-    if (shell && rules && rules.moment.length) momentBookkeeping({ rules, root: project.root, command: c, cur });
+    if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command, cur }); }
   });
   return context ? contextOut(context) : null;
 }

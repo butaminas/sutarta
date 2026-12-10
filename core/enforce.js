@@ -21,7 +21,10 @@ export function refresh(store, root, now = new Date()) {
   try { cache = store.getState('branches', {}); before = JSON.stringify(cache); } catch { /* none */ }
   for (const m of store.list({ kind: KEPT })) {
     if (m.meta.kind === 'hold' || (m.meta.until && (m.meta.kind === 'task' || m.meta.kind === 'moment'))) {
-      const done = conditionMet(m.meta, { root, now, cache });
+      // A branch lives in one repo (ends_in): elsewhere only the date part of the end is checked; the
+      // rule ends there once that repo sees the merge.
+      const away = m.meta.branch && m.meta.ends_in && !(m.room ? m.room.names : [store.team?.name]).includes(m.meta.ends_in);
+      const done = conditionMet(away ? { ...m.meta, branch: null } : m.meta, { root, now, cache });
       if (done) {
         if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
         continue;
@@ -48,7 +51,9 @@ function said(m, root) {
   return `${m.meta.audience === 'team' ? 'team rule ' : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${why}`;
 }
 
-const holdNote = (m, root, where) => `${P}${where} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end ${m.meta.id} --why '<what they said>'.`;
+// repo: the repo the path is in, when it isn't the session's (its rules apply there).
+const inRepo = (repo) => (repo ? ` (in ${repo})` : '');
+const holdNote = (m, root, where, repo = null) => `${P}${where}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end ${m.meta.id} --why '<what they said>'.`;
 
 // Results in core's own terms (see host.js); the adapter turns them into what its host reads.
 export function denyOut(reason) { return { deny: reason }; }
@@ -56,11 +61,11 @@ export function contextOut(text) { return { context: text }; }
 
 // --- before a tool call -----------------------------------------------------------------------------
 
-export function checkHoldWrite({ rules, root, cwd, file }) {
+export function checkHoldWrite({ rules, root, cwd, file, repo = null }) {
   if (!rules.hold.length || !file) return null;
   const r = relPath(root, path.resolve(cwd || root, file));
   const h = holdFor(rules.hold, r);
-  return h ? denyOut(holdNote(h, root, r)) : null;
+  return h ? denyOut(holdNote(h, root, r, repo)) : null;
 }
 
 // A write under a hold that ended in the last week: said once per session, so the agent can tell the
@@ -83,10 +88,11 @@ const TASKS_SHOWN = 4;
 
 // Team notes whose topic this prompt, file or command touches, each once per session. They go to
 // the agent, to shape the work, not to the person.
-export function noteLines({ notes, root, subject, told = [] }) {
+// also(m): another reason a note is due (a file it names with --files was touched).
+export function noteLines({ notes, root, subject, told = [], also = null }) {
   // The newest first, at most NOTES_SHOWN: after years a busy topic has many, and the context stays small.
-  const have = subjectWords(subject);
-  const due = (notes || []).filter((m) => !told.includes(m.meta.id) && noteMatches(have, m.meta.about))
+  const have = subject instanceof Set ? subject : subjectWords(subject);
+  const due = (notes || []).filter((m) => !told.includes(m.meta.id) && (noteMatches(have, m.meta.about) || (also && also(m))))
     .sort((a, b) => String(b.meta.recorded_at || b.meta.id).localeCompare(String(a.meta.recorded_at || a.meta.id)));
   if (!due.length) return { text: '', ids: [] };
   const me = whoami(root);
@@ -100,19 +106,19 @@ export function noteLines({ notes, root, subject, told = [] }) {
   };
 }
 
-export function checkHoldRead({ rules, root, cwd, file }) {
+export function checkHoldRead({ rules, root, cwd, file, repo = null }) {
   if (!rules.hold.length || !file) return null;
   const r = relPath(root, path.resolve(cwd || root, file));
   const h = holdFor(rules.hold, r);
-  return h ? contextOut(holdNote(h, root, r)) : null;
+  return h ? contextOut(holdNote(h, root, r, repo)) : null;
 }
 
-export function checkHoldBash({ rules, root, cwd, command }) {
+export function checkHoldBash({ rules, root, cwd, command, repo = null }) {
   if (!rules.hold.length) return null;
   for (const p of bashWrites(command, { root, cwd })) {
     for (const h of rules.hold) {
       const g = hitsPath(p, h.meta.paths, root);
-      if (g) return denyOut(holdNote(h, root, p.startsWith(':') || p === '.' ? `${g} (this command would change it)` : p));
+      if (g) return denyOut(holdNote(h, root, p.startsWith(':') || p === '.' ? `${g} (this command would change it)` : p, repo));
     }
   }
   return null;
@@ -121,7 +127,7 @@ export function checkHoldBash({ rules, root, cwd, command }) {
 // A moment rule: its command is about to run without the precondition. Denied (at most twice per
 // prompt, so a precondition that can't run doesn't trap the agent), unless it ran earlier in the
 // session since the last time, or runs first in the same command line.
-export function checkMoment({ rules, root, command, session, turnKey }) {
+export function checkMoment({ rules, root, command, session, turnKey, repo = null }) {
   for (const m of rules.moment) {
     const { before, run } = m.meta;
     if (!before || !run || triggerIndex(command, before) < 0) continue;
@@ -132,7 +138,7 @@ export function checkMoment({ rules, root, command, session, turnKey }) {
     const n = (session.refused || []).filter((k) => k === key).length;
     if (n >= 2) continue;
     return {
-      out: denyOut(`${P}this project has a rule for this moment, before \`${before}\`: ${said(m, root)}. Run \`${run}\` first and fix what it reports, then run this again (or chain them: \`${run} && …\`).`),
+      out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${before}\`: ${said(m, root)}. Run \`${run}\` first and fix what it reports, then run this again (or chain them: \`${run} && …\`).`),
       keys: [key],
     };
   }
@@ -148,13 +154,13 @@ function readOnlyForm(argv, trigger) {
 
 // A task rule with trigger commands (e.g. `git tag`): the first trigger in a session that wasn't told
 // about the rule is held back once, with the rule.
-export function checkTaskTrigger({ rules, root, command, session }) {
+export function checkTaskTrigger({ rules, root, command, session, repo = null }) {
   for (const t of rules.task) {
     const triggers = String(t.meta.trigger || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
     const key = `task:${t.meta.id}`;
     if ((session.told || []).includes(t.meta.id) || (session.refused || []).includes(key)) continue;
-    return { out: denyOut(`${P}this project has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
+    return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
   return null;
 }
@@ -181,17 +187,17 @@ function blockHit({ rules, root, cwd, command, file }) {
   return null;
 }
 
-const blockedText = (b, root, what) => `${P}stopped before it ran: ${what} breaks a rule that was broken before in this project: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')${b.meta.audience === 'team' ? '; that lifts it for the whole team' : ''}.`;
-const watchText = (b, root, what) => `${P}held back: ${what} would break a rule recorded in this project: ${said(b, root)}. Tell the person. If they have changed the rule, record that (sutarta end ${b.meta.id}); running it anyway counts as breaking it again, and from then on it is blocked.`;
+const blockedText = (b, root, what, repo) => `${P}stopped before it ran: ${what} breaks a rule that was broken before in ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')${b.meta.audience === 'team' ? '; that lifts it for the whole team' : ''}.`;
+const watchText = (b, root, what, repo) => `${P}held back: ${what} would break a rule recorded for ${repo || 'this project'}: ${said(b, root)}. Tell the person. If they have changed the rule, record that (sutarta end ${b.meta.id}); running it anyway counts as breaking it again, and from then on it is blocked.`;
 
-export function checkBlock({ rules, root, cwd, command, file, session, turnKey }) {
+export function checkBlock({ rules, root, cwd, command, file, session, turnKey, repo = null }) {
   if (!rules.block.length) return null;
   const hit = blockHit({ rules, root, cwd, command, file });
   if (!hit) return null;
-  if (hit.b.meta.state === 'active') return { out: denyOut(blockedText(hit.b, root, hit.what)) };
+  if (hit.b.meta.state === 'active') return { out: denyOut(blockedText(hit.b, root, hit.what, repo)) };
   const key = `b:${turnKey}:${hit.b.meta.id}`;
   if ((session.refused || []).includes(key)) return null;
-  return { out: denyOut(watchText(hit.b, root, hit.what)), keys: [key] };
+  return { out: denyOut(watchText(hit.b, root, hit.what, repo)), keys: [key] };
 }
 
 // After a command or write went through: a watched block it broke becomes active.
@@ -199,7 +205,7 @@ export function blockBookkeeping({ rules, root, cwd, command, file, store }) {
   if (!rules.block.length || store.readOnly) return;
   const hit = blockHit({ rules, root, cwd, command, file });
   if (!hit || hit.b.meta.state === 'active') return;
-  try { store.update(hit.b.meta.id, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString() })); } catch { /* next time */ }
+  try { store.update(hit.b.meta.id, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString(), ...(store.hostName ? { breach_host: store.hostName } : {}) })); } catch { /* next time */ }
 }
 
 // --- a prompt -------------------------------------------------------------------------------------
@@ -232,12 +238,14 @@ function holdWords(glob) {
 
 const LIST_Q = /\b(?:on hold|hold(?:ing)? (?:off|back)|held(?: back)?|blocked|(?:what|which|any)(?:thing)? (?:rules?|conventions?|decisions?)\b(?! for\b| on\b)|what (?:did|have) (?:i|we) (?:agree|decide|ask)|what(?:'s| is| are) (?:remembered|recorded|kept))/i;
 
-export function promptLines({ rules, root, prompt, store = null, now = new Date() }) {
+// repo: the name of the repo these rules are for, when it isn't the session's (a submodule, a linked checkout).
+export function promptLines({ rules, root, prompt, store = null, now = new Date(), repo = null }) {
   const lines = [], told = [];
+  const here = repo || 'this project';
   for (const t of rules.task) {
     if (told.length >= TASKS_SHOWN) break;
     if (taskMatches(prompt, t.meta.task, t.meta.also)) {
-      lines.push(`${P}this project has a rule for ${t.meta.task}: ${said(t, root)}. Follow it in this task.`);
+      lines.push(`${P}${here} has a rule for ${t.meta.task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
       told.push(t.meta.id);
     }
   }
@@ -245,7 +253,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
   const words = new Set(String(prompt).toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean));
   for (const h of rules.hold) {
     if ((h.meta.paths || []).some((g) => holdWords(g).some((w) => (w.includes('.') ? words.has(w) || flat.includes(w) : words.has(w) || flat.includes(w) && w.length >= 8)))) {
-      lines.push(holdNote(h, root, (h.meta.paths || []).join(', ')));
+      lines.push(holdNote(h, root, (h.meta.paths || []).join(', '), repo));
     }
   }
   // Asked what is on hold or what the rules are: say it here, with what ended lately, rather than
@@ -266,7 +274,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
         ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root)}`),
         ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),
       ];
-      lines.push(`${P}what this project keeps outside its instruction files (holds, blocks, task and moment rules):\n${rows.join('\n')}\nAnswer from this together with the instruction files; say plainly which are in force and which have ended.`);
+      lines.push(`${P}what ${here} keeps outside its instruction files (holds, blocks, task and moment rules):\n${rows.join('\n')}\nAnswer from this together with the instruction files; say plainly which are in force and which have ended.`);
     }
   }
   return { lines, told };

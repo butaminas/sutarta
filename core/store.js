@@ -15,7 +15,7 @@ import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
 import { redact, redactDeep, findSecrets, guardSecrets, storeSecrets } from './secrets.js';
 import { localDate } from './render.js';
-import { teamFor, sanitize } from './team.js';
+import { teamsFor, sanitize, appliesIn, pathsFor, forHost } from './team.js';
 
 export const FORMAT = 1;
 const BODY_MAX = 600;
@@ -100,7 +100,8 @@ export class Store {
   // lockStaleMs: how old that lock must be before it counts as left by a dead process (the git
   // transport holds its memory lock across a merge, longer than the default).
   // indexDir: where the scan index goes (a shared memory's is one per data folder, whatever project reads it).
-  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null }) {
+  // hostName: the agent this store writes for (stamped on what it writes; a memory `for` other hosts is left out).
+  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null }) {
     this.data = data;
     this.project = project;
     this.dir = path.join(data, 'projects', project.key);
@@ -108,7 +109,12 @@ export class Store {
     this.lockPath = lockDir || path.join(this.dir, '.lock');
     this.lockStaleMs = lockStaleMs;
     this.indexDir = indexDir || path.join(this.dir, 'cache');
-    this.team = null; // { store, dir, name, transport, accepted, inFolder, push: 'later' | 'none' } for a project a shared memory lists
+    this.hostName = hostName;
+    // The shared memories (rooms) that list this project, the best fit first: [{ store, dir, id, url,
+    // name, names, transport, accepted, inFolder, push: 'later' | 'none' }]. team: the first, where
+    // what is recorded for this project alone goes.
+    this.rooms = [];
+    this.team = null;
     this.envValues = envValues;
     this.guardValues = guardValues;
     // A store written by a newer version of the plugin is left alone: every write becomes a no-op.
@@ -159,6 +165,7 @@ export class Store {
   }
 
   write(meta, body = '') {
+    if (this.hostName && !meta.host) meta = { ...meta, host: this.hostName };
     if (this.team && meta.audience === 'team' && !this.team.accepted) meta = { ...meta, audience: 'me' }; // not yet shared from this machine
     // A shared memory in a folder stays on this machine: every memory of the project goes there, where
     // every agent reads it. In a git repo only what is shared does; the rest stays in this store.
@@ -190,17 +197,34 @@ export class Store {
   }
 
   // A teammate's memory for this project, or null. On a machine that hasn't said yes to sharing this
-  // project, what this person changed in it (ended it, a breach) is kept here, over the team's copy.
-  teamOverlay(m) {
-    if (!m || this.team.accepted) return m;
+  // project with that room, what this person changed in it (ended it, a breach) is kept here, over
+  // the room's copy.
+  teamOverlay(m, room = this.team) {
+    if (!m || !room || room.accepted) return m;
     let o = null;
     try { o = this.getState('team-overlay', {})[m.meta.id]; } catch { /* none */ }
     return o ? { ...m, meta: { ...m.meta, ...o }, local: true } : m;
   }
+  // A room's memory as this project reads it: cleaned, with this machine's changes over it, its paths
+  // the ones for this repo (`<repo>:glob` → glob), and the room it came from. null when it doesn't
+  // apply here or is for another agent.
+  fromRoom(room, m, { scoped = true } = {}) {
+    if (!m || (scoped && !appliesIn(m.meta, room.names))) return null;
+    const c = this.teamOverlay(sanitize(m, this.envValues), room);
+    if (!c || !forHost(c.meta, this.hostName)) return null;
+    if (Array.isArray(c.meta.paths)) c.meta.paths = pathsFor(c.meta.paths, room.names);
+    if (Array.isArray(c.meta.files)) c.meta.files = pathsFor(c.meta.files, room.names);
+    c.room = room;
+    return c;
+  }
+  // The room that holds memory `id` and applies it here, or null.
+  roomOf(id) {
+    for (const r of this.rooms) { try { if (r.store.hasOwn(id) && this.fromRoom(r, r.store.read(id))) return r; } catch { /* not this one */ } }
+    return null;
+  }
   teamRead(id) {
-    if (!this.team) return null;
-    const m = this.team.store.read(id);
-    return m && this.team.names.includes(m.meta.repo) ? this.teamOverlay(sanitize(m, this.envValues)) : null;
+    const r = this.roomOf(id);
+    return r ? this.fromRoom(r, r.store.read(id)) : null;
   }
 
   read(id) {
@@ -211,34 +235,51 @@ export class Store {
   }
 
   list({ status = 'active', kind = null } = {}) {
-    const own = this.listOwn({ status, kind });
-    if (!this.team) return own;
+    const own = this.listOwn({ status, kind }).filter((m) => forHost(m.meta, this.hostName));
+    if (!this.rooms.length) return own;
     // An overlay only ever ends a memory, so for the active ones the active files are enough.
-    const shared = this.team.store.listOwn({ status: status === 'active' ? 'active' : null, kind }).filter((m) => this.team.names.includes(m.meta.repo)).map((m) => this.teamOverlay(sanitize(m, this.envValues))).filter((m) => m && (!status || m.meta.status === status));
+    const seen = new Set(own.map((m) => m.meta.id));
+    const shared = [];
+    for (const r of this.rooms) {
+      for (const m of r.store.listOwn({ status: status === 'active' ? 'active' : null, kind })) {
+        if (seen.has(m.meta.id)) continue;
+        const c = this.fromRoom(r, m);
+        if (!c || (status && c.meta.status !== status)) continue;
+        seen.add(c.meta.id); shared.push(c);
+      }
+    }
     return own.concat(shared).sort((a, b) => (a.meta.id < b.meta.id ? -1 : 1));
   }
 
-  // Team notes for this project: its own, and those recorded in every other repo its team lists
-  // (the repos of one team are related: a UI and its API, the servers they run on).
+  // Notes for this project: its own, those its rooms keep for it (by repos or as its home), and those
+  // recorded in every other repo a room lists, for all of them (the repos of one room are related: a UI
+  // and its API, the servers they run on).
   // pre: a test on a note as written (before its text is cleaned), such as whether its topics match
   // what is being worked on: after years a room holds hundreds of notes, and only those are cleaned.
   notes(pre = null) {
     if (pre) return this.notesNow(pre);
-    if (this._notes && this._scan && this._notes.key === this._scan.key && this._notes.tkey === this.team?.store._scan?.key) return this._notes.list;
+    const tkey = this.rooms.map((r) => r.store._scan?.key).join('|');
+    if (this._notes && this._scan && this._notes.key === this._scan.key && this._notes.tkey === tkey) return this._notes.list;
     const list = this.notesNow();
-    this._notes = { key: this._scan?.key, tkey: this.team?.store._scan?.key, list };
+    this._notes = { key: this._scan?.key, tkey, list };
     return list;
   }
   notesNow(pre = null) {
-    const own = this.list({ kind: 'note' });
-    if (!this.team) return pre ? own.filter(pre) : own;
-    const others = this.team.store.listOwn({ kind: 'note' }).filter((m) => !this.team.names.includes(m.meta.repo) && (!pre || pre(m)))
-      .map((m) => this.teamOverlay(sanitize(m, this.envValues))).filter((m) => m && m.meta.status === 'active');
-    return (pre ? own.filter(pre) : own).concat(others);
+    const own = this.list({ kind: 'note' }).filter((m) => !pre || pre(m));
+    const seen = new Set(own.map((m) => m.meta.id));
+    const others = [];
+    for (const r of this.rooms) {
+      for (const m of r.store.listOwn({ kind: 'note' })) {
+        if (seen.has(m.meta.id) || Array.isArray(m.meta.repos) || r.names.includes(m.meta.repo) || (pre && !pre(m))) continue;
+        const c = this.fromRoom(r, m, { scoped: false });
+        if (c && c.meta.status === 'active') { seen.add(c.meta.id); others.push(c); }
+      }
+    }
+    return own.concat(others);
   }
   // Whether any note could reach this project, without cleaning one (for the hot-roots file).
   hasNotes() {
-    return this.listOwn({ kind: 'note' }).length > 0 || !!(this.team && this.team.store.listOwn({ kind: 'note' }).length);
+    return this.listOwn({ kind: 'note' }).length > 0 || this.rooms.some((r) => r.store.listOwn({ kind: 'note' }).length > 0);
   }
 
   listOwn({ status = 'active', kind = null } = {}) {
@@ -323,17 +364,18 @@ export class Store {
   // patch: the fields to change, or a function from the current fields to them (read under the lock,
   // so a count such as breaches isn't lost when two agents raise it at once).
   update(id, patch) {
-    if (this.team && !fs.existsSync(this.memoryFile(id)) && this.teamRead(id)) {
-      if (!this.team.accepted) { // not shared from this machine: the change stays here
+    const room = !fs.existsSync(this.memoryFile(id)) ? this.roomOf(id) : null;
+    if (room) {
+      if (!room.accepted) { // not shared from this machine: the change stays here
         this.updateState('team-overlay', (cur) => {
           const clean = this.cleanMeta(typeof patch === 'function' ? patch(this.teamRead(id).meta) : patch);
           cur[id] = { ...(cur[id] || {}), ...clean };
         });
         return { ...this.teamRead(id), local: true };
       }
-      const r = this.team.store.update(id, patch);
-      this.teamChanged(`${patch.status === 'ended' ? 'end' : 'update'} ${r.meta.kind} ${id}`);
-      return { ...r, team: true };
+      const r = room.store.update(id, patch);
+      this.teamChanged(`${patch.status === 'ended' ? 'end' : 'update'} ${r.meta.kind} ${id}`, room);
+      return { ...r, team: true, room };
     }
     return this.withLock(() => {
       const cur = this.read(id);
@@ -351,7 +393,7 @@ export class Store {
   }
 
   end(id, { by, why }) {
-    return this.update(id, { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null });
+    return this.update(id, { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null, ...(this.hostName ? { ended_host: this.hostName } : {}) });
   }
 
   // Whether this store itself holds the memory (not a shared memory's copy).
@@ -364,14 +406,14 @@ export class Store {
   }
 
   // Record a change in the shared memory (git: a commit); send it in the background unless the caller sends it itself.
-  teamChanged(what) {
+  teamChanged(what, room = this.team) {
     let r;
     // Busy (a sync in progress) or failing: the file stays in memories/ and the next sync commits it.
-    const t = this.team.transport;
-    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: this.team.push !== 'later' }); } catch (e) { r = { error: e.message }; }
-    if (r.error && this.team.push === 'later') t.sendLater();
-    this.team.lastCommit = r;
-    if (!r.error && !r.nothing && this.team.push === 'later') t.sendLater();
+    const t = room.transport;
+    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: room.push !== 'later' }); } catch (e) { r = { error: e.message }; }
+    if (r.error && room.push === 'later') t.sendLater();
+    room.lastCommit = r;
+    if (!r.error && !r.nothing && room.push === 'later') t.sendLater();
     return r;
   }
 
@@ -402,9 +444,14 @@ export class Store {
   // here). A line "*" means every read: a root the runner can't match as written in JSON, or more
   // lines than it should scan. on=false (or nothing to list) removes the file. The runner ignores an
   // empty file (what versions before this one wrote for "every read"); it is rewritten here.
+  // State 'hot-extra' adds prefixes kept by the session start: other repos' hot folders as this project
+  // reaches them (a link to a checkout), which the runner can't match by their real paths.
   setHot(on, { prefixes = null, extra = [] } = {}) {
     if (this.readOnly) return;
     const f = path.join(this.data, 'hot', this.project.key);
+    let kept = [];
+    try { kept = this.getState('hot-extra', []); } catch { /* none */ }
+    if (Array.isArray(kept) && kept.length) { extra = [...extra, ...kept.filter((x) => typeof x === 'string')]; if (!on) { on = true; prefixes = []; } }
     if (!on) { if (fs.existsSync(f)) fs.rmSync(f, { force: true }); return; }
     let cur = null;
     try { cur = fs.readFileSync(f, 'utf8'); } catch { /* none yet */ }
@@ -419,6 +466,11 @@ export class Store {
     if (!lines.length) text = '*\n';
     if (lines.length > 32 || lines.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length) text = '*\n';
     if (cur !== text) atomicWrite(f, text);
+  }
+
+  // The lines of this project's hot file ([] when it has none).
+  hotLines() {
+    try { return fs.readFileSync(path.join(this.data, 'hot', this.project.key), 'utf8').split('\n').filter(Boolean); } catch { return []; }
   }
 
   // --- per-session scratch ---------------------------------------------------------------------
@@ -499,21 +551,27 @@ export function sweepLines(file, envValues, keep = null) {
 }
 
 // data: the data root (host.dataRoot). env: the environment with the shared-memory setting (host.env).
-export function openStore(project, { data, env = process.env, push = 'later' } = {}) {
+// hostName: the agent (host.name), stamped on what is written.
+export function openStore(project, { data, env = process.env, push = 'later', hostName = null } = {}) {
   if (!data) throw new Error('the data folder is unknown');
   const envValues = storeSecrets(project.root), guardValues = guardSecrets(project.root);
-  const store = new Store({ data, project, envValues, guardValues });
-  // A project a shared memory lists: a second store over its memories/. Sending this project's memory
-  // to a git repo needs the person's yes; a folder stays on this machine, so being listed is the yes.
-  let t = null;
-  try { t = teamFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
-  if (t) {
-    const inFolder = !t.transport.leavesMachine;
-    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache') });
-    shared.shared = true;
-    let accepted = inFolder;
-    if (!inFolder) { try { accepted = store.getState('team', {}).id === t.id; } catch { /* not yet */ } }
-    store.team = { ...t, push, store: shared, accepted, inFolder };
+  const store = new Store({ data, project, envValues, guardValues, hostName });
+  // Each shared memory that lists the project: a second store over its memories/. Sending this
+  // project's memory to a git repo needs the person's yes; a folder stays on this machine, so being
+  // listed is the yes.
+  let found = [];
+  try { found = teamsFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
+  if (found.length) {
+    let yes = {}, more = {};
+    try { yes = store.getState('team', {}); more = store.getState('shared-yes', {}); } catch { /* not yet */ }
+    store.rooms = found.map((t) => {
+      const inFolder = !t.transport.leavesMachine;
+      const shared = new Store({ data, project, envValues, guardValues, hostName, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache') });
+      shared.shared = true;
+      const accepted = inFolder || yes.id === t.id || (Array.isArray(more.ids) && more.ids.includes(t.id));
+      return { ...t, push, store: shared, accepted, inFolder };
+    });
+    store.team = store.rooms[0];
   }
   return store;
 }

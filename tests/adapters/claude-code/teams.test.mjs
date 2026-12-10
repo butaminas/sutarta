@@ -75,7 +75,7 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.equal(c.status, 0, c.stderr);
   assert.match(c.stdout, new RegExp(`shared as "example.invalid/acme/web" with file://${esc(org)} \\(that team already listed it`));
   assert.doesNotMatch(c.stdout, /push failed/);
-  assert.match(ctxOf(web.start()), /team mode: holds/);
+  assert.match(ctxOf(web.start()), /shared memory: holds/);
   const w = hold(web, 'Nobody changes server/api in web', 'server/api/**');
   assert.equal(w.status, 0, w.stderr);
   assert.match(w.stdout, /Shared with the team/);

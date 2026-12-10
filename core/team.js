@@ -94,9 +94,15 @@ export function manifest(dir) {
   const out = { version: 1, repos: {} };
   let m;
   try { m = JSON.parse(fs.readFileSync(path.join(dir, 'repos.json'), 'utf8')); } catch { return out; }
-  if (!m || !m.repos || typeof m.repos !== 'object' || Array.isArray(m.repos)) return out;
+  if (!m || typeof m !== 'object') return out;
+  // The room's own name (people say "the restricted memory"), when it has a usable one.
+  if (typeof m.name === 'string' && /^[a-z0-9._-]{1,40}$/.test(m.name)) out.name = m.name;
+  if (!m.repos || typeof m.repos !== 'object' || Array.isArray(m.repos)) return out;
   for (const [name, r] of Object.entries(m.repos).slice(0, 1000)) {
-    if (/^[a-z0-9._-]{1,40}$/.test(name) && r && Array.isArray(r.match)) out.repos[name] = { ...r, match: r.match.filter((x) => typeof x === 'string' && x.length <= 200).slice(0, 50) };
+    if (!/^[a-z0-9._-]{1,40}$/.test(name) || !r || !Array.isArray(r.match)) continue;
+    // about: teammates' text, at most a line, hidden characters out (secrets are redacted where it is shown).
+    const about = typeof r.about === 'string' ? unhidden(r.about).replace(/\s+/g, ' ').trim().slice(0, 120) : undefined;
+    out.repos[name] = { ...r, match: r.match.filter((x) => typeof x === 'string' && x.length <= 200).slice(0, 50), ...(about !== undefined ? { about } : {}) };
   }
   return out;
 }
@@ -145,10 +151,10 @@ export function otherProjects(dir, names = []) {
 }
 export const noteHint = (others) => `The team's other repos (${others.join(', ')}) never load this project's files. When something said here is a fact they must account for (a limit, a contract, a behaviour their code has to handle), record it as a team note, not as a line in this project's files: sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics someone working there would touch>'.`;
 
-// The team this project belongs to, of those cloned: the best fit; a tie goes to the URL that sorts
-// first, so every teammate picks the same one whatever order they listed them in. `others`: how
-// many more teams list it.
-function bestTeam(data, cfg, key) {
+// Every shared memory (of those with a copy here) that lists this project, the best fit first; a tie
+// goes to the URL that sorts first, so every teammate picks the same one whatever order they listed
+// them in.
+function listing(data, cfg, key) {
   const found = [];
   for (const t of cfg.teams || []) {
     try {
@@ -159,20 +165,46 @@ function bestTeam(data, cfg, key) {
       if (m) found.push({ dir, id: t.id, url: t.url, name: m.name, score: m.score, exact: m.exact, key, transport });
     } catch { /* one unreadable team never hides the others */ }
   }
-  if (!found.length) return null;
   const norm = (u) => normaliseRemote(u) || u;
-  found.sort((a, b) => b.score - a.score || (norm(a.url) < norm(b.url) ? -1 : 1));
+  return found.sort((a, b) => b.score - a.score || (norm(a.url) < norm(b.url) ? -1 : 1));
+}
+// The one a memory for this project alone goes to. `others`: how many more fit as well.
+function bestTeam(data, cfg, key) {
+  const found = listing(data, cfg, key);
+  if (!found.length) return null;
   return { ...found[0], others: found.filter((f) => f.score === found[0].score).length - 1 };
 }
 
 // What openStore needs, from what is on disk (no git call, no network): null unless team mode is on,
 // a clone exists and lists this project.
-export function teamFor(project, data, env = process.env) {
+export function teamsFor(project, data, env = process.env) {
   const cfg = teamConfig(env, { dataRoot: data });
-  if (!cfg || cfg.error) return null;
-  const b = bestTeam(data, cfg, repoKey(project));
-  return b ? { dir: b.dir, id: b.id, name: b.name, names: [...new Set([b.name, b.key])], url: b.url, transport: b.transport } : null;
+  if (!cfg || cfg.error) return [];
+  return listing(data, cfg, repoKey(project)).map((b) => ({ dir: b.dir, id: b.id, name: b.name, names: [...new Set([b.name, b.key])], url: b.url, transport: b.transport, kind: transportKind(b.transport) }));
 }
+export const teamFor = (project, data, env = process.env) => teamsFor(project, data, env)[0] || null;
+const transportKind = (t) => (t.leavesMachine ? 'git' : 'folder');
+
+// Where a room's memory applies: in the repos its `repos` names (or every repo the room lists, '*'),
+// else in its home repo only. names: this repo's names in that room (its name, its key).
+export function appliesIn(meta, names) {
+  if (Array.isArray(meta.repos)) return meta.repos.includes('*') || meta.repos.some((n) => names.includes(n));
+  return names.includes(meta.repo);
+}
+// A memory's globs as one repo reads them: `<repo>:<glob>` only in that repo (without the prefix), a
+// plain glob in every repo it applies in.
+export function pathsFor(paths, names) {
+  if (!Array.isArray(paths)) return paths;
+  const out = [];
+  for (const g of paths) {
+    const m = /^([a-z0-9._-]{1,40}):(.+)$/.exec(String(g));
+    if (!m) out.push(g);
+    else if (names.includes(m[1])) out.push(m[2]);
+  }
+  return out;
+}
+// A memory recorded for some agents only (`for`) is left out for the others.
+export const forHost = (meta, host) => !Array.isArray(meta.for) || !host || meta.for.includes(host);
 
 
 // Session start: every shared memory syncs at once (what teammates pushed comes in; what waits goes
@@ -334,7 +366,7 @@ export function describe(data, project, env = process.env, accepted = null) {
 // Team memories are teammates' text. Before it reaches the agent: a file whose fields don't have the
 // shapes the plugin writes is left out (it could otherwise break the checks); hidden characters and
 // HTML comments are stripped; a value from this machine's .env is shown as [removed].
-const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note']);
+const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision']);
 const LISTS = ['paths', 'run', 'decided_by'];
 const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since', 'group', 'ends_in'];
 // Fields that say where a memory applies: a list of names, and only a list ("submodule-b-extra" as
