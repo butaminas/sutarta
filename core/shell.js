@@ -75,7 +75,7 @@ export function commands(line, depth = 0) {
     if (!argv.length) continue;
     const base = path.basename(argv[0]);
     if (depth < 3 && /^(ba|z|da|k)?sh$/.test(base)) {
-      const i = argv.indexOf('-c');
+      const i = argv.findIndex((x, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(x)); // -c, -lc, -ec
       if (i >= 0 && argv[i + 1]) { out.push(...commands(argv[i + 1], depth + 1)); continue; }
     }
     out.push({ argv, env, text: seg.text, op: seg.op });

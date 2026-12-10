@@ -56,14 +56,16 @@ const PM = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 // a command substitution or a glob, is a part in every repo the folder reaches.
 const UNKNOWN = Symbol('anywhere');
 const unknownDir = (x) => /[$`*?[]/.test(String(x));
-export function partsOf(line, cwd, depth = 0) {
+// opts.data: the data folder (its identity cache spares git a run per repo).
+export const shellC = (argv) => argv.findIndex((x, i) => i > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(x));
+export function partsOf(line, cwd, depth = 0, opts = {}) {
   const out = [];
   // A command substitution is not a subshell that moves anything: its command is a part where the
   // line starts, and the line keeps a placeholder (a folder named by one is unknown).
   let rest = String(line), m;
   const SUB = /\$\(([^()]*)\)|`([^`]*)`/;
   for (let n = 0; n < 8 && (m = SUB.exec(rest)); n++) {
-    if (depth < 3) out.push(...partsOf(m[1] ?? m[2], cwd, depth + 1));
+    if (depth < 3) out.push(...partsOf(m[1] ?? m[2], cwd, depth + 1, opts));
     rest = rest.slice(0, m.index) + '$SUB' + rest.slice(m.index + m[0].length);
   }
   line = rest;
@@ -71,7 +73,7 @@ export function partsOf(line, cwd, depth = 0) {
   let level = 0;
   const everywhere = (from, text) => {
     const roots = new Set();
-    for (const f of nearby(from)) if (!roots.has(f.root)) { roots.add(f.root); out.push({ dir: f.root, text }); }
+    for (const f of nearby(from, opts.data || null, 50)) if (!roots.has(f.root)) { roots.add(f.root); out.push({ dir: f.root, text }); }
   };
   for (const seg of segments(line)) {
     while (level > seg.level) { dirs.pop(); level--; }
@@ -88,9 +90,11 @@ export function partsOf(line, cwd, depth = 0) {
       continue;
     }
     if (argv[0] === 'popd') continue;
-    if (depth < 3 && /^(ba|z|da|k)?sh$/.test(path.basename(argv[0])) && argv.indexOf('-c') > 0 && argv[argv.indexOf('-c') + 1]) {
-      if (here[UNKNOWN]) { everywhere(here[UNKNOWN], argv[argv.indexOf('-c') + 1]); continue; }
-      out.push(...partsOf(argv[argv.indexOf('-c') + 1], here, depth + 1));
+    // sh -c, bash -lc, zsh -ec …: the command string, routed like any other line.
+    const ci = /^(ba|z|da|k)?sh$/.test(path.basename(argv[0])) ? shellC(argv) : -1;
+    if (depth < 3 && ci > 0 && argv[ci + 1]) {
+      if (here[UNKNOWN]) { everywhere(here[UNKNOWN], argv[ci + 1]); continue; }
+      out.push(...partsOf(argv[ci + 1], here, depth + 1, opts));
       continue;
     }
     let anywhere = here[UNKNOWN] || null;
@@ -115,20 +119,38 @@ export function partsOf(line, cwd, depth = 0) {
           continue;
         }
         if (a[0] === 'yarn' && a[i] === 'workspace' && a[i + 1]) { const p = packageDir(here, a[i + 1]); if (p) dir = p; a.splice(i, 2); i--; continue; }
+        // yarn v1: yarn workspaces run <script>.
+        if (a[0] === 'yarn' && a[i] === 'workspaces' && a[i + 1] === 'run') { a.splice(i, 1); anywhere = here; i--; continue; }
         if (a[0] === 'yarn' && a[i] === 'workspaces' && a[i + 1] === 'foreach') {
           a.splice(i, 2);
           while (a[i] && /^-/.test(a[i])) a.splice(i, 1);
           anywhere = here; i--; continue;
         }
       }
-    } else if (a[0] === 'turbo') {
-      // turbo [run] <task>: the task's script in each package (a --filter names one).
-      const fi = a.findIndex((x) => /^--filter(=|$)/.test(x));
-      const named = fi < 0 ? null : (a[fi].includes('=') ? a[fi].split('=')[1] : a[fi + 1]);
-      const task = a.slice(1).find((x, i, all) => !/^-/.test(x) && x !== 'run' && all[i - 1] !== '--filter');
-      a = ['npm', 'run', task || 'build'];
-      const p = named && !unknownDir(named) && !named.includes('...') ? packageDir(here, named) : null;
+    } else if (a[0] === 'turbo' || a[0] === 'lerna' || a[0] === 'nx') {
+      // turbo [run] <task…>, lerna run <script>, nx run-many -t <target…> / nx affected -t … /
+      // nx run <project>:<target>: each task's script in each package (a --filter, --scope or
+      // --projects naming one package moves it there).
+      const valueOf = (re) => { const k = a.findIndex((x) => re.test(x)); return k < 0 ? null : (a[k].includes('=') ? a[k].split('=').slice(1).join('=') : a[k + 1]); };
+      const named = valueOf(/^--(?:filter|scope|projects?)(=|$)/);
+      let tasks = [];
+      if (a[0] === 'nx') {
+        const t = valueOf(/^(?:-t|--targets?)(=|$)/);
+        if (t) tasks = t.split(',');
+        else if (a[1] === 'run' && /:/.test(a[2] || '')) tasks = [a[2].split(':')[1]];
+      } else {
+        const skip = new Set();
+        a.forEach((x, k) => { if (/^--(?:filter|scope)$/.test(x)) skip.add(k + 1); });
+        tasks = a.slice(1).filter((x, k) => !/^-/.test(x) && x !== 'run' && !skip.has(k + 1));
+        if (a[0] === 'lerna') tasks = tasks.slice(0, 1);
+      }
+      const nxProject = a[0] === 'nx' && a[1] === 'run' && /:/.test(a[2] || '') ? a[2].split(':')[0] : null;
+      const one = named && !named.includes(',') ? named : nxProject;
+      const p = one && !unknownDir(one) && !one.includes('...') ? packageDir(here, one) : null;
       if (p) dir = p; else anywhere = here;
+      tasks = tasks.length ? tasks : ['build'];
+      for (const t of tasks.slice(1)) { if (anywhere) everywhere(anywhere, `npm run ${q(t)}`); else out.push({ dir, text: `npm run ${q(t)}` }); }
+      a = ['npm', 'run', tasks[0]];
     } else if (a[0] === 'git' || a[0] === 'make') {
       for (let i = 1; i < a.length && /^-/.test(a[i]); i++) {
         if (a[i] === '-C' && a[i + 1]) { const x = take(i); if (unknownDir(x)) anywhere = here; else dir = path.resolve(dir, x); i--; }
@@ -136,7 +158,7 @@ export function partsOf(line, cwd, depth = 0) {
       if (a[0] === 'git' && a[1] === 'submodule' && a[2] === 'foreach' && depth < 2) {
         const inner = a.slice(3).filter((x) => x !== '--recursive' && x !== '-q' && x !== '--quiet').join(' ');
         const top = chainOf(dir)[0] || dir;
-        for (const s of submodules(top)) if (s.initialised) out.push(...partsOf(inner, path.join(top, s.path), depth + 1));
+        for (const s of submodules(top)) if (s.initialised) out.push(...partsOf(inner, path.join(top, s.path), depth + 1, opts));
         continue;
       }
     }

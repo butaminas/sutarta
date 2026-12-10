@@ -19,6 +19,8 @@ test('assignments and wrappers are stripped', () => {
 
 test('sh -c is looked into', () => {
   assert.deepEqual(commands(`bash -c 'rm data/app.sqlite && echo ok'`).map((c) => c.argv[0]), ['rm', 'echo']);
+  assert.deepEqual(commands(`bash -lc 'rm data/app.sqlite'`).map((c) => c.argv[0]), ['rm'], 'bash -lc too');
+  assert.deepEqual(commands(`sh -ec 'rm x'`).map((c) => c.argv[0]), ['rm']);
 });
 
 test('package-manager scripts', () => {

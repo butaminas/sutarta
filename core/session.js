@@ -142,7 +142,7 @@ export function shellRoutes(ctx, command) {
   const map = new Map();
   for (const r of rootsOf(ctx, realish(cwd))) map.set(r, { cwd, texts: null });
   let parts = [];
-  try { parts = partsOf(command, cwd); } catch { /* the line as typed still counts */ }
+  try { parts = partsOf(command, cwd, 0, { data: ctx.host.dataRoot }); } catch { /* the line as typed still counts */ }
   for (const p of parts) {
     for (const r of rootsOf(ctx, realish(p.dir))) {
       if (!map.has(r)) map.set(r, { cwd: p.dir, texts: [] });

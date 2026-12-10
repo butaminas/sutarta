@@ -57,6 +57,16 @@ test('route: a command run in every package, or in a folder only known at run ti
   assert.deepEqual(parts('git -C "$D" clean -fdx', w.main), all.map((d) => [d, 'git clean -fdx']));
   assert.deepEqual(parts(`cd $D && cd ${w.main} && npm test`, w.main), [['main', 'npm test']], 'an absolute folder is known again');
   assert.deepEqual(parts('pnpm -r reset', w.a).map((p) => p[0]).sort(), [...all].sort(), 'from a submodule too');
+  // bash -lc and other flag clusters with c; yarn v1, lerna, nx; turbo with several tasks.
+  assert.deepEqual(parts("bash -lc 'npm --prefix packages/submodule-c run reset'", w.main), [[C, 'npm run reset']]);
+  assert.deepEqual(parts("zsh -ec 'cd packages/submodule-c && npm run reset'", w.main), [[C, 'npm run reset']]);
+  assert.deepEqual(parts('yarn workspaces run reset', w.main), all.map((d) => [d, 'yarn run reset']));
+  assert.deepEqual(parts('lerna run reset', w.main), all.map((d) => [d, 'npm run reset']));
+  assert.deepEqual(parts('lerna run reset --scope @acme/submodule-c', w.main), [[C, 'npm run reset']]);
+  assert.deepEqual(parts('nx run-many -t lint,reset', w.main), [...all.map((d) => [d, 'npm run reset']), ...all.map((d) => [d, 'npm run lint'])]);
+  assert.deepEqual(parts('nx run @acme/submodule-c:reset', w.main), [[C, 'npm run reset']]);
+  assert.deepEqual(parts('turbo run build reset', w.main), [...all.map((d) => [d, 'npm run reset']), ...all.map((d) => [d, 'npm run build'])]);
+  assert.deepEqual(parts('turbo run build reset --filter=@acme/submodule-c', w.main), [[C, 'npm run reset'], [C, 'npm run build']]);
 });
 
 test('route: a path through a link belongs to the linked repo, never to the repo the link is in', () => {
