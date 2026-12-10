@@ -74,7 +74,7 @@ function trace(event, input, out, ms) {
     appendTrace(env.SUTARTA_TRACE, {
       at: new Date().toISOString(), event, tool: input.tool_name || null, source: input.source || null, session: input.session_id || null,
       ms: Math.round(ms * 10) / 10, rooms, ctx, decision: out?.hookSpecificOutput?.permissionDecision || (out?.decision === 'block' ? 'block' : null),
-      cwd: input.cwd || null, input: { ...input, transcript_path: undefined },
-    }, { transcript: input.transcript_path || null });
+      cwd: input.cwd || null, input: { ...input, transcript_path: undefined, tool_use_id: undefined },
+    }, { transcript: input.transcript_path || null, tool_use_id: input.tool_use_id || null });
   } catch { /* tracing never breaks a hook */ }
 }

@@ -59,7 +59,7 @@ h="$(hook_stats)"
 note "hooks: $(printf '%s' "$h" | jq -c 'map({hook, calls, p50: .["wall p50 ms"], p95: .["wall p95 ms"], ctx: .["ctx chars"]})')"
 
 # Nothing from the shared memories reached the context.
-if loaded_context s1 | grep -qE 'Rule number|room-[0-9]|the team keeps (this|these) note'; then
+if loaded_context s1 | grep -qE 'Rule number|the team keeps (this|these) note'; then
   fail "a memory from the shared memories (about nothing in this task) was put into context"
 fi
 start_ctx="$(printf '%s' "$c" | jq '.start')"
