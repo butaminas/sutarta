@@ -11,13 +11,13 @@
 import path from 'node:path';
 import { identify } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, otherProjects } from './team.js';
+import { teamConfig, startSession, otherProjects, unhidden } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash } from './store.js';
 import { syncKnowledge } from './sweep.js';
 import { cue, statements, touches, WHY, PROV } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, SUTARTA_SAFE } from './guards.js';
-import { bashWrites } from './rules.js';
+import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 
@@ -44,8 +44,10 @@ const turnOf = (session, turnId) => {
 // Team notes due for this prompt, file or command; marked as told for the session.
 function dueNotes(store, root, sid, subject) {
   try {
-    const notes = store.notes();
-    if (!notes.length || !subject) return '';
+    if (!subject) return '';
+    const have = subjectWords(subject);
+    const notes = store.notes((m) => noteMatches(have, unhidden(m.meta.about)));
+    if (!notes.length) return '';
     const told = sid ? store.getSession(sid).notes || [] : [];
     const r = noteLines({ notes, root, subject, told });
     if (r.ids.length && sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.notes = [...new Set([...(cur.notes || []), ...r.ids])]; });
@@ -65,7 +67,12 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
       project = (host.dataRoot && readIdentity(host.dataRoot, dir)) || identify(dir);
       return project;
     },
-    get store() { return store || (store = openStore(this.project, { data: host.dataRoot, env: host.env })); },
+    get store() {
+      if (store) return store;
+      store = openStore(this.project, { data: host.dataRoot, env: host.env });
+      store.alias = dir; // the project as the host names it, for the hot-roots file
+      return store;
+    },
   };
 }
 
@@ -83,6 +90,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   let shared = null;
   if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `team memory unavailable (${e.message}).` }; } }
   const store = openStore(project, { data, env: host.env });
+  store.alias = dir;
   // Once per session: check every memory file, so one edited by hand is picked up.
   store.deep = true; if (store.team) store.team.store.deep = true;
   try { store.saveProject(); } catch { /* a locked or read-only store must not stop the session */ }

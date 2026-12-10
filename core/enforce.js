@@ -30,7 +30,7 @@ export function refresh(store, root, now = new Date()) {
   }
   if (!store.readOnly) {
     // hot: file reads go through Node (a hold to check, or a team note a read can bring up).
-    try { store.setHot(out.hold.length > 0 || store.notes().length > 0); } catch { /* optional */ }
+    try { store.setHot(out.hold.length > 0 || store.hasNotes()); } catch { /* optional */ }
     const live = Object.fromEntries(Object.entries(cache).filter(([id]) => out.hold.some((h) => h.meta.id === id)));
     if (JSON.stringify(live) !== before) { try { store.setState('branches', live); } catch { /* next time */ } }
   }

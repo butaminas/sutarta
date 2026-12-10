@@ -85,12 +85,14 @@ export class Store {
   // project's instruction files (stock words like `postgres` allowed there).
   // memDir: where the memory files are (the team clone's memories/ for the team half, see openStore).
   // lockDir: the lock for writes (a shared folder's own .lock, which every agent on the machine uses).
-  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null }) {
+  // indexDir: where the scan index goes (a shared memory's is one per data folder, whatever project reads it).
+  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, indexDir = null }) {
     this.data = data;
     this.project = project;
     this.dir = path.join(data, 'projects', project.key);
     this.memDir = memDir || path.join(this.dir, 'memories');
     this.lockPath = lockDir || path.join(this.dir, '.lock');
+    this.indexDir = indexDir || path.join(this.dir, 'cache');
     this.team = null; // { store, dir, name, transport, accepted, inFolder, push: 'later' | 'none' } for a project a shared memory lists
     this.envValues = envValues;
     this.guardValues = guardValues;
@@ -203,18 +205,25 @@ export class Store {
 
   // Team notes for this project: its own, and those recorded in every other repo its team lists
   // (the repos of one team are related: a UI and its API, the servers they run on).
-  notes() {
+  // pre: a test on a note as written (before its text is cleaned), such as whether its topics match
+  // what is being worked on: after years a room holds hundreds of notes, and only those are cleaned.
+  notes(pre = null) {
+    if (pre) return this.notesNow(pre);
     if (this._notes && this._scan && this._notes.key === this._scan.key && this._notes.tkey === this.team?.store._scan?.key) return this._notes.list;
     const list = this.notesNow();
     this._notes = { key: this._scan?.key, tkey: this.team?.store._scan?.key, list };
     return list;
   }
-  notesNow() {
+  notesNow(pre = null) {
     const own = this.list({ kind: 'note' });
-    if (!this.team) return own;
-    const others = this.team.store.listOwn({ kind: 'note' }).filter((m) => !this.team.names.includes(m.meta.repo))
+    if (!this.team) return pre ? own.filter(pre) : own;
+    const others = this.team.store.listOwn({ kind: 'note' }).filter((m) => !this.team.names.includes(m.meta.repo) && (!pre || pre(m)))
       .map((m) => this.teamOverlay(sanitize(m, this.envValues))).filter((m) => m && m.meta.status === 'active');
-    return own.concat(others);
+    return (pre ? own.filter(pre) : own).concat(others);
+  }
+  // Whether any note could reach this project, without cleaning one (for the hot-roots file).
+  hasNotes() {
+    return this.listOwn({ kind: 'note' }).length > 0 || !!(this.team && this.team.store.listOwn({ kind: 'note' }).length);
   }
 
   listOwn({ status = 'active', kind = null } = {}) {
@@ -247,13 +256,13 @@ export class Store {
     // ended, so the hooks parse a fraction.
     this._scan = this._scan && this._scan.key === key ? this._scan : { key };
     if (!deep && this._scan[which]) return this._scan[which];
-    const base = path.join(this.dir, 'cache', `scan-${shortHash(this.memDir)}`);
+    const base = path.join(this.indexDir, `scan-${shortHash(this.memDir)}`);
     if (!deep) {
       const c = readJson(`${base}.${which}.json`, null);
-      if (c && c.v === 2 && c.key === key && Array.isArray(c.items)) return (this._scan[which] = c.items);
+      if (c && c.v === 3 && c.key === key && Array.isArray(c.items)) return (this._scan[which] = this.unskip(c.items));
     }
     const cached = readJson(`${base}.all.json`, null);
-    const ok = cached && cached.v === 2 && Array.isArray(cached.items);
+    const ok = cached && cached.v === 3 && Array.isArray(cached.items);
     let names;
     try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch { return []; }
     const known = new Map(ok ? cached.items.map((i) => [i.f, i]) : []);
@@ -262,19 +271,38 @@ export class Store {
       let s;
       try { s = fs.statSync(path.join(this.memDir, f)); } catch { continue; }
       const prev = known.get(f);
-      if (prev && prev.t === s.mtimeMs && prev.n === s.size) { items.push(prev); continue; }
-      try { const m = parse(fs.readFileSync(path.join(this.memDir, f), 'utf8')); items.push({ f, t: s.mtimeMs, n: s.size, meta: m.meta, body: m.body }); } catch { /* unreadable: left out */ }
+      if (prev && !prev.skip && prev.t === s.mtimeMs && prev.n === s.size) { items.push(prev); continue; }
+      const m = this.parseFile(f, s);
+      if (m) items.push(m);
     }
     const active = items.filter((i) => i.meta.status === 'active');
     this._scan = { key, all: items, active };
     this.deep = false;
     if (!this.readOnly) {
       try {
-        this.safeWrite(`${base}.all.json`, JSON.stringify({ v: 2, key, items }));
-        this.safeWrite(`${base}.active.json`, JSON.stringify({ v: 2, key, items: active }));
+        this.writeIndex(`${base}.all.json`, key, items);
+        this.writeIndex(`${base}.active.json`, key, active);
       } catch { /* no index: read the files next time */ }
     }
     return this._scan[which];
+  }
+  parseFile(f, s = null) {
+    try {
+      s = s || fs.statSync(path.join(this.memDir, f));
+      const m = parse(fs.readFileSync(path.join(this.memDir, f), 'utf8'));
+      return { f, t: s.mtimeMs, n: s.size, meta: m.meta, body: m.body };
+    } catch { return null; } // unreadable: left out
+  }
+  // The index never holds a secret. A memory that would put one in it (a teammate's text with a value
+  // of this project's .env) is kept in the index by name only and read from its file each time, so
+  // one such memory doesn't make every hook read them all.
+  writeIndex(file, key, items) {
+    try { this.safeWrite(file, JSON.stringify({ v: 3, key, items })); return; } catch (e) { if (!(e instanceof SecretError)) throw e; }
+    const safe = items.map((i) => (findSecrets(JSON.stringify(i), { envValues: this.envValues }).length ? { f: i.f, t: i.t, n: i.n, skip: true } : i));
+    this.safeWrite(file, JSON.stringify({ v: 3, key, items: safe }));
+  }
+  unskip(items) {
+    return items.some((i) => i.skip) ? items.map((i) => (i.skip ? this.parseFile(i.f) : i)).filter(Boolean) : items;
   }
 
   // patch: the fields to change, or a function from the current fields to them (read under the lock,
@@ -351,12 +379,23 @@ export class Store {
     });
   }
 
-  // A marker that this project has active holds, so the host's hook runner knows a file read needs Node.
+  // hot/<key>: this project has a hold or a note that a file read can bring up, and the folders it is
+  // read under (its root, and the folder the session was opened in when that is another spelling of
+  // it), one per line. The host's hook runner matches a read's path against them without starting
+  // Node. An empty file means every read (a path the runner couldn't match as written in JSON).
   setHot(on) {
     if (this.readOnly) return;
     const f = path.join(this.data, 'hot', this.project.key);
-    if (on && !fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); }
-    else if (!on && fs.existsSync(f)) fs.rmSync(f, { force: true });
+    if (!on) { if (fs.existsSync(f)) fs.rmSync(f, { force: true }); return; }
+    let cur = null;
+    try { cur = fs.readFileSync(f, 'utf8'); } catch { /* none yet */ }
+    if (cur === '') return; // every read already
+    // Spellings seen before are kept (the sutarta command knows only the root; a hook knows both).
+    const had = (cur || '').split('\n').filter(Boolean);
+    const roots = [...new Set([...had, ...[this.project.root, this.alias].filter(Boolean).map((r) => String(r).replace(/\/+$/, '') || '/')])].slice(0, 8);
+    let text = roots.join('\n') + '\n';
+    if (roots.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length) text = '';
+    if (cur !== text) atomicWrite(f, text);
   }
 
   // --- per-session scratch ---------------------------------------------------------------------
@@ -447,7 +486,7 @@ export function openStore(project, { data, env = process.env, push = 'later' } =
   try { t = teamFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
   if (t) {
     const inFolder = !t.transport.leavesMachine;
-    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories'), lockDir: inFolder ? t.transport.lockPath : null });
+    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories'), lockDir: inFolder ? t.transport.lockPath : null, indexDir: path.join(data, 'cache') });
     shared.shared = true;
     let accepted = inFolder;
     if (!inFolder) { try { accepted = store.getState('team', {}).id === t.id; } catch { /* not yet */ } }

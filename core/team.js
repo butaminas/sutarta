@@ -309,6 +309,8 @@ const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note']);
 const LISTS = ['paths', 'run', 'decided_by'];
 const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since'];
 const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
+// A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
+export const unhidden = (v) => (typeof v === 'string' ? v.replace(HIDDEN, '') : '');
 export function sanitize(m, envValues = []) {
   const meta = m.meta || {};
   if (!KINDS.has(meta.kind) || typeof m.body !== 'string') return null;
