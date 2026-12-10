@@ -29,6 +29,34 @@ test('route: every spelling of a command in another repo is a part there, as typ
   assert.deepEqual(parts('sed -i s/a/b/ ../submodule-b/src/billing/invoice.js', w.a), [[A, 'sed -i s/a/b/ ../submodule-b/src/billing/invoice.js'], [B, 'sed -i s/a/b/ src/billing/invoice.js']]);
   // A redirection stays with the line as typed.
   assert.deepEqual(parts('echo hi > notes.txt', w.main), [['main', 'echo hi > notes.txt']]);
+  // A redirection glued to its file, and an --option=path, reach the repo of the path.
+  assert.deepEqual(parts('echo x >../submodule-b/src/billing/invoice.js', w.a), [[A, 'echo x >../submodule-b/src/billing/invoice.js'], [B, 'echo x >src/billing/invoice.js']]);
+  assert.deepEqual(parts('echo x 2>>../submodule-b/log.txt', w.a).map((p) => p[0]), [A, B]);
+  assert.deepEqual(parts('tool --out=../submodule-b/src/x.js', w.a).map((p) => p[0]), [A, B]);
+  // bash -c runs its command here, split like any other line.
+  assert.deepEqual(parts("bash -c 'cd packages/submodule-c && npm run reset'", w.main), [[C, 'npm run reset']]);
+  assert.deepEqual(parts('sh -c "npm --prefix packages/submodule-c run reset"', w.main), [[C, 'npm run reset']]);
+});
+
+test('route: a command run in every package, or in a folder only known at run time, is a part in every repo reached', () => {
+  const all = ['main', A, B, C];
+  assert.deepEqual(parts('pnpm -r reset', w.main), all.map((d) => [d, 'pnpm reset']));
+  assert.deepEqual(parts('pnpm --recursive run reset', w.main), all.map((d) => [d, 'pnpm run reset']));
+  assert.deepEqual(parts('npm run reset --workspaces', w.main), all.map((d) => [d, 'npm run reset']));
+  assert.deepEqual(parts('npm run reset -ws', w.main), all.map((d) => [d, 'npm run reset']));
+  assert.deepEqual(parts('npm run reset -w @acme/submodule-c', w.main), [[C, 'npm run reset']]);
+  assert.deepEqual(parts('npm run reset --workspace=@acme/submodule-c', w.main), [[C, 'npm run reset']]);
+  assert.deepEqual(parts('yarn workspaces foreach -A run reset', w.main), all.map((d) => [d, 'yarn run reset']));
+  assert.deepEqual(parts('pnpm --filter "./packages/**" reset', w.main), all.map((d) => [d, 'pnpm reset']));
+  assert.deepEqual(parts('turbo run reset', w.main), all.map((d) => [d, 'npm run reset']));
+  assert.deepEqual(parts('turbo reset --filter=@acme/submodule-c', w.main), [[C, 'npm run reset']]);
+  assert.deepEqual(parts('cd $DIR && npm run reset', w.main), all.map((d) => [d, 'npm run reset']));
+  assert.deepEqual(parts('cd "$(git rev-parse --show-toplevel)/packages/submodule-c" && cd scripts && npm run reset', w.main), [['main', 'git rev-parse --show-toplevel'], ...all.map((d) => [d, 'npm run reset'])]);
+  assert.deepEqual(parts('cd packages/* && npm run reset', w.main), all.map((d) => [d, 'npm run reset']));
+  assert.deepEqual(parts('npm --prefix $D run reset', w.main), all.map((d) => [d, 'npm run reset']));
+  assert.deepEqual(parts('git -C "$D" clean -fdx', w.main), all.map((d) => [d, 'git clean -fdx']));
+  assert.deepEqual(parts(`cd $D && cd ${w.main} && npm test`, w.main), [['main', 'npm test']], 'an absolute folder is known again');
+  assert.deepEqual(parts('pnpm -r reset', w.a).map((p) => p[0]).sort(), [...all].sort(), 'from a submodule too');
 });
 
 test('route: a path through a link belongs to the linked repo, never to the repo the link is in', () => {

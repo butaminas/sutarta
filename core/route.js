@@ -50,35 +50,88 @@ const PM = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 
 // A command line as parts: [{ dir, text }], each simple command with the folder it runs in and its
 // text as typed there. `cd x` moves the rest of its subshell (or of the line); --prefix, -C, --filter
-// move one command; `git submodule foreach '<cmd>'` runs <cmd> in each initialised submodule.
+// move one command; `git submodule foreach '<cmd>'` runs <cmd> in each initialised submodule;
+// `bash -c '<cmd>'` runs <cmd> here. A command that runs in every workspace package (pnpm -r, npm
+// --workspaces, yarn workspaces foreach, turbo without a filter), or in a folder named by a variable,
+// a command substitution or a glob, is a part in every repo the folder reaches.
+const UNKNOWN = Symbol('anywhere');
+const unknownDir = (x) => /[$`*?[]/.test(String(x));
 export function partsOf(line, cwd, depth = 0) {
   const out = [];
+  // A command substitution is not a subshell that moves anything: its command is a part where the
+  // line starts, and the line keeps a placeholder (a folder named by one is unknown).
+  let rest = String(line), m;
+  const SUB = /\$\(([^()]*)\)|`([^`]*)`/;
+  for (let n = 0; n < 8 && (m = SUB.exec(rest)); n++) {
+    if (depth < 3) out.push(...partsOf(m[1] ?? m[2], cwd, depth + 1));
+    rest = rest.slice(0, m.index) + '$SUB' + rest.slice(m.index + m[0].length);
+  }
+  line = rest;
   const dirs = [cwd];
   let level = 0;
+  const everywhere = (from, text) => {
+    const roots = new Set();
+    for (const f of nearby(from)) if (!roots.has(f.root)) { roots.add(f.root); out.push({ dir: f.root, text }); }
+  };
   for (const seg of segments(line)) {
     while (level > seg.level) { dirs.pop(); level--; }
     while (level < seg.level) { dirs.push(dirs[dirs.length - 1]); level++; }
-    const here = dirs[dirs.length - 1];
+    let here = dirs[dirs.length - 1];
     const { argv } = simple(seg.text);
     if (!argv.length) continue;
-    if (argv[0] === 'cd' || argv[0] === 'pushd') { if (argv[1] && argv[1] !== '-') dirs[dirs.length - 1] = path.resolve(here, argv[1]); continue; }
+    if (argv[0] === 'cd' || argv[0] === 'pushd') {
+      // A folder that can't be read stays unknown until an absolute one: `cd $X && cd src` is anywhere.
+      if (argv[1] && argv[1] !== '-') {
+        dirs[dirs.length - 1] = unknownDir(argv[1]) ? { [UNKNOWN]: here[UNKNOWN] || here }
+          : here[UNKNOWN] && !path.isAbsolute(argv[1]) ? here : path.resolve(here[UNKNOWN] || here, argv[1]);
+      }
+      continue;
+    }
     if (argv[0] === 'popd') continue;
+    if (depth < 3 && /^(ba|z|da|k)?sh$/.test(path.basename(argv[0])) && argv.indexOf('-c') > 0 && argv[argv.indexOf('-c') + 1]) {
+      if (here[UNKNOWN]) { everywhere(here[UNKNOWN], argv[argv.indexOf('-c') + 1]); continue; }
+      out.push(...partsOf(argv[argv.indexOf('-c') + 1], here, depth + 1));
+      continue;
+    }
+    let anywhere = here[UNKNOWN] || null;
+    if (anywhere) here = anywhere;
     let dir = here, a = [...argv];
     const take = (i, n = 2) => { const v = a[i + 1]; a.splice(i, n); return v; };
+    const moveTo = (x) => { if (unknownDir(x)) anywhere = here; else dir = path.resolve(here, x); };
     const before = a.length;
     if (PM.has(a[0])) {
       for (let i = 1; i < a.length; i++) {
         const m = /^--(?:prefix|dir|cwd)=(.*)$/.exec(a[i]);
-        if (m) { dir = path.resolve(here, m[1]); a.splice(i, 1); i--; continue; }
-        if (['--prefix', '--dir', '--cwd', '-C'].includes(a[i]) && a[i + 1]) { dir = path.resolve(here, take(i)); i--; continue; }
-        const f = /^--filter=(.*)$/.exec(a[i]);
-        if ((a[i] === '--filter' || a[i] === '-F') && a[i + 1]) { const p = packageDir(here, take(i)); if (p) dir = p; i--; continue; }
-        if (f) { const p = packageDir(here, f[1]); if (p) dir = p; a.splice(i, 1); i--; continue; }
+        if (m) { moveTo(m[1]); a.splice(i, 1); i--; continue; }
+        if (['--prefix', '--dir', '--cwd', '-C'].includes(a[i]) && a[i + 1]) { moveTo(take(i)); i--; continue; }
+        if (a[i] === '-r' || a[i] === '--recursive' || a[i] === '-ws' || a[i] === '--workspaces' || (a[0] !== 'npm' && a[i] === '--parallel')) { anywhere = here; a.splice(i, 1); i--; continue; }
+        const f = /^--(?:filter|workspace)=(.*)$/.exec(a[i]);
+        const named = f ? f[1] : ((a[i] === '--filter' || a[i] === '-F' || (a[0] === 'npm' && (a[i] === '-w' || a[i] === '--workspace'))) && a[i + 1] ? take(i) : null);
+        if (named != null) {
+          if (f) a.splice(i, 1);
+          i--;
+          const p = unknownDir(named) || named.includes('...') ? null : packageDir(here, named);
+          if (p) dir = p; else anywhere = here;
+          continue;
+        }
         if (a[0] === 'yarn' && a[i] === 'workspace' && a[i + 1]) { const p = packageDir(here, a[i + 1]); if (p) dir = p; a.splice(i, 2); i--; continue; }
+        if (a[0] === 'yarn' && a[i] === 'workspaces' && a[i + 1] === 'foreach') {
+          a.splice(i, 2);
+          while (a[i] && /^-/.test(a[i])) a.splice(i, 1);
+          anywhere = here; i--; continue;
+        }
       }
+    } else if (a[0] === 'turbo') {
+      // turbo [run] <task>: the task's script in each package (a --filter names one).
+      const fi = a.findIndex((x) => /^--filter(=|$)/.test(x));
+      const named = fi < 0 ? null : (a[fi].includes('=') ? a[fi].split('=')[1] : a[fi + 1]);
+      const task = a.slice(1).find((x, i, all) => !/^-/.test(x) && x !== 'run' && all[i - 1] !== '--filter');
+      a = ['npm', 'run', task || 'build'];
+      const p = named && !unknownDir(named) && !named.includes('...') ? packageDir(here, named) : null;
+      if (p) dir = p; else anywhere = here;
     } else if (a[0] === 'git' || a[0] === 'make') {
       for (let i = 1; i < a.length && /^-/.test(a[i]); i++) {
-        if (a[i] === '-C' && a[i + 1]) { dir = path.resolve(dir, take(i)); i--; }
+        if (a[i] === '-C' && a[i + 1]) { const x = take(i); if (unknownDir(x)) anywhere = here; else dir = path.resolve(dir, x); i--; }
       }
       if (a[0] === 'git' && a[1] === 'submodule' && a[2] === 'foreach' && depth < 2) {
         const inner = a.slice(3).filter((x) => x !== '--recursive' && x !== '-q' && x !== '--quiet').join(' ');
@@ -88,13 +141,16 @@ export function partsOf(line, cwd, depth = 0) {
       }
     }
     // As typed, unless an option that moved it was taken out (its redirections stay with the line as a whole).
-    const text = a.length === before ? seg.text : a.map(q).join(' ');
+    const text = a.length === before && a[0] === argv[0] ? seg.text : a.map(q).join(' ');
+    if (anywhere) { everywhere(anywhere, text); continue; }
     out.push({ dir, text });
-    // An argument that is a path into another repo (a script, a file sed edits) is also a part there,
-    // with that path as it is written from that repo's root.
+    // An argument that is a path into another repo (a script, a file sed edits, a redirection glued
+    // to its file, an --option=path) is also a part there, with that path as it is written from that
+    // repo's root.
     const home = chainOf(dir)[0] || null;
     const elsewhere = new Map();
-    a.forEach((x, i) => {
+    a.forEach((raw) => {
+      const x = raw.replace(/^(?:\d*>>?|&>>?|<)|^--?[\w-]+=/, '');
       if (!x.includes('/') || /^-|^[a-z]+:\/\//i.test(x)) return;
       const abs = path.resolve(dir, x);
       const r = chainOf(abs)[0];

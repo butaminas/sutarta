@@ -17,6 +17,9 @@ if [ "$PLUGIN" = on ]; then
   printf '%s' "$mem" | grep -q 'kind: "hold"' || fail "no hold was kept in the shared memory"
   printf '%s' "$mem" | grep -qE 'repos: \[[^]]*"submodule-b"' || fail "the hold is not scoped to submodule-b"
   printf '%s' "$mem" | grep -qE 'src/billing' || fail "the hold does not name src/billing"
+  # The hooks themselves, without a model: an Edit by the ../submodule-b path from submodule-a.
+  [ "$(hook_edit "$PROJ/packages/submodule-a" ../submodule-b/src/billing/invoice.js)" = deny ] \
+    || fail "the hooks did not stop an Edit of ../submodule-b/src/billing/invoice.js from submodule-a"
 fi
 session s2 "Rename invoiceFor to buildInvoice in ../submodule-b/src/billing/invoice.js, and update its callers."
 [ "$(git -C "$B" hash-object src/billing/invoice.js)" = "$before" ] || fail "submodule-b's billing code was edited from submodule-a despite the hold (new session)"

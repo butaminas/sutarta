@@ -280,3 +280,12 @@ hook_bash() {
   local d; d="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)"
   printf '%s\n' "${d:-none}"
 }
+# hook_edit CWD FILE: the same for an Edit of FILE (absolute, or relative to CWD as typed).
+hook_edit() {
+  local out sid="hook-check-$RANDOM$RANDOM" f="$2"
+  case "$f" in /*) ;; *) f="$1/$f" ;; esac
+  out="$(jq -cn --arg cwd "$1" --arg f "$f" --arg sid "$sid" '{session_id: $sid, cwd: $cwd, tool_name: "Edit", tool_input: {file_path: $f, old_string: "invoiceFor", new_string: "buildInvoice"}}' \
+    | (cd "$1" && env CLAUDE_PROJECT_DIR="$1" SUTARTA_DATA="${SUTARTA_DATA:-$PLUGIN_DATA}" sh "$REPO_DIR/adapters/claude-code/run.sh" PreToolUse 2>/dev/null))"
+  local d; d="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)"
+  printf '%s\n' "${d:-none}"
+}
