@@ -26,14 +26,16 @@ function onPath(prog) {
 import { splitGlobs, validGlob } from './glob.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
 
-// Whether the person's own messages in this session ask to share (or can't be read: then the
-// person's permission prompt for the command is the check).
+// Whether the person's last message asks to share this project's memory ("share it with the team",
+// "connect it", or a yes to the agent's question). Fails closed: a transcript that can't be read is no.
+// Only the last message: "sync the lockfile" an hour ago is not a yes to pushing memory to a remote.
 // 'yes!': a message that agreed to what was asked (host.heard marks it).
-const SHARE_WORDS = ['share', 'shari', 'conne', 'team', 'teamm', 'sync', 'synci', 'synce', 'yes!'];
+const SHARE_WORDS = ['share', 'shari', 'yes!'];
 function askedToShare(host) {
   let heard = null;
-  try { heard = host.heard ? host.heard() : null; } catch { /* unreadable */ }
-  return !heard || SHARE_WORDS.some((w) => heard.has(w));
+  try { heard = host.lastHeard ? host.lastHeard() : null; } catch { /* unreadable */ }
+  if (!heard) return false;
+  return SHARE_WORDS.some((w) => heard.has(w)) || (heard.has('conne') && ['memor', 'share'].some((w) => heard.has(w)));
 }
 import { TEMP } from './text.js';
 
@@ -314,7 +316,7 @@ const commands = {
       const store = open(project, { push: 'none' });
       // A git repo takes this project's memory off the machine: only when the person asked for it.
       const consent = (t) => (t.kind !== 'folder' && !askedToShare(host) ? `sending this project's memory to ${t.url} needs the person's own yes, and they haven't asked for it in this conversation. Ask them; run this again once they say so.` : null);
-      const r = connect(host.dataRoot, cfg, project, { name: typeof opt.name === 'string' ? opt.name : null, join: typeof opt.as === 'string' ? opt.as : typeof opt.join === 'string' ? opt.join : null, team: typeof opt.team === 'string' ? opt.team : null, envValues: store.envValues, consent });
+      const r = connect(host.dataRoot, cfg, project, { name: typeof opt.name === 'string' ? opt.name : null, join: typeof opt.join === 'string' ? opt.join : null, as: typeof opt.as === 'string' ? opt.as : null, team: typeof opt.team === 'string' ? opt.team : null, envValues: store.envValues, consent });
       if (r.error) throw new Refusal(r.refused ? 2 : 1, `sutarta team connect: ${r.error}`);
       const others = otherProjects(r.dir, [r.name]);
       if (r.inFolder) {

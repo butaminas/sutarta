@@ -192,17 +192,25 @@ export function reposUnder(dir, depth = 2) {
 }
 
 // A listed repo this one looks like but isn't by its origin: the same owner/name under another host
-// (an ssh host alias such as github-work, or a url.insteadOf that git didn't apply). Never a match by
-// itself: the person says whether it is the same repo. [{ name, entry }].
-export function nearMisses(repos, key) {
-  if (!key || key.startsWith('root:')) return [];
-  const tail = key.split('/').slice(-2).join('/');
+// (an ssh host alias such as github-work, or a url.insteadOf that git didn't apply), or an entry an
+// older version wrote that no longer matches: a folder on some machine with this repo's name, or this
+// repo's first commit (root:<commit>, written before it had a remote). Never a match by itself: the
+// person says whether it is the same repo. [{ name, entry }]. rootCommit: this repo's first commit.
+export function nearMisses(repos, key, { rootCommit = null } = {}) {
+  if (!key) return [];
+  const last = key.startsWith('root:') ? null : key.split('/').pop();
+  const tail = key.startsWith('root:') ? null : key.split('/').slice(-2).join('/');
   const out = [];
   for (const [name, r] of Object.entries(repos || {})) {
     for (const e of r.match || []) {
       if (typeof e !== 'string' || e.includes('*')) continue;
+      if (rootCommit && e === `root:${rootCommit}` && key !== e) { out.push({ name, entry: e }); continue; }
+      if (/^(?:file:|[/~]|\.\.?\/)/i.test(e)) { // a folder (entries are keys, so github.com/x/y is not one)
+        if (last && path.basename(e.replace(/^file:\/\//, '').replace(/\/+$/, '')).replace(/\.git$/, '').toLowerCase() === last) out.push({ name, entry: e });
+        continue;
+      }
       const k = normaliseRemote(e);
-      if (k && k !== key && k.split('/').slice(-2).join('/') === tail) out.push({ name, entry: k });
+      if (tail && k && k !== key && k.split('/').slice(-2).join('/') === tail) out.push({ name, entry: k });
     }
   }
   return out;

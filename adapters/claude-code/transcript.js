@@ -11,7 +11,8 @@ export const YES_MARK = 'yes!';
 const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 
 // The words (as text.js tokens) of the person's messages, or null when the transcript can't be read.
-export function heardWords(transcriptPath) {
+// latest: only their last message.
+export function heardWords(transcriptPath, { latest = false } = {}) {
   if (!transcriptPath) return null;
   let text;
   try {
@@ -24,7 +25,7 @@ export function heardWords(transcriptPath) {
       text = buf.toString('utf8');
     } finally { fs.closeSync(fd); }
   } catch { return null; }
-  const out = new Set();
+  let out = new Set();
   let seen = 0;
   for (const line of text.split('\n')) {
     if (!line.includes('"user"')) continue;
@@ -37,6 +38,7 @@ export function heardWords(transcriptPath) {
       // Not what the person typed: command output and reminders Claude Code puts in a user turn.
       if (/^\s*<(?:command-|local-command-|system-reminder|bash-)/.test(p)) continue;
       seen++;
+      if (latest) out = new Set();
       for (const t of tokens(p)) out.add(t);
       if (AGREE.test(p)) out.add(YES_MARK);
     }

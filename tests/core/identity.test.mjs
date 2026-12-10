@@ -211,3 +211,13 @@ test('identity: cached with an origin even in a shallow clone; credentials never
   assert.equal(resolveSubmoduleUrl('../../../../x.git', 'https://example.invalid/acme/main.git'), null, 'more ../ than path parts never eats the host');
   assert.equal(resolveSubmoduleUrl('../../x.git', 'git@example.invalid:main.git'), null);
 });
+
+test('identity: entries an older version wrote (a folder, a first commit) are near misses, never matches', () => {
+  const d = repo(path.join(tmpdir(), 'app'));
+  const first = g(d, 'rev-list', '--max-parents=0', 'HEAD').slice(0, 12);
+  g(d, 'remote', 'add', 'origin', 'https://example.invalid/acme/app.git');
+  const key = facts(d).key;
+  const repos = { app: { match: ['/Users/someone/src/app'] }, old: { match: [`root:${first}`] }, other: { match: ['~/src/web'] } };
+  assert.deepEqual(nearMisses(repos, key, { rootCommit: first }), [{ name: 'app', entry: '/Users/someone/src/app' }, { name: 'old', entry: `root:${first}` }]);
+  assert.deepEqual(nearMisses(repos, key), [{ name: 'app', entry: '/Users/someone/src/app' }], 'without the first commit known, only the folder');
+});

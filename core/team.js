@@ -23,7 +23,7 @@ import { shortHash, writeChecked, dirLock } from './store.js';
 import { findSecrets, redact } from './secrets.js';
 import { credentialed } from './transports/git.js';
 import { transportFor } from './transports/index.js';
-import { nearMisses } from './repos.js';
+import { nearMisses, firstCommit } from './repos.js';
 
 export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneLater, main } from './transports/git.js';
 
@@ -212,12 +212,14 @@ export function startSession(data, project, cfg, { source = 'startup' } = {}) {
   // Not listed, but a listed repo has the same owner and name under another host: said, never guessed.
   let hint = null;
   if (!mine) {
+    let rootCommit;
     for (const t of cfg.teams) {
       try {
         const tr = transportFor(t, data);
         if (!tr.ready()) continue;
-        const [near] = nearMisses(manifest(tr.dir).repos, key);
-        if (near) { hint = `this repo (${key}) isn't listed in ${t.url}, but "${near.name}" there is ${near.entry}, with the same owner and name. If it is the same repo (an ssh host alias, or a url.insteadOf git didn't apply), connect it as "${near.name}": sutarta team connect --as ${near.name}. If it is a fork or a copy, it is a repo of its own.`; break; }
+        if (rootCommit === undefined) rootCommit = project.root ? firstCommit(project.root) : null;
+        const [near] = nearMisses(manifest(tr.dir).repos, key, { rootCommit });
+        if (near) { hint = `this repo (${key}) isn't listed in ${t.url}, but "${near.name}" there is ${near.entry}, which looks like it (the same owner and name, or an entry an older version wrote). If it is the same repo (an ssh host alias, a url.insteadOf git didn't apply, or the same repo before it had a remote), connect it as "${near.name}": sutarta team connect --as ${near.name}. If it is a fork or a copy, it is a repo of its own.`; break; }
       } catch { /* one unreadable room never hides the others */ }
     }
   }
@@ -242,7 +244,9 @@ export function pickTeam(cfg, want) {
 // `join`: the name of a project already in repos.json (say the UI repo) that this repo (the API) is part of:
 // the two then share one memory.
 // consent(team): the reason it may not be added, or null (a git repo needs the person's own words).
-export function connect(data, cfg, project, { name = null, join = null, team = null, envValues = [], consent = null } = {}) {
+// as: the name of a listed entry this repo is the same repo as (an ssh alias, an old entry): allowed
+// only for a near miss, so it can't merge two different repos into one entry for everyone.
+export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [], consent = null } = {}) {
   const key = repoKey(project);
   if (!key) return { error: 'this project has no git history yet, so teammates could not recognise it. Commit once, then connect.' };
   const best = bestTeam(data, cfg, key);
@@ -257,6 +261,11 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
   if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the team repo: ${c.error}` };
+  if (as) {
+    const near = nearMisses(manifest(c.dir).repos, key, { rootCommit: project.root ? firstCommit(project.root) : null });
+    if (!near.some((n) => n.name === as)) return { error: `--as ${as}: "${as}" in that shared memory doesn't look like this repo (${key}): --as is only for the same repo under another URL (an ssh host alias) or an entry an older version wrote. A different repo is listed on its own: sutarta team connect`, refused: true };
+    join = as;
+  }
   const inFolder = !transport.leavesMachine;
   // Read, change and write repos.json under the memory lock: in a folder, agents with other data
   // folders may add their repo at the same moment; in a git clone, a background sync may be merging.

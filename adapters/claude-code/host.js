@@ -58,6 +58,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     knowledgeFiles: (root) => knowledgeFiles(root, transcriptPath, env),
     writesKnowledge: WRITES_KNOWLEDGE,
     heard: () => heardWords(transcriptPath),
+    lastHeard: () => heardWords(transcriptPath, { latest: true }),
     // The Bash tool's environment has no CLAUDE_PLUGIN_DATA or plugin options, so the session start
     // writes what sutarta needs to CLAUDE_ENV_FILE, and puts scripts/ on PATH. (A plugin bin/ folder
     // would do that, but claude.ai refuses plugins with one.)

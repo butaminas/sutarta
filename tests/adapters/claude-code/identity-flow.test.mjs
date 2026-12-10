@@ -18,6 +18,12 @@ test('a host alias of a listed repo is said at session start, never guessed; --a
   const s = session(root, tmpdir(), { SUTARTA_SHARED: folder });
   assert.match(noticeOf(s.first), /isn't listed in .*"app" there is github\.com\/acme\/app.*sutarta team connect --as app/);
   assert.doesNotMatch(s.sutarta('team', 'status').stdout, /shared as/);
+  const web = JSON.parse(fs.readFileSync(path.join(folder, 'repos.json'), 'utf8'));
+  web.repos.web = { match: ['github.com/acme/web'] };
+  fs.writeFileSync(path.join(folder, 'repos.json'), JSON.stringify(web));
+  const wrong = s.sutarta('team', 'connect', '--as', 'web');
+  assert.equal(wrong.status, 2, 'a different repo is never merged into another entry');
+  assert.match(wrong.stderr, /doesn't look like this repo/);
   const c = s.sutarta('team', 'connect', '--as', 'app');
   assert.equal(c.status, 0, c.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'repos.json'), 'utf8')).repos.app.match, ['github.com/acme/app', 'github-work/acme/app']);

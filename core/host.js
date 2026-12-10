@@ -26,6 +26,7 @@
 //                                    reach the agent, in and outside the project (swept for drift)
 // @property {RegExp} writesKnowledge a shell command that writes into one of those files
 // @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; 'yes!' when a message agreed to what was asked)
+// @property {() => Set<string>|null} [lastHeard]  the same, for the person's last message only
 // @property {(info) => void} handOff at session start, give the sutarta command what it needs to run
 //                                    in the agent's shell ({ project, team, sessionId })
 // @property {object} [scoped]        optional: folder rules the shell would otherwise miss
