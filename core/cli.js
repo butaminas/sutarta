@@ -14,7 +14,7 @@ import { PROV, rulePart, normLine } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
-import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey } from './team.js';
+import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, nearby } from './route.js';
 import { markRoomAccepted, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
@@ -28,7 +28,7 @@ function onPath(prog) {
   if (prog.includes('/')) return fs.existsSync(prog);
   return String(process.env.PATH || '').split(path.delimiter).some((d) => { try { return fs.statSync(path.join(d, prog)).isFile(); } catch { return false; } });
 }
-import { splitGlobs, validGlob } from './glob.js';
+import { splitGlobs, validGlob, matchesAny } from './glob.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
 
 // Whether the person's last message asks to share this project's memory ("share it with the team",
@@ -167,6 +167,39 @@ function nameIn(key) {
   if (!key) return null;
   const hits = rooms(host.dataRoot, host.env).map((r) => repoMatch(r.dir, key)).filter(Boolean);
   return hits.length ? hits[0].name : null;
+}
+// Whether any file of a repo matches these globs (a walk that stops at the first match, skipping
+// .git and dependency and build folders, at most 20,000 entries: past that it says yes).
+function anyFileMatches(root, globs) {
+  const SKIP = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', '.venv', 'venv', 'target', '.cache']);
+  let seen = 0;
+  const walk = (dir, rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+    for (const e of entries) {
+      if (++seen > 20000) return true;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (!SKIP.has(e.name) && (matchesAny(globs, r) || walk(path.join(dir, e.name), r))) return true; }
+      else if (matchesAny(globs, r)) return true;
+    }
+    return false;
+  };
+  return walk(root, '');
+}
+// For a rule kept for other repos: the repos on disk where its --paths match no file (each read as
+// that repo reads them), as one sentence, or ''.
+function matchEcho(project, plan, globs) {
+  if (!Array.isArray(globs) || !globs.length) return '';
+  const names = [...new Set(plan.parts.flatMap((p) => p.names))].filter((n) => n !== '*');
+  const near = nearbyNamed(project);
+  const none = [];
+  for (const n of names) {
+    const r = near.find((x) => x.name === n);
+    if (!r) continue;
+    const mine = pathsFor(globs, [n]);
+    if (mine.length && !anyFileMatches(r.root, mine)) none.push(`${n} (${mine.join(', ')})`);
+  }
+  return none.length ? ` No file matches --paths in ${none.join('; ')}: check the folder names there (a path from this repo's root is read from each repo's root), and record it again if they are wrong.` : '';
 }
 // The repos this session reaches, with their names in the rooms: [{ root, name }].
 function nearbyNamed(project) {
@@ -387,6 +420,10 @@ const commands = {
       ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${meta.last_day ? ` or after ${meta.last_day}` : ''}.`
         : meta.last_day ? ` It ends by itself after ${meta.last_day}.`
         : ` I can't tell when "${opt.until}" is over, so it stays until: sutarta end <id> --why '…'.`;
+      // The branch is in this repo, but no repo in scope is this one: nothing there can see the merge.
+      if (plan && meta.branch && !endsIn && !plan.parts.some((p) => p.names.includes('*') ? Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home))) {
+        ends = ` ${meta.branch} is a branch of this repo, which is not one of the repos it applies in, so they can't see when it is merged${meta.last_day ? `: it ends by itself after ${meta.last_day}, or` : ':'} it stays until: sutarta end <id> --why '…'.`;
+      }
       if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${opt.until}" is already the case, so the ${kind} rule would end at once. Check the condition (a branch name as git knows it, a day still to come).`);
     }
     if (kind === 'task') {
@@ -425,7 +462,8 @@ const commands = {
     if (plan) {
       const r = writeRouted(project, store, plan, { ...meta, ...(meta.branch ? { ends_in: endsIn } : {}), audience: opt.audience === 'me' ? 'me' : 'team' }, String(opt.text));
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}`);
+      const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}`);
       markTurn(store, { recorded: true });
       return 0;
     }

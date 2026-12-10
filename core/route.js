@@ -320,7 +320,9 @@ export const newGroup = () => crypto.randomBytes(4).toString('hex');
 
 // "Applies in: …" for the person: where a memory applies and where it is kept.
 export function appliesLine(plan) {
-  const where = plan.parts.map((p) => `${p.names.includes('*') ? `every repo ${p.room.name} lists` : p.names.join(', ')}${plan.parts.length > 1 || p.room ? ` (kept in ${p.room.name})` : ''}`);
+  // A room that doesn't list the repo it was said in gets that repo's key with the memory: said.
+  const said = (p) => (p.home && !Object.hasOwn(p.room.repos || {}, p.home) ? `, which will show it was said in ${String(p.home).split('/').pop()}` : '');
+  const where = plan.parts.map((p) => `${p.names.includes('*') ? `every repo ${p.room.name} lists` : p.names.join(', ')}${plan.parts.length > 1 || p.room ? ` (kept in ${p.room.name}${said(p)})` : ''}`);
   const left = plan.left.length ? ` Left out: ${plan.left.join(', ')} (no shared memory you can read lists ${plan.left.length > 1 ? 'them' : 'it'}).` : '';
   return `Applies in: ${where.join('; ')}.${left}`;
 }
@@ -391,6 +393,19 @@ export function findInRooms(data, env, id) {
   return null;
 }
 // The other parts of a split memory (the same group), in every room this machine reads: [{ room, m }].
+// A part of the same split memory that was ended, in any room this machine reads: { room, m } or null.
+export function endedPart(data, env, group, id) {
+  if (!group) return null;
+  for (const r of rooms(data, env)) {
+    const d = path.join(r.dir, 'memories');
+    let names = [];
+    try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && f !== `${id}.md`); } catch { continue; }
+    for (const f of names) {
+      try { const m = parse(fs.readFileSync(path.join(d, f), 'utf8')); if (m.meta.group === group && m.meta.status === 'ended') return { room: r, m }; } catch { /* unreadable */ }
+    }
+  }
+  return null;
+}
 export function siblings(data, env, group, id) {
   if (!group) return [];
   const out = [];

@@ -42,7 +42,7 @@ test('rooms: from main, a block for submodule-c goes to restricted only, by its 
   const data = tmpdir();
   const m = session(w.main, data, w.env);
   const outp = ok(m.sutarta('remember', '--kind', 'block', '--text', 'Never run the reset script in submodule-c', '--who', 'Ana', '--why', 'it wipes its local data', '--run', 'npm --prefix packages/submodule-c run reset', '--repos', 'submodule-c'));
-  assert.match(outp, /Applies in: submodule-c \(kept in restricted\)\./);
+  assert.match(outp, /Applies in: submodule-c \(kept in restricted, which will show it was said in main\)\./);
   assert.equal(roomFiles(w.shared).length, 0);
   const [f] = roomFiles(w.restricted);
   assert.match(f.text, /run: \["npm run reset"\]/);
@@ -60,7 +60,7 @@ test('rooms: no one room lists them all: one part per room, linked; ending one e
   const m = session(w.main, data, w.env);
   const outp = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the header', '--who', 'Ana', '--why', 'she is redesigning it', '--until', 'Friday', '--paths', 'src/header/**', '--repos', 'submodule-a,submodule-b,submodule-c,frontend'));
   assert.match(outp, /Recorded hold \S+ and \S+ /);
-  assert.match(outp, /Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted\)\. Left out: frontend \(no shared memory you can read lists it\)\./);
+  assert.match(outp, /Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted, which will show it was said in main\)\. Left out: frontend \(no shared memory you can read lists it\)\./);
   assert.match(outp, /Tell the person where it applies and what was left out\./);
   const [s1] = roomFiles(w.shared), [r1] = roomFiles(w.restricted);
   const group = /group: "([0-9a-f]+)"/.exec(s1.text)[1];
@@ -71,10 +71,41 @@ test('rooms: no one room lists them all: one part per room, linked; ending one e
   const e = ok(b.sutarta('end', id, '--why', 'Ana finished the header'));
   assert.match(e, /Also ended its other part: \S+ in restricted\./);
   assert.match(roomFiles(w.restricted)[0].text, /status: "ended"/);
+  // Ended by someone who reads only one room: the other part ends at the next session start of a
+  // machine that reads both.
+  ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the footer', '--who', 'Ana', '--why', 'none', '--until', 'Friday', '--paths', 'src/footer/**', '--repos', 'submodule-b,submodule-c'));
+  const sId = roomFiles(w.shared).find((f) => /Hold the footer/.test(f.text)).file.replace(/\.md$/, '');
+  const solo = session(w.b, tmpdir(), { SUTARTA_SHARED: w.shared });
+  const e2 = ok(solo.sutarta('end', sId, '--why', 'the footer is done'));
+  assert.doesNotMatch(e2, /Also ended/);
+  assert.match(roomFiles(w.restricted).find((f) => /Hold the footer/.test(f.text)).text, /status: "active"/);
+  session(w.c, data, w.env).start();
+  const rest = roomFiles(w.restricted).find((f) => /Hold the footer/.test(f.text)).text;
+  assert.match(rest, /status: "ended"/);
+  assert.match(rest, new RegExp(`ended_why: "its other part \\(${sId} in shared\\) was ended by .*: the footer is done"`));
   // Only names no readable room lists: refused, with the names there are.
   const none = m.sutarta('remember', '--kind', 'hold', '--text', 'Hold it', '--who', 'Ana', '--why', 'none', '--until', 'Friday', '--paths', 'src/**', '--repos', 'frontend');
   assert.equal(none.status, 2);
   assert.match(none.stderr, /no shared memory this machine reads lists frontend\. The repos they list: main, submodule-a, submodule-b, backend, submodule-c/);
+});
+
+test('rooms: a hold for other repos says where its paths match no file, and when its end can\'t be seen', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  const some = ok(hold(m, '--repos', 'submodule-a,submodule-b', '--paths', 'src/billing/**'));
+  assert.doesNotMatch(some, /No file matches/, 'both have src/billing');
+  const none = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the header', '--who', 'Ana', '--why', 'none', '--until', 'Friday', '--paths', 'packages/*/src/header/**', '--repos', 'submodule-a,submodule-b'));
+  assert.match(none, /No file matches --paths in submodule-a \(packages\/\*\/src\/header\/\*\*\); submodule-b \(packages\/\*\/src\/header\/\*\*\): check the folder names there/);
+  // A branch of main, for repos that aren't main: none of them can see the merge.
+  const git = (...a) => execFileSync('git', ['-C', w.main, '-c', 'user.name=t', '-c', 'user.email=t@x.invalid', ...a], { stdio: 'pipe' });
+  git('checkout', '-q', '-b', 'header-work');
+  fs.writeFileSync(path.join(w.main, 'header.txt'), 'x\n');
+  git('add', 'header.txt'); git('commit', '-qm', 'header');
+  git('checkout', '-q', '-');
+  const away = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the billing code', '--who', 'Ana', '--why', 'none', '--until', 'header-work is merged', '--paths', 'src/billing/**', '--repos', 'submodule-b'));
+  assert.match(away, /header-work is a branch of this repo, which is not one of the repos it applies in, so they can't see when it is merged: it stays until: sutarta end \S+ --why/);
+  assert.doesNotMatch(away, /ends by itself once/);
 });
 
 test('rooms: in an orchestrator repo no room lists, a rule for a linked repo is kept with it as provenance, by the linked path', () => {
@@ -82,7 +113,7 @@ test('rooms: in an orchestrator repo no room lists, a rule for a linked repo is 
   const data = tmpdir();
   const o = session(w.orchestrator, data, w.env);
   const outp = ok(o.sutarta('remember', '--kind', 'hold', '--text', 'submodule-a must not change its billing calls, because backend is changing the invoice API', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'submodule-a/src/billing/**', '--repos', 'submodule-a'));
-  assert.match(outp, /Applies in: submodule-a \(kept in shared\)\./);
+  assert.match(outp, /Applies in: submodule-a \(kept in shared, which will show it was said in orchestrator\)\./);
   const [f] = roomFiles(w.shared);
   assert.match(f.text, /repo: "example.invalid\/acme\/orchestrator"/);
   assert.match(f.text, /paths: \["submodule-a:src\/billing\/\*\*"\]/);
@@ -214,7 +245,7 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Yes, share it with the team.' } }) + '\n');
   ok(a.sutarta('shared', 'accept', 'team'));
   const outp = ok(hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**'));
-  assert.match(outp, /Applies in: submodule-b \(kept in team\)\./);
+  assert.match(outp, /Applies in: submodule-b \(kept in team, which will show it was said in submodule-a\)\./);
   assert.doesNotMatch(outp, /push failed/);
   assert.match(execFileSync('git', ['--git-dir', bare, 'log', '--oneline', 'main']).toString(), /sutarta: add hold/);
   // remove: a clone holding a commit that never reached the repo is not removed.
@@ -247,6 +278,27 @@ test('rooms: a note for one repo makes only that repo\'s reads go through Node',
   session(w.b, data, w.env).prompt('Tidy the billing code.');
   assert.equal(hotHas(w.a), false, 'submodule-a: no note applies there');
   assert.equal(hotHas(w.b), true);
+});
+
+test('rooms: the repos a session reaches are worked out once and kept while the root is unchanged', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  m.start();
+  m.prompt('Tidy up.');
+  const file = fs.readdirSync(path.join(data), { recursive: true }).map(String).find((f) => f.includes(m.base.session_id) && f.endsWith('.json'));
+  const near = JSON.parse(fs.readFileSync(path.join(data, file), 'utf8')).near;
+  assert.ok(near && near.list.length === 4, 'main and its three submodules');
+  // A list kept for this key is used as it is.
+  const sess = JSON.parse(fs.readFileSync(path.join(data, file), 'utf8'));
+  sess.near.list = sess.near.list.slice(0, 1);
+  fs.writeFileSync(path.join(data, file), JSON.stringify(sess));
+  m.prompt('Change the billing code in submodule-b.');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, file), 'utf8')).near.list.length, 1, 'not worked out again');
+  // The root changes (a folder added): worked out again.
+  fs.mkdirSync(path.join(w.main, 'newdir'));
+  m.prompt('And now?');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, file), 'utf8')).near.list.length, 4);
 });
 
 test('rooms: shared show says what each room holds; shared remove needs the person\'s own words', () => {

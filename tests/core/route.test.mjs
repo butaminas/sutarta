@@ -92,7 +92,7 @@ test('route: a memory for other repos goes to the room that lists them all, else
   assert.deepEqual(where(plan(w.main, 'submodule-c')), ['restricted:submodule-c@example.invalid/acme/main']);
   const split = plan(w.main, 'submodule-a,submodule-b,submodule-c');
   assert.deepEqual(where(split), ['shared:submodule-a+submodule-b@main', 'restricted:submodule-c@example.invalid/acme/main']);
-  assert.match(appliesLine(split), /^Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted\)\./);
+  assert.match(appliesLine(split), /^Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted, which will show it was said in main\)\./);
   // An orchestrator no room lists: provenance only.
   assert.deepEqual(where(plan(w.orchestrator, 'submodule-a')), ['shared:submodule-a@example.invalid/acme/orchestrator']);
   // all: every repo of the room that lists this one.

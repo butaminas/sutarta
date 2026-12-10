@@ -185,6 +185,9 @@ test('day wordings', async () => {
   // "until" and "till" include the day named; only "before" ends the day before it.
   assert.equal(day('until friday'), '2026-12-11');
   assert.equal(day('till Friday'), '2026-12-11');
+  assert.equal(day('Friday'), '2026-12-11', 'a day named alone, as --until Friday');
+  assert.equal(day('tomorrow'), '2026-12-06');
+  assert.equal(day('next Friday'), '2026-12-11');
   assert.equal(day('before friday'), '2026-12-10');
   assert.equal(day('until tomorrow evening'), '2026-12-06');
   assert.equal(day('until tomorrow'), '2026-12-06');

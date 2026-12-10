@@ -47,7 +47,9 @@ const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.is
 // What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
 export function parseUntil(until, { root, now = new Date() } = {}) {
   const u = String(until || '');
-  const lower = u.toLowerCase();
+  // A day named alone (--until Friday, --until tomorrow) reads as "until" that day.
+  let lower = u.toLowerCase();
+  if (/^\s*(?:next\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|tomorrow)\b/.test(lower)) lower = `until ${lower.trim()}`;
   const out = {};
   if (/\bmerg/i.test(u)) {
     const names = branchRefs(root);

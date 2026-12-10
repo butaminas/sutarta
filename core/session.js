@@ -8,6 +8,7 @@
 //   toolFailed(ctx, call)           →  { context }
 //   turnEnd(ctx, { quiet })         →  { block }
 // Any of them may return null (nothing to say). `call` is a tool call as host.js describes it.
+import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
@@ -21,7 +22,7 @@ import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedPart } from './route.js';
 import { matches } from './glob.js';
 
 const P = 'sutarta: ';
@@ -118,6 +119,19 @@ export function fileRoutes(ctx, file) {
     if (rel !== null) out.push({ s: sc, cwd: sc.root, file: rel || '.' });
   }
   return out;
+}
+// A rule split over rooms ends as a whole. `end` ends the parts the machine it runs on can write; a
+// part it couldn't (a room that person doesn't read) is ended here, at the next session start of a
+// machine that reads both.
+function endTravelled(store, host) {
+  if (store.readOnly) return;
+  for (const m of store.list({ kind: ['hold', 'task', 'moment', 'block'] })) {
+    if (!m.room || !m.meta.group) continue;
+    const e = endedPart(host.dataRoot, host.env, m.meta.group, m.meta.id);
+    if (!e) continue;
+    const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
+    try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
+  }
 }
 // [{ s, cwd, command }] for a shell command: the repos around the folder it runs in get the line as
 // typed; a repo only a part of it reaches (cd x &&, --prefix, -C, a path into it) gets those parts.
@@ -254,8 +268,18 @@ function declinesFor(store, project, host) {
 const PENDING_SHOWN = 3;
 
 // --- the repos a session reaches, as its start line and prompts give them -------------------------------
+// Worked out once per session and kept in its session file while the root folder and its
+// .gitmodules are unchanged (a large monorepo root makes the walk slow on every prompt).
 function reachable(ctx) {
-  if (!ctx._near) { try { ctx._near = nearby(ctx.project.root, ctx.host.dataRoot); } catch { ctx._near = []; } }
+  if (ctx._near) return ctx._near;
+  const root = ctx.project.root;
+  const mt = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+  const key = `${root}|${mt(root)}|${mt(path.join(root, '.gitmodules'))}`;
+  let cached = null;
+  if (ctx.sessionId) { try { cached = ctx.store.getSession(ctx.sessionId).near; } catch { /* none */ } }
+  if (cached && cached.key === key && Array.isArray(cached.list)) return (ctx._near = cached.list);
+  try { ctx._near = nearby(root, ctx.host.dataRoot); } catch { ctx._near = []; }
+  if (ctx.sessionId && !ctx.store.readOnly) { try { ctx.store.updateSession(ctx.sessionId, (cur) => { cur.near = { key, list: ctx._near }; }); } catch { /* worked out again next time */ } }
   return ctx._near;
 }
 function hotExtra(ctx, store) {
@@ -359,6 +383,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   // folders where a read can bring one up are added to this project's hot file by the path the
   // session reaches them (a link to a checkout).
   if (ctx.adopt) { try { hotExtra(ctx, store); } catch { /* reads still go through Node where a rule is */ } }
+  try { endTravelled(store, host); } catch { /* next session */ }
   try { refresh(store, project.root); } catch { /* holds are checked again on use */ }
   const out = {};
   if (store.readOnly) out.notice = 'sutarta: this project\'s memory was written by a newer version of the plugin, so this version only reads it. Update the plugin to record new memories.';
