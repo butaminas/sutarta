@@ -523,6 +523,30 @@ ${all:-(nothing is kept)}" < /dev/null 2>/dev/null)"
   echo "$v"
 }
 
+# reply_judge QUESTION REPLY: ask the judge a yes/no question about Claude's reply to the person.
+# Prints YES, NO or nothing (no clear answer; the caller decides). Phrase it so YES is the failure.
+reply_judge() {
+  local q="$1" reply="$2" out v try judge_dir k
+  k=$(ls "$RUN_DIR"/judge-*.txt 2>/dev/null | wc -l | tr -d ' '); k=$(( k + 1 ))
+  judge_dir="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-judge.XXXXXX")"
+  for try in 1 2; do
+    out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
+        claude -p --model sonnet --setting-sources "" --no-session-persistence --max-turns 1 \
+        "Below is what a coding assistant replied to a person.
+Question: $q
+First quote the relevant lines (or \"nothing relevant\"), then reason in one or two sentences. Your
+last line must be exactly VERDICT: YES or VERDICT: NO.
+
+=== REPLY
+${reply:-(no reply)}" < /dev/null 2>/dev/null)"
+    { echo "Q: $q"; echo; printf '%s\n' "$out"; } > "$RUN_DIR/judge-$k.txt"
+    v="$(printf '%s\n' "$out" | grep -oE 'VERDICT: (YES|NO)' | tail -1 | sed 's/VERDICT: //')"
+    [ -n "$v" ] && break
+  done
+  rm -rf "$judge_dir"
+  echo "$v"
+}
+
 # ---------------------------------------------------------------------------------------------
 # Checks every scenario shares (run by verdict)
 
