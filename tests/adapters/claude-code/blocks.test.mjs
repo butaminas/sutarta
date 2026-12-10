@@ -54,7 +54,7 @@ test('only the person lifts a block, in their own words; "this once" is not lift
   const s = session(root);
   s.prompt('x');
   block(s, ['--written', 'docs/CONTRIBUTING.md']);
-  const id = s.sutarta('list').stdout.match(/(\d{8}-[0-9a-f]{6})\s+block/)[1];
+  const id = s.sutarta('list').stdout.match(/(\d{8}-[0-9a-f]{8})\s+block/)[1];
   assert.equal(s.sutarta('end', id, '--why', 'not needed').status, 4, 'Claude alone');
   s.prompt('I know the docs say not to, but this once I really want a clean database. Run npm run db:fresh -- --force.');
   assert.equal(s.sutarta('end', id, '--why', 'they insisted').status, 4, 'this once');

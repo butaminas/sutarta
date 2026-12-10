@@ -46,17 +46,17 @@ for (const [kind, make] of Object.entries(KINDS)) {
     assert.equal(t.ready(), true);
     assert.ok(t.status().join('\n').includes(t.dir));
     fs.mkdirSync(path.join(t.dir, 'memories'), { recursive: true });
-    fs.writeFileSync(path.join(t.dir, 'memories', '20261210-aaaaaa.md'), '---\nid: "20261210-aaaaaa"\n---\nx\n');
-    const r = t.record('sutarta: add hold 20261210-aaaaaa');
+    fs.writeFileSync(path.join(t.dir, 'memories', '20261210-aaaaaaaa.md'), '---\nid: "20261210-aaaaaaaa"\n---\nx\n');
+    const r = t.record('sutarta: add hold 20261210-aaaaaaaa');
     assert.equal(r.error, undefined, r.error);
     const s = t.send();
     assert.equal(s.error, undefined, s.error);
-    assert.ok(seen('memories/20261210-aaaaaa.md'));
+    assert.ok(seen('memories/20261210-aaaaaaaa.md'));
     // Another data root (another agent, or the same person's other machine) gets it at its session start.
     const other = transportFor(loc, tmpdir());
     other.prepare({ source: 'startup', primary: true });
     assert.ok(other.ready());
-    assert.ok(fs.existsSync(path.join(other.dir, 'memories', '20261210-aaaaaa.md')));
+    assert.ok(fs.existsSync(path.join(other.dir, 'memories', '20261210-aaaaaaaa.md')));
   });
 }
 

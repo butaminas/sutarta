@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { openStore, readIdentity, SecretError, shortHash } from './store.js';
+import { openStore, readIdentity, SecretError, shortHash, ID_RE } from './store.js';
 import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
@@ -237,7 +237,7 @@ const commands = {
     const active = store.list();
     const listing = active.map(({ meta, body }) => `${meta.id} ${meta.kind} "${body.split('\n')[0].slice(0, 40)}"`).join('; ') || 'none';
     if (!id) throw new Refusal(2, `sutarta end: add the id. Active: ${listing}`);
-    const cur = /^\d{8}-[0-9a-f]{6}$/.test(id) ? store.read(id) : null;
+    const cur = ID_RE.test(id) ? store.read(id) : null;
     if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!opt.why || opt.why === true) throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
@@ -260,7 +260,7 @@ const commands = {
     const id = pos[0], to = opt.to;
     if (!store.team) throw new Refusal(2, 'sutarta move: team mode is off for this project, so every memory is already just yours. (sutarta team status says why.)');
     if (!id || !['team', 'me'].includes(to)) throw new Refusal(2, 'sutarta move: give the id and --to team or --to me (sutarta list shows the ids).');
-    const cur = /^\d{8}-[0-9a-f]{6}$/.test(id) ? store.read(id) : null;
+    const cur = ID_RE.test(id) ? store.read(id) : null;
     if (!cur || cur.meta.status !== 'active') throw new Refusal(2, `sutarta move: no active memory ${id} (sutarta list shows the ids).`);
     if (store.team.inFolder && (to === 'me' || !store.hasOwn(id))) { out(`${id} is already in the shared memory in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
     if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: this project isn't shared from this machine yet. If the person wants it shared with ${store.team.url}: sutarta team connect, then move it.`);

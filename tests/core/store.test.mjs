@@ -16,7 +16,7 @@ function store(envValues = []) {
 test('write, read, list, end', () => {
   const s = store();
   const { meta } = s.write({ kind: 'hold', decided_by: ['Rasa'], said_at: '2026-12-04' }, 'Leave the footer alone.');
-  assert.match(meta.id, /^\d{8}-[0-9a-f]{6}$/);
+  assert.match(meta.id, /^\d{8}-[0-9a-f]{8}$/);
   assert.equal(s.read(meta.id).body, 'Leave the footer alone.');
   assert.equal(s.list().length, 1);
   s.end(meta.id, { by: 'plugin', why: 'branch merged' });
@@ -50,9 +50,9 @@ test('session scratch and state go through the filter too', () => {
 test('memories from a newer format are skipped and not rewritten', () => {
   const s = store();
   fs.mkdirSync(s.memDir, { recursive: true });
-  fs.writeFileSync(path.join(s.memDir, '20261205-aaaaaa.md'), '---\nformat: 2\nid: "20261205-aaaaaa"\nstatus: "active"\n---\nfuture\n');
+  fs.writeFileSync(path.join(s.memDir, '20261205-aaaaaaaa.md'), '---\nformat: 2\nid: "20261205-aaaaaaaa"\nstatus: "active"\n---\nfuture\n');
   assert.equal(s.list().length, 0);
-  assert.throws(() => s.update('20261205-aaaaaa', { status: 'ended' }));
+  assert.throws(() => s.update('20261205-aaaaaaaa', { status: 'ended' }));
 });
 
 test('ids are validated, so a crafted id cannot escape the folder', () => {

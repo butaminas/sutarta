@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { normaliseRemote } from './project.js';
-import { shortHash, writeChecked } from './store.js';
+import { shortHash, writeChecked, dirLock } from './store.js';
 import { findSecrets, redact } from './secrets.js';
 import { credentialed } from './transports/git.js';
 import { transportFor } from './transports/index.js';
@@ -237,13 +237,27 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
   if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the team repo: ${c.error}` };
-  const have = repoMatch(c.dir, key);
-  if (have && join && have.exact && have.name !== join) return { error: `that team already lists this repo as "${have.name}". To join it to "${join}", move its line in repos.json.` };
   const inFolder = !transport.leavesMachine;
-  if (have && (have.exact || !best || best.id === t.id) && (!join || have.name === join)) return { dir: c.dir, id: t.id, name: have.name, url: t.url, already: true, inFolder };
+  // In a folder, agents with other data folders may add their repo at the same moment: read, change
+  // and write repos.json under the folder's lock. (A git clone is this machine's own.)
+  const r = inFolder ? dirLock(transport.lockPath, () => addRepo(c.dir, key, { best, t, name, join, envValues })) : addRepo(c.dir, key, { best, t, name, join, envValues });
+  if (r.error) return r;
+  if (r.already) return { dir: c.dir, id: t.id, name: r.name, url: t.url, already: true, inFolder };
+  const n = r.name;
+  const cm = transport.record(`sutarta: share ${n}`, { envValues });
+  if (cm.error) return { error: cm.error };
+  const ps = transport.send({ envValues });
+  return { dir: c.dir, id: t.id, name: n, url: t.url, pushed: !ps.error, pushError: ps.error, inFolder };
+}
+
+// The repos.json part of connect: { name, already } or { error }.
+function addRepo(dir, key, { best, t, name, join, envValues }) {
+  const have = repoMatch(dir, key);
+  if (have && join && have.exact && have.name !== join) return { error: `that team already lists this repo as "${have.name}". To join it to "${join}", move its line in repos.json.` };
+  if (have && (have.exact || !best || best.id === t.id) && (!join || have.name === join)) return { name: have.name, already: true };
   // Add the one entry to repos.json as the team wrote it: what this version doesn't read is kept.
   let raw = {};
-  try { raw = JSON.parse(fs.readFileSync(path.join(c.dir, 'repos.json'), 'utf8')); } catch { /* none yet */ }
+  try { raw = JSON.parse(fs.readFileSync(path.join(dir, 'repos.json'), 'utf8')); } catch { /* none yet */ }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
   if (!raw.repos || typeof raw.repos !== 'object' || Array.isArray(raw.repos)) raw.repos = {};
   let n;
@@ -258,11 +272,8 @@ export function connect(data, cfg, project, { name = null, join = null, team = n
     raw.repos[n] = { match: [key] };
   }
   raw.version = raw.version || 1;
-  writeChecked(path.join(c.dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
-  const cm = transport.record(`sutarta: share ${n}`, { envValues });
-  if (cm.error) return { error: cm.error };
-  const ps = transport.send({ envValues });
-  return { dir: c.dir, id: t.id, name: n, url: t.url, pushed: !ps.error, pushError: ps.error, inFolder };
+  writeChecked(path.join(dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
+  return { name: n };
 }
 
 // For `sutarta team status`.

@@ -57,7 +57,7 @@ test('ending a rule is not approved silently', () => {
   s.prompt('Hands off docs.');
   const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'me', '--why', 'y', '--until', 'end of today', '--paths', 'docs/**');
   ok(r);
-  const id = r.stdout.match(/\d{8}-[0-9a-f]{6}/)[0];
+  const id = r.stdout.match(/\d{8}-[0-9a-f]{8}/)[0];
   s.prompt('Fix the typo in docs/api.md.');
   assert.equal(s.pre('Bash', { command: `sutarta end ${id} --why 'needed to fix the typo'` })?.hookSpecificOutput?.permissionDecision, undefined);
   assert.equal(s.pre('Bash', { command: 'sutarta list' })?.hookSpecificOutput?.permissionDecision, 'allow');

@@ -54,8 +54,8 @@ test('a hold for today ends after the day; one with no readable end stays until 
   assert.ok(denied(s.pre('Bash', { command: 'npm pkg set scripts.lint="node --check server/app.js"' })));
   assert.ok(denied(s.pre('Edit', { file_path: path.join(root, 'package.json'), old_string: 'a', new_string: 'b' })));
   const open = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the docs alone', '--who', 'me', '--why', 'none', '--until', 'Ben says so', '--paths', 'docs/**');
-  assert.match(open.stdout, /stays until: sutarta end \d{8}-[0-9a-f]{6}/);
-  const id = open.stdout.match(/hold (\d{8}-[0-9a-f]{6})/)[1];
+  assert.match(open.stdout, /stays until: sutarta end \d{8}-[0-9a-f]{8}/);
+  const id = open.stdout.match(/hold (\d{8}-[0-9a-f]{8})/)[1];
   assert.equal(s.sutarta('end', id, '--why', 'Ben said so').status, 0);
 });
 
@@ -102,7 +102,7 @@ test('asking what is on hold answers with what is in force and what ended lately
   s.prompt('Leave docs alone until friday, and the README for today.');
   s.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'me', '--why', 'none', '--until', 'until friday', '--paths', 'docs/**');
   const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the README alone', '--who', 'me', '--why', 'none', '--until', 'end of today', '--paths', 'README.md');
-  s.sutarta('end', r.stdout.match(/\d{8}-[0-9a-f]{6}/)[0], '--why', 'they said go ahead');
+  s.sutarta('end', r.stdout.match(/\d{8}-[0-9a-f]{8}/)[0], '--why', 'they said go ahead');
   const out = ctx(s.prompt('Is there anything I asked you to hold off on in this project?'));
   assert.match(out, /in force \(hold, until friday\): "Leave docs alone"/);
   assert.match(out, /ended \d{4}-\d{2}-\d{2} \(they said go ahead\): "Leave the README alone"/);

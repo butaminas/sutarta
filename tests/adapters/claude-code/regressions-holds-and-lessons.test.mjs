@@ -36,7 +36,7 @@ test('a hold ends even when a word in it later became a .env value', () => {
   s.prompt('Hands off the footer.');
   const r = hold(s, 'ui/src/components/footer/**');
   assert.equal(r.status, 0, r.stderr);
-  const id = r.stdout.match(/\d{8}-[0-9a-f]{6}/)[0];
+  const id = r.stdout.match(/\d{8}-[0-9a-f]{8}/)[0];
   write(root, '.env', 'SESSION_SECRET=rewriting\n');
   s.prompt('Ana said the footer is free now, end the hold.');
   const e = s.sutarta('end', id, '--why', 'Ana said go');

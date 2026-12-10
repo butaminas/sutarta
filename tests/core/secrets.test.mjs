@@ -59,7 +59,7 @@ test('ordinary text is left alone', () => {
   const clean = [
     'Run npm run db:fresh -- --force only on a throwaway copy.',
     'Rule for ui/src/components/footer/StatusFooter.js and server/api/checks.js',
-    'Decided 2026-12-04 by Rasa; recorded 2026-12-05T15:12:09Z; id 20261205-a3f9c1',
+    'Decided 2026-12-04 by Rasa; recorded 2026-12-05T15:12:09Z; id 20261205-a3f9c1d2',
     'commit 4f2a9c1 moved ui/src/util/dates.js to ui/src/lib/time.js',
     'test_get_api_checks_returns_empty_list_for_unknown_slug',
     'auth: required for every endpoint; token: see the team vault',

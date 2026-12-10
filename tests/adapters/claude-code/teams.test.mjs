@@ -185,7 +185,7 @@ test('teams: a machine that has not said yes changes team rules only for itself;
   const ana = session(anaRoot, tmpdir(), env);
   assert.equal(ana.sutarta('team', 'connect').status, 0);
   const h = hold(ana, 'Nobody changes server/api', 'server/api/**');
-  const hid = h.stdout.match(/\b(\d{8}-[0-9a-f]{6})\b/)[1];
+  const hid = h.stdout.match(/\b(\d{8}-[0-9a-f]{8})\b/)[1];
   assert.equal(ana.sutarta('remember', '--kind', 'block', '--text', 'Never wipe the database', '--who', 'me', '--why', 'y', '--run', 'npm run db:fresh', '--written', 'README.md').status, 0);
   const commits = () => execFileSync('git', ['--git-dir', team, 'rev-list', '--count', 'main']).toString().trim();
   const before = commits();

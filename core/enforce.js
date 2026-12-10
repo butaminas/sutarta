@@ -194,7 +194,7 @@ export function blockBookkeeping({ rules, root, cwd, command, file, store }) {
   if (!rules.block.length || store.readOnly) return;
   const hit = blockHit({ rules, root, cwd, command, file });
   if (!hit || hit.b.meta.state === 'active') return;
-  try { store.update(hit.b.meta.id, { state: 'active', breaches: (hit.b.meta.breaches || 1) + 1, active_since: new Date().toISOString() }); } catch { /* next time */ }
+  try { store.update(hit.b.meta.id, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString() })); } catch { /* next time */ }
 }
 
 // --- a prompt -------------------------------------------------------------------------------------

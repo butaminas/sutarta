@@ -71,19 +71,26 @@ export function moveDir(from, to) {
 }
 export function removeDir(dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } }
 
+// A memory's id: its local date and 8 random hex characters. A new id is checked under the lock, so
+// two writers can't take the same one. Only id-shaped files are read (a sync tool's conflicted copy
+// such as `20261209-1a2b3c4d (1).md` is left alone).
+export const ID_RE = /^\d{8}-[0-9a-f]{8}$/;
+const ID_FILE = /^\d{8}-[0-9a-f]{8}\.md$/;
 export function newId(now = new Date()) {
-  return localDate(now).replace(/-/g, '') + '-' + crypto.randomBytes(3).toString('hex');
+  return localDate(now).replace(/-/g, '') + '-' + crypto.randomBytes(4).toString('hex');
 }
 
 export class Store {
   // envValues: what the store itself must never hold (strict). guardValues: what may not go into the
   // project's instruction files (stock words like `postgres` allowed there).
   // memDir: where the memory files are (the team clone's memories/ for the team half, see openStore).
-  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null }) {
+  // lockDir: the lock for writes (a shared folder's own .lock, which every agent on the machine uses).
+  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null }) {
     this.data = data;
     this.project = project;
     this.dir = path.join(data, 'projects', project.key);
     this.memDir = memDir || path.join(this.dir, 'memories');
+    this.lockPath = lockDir || path.join(this.dir, '.lock');
     this.team = null; // { store, dir, name, transport, accepted, inFolder, push: 'later' | 'none' } for a project a shared memory lists
     this.envValues = envValues;
     this.guardValues = guardValues;
@@ -113,7 +120,7 @@ export class Store {
   // --- locking ---------------------------------------------------------------------------------
   withLock(fn) {
     fs.mkdirSync(this.dir, { recursive: true });
-    return dirLock(path.join(this.dir, '.lock'), fn);
+    return dirLock(this.lockPath, fn);
   }
 
   // --- project ---------------------------------------------------------------------------------
@@ -130,7 +137,7 @@ export class Store {
 
   // --- memories --------------------------------------------------------------------------------
   memoryFile(id) {
-    if (!/^[0-9]{8}-[0-9a-f]{6}$/.test(id)) throw new Error(`bad memory id: ${id}`);
+    if (!ID_RE.test(id)) throw new Error(`bad memory id: ${id}`);
     return path.join(this.memDir, id + '.md');
   }
 
@@ -154,9 +161,13 @@ export class Store {
     });
     let text = this.cleanText(String(body)).trim();
     if (text.length > BODY_MAX) text = text.slice(0, BODY_MAX - 1).trimEnd() + '…';
-    const out = serialize(full, text);
     return this.withLock(() => {
-      this.safeWrite(this.memoryFile(full.id), out);
+      // An id that is taken: a new one is drawn again; one the caller gave (a move) is never overwritten.
+      while (fs.existsSync(this.memoryFile(full.id))) {
+        if (meta.id) throw new Error(`memory ${meta.id} already exists`);
+        full.id = newId(now);
+      }
+      this.safeWrite(this.memoryFile(full.id), serialize(full, text));
       return { meta: full, body: text };
     });
   }
@@ -244,7 +255,7 @@ export class Store {
     const cached = readJson(`${base}.all.json`, null);
     const ok = cached && cached.v === 2 && Array.isArray(cached.items);
     let names;
-    try { names = fs.readdirSync(this.memDir).filter((f) => f.endsWith('.md')).sort(); } catch { return []; }
+    try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch { return []; }
     const known = new Map(ok ? cached.items.map((i) => [i.f, i]) : []);
     const items = [];
     for (const f of names) {
@@ -266,11 +277,15 @@ export class Store {
     return this._scan[which];
   }
 
+  // patch: the fields to change, or a function from the current fields to them (read under the lock,
+  // so a count such as breaches isn't lost when two agents raise it at once).
   update(id, patch) {
     if (this.team && !fs.existsSync(this.memoryFile(id)) && this.teamRead(id)) {
       if (!this.team.accepted) { // not shared from this machine: the change stays here
-        const clean = this.cleanMeta(patch);
-        this.updateState('team-overlay', (cur) => { cur[id] = { ...(cur[id] || {}), ...clean }; });
+        this.updateState('team-overlay', (cur) => {
+          const clean = this.cleanMeta(typeof patch === 'function' ? patch(this.teamRead(id).meta) : patch);
+          cur[id] = { ...(cur[id] || {}), ...clean };
+        });
         return { ...this.teamRead(id), local: true };
       }
       const r = this.team.store.update(id, patch);
@@ -283,7 +298,7 @@ export class Store {
       if (cur.meta.format > FORMAT) throw new Error(`memory ${id} was written by a newer version`);
       // The new fields must be clean (refused otherwise); what was stored before is redacted if a .env
       // value has since appeared in it, so a rule can always be ended.
-      const meta = { ...this.clean(cur.meta), ...this.cleanMeta(patch), id: cur.meta.id };
+      const meta = { ...this.clean(cur.meta), ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
       const body = this.cleanText(cur.body);
       // A teammate's rule is never rewritten with parts of it removed by this machine's .env.
       if (this.shared && (body !== cur.body || JSON.stringify(this.clean(cur.meta)) !== JSON.stringify(cur.meta))) throw new SecretError('refused: this shared rule holds a value from this machine\'s .env');
@@ -431,9 +446,9 @@ export function openStore(project, { data, env = process.env, push = 'later' } =
   let t = null;
   try { t = teamFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
   if (t) {
-    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories') });
-    shared.shared = true;
     const inFolder = !t.transport.leavesMachine;
+    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories'), lockDir: inFolder ? t.transport.lockPath : null });
+    shared.shared = true;
     let accepted = inFolder;
     if (!inFolder) { try { accepted = store.getState('team', {}).id === t.id; } catch { /* not yet */ } }
     store.team = { ...t, push, store: shared, accepted, inFolder };

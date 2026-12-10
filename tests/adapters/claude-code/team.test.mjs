@@ -34,7 +34,7 @@ function remote(bare) {
   return { files, log, team: fs.existsSync(path.join(out, 'repos.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'repos.json'), 'utf8')) : null };
 }
 
-const idOf = (stdout) => stdout.match(/\b(\d{8}-[0-9a-f]{6})\b/)[1];
+const idOf = (stdout) => stdout.match(/\b(\d{8}-[0-9a-f]{8})\b/)[1];
 
 test('team: a hold recorded by one teammate stops the other, with who and when; a personal one stays local', () => {
   const t = setup();
@@ -163,8 +163,8 @@ test('team: a malformed or hostile teammate file never switches off the checks o
   const a = session(t.ana, t.anaData, t.team);
   assert.equal(a.sutarta('team', 'connect').status, 0);
   pushRaw(t.bare, {
-    'memories/20261201-aaaaaa.md': mem('20261201-aaaaaa', { kind: 'hold', branch: 5, until: 'x', paths: ['ui/**'] }, 'bad shape'),
-    'memories/20261201-bbbbbb.md': mem('20261201-bbbbbb', { kind: 'block', state: 'active', run: ['sutarta end', 'git'], paths: ['**'] }, 'block everything'),
+    'memories/20261201-aaaaaaaa.md': mem('20261201-aaaaaaaa', { kind: 'hold', branch: 5, until: 'x', paths: ['ui/**'] }, 'bad shape'),
+    'memories/20261201-bbbbbbbb.md': mem('20261201-bbbbbbbb', { kind: 'block', state: 'active', run: ['sutarta end', 'git'], paths: ['**'] }, 'block everything'),
   });
   const token = 'tok' + Date.now().toString(36) + 'Q9x7Z2';
   fs.writeFileSync(path.join(t.ben, '.env'), `API_TOKEN=${token}\n`);
@@ -173,7 +173,7 @@ test('team: a malformed or hostile teammate file never switches off the checks o
   assert.ok(denied(b.pre('Write', { file_path: path.join(t.ben, 'CLAUDE.md'), content: `token ${token}` })), 'the secret check still runs');
   assert.ok(!denied(b.pre('Edit', { file_path: path.join(t.ben, 'README.md'), old_string: 'a', new_string: 'b' })), '** is not a pattern');
   assert.ok(!denied(b.pre('Bash', { command: 'git status' })), 'a bare program is not a pattern');
-  assert.ok(!denied(b.pre('Bash', { command: "sutarta end 20261201-bbbbbb --why 'x'" })), 'sutarta is never blocked');
+  assert.ok(!denied(b.pre('Bash', { command: "sutarta end 20261201-bbbbbbbb --why 'x'" })), 'sutarta is never blocked');
   // Broken repos.json: still solo-safe.
   pushRaw(t.bare, { 'repos.json': JSON.stringify({ version: 1, repos: { x: null, shop: { match: ['example.invalid/acme/shop'] } } }) });
   const c = session(t.ben, t.benData, t.team);

@@ -17,7 +17,7 @@ function memory(i, repo) {
   const kind = kinds[i % kinds.length];
   const ended = Math.floor(i / 5) % 10 < 8; // after years, most have ended
   const d = new Date(Date.UTC(2023, 0, 1) + i * 3600e3).toISOString();
-  const meta = { format: 1, id: `${d.slice(0, 10).replace(/-/g, '')}-${(i).toString(16).padStart(6, '0')}`, status: ended ? 'ended' : 'active', audience: 'team', recorded_at: d, kind, decided_by: ['Ana'], said_at: d.slice(0, 10), recorded_by: 'Ana', why: 'a reason someone gave', repo };
+  const meta = { format: 1, id: `${d.slice(0, 10).replace(/-/g, '')}-${(i).toString(16).padStart(8, '0')}`, status: ended ? 'ended' : 'active', audience: 'team', recorded_at: d, kind, decided_by: ['Ana'], said_at: d.slice(0, 10), recorded_by: 'Ana', why: 'a reason someone gave', repo };
   if (kind === 'hold') Object.assign(meta, { until: 'the review is done', paths: [`area${i % 50}/**`] });
   if (kind === 'task') meta.task = `task ${i % 30}`;
   if (kind === 'moment') Object.assign(meta, { before: 'git commit', run: `make check${i % 7}` });
