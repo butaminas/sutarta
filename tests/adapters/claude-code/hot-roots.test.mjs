@@ -38,10 +38,38 @@ test('a Read starts Node only under a project with a hold; the hold still reache
   // With the real Node, the hold is said on that read.
   assert.match(ctxOf(s.pre('Read', { file_path: path.join(held, 'server/api/checks.js') })), /Leave server code alone/);
 
-  // A marker written by an older version (empty): every read starts Node, as before.
+  // After the next hook, only reads under the hold's folder: the project's other files skip Node.
+  s.prompt('What is next?');
+  assert.deepEqual(fs.readFileSync(path.join(s.data, 'hot', hot[0]), 'utf8').split('\n').filter(Boolean), [path.join(held, 'server')]);
+  read(s.data, node, path.join(held, 'README.md'));
+  assert.equal(node.starts(), 1, 'a read in the held project but outside the held folder');
+  read(s.data, node, path.join(held, 'server/api/checks.js'));
+  assert.equal(node.starts(), 2);
+
+  // A marker an older version wrote (empty) is ignored; "*" means every read.
   fs.writeFileSync(path.join(s.data, 'hot', 'old'), '');
   read(s.data, node, path.join(other, 'README.md'));
-  assert.equal(node.starts(), 2);
+  assert.equal(node.starts(), 2, 'a stale empty marker no longer makes every read start Node');
+  fs.writeFileSync(path.join(s.data, 'hot', 'old'), '*\n');
+  read(s.data, node, path.join(other, 'README.md'));
+  assert.equal(node.starts(), 3);
+});
+
+test('hot: more folders than the runner should scan is every read; a root that no longer exists is dropped', async () => {
+  const { Store } = await import('../../../core/store.js');
+  const data = tmpdir(), root = project();
+  const gone = path.join(tmpdir(), 'gone');
+  fs.mkdirSync(gone);
+  const st = new Store({ data, project: { key: 'k', root } });
+  st.alias = gone;
+  st.setHot(true, { prefixes: ['a/**'.replace('/**', '')] });
+  assert.deepEqual(fs.readFileSync(path.join(data, 'hot', 'k'), 'utf8').split('\n').filter(Boolean).sort(), [path.join(gone, 'a'), path.join(root, 'a')].sort());
+  fs.rmSync(gone, { recursive: true });
+  st.alias = null;
+  st.setHot(true, { prefixes: ['a'] });
+  assert.deepEqual(fs.readFileSync(path.join(data, 'hot', 'k'), 'utf8').split('\n').filter(Boolean), [path.join(root, 'a')], 'a deleted worktree\'s root leaves the file');
+  st.setHot(true, { prefixes: Array.from({ length: 40 }, (_, i) => `p${i}`) });
+  assert.equal(fs.readFileSync(path.join(data, 'hot', 'k'), 'utf8'), '*\n');
 });
 
 test('the folder the session was opened in is listed too when it is another spelling of the root', () => {
@@ -53,7 +81,7 @@ test('the folder the session was opened in is listed too when it is another spel
   s.sutarta('remember', '--kind', 'hold', '--text', 'Leave server code alone', '--who', 'me', '--why', 'review', '--until', 'the review is done', '--paths', 'server/**');
   s.prompt('What is next?');
   const [f] = fs.readdirSync(path.join(s.data, 'hot'));
-  assert.deepEqual(fs.readFileSync(path.join(s.data, 'hot', f), 'utf8').split('\n').filter(Boolean).sort(), [link, root].sort());
+  assert.deepEqual(fs.readFileSync(path.join(s.data, 'hot', f), 'utf8').split('\n').filter(Boolean).sort(), [path.join(link, 'server'), path.join(root, 'server')].sort());
   const node = fakeNode();
   read(s.data, node, path.join(link, 'server/api/checks.js'));
   assert.equal(node.starts(), 1);

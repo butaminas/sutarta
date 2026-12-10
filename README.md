@@ -98,7 +98,7 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 | `projects/<key>/sessions/<id>.lines.json` | Hashes of the lines in your instruction files at each turn's start, so your lines are told from Claude's. Hashes only. | 3 days |
 | `projects/<key>/state/` | Small per-project state: the last branch-merge check per hold, team consent, local changes to team rules, the `CLAUDE.md` length you were last told about | While needed |
 | `projects/<key>/cache/` | An index of the parsed memories, so hooks don't reread every file. A memory that would put a secret in it is listed by name only and read from its file. | Rebuilt when memories change |
-| `hot/<key>` | The folders this project is read under, while a hold or a note can come up on a file read (a read anywhere else doesn't start Node) | While one is active |
+| `hot/<key>` | The folders under which a file read can bring something up (a hold's folders, or the whole repo while a note can come up; `*` for every read); a read anywhere else doesn't start Node | While one is active |
 | `cache/`, `node-path` | Project identity cache; one index per shared memory (as above); the Node path that worked | Until removed |
 | `no-node-notice` | The day the "needs Node 22+" notice was last shown | Until removed |
 | `.lock`, `shared/<id>/lock` | Short-lived lock folders, so two sessions don't write at once | Removed when done |

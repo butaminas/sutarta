@@ -12,20 +12,22 @@ data=${SUTARTA_DATA:-${CLAUDE_PLUGIN_DATA:-}}
 [ -n "$data" ] && export SUTARTA_DATA="$data"
 input=$(cat)
 
-# Fast path: a Read only matters in a project with a hold or a note a read can bring up. Each such
-# project has a file in hot/ listing the folders it is read under; a Read of a file anywhere else
-# doesn't start Node. Shell built-ins only: no process is started for this. (Claude Code sends
-# compact JSON and escapes quotes inside values, so a command's text can't fake this match.)
+# Fast path: a Read only matters where a hold or a note can come up. Each project with one has a file
+# in hot/ listing the folders a read can bring something up under (a line "*": every read); a Read of
+# a file anywhere else doesn't start Node. An empty file (written by an older version) is ignored
+# until its project's next hook rewrites it. Shell built-ins only: no process is started for this.
+# (Claude Code sends compact JSON and escapes quotes inside values, so a command's text can't fake
+# this match.)
 case "$event" in PreToolUse|PostToolUse)
   case "$input" in *'"tool_name":"Read"'*)
     [ "$event" = PostToolUse ] && exit 0
     [ -n "$data" ] || exit 0
     hot=
     for f in "$data"/hot/*; do
-      [ -f "$f" ] || continue
-      [ -s "$f" ] || { hot=1; break; } # no folders listed: every read
+      [ -s "$f" ] || continue
       while IFS= read -r r || [ -n "$r" ]; do
         [ -n "$r" ] || continue
+        [ "$r" = '*' ] && { hot=1; break 2; }
         case "$input" in *"\"file_path\":\"$r/"*|*"\"file_path\":\"$r\""*) hot=1; break 2 ;; esac
       done < "$f"
     done

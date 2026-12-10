@@ -7,6 +7,7 @@ import { whoami } from './project.js';
 import { shortHash } from './store.js';
 import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, runsCommand, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords } from './rules.js';
 import { rel as relPath } from './lines.js';
+import { globPrefix } from './glob.js';
 import { tokens, statements } from './text.js';
 import { commands } from './shell.js';
 
@@ -30,7 +31,11 @@ export function refresh(store, root, now = new Date()) {
   }
   if (!store.readOnly) {
     // hot: file reads go through Node (a hold to check, or a team note a read can bring up).
-    try { store.setHot(out.hold.length > 0 || store.hasNotes()); } catch { /* optional */ }
+    // A note can come up on any read; a hold only on reads under its paths.
+    try {
+      const notes = store.hasNotes();
+      store.setHot(out.hold.length > 0 || notes, { prefixes: notes ? null : out.hold.flatMap((h) => (h.meta.paths || []).map(globPrefix)) });
+    } catch { /* optional */ }
     const live = Object.fromEntries(Object.entries(cache).filter(([id]) => out.hold.some((h) => h.meta.id === id)));
     if (JSON.stringify(live) !== before) { try { store.setState('branches', live); } catch { /* next time */ } }
   }

@@ -394,22 +394,30 @@ export class Store {
     });
   }
 
-  // hot/<key>: this project has a hold or a note that a file read can bring up, and the folders it is
-  // read under (its root, and the folder the session was opened in when that is another spelling of
-  // it), one per line. The host's hook runner matches a read's path against them without starting
-  // Node. An empty file means every read (a path the runner couldn't match as written in JSON).
-  setHot(on) {
+  // hot/<key>: the folders under which a file read in this project can bring something up, one per
+  // line, so the host's hook runner starts Node only for those reads. Each line is a root this project
+  // is read under (its root, and other spellings of it a session was opened in) joined with a prefix:
+  // the whole root while a note can come up (pass null), else the fixed start of each hold's glob
+  // (docs/legal/** → docs/legal). extra: more absolute prefixes (another repo's folders as read from
+  // here). A line "*" means every read: a root the runner can't match as written in JSON, or more
+  // lines than it should scan. on=false (or nothing to list) removes the file. The runner ignores an
+  // empty file (what versions before this one wrote for "every read"); it is rewritten here.
+  setHot(on, { prefixes = null, extra = [] } = {}) {
     if (this.readOnly) return;
     const f = path.join(this.data, 'hot', this.project.key);
     if (!on) { if (fs.existsSync(f)) fs.rmSync(f, { force: true }); return; }
     let cur = null;
     try { cur = fs.readFileSync(f, 'utf8'); } catch { /* none yet */ }
-    if (cur === '') return; // every read already
-    // Spellings seen before are kept (the sutarta command knows only the root; a hook knows both).
-    const had = (cur || '').split('\n').filter(Boolean);
-    const roots = [...new Set([...had, ...[this.project.root, this.alias].filter(Boolean).map((r) => String(r).replace(/\/+$/, '') || '/')])].slice(0, 8);
-    let text = roots.join('\n') + '\n';
-    if (roots.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length) text = '';
+    // Spellings seen before are kept while they exist (the sutarta command knows only the root; a hook knows both).
+    const trim = (r) => String(r).replace(/\/+$/, '') || '/';
+    const known = this.getState('hot-roots', []);
+    const roots = [...new Set([...(Array.isArray(known) ? known : []), this.project.root, this.alias].filter(Boolean).map(trim))].filter((r) => fs.existsSync(r)).slice(0, 8);
+    if (JSON.stringify(roots) !== JSON.stringify(known)) { try { this.setState('hot-roots', roots); } catch { /* next time */ } }
+    const rels = prefixes === null ? [''] : [...new Set(prefixes.map((p) => String(p).replace(/^\.?\/+/, '').replace(/\/+$/, '')))];
+    const lines = [...new Set([...roots.flatMap((r) => rels.map((p) => (p ? `${r}/${p}` : r))), ...extra.map(trim)])];
+    let text = lines.join('\n') + '\n';
+    if (!lines.length) text = '*\n';
+    if (lines.length > 32 || lines.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length) text = '*\n';
     if (cur !== text) atomicWrite(f, text);
   }
 

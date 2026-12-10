@@ -19,3 +19,14 @@ test('globs', () => {
   assert.ok(matches('data/app.sqlite', 'data/app.sqlite'));
   assert.ok(matchesAny(['a/**', 'b/**'], 'b/x'));
 });
+
+test('globPrefix: the fixed folder a glob starts with', async () => {
+  const { globPrefix } = await import('../../core/glob.js');
+  assert.equal(globPrefix('docs/legal/**'), 'docs/legal');
+  assert.equal(globPrefix('src/{a,b}/x.js'), 'src');
+  assert.equal(globPrefix('**/*.md'), '');
+  assert.equal(globPrefix('README.md'), '');
+  assert.equal(globPrefix('src/billing/invoice.js'), 'src/billing');
+  assert.equal(globPrefix('docs/legal'), 'docs/legal');
+  assert.equal(globPrefix('./ui/*'), 'ui');
+});

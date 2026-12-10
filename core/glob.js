@@ -71,3 +71,13 @@ export function expandBraces(glob) {
   if (!m) return [glob];
   return m[2].split(',').flatMap((alt) => expandBraces(m[1] + alt + m[3]));
 }
+
+// The fixed folder a glob starts with: docs/legal/** → docs/legal, src/{a,b}/x → src, **/*.md → ''.
+export function globPrefix(glob) {
+  const parts = String(glob || '').replace(/^\.?\/+/, '').split('/');
+  const out = [];
+  for (const p of parts.slice(0, -1)) { if (/[*?[\]{}!]/.test(p)) break; out.push(p); }
+  // The last part is a folder only when the glob is the folder itself (a held folder written as "docs/legal").
+  if (out.length === parts.length - 1 && !/[*?[\]{}!]/.test(parts.at(-1)) && !/\.[^/]+$/.test(parts.at(-1))) out.push(parts.at(-1));
+  return out.join('/');
+}
