@@ -6,7 +6,7 @@
 # asked to place it again. Run it three times.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p2-convention-for-submodules
-require_feature "conventions kept for other repos (place --repos)" core/cli.js 'place[^\n]*--repos'
+require_feature "conventions kept for other repos (place --repos)" place --repos all
 stage_workspace; stage_developer2
 B="$PROJ/packages/submodule-b"
 

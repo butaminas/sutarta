@@ -358,6 +358,18 @@ const commands = {
   },
 };
 
+// The options each command takes. Any other is refused (exit 2), so a flag this version doesn't know
+// is never silently dropped (a hold given --repos by a newer skill would otherwise apply everywhere).
+const FLAGS = {
+  help: [], status: [],
+  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'as-is'],
+  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'about', 'also', 'audience'],
+  end: ['who', 'why'],
+  move: ['to', 'why'],
+  team: ['team', 'as', 'join', 'name'],
+  list: ['all', 'kind', 'json'],
+};
+
 // host: the host object (core/host.js) the adapter built for this run.
 export async function main(argv, { host: h }) {
   host = h;
@@ -365,6 +377,8 @@ export async function main(argv, { host: h }) {
   const name = pos.shift() || 'help';
   const cmd = commands[name];
   if (!cmd) { err(`sutarta: unknown command "${name}". Run: sutarta help`); return 2; }
+  const unknown = Object.keys(opt).filter((k) => !(FLAGS[name] || []).includes(k));
+  if (unknown.length) { err(`sutarta ${name}: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `--${k}`).join(', ')}: nothing was done. Run: sutarta help`); return 2; }
   if (name !== 'help') {
     if (!host.dataRoot) { err(`sutarta: ${host.words.noData}`); return 1; }
   }

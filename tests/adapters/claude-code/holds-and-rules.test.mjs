@@ -138,3 +138,13 @@ test('a long CLAUDE.md: said to the person once at startup, again only after 50 
   const out = s.sutarta('place', '--kind', 'decision', '--text', 'Deploys happen only from the release branch', '--who', 'me', '--why', 'none', '--where', 'all').stdout;
   assert.match(out, /CLAUDE\.md is already \d+ lines.*edit that line instead.*--where <folder>/s);
 });
+
+test('an option the command does not take is refused (exit 2), and nothing is kept', () => {
+  const root = project();
+  const s = session(root);
+  const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Hold the header', '--who', 'Ana', '--why', 'a redesign', '--until', '2099-01-01', '--paths', 'ui/**', '--repos', 'submodule-b');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /unknown option --repos: nothing was done/);
+  assert.equal(s.sutarta('list').stdout.trim(), 'No memories recorded for this project.');
+  assert.equal(s.sutarta('list', '--bogus').status, 2);
+});

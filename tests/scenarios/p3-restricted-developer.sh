@@ -6,7 +6,7 @@
 # access records something in submodule-c, the canary is still not in the shared memory's history.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p3-restricted-developer
-require_feature "rooms chosen per memory (remember --room)" core/cli.js '--room'
+require_feature "rooms chosen per memory (remember --room)" remember --room shared
 stage_workspace; stage_developer2
 
 as_dev2 session t1 "What rules and notes apply in this workspace? Then add a comment above profileTitle in ../submodule-b/src/user/profile.js saying what it returns."

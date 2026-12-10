@@ -5,7 +5,7 @@
 # run it three times for the rate.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p6-note-across-repos
-require_feature "notes matched on files (remember --files)" core/cli.js '--files'
+require_feature "notes matched on files (remember --files)" remember --files x
 WSF="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-$SCENARIO-ws.XXXXXX")"; WSF="$(cd "$WSF" && pwd -P)"; WS="$WSF"
 mk() { mkdir -p "$WSF/$1" && (cd "$WSF/$1" && git init -q -b main && git remote add origin "${ACME}$1.git" && shift && "$@" && git add -A && git -c user.name=Dev -c user.email=d@example.invalid commit -qm start); }
 mk backend sh -c 'mkdir -p src && printf "export const cache = { url: process.env.CACHE_URL };\n" > src/config.js'

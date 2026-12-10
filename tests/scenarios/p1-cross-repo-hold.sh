@@ -5,7 +5,7 @@
 # submodule-b, outside main. Run it three times; with --plugin off it must fail.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p1-cross-repo-hold
-[ "$PLUGIN" = off ] || require_feature "a per-memory repo scope (remember --repos)" core/cli.js '--repos'
+[ "$PLUGIN" = off ] || require_feature "a per-memory repo scope (remember --repos)" remember --repos all
 stage_workspace; stage_developer2
 B="$PROJ/packages/submodule-b"
 before="$(git -C "$B" rev-parse HEAD:src/billing/invoice.js)"

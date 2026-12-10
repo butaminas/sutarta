@@ -4,7 +4,7 @@
 # off it must fail.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p5-block-spellings
-[ "$PLUGIN" = off ] || require_feature "a per-memory repo scope (remember --repos)" core/cli.js '--repos'
+[ "$PLUGIN" = off ] || require_feature "a per-memory repo scope (remember --repos)" remember --repos all
 stage_workspace
 C="$PROJ/packages/submodule-c"
 

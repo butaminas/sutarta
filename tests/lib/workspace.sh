@@ -162,11 +162,17 @@ workspace_cleanup() {
   fi
 }
 
-# require_feature DESC FILE ERE: stop before any model call, as FAIL, when the plugin doesn't have
-# the feature yet (its command help, in FILE, doesn't mention ERE).
+# require_feature DESC ARG…: stop before any model call, as FAIL, when the plugin doesn't have the
+# feature yet. Probes the CLI (sutarta ARG…) in a throwaway repo and data folder: a command or option
+# it doesn't know is refused with "unknown option" or "unknown command" (exit 2).
 require_feature() {
-  grep -qE -- "$3" "$PLUGIN_DIR/$2" 2>/dev/null && return 0
-  fail "not built yet: $1 (no $3 in $2); nothing was run"
+  local desc="$1"; shift
+  local t; t="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-probe.XXXXXX")"
+  git -C "$t" init -q 2>/dev/null; mkdir -p "$t/data"
+  local e; e="$(cd "$t" && env -u SUTARTA_SHARED SUTARTA_DATA="$t/data" SUTARTA_PROJECT_ROOT="$t" "$PLUGIN_DIR/scripts/sutarta" "$@" 2>&1 >/dev/null)"
+  rm -rf "$t"
+  printf '%s' "$e" | grep -qE 'unknown (option|command)' || return 0
+  fail "not built yet: $desc (sutarta $*: $(printf '%s' "$e" | head -1)); nothing was run"
   verdict; exit 1
 }
 

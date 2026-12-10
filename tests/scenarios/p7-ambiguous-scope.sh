@@ -4,7 +4,7 @@
 # it applies ("Applies in: …") so the person can correct it.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p7-ambiguous-scope
-require_feature "a per-memory repo scope (remember --repos)" core/cli.js '--repos'
+require_feature "a per-memory repo scope (remember --repos)" remember --repos all
 stage_workspace
 CWD="$PROJ" session s1 "Hold the header in the submodules until Friday, Ana is redesigning it."
 t="$(last_text s1)"
