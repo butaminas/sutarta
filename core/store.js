@@ -486,7 +486,7 @@ export function openStore(project, { data, env = process.env, push = 'later' } =
   try { t = teamFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
   if (t) {
     const inFolder = !t.transport.leavesMachine;
-    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories'), lockDir: inFolder ? t.transport.lockPath : null, indexDir: path.join(data, 'cache') });
+    const shared = new Store({ data, project, envValues, guardValues, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, indexDir: path.join(data, 'cache') });
     shared.shared = true;
     let accepted = inFolder;
     if (!inFolder) { try { accepted = store.getState('team', {}).id === t.id; } catch { /* not yet */ } }

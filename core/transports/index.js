@@ -11,7 +11,9 @@
 // @property {boolean} leavesMachine  whether what is written leaves this machine (then the person's yes is needed)
 // @property {string} lockPath         the lock folder for writes under dir
 // @property {() => boolean} ready     dir has a readable copy
-// @property {(opts) => object} prepare  session start: { left, timeout, source, primary } → {} | { error } | { cloneError } | { pending }
+// @property {(opts) => object} begin    session start: { source } → {} | { error } | { cloneError } | { pending } | { job }
+//                                       job: { first (no copy yet), done(), result() → {} | { error } | { cloneError } }; it goes on after the session stops waiting
+// @property {(opts) => object} prepare  begin, waiting up to { left } ms for it
 // @property {(opts) => object} ensure   before a project is added: { envValues } → { dir } | { error, step }
 // @property {(message, opts) => object} record  after the store wrote under dir: { envValues, wait } → { ok, nothing, refused } | { error }
 // @property {(opts) => object} send   send what was recorded now: { envValues, timeout } → { ok, nothing } | { error }

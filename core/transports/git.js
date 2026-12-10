@@ -6,6 +6,7 @@
 //
 // Layout: <data root>/shared/<id>/repo is the clone; <id> is a hash of the repo URL.
 import { spawnSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,10 @@ function run(cwd, args, { timeout = 5000, env = {} } = {}) {
   const r = spawnSync('git', [...SAFE, ...args], { cwd, timeout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...ENV, ...env } });
   return { ok: r.status === 0 && !r.error, out: (r.stdout || '').trim(), err: (r.stderr || '').trim(), timedOut: r.error?.code === 'ETIMEDOUT' };
 }
+// The environment for a background child: Node's test runner marks its own processes with
+// NODE_TEST_*, and a child that inherits that waits on the runner instead of exiting.
+const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('NODE_TEST_')));
+function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 const why = (r) => (r.timedOut ? 'timed out' : (r.err.split('\n').find((l) => /fatal|error|denied|could not|not found|rejected/i.test(l)) || r.err.split('\n')[0] || 'git failed').replace(/^(?:fatal|error): /, '').slice(0, 160));
 
 // --- configuration -------------------------------------------------------------------------------
@@ -47,12 +52,18 @@ export const teamRoot = (data, cfg) => path.join(data, 'shared', cfg.id);
 export const clonePath = (data, cfg) => path.join(teamRoot(data, cfg), 'repo');
 export const hasClone = (dir) => fs.existsSync(path.join(dir, '.git'));
 
-// --- git work in the clone (each under the team lock) --------------------------------------------
+// --- git work in the clone -----------------------------------------------------------------------
 
+// Two locks. The sync lock is held across network work (fetch, push): one sync at a time. The memory
+// lock is held only while files under the clone change (the store writing a memory, a merge, a
+// commit), never across network work, so recording a memory doesn't wait on a slow push. Order:
+// sync, then memory; never the other way round.
 const lockOf = (dir) => path.join(path.dirname(dir), 'lock');
+const memLockOf = (dir) => path.join(path.dirname(dir), 'memlock');
 // Longer than any git work under it (a push: three rounds of fetch and push). A hook waits half a
 // second and leaves the commit to the next sync; sutarta waits up to 30 s.
 const lock = (dir, fn, wait = true) => dirLock(lockOf(dir), fn, { staleMs: 120000, tries: wait ? 1500 : 25 });
+const memLock = (dir, fn, wait = true) => dirLock(memLockOf(dir), fn, { staleMs: 30000, tries: wait ? 1500 : 25 });
 
 function identity(dir) {
   const name = run(dir, ['config', '--get', 'user.name']).out;
@@ -142,14 +153,14 @@ export function pull(dir, { timeout = 3000, envValues = [], wait = true } = {}) 
   return lock(dir, () => {
     const f = run(dir, ['fetch', '--quiet', 'origin'], { timeout });
     if (!f.ok) return { error: why(f) };
-    return mergeUp(dir, envValues);
+    return memLock(dir, () => mergeUp(dir, envValues));
   }, wait);
 }
 
 // Commit memories/ and repos.json, after one more secret scan of the added lines: a file that fails
 // it stays out of the commit (and out of the push), the rest goes in.
 export function commit(dir, message, { envValues = [], wait = true } = {}) {
-  return lock(dir, () => {
+  return memLock(dir, () => {
     if (fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD'))) run(dir, ['merge', '--abort']); // left by a crash
     for (const p of ['memories', 'repos.json']) if (fs.existsSync(path.join(dir, p))) run(dir, ['add', '-A', '--', p]);
     const names = run(dir, ['diff', '--cached', '--name-only']).out.split('\n').filter(Boolean);
@@ -178,7 +189,7 @@ export function push(dir, { timeout = 10000, envValues = [] } = {}) {
       if (p.timedOut) break;
       const f = run(dir, ['fetch', '--quiet', 'origin'], { timeout });
       if (!f.ok) { last = f; break; }
-      const m = mergeUp(dir, envValues);
+      const m = memLock(dir, () => mergeUp(dir, envValues));
       if (m.error) return m;
     }
     return { error: why(last) };
@@ -188,7 +199,7 @@ export function push(dir, { timeout = 10000, envValues = [] } = {}) {
 // Pull then push, in a process of its own: a hook returns at once, the push finishes behind it.
 export function syncLater(dir) {
   try {
-    const child = spawn(process.execPath, [ENTRY, 'sync', dir], { detached: true, stdio: 'ignore', env: process.env });
+    const child = spawn(process.execPath, [ENTRY, 'sync', dir], { detached: true, stdio: 'ignore', env: childEnv() });
     child.unref();
   } catch { /* retried at the next session start */ }
 }
@@ -200,13 +211,37 @@ export function cloneLater(data, t) {
   try { if (Date.now() - fs.statSync(mark).mtimeMs < 10 * 60 * 1000) return; } catch { /* none */ }
   try {
     writeChecked(mark, `${new Date().toISOString()}\n`);
-    const child = spawn(process.execPath, [ENTRY, 'sync', '--clone', data, t.url, t.id], { detached: true, stdio: 'ignore', env: process.env });
+    const child = spawn(process.execPath, [ENTRY, 'sync', '--clone', data, t.url, t.id], { detached: true, stdio: 'ignore', env: childEnv() });
     child.unref();
   } catch { /* retried at the next session start */ }
 }
 
-// Entry for `entry.cjs sync <dir>` (and `sync --clone <data> <url> <id>`).
+// Entry for `entry.cjs sync <dir>`, `sync --clone <data> <url> <id>` and
+// `sync --start <data> <url> <id> <token>` (a session start's sync, see begin below).
 export function main(argv) {
+  if (argv[0] === '--start') {
+    const [, data, url, id, token] = argv;
+    if (!data || !url || !id || !token) return 0;
+    const t = { url, id }, dir = clonePath(data, t), mark = path.join(teamRoot(data, t), 'cloning');
+    let out = {};
+    try {
+      if (!hasClone(dir)) {
+        writeChecked(mark, `${new Date().toISOString()}\n`);
+        const c = ensureClone(data, t, { timeout: 10 * 60 * 1000 });
+        removeDir(mark);
+        if (c.error) { out = { cloneError: c.error }; writeChecked(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); }
+      }
+      if (!out.cloneError) {
+        try { commit(dir, 'sutarta: pending changes'); } catch { /* next time */ }
+        const p = pull(dir, { timeout: 10000 });
+        if (p.error) out = { error: p.error };
+        else if (ahead(dir)) push(dir, { timeout: 10000 });
+      }
+    } catch (e) { out = { error: e.message }; }
+    const report = path.join(teamRoot(data, t), 'started.json');
+    try { writeChecked(report, JSON.stringify({ run: token, ...out }) + '\n'); } catch { writeChecked(report, JSON.stringify({ run: token, error: 'failed (the reason looked like a secret)' }) + '\n'); }
+    return 0;
+  }
   if (argv[0] === '--clone') {
     const [, data, url, id] = argv;
     if (!data || !url || !id) return 0;
@@ -234,28 +269,39 @@ export function gitTransport(loc, data) {
   const t = { url: loc.url, id: loc.id };
   const dir = clonePath(data, t);
   return {
-    kind: 'git', id: loc.id, url: loc.url, location: loc.url, dir, leavesMachine: true, lockPath: lockOf(dir),
+    kind: 'git', id: loc.id, url: loc.url, location: loc.url, dir, leavesMachine: true, lockPath: memLockOf(dir),
     ready: () => hasClone(dir),
-    // Session start, within `left` ms: make the clone if it is missing (in the background when it is
-    // too big for that), then fetch and merge when the last fetch is old, or at every startup for the
-    // shared memory this project uses (primary). { cloneError } | { pending } | { error } | {}.
-    prepare({ left = 6000, timeout = 3000, source = 'startup', primary = false } = {}) {
+    // Session start: make the clone if it is missing, push what waits, fetch and merge (at every
+    // startup, else when the last fetch is ten minutes old), in a process of its own, so every
+    // shared memory syncs at once and what doesn't finish in time goes on behind the session.
+    // {} (nothing to do) | { cloneError } | { pending } | { job: { first, done(), result() } }.
+    begin({ source = 'startup' } = {}) {
       if (!hasClone(dir)) {
         // A repo that can't be cloned is the person's own setting going wrong: said in every project.
         if (failedRecently(data, t)) return { cloneError: failedWhy(data, t) };
-        const c = ensureClone(data, t, { timeout: Math.min(5000, left) });
-        if (c.error === 'timed out') { cloneLater(data, t); return { pending: true }; }
-        if (c.error) { writeChecked(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); return { cloneError: c.error }; }
+        try { if (Date.now() - fs.statSync(path.join(teamRoot(data, t), 'cloning')).mtimeMs < FETCH_AGE_MS) return { pending: true }; } catch { /* not cloning */ }
+      } else {
+        let fresh = false;
+        try { fresh = Date.now() - fs.statSync(path.join(dir, '.git', 'FETCH_HEAD')).mtimeMs < FETCH_AGE_MS; } catch { /* never fetched */ }
+        if (fresh && source !== 'startup') return {};
       }
-      let fresh = false;
-      try { fresh = Date.now() - fs.statSync(path.join(dir, '.git', 'FETCH_HEAD')).mtimeMs < FETCH_AGE_MS; } catch { /* never fetched */ }
-      if (primary ? source === 'startup' || !fresh : !fresh) {
-        let r;
-        try { r = pull(dir, { timeout: Math.min(timeout, left), wait: false }); } catch (e) { r = { error: e.message }; }
-        if (r.error || ahead(dir)) syncLater(dir);
-        if (r.error) return { error: r.error };
-      }
-      return {};
+      const token = crypto.randomBytes(6).toString('hex');
+      const report = path.join(teamRoot(data, t), 'started.json');
+      try {
+        writeChecked(path.join(teamRoot(data, t), 'README'), 'The Sutarta plugin keeps a clone of a shared memory git repo here.\n');
+        spawn(process.execPath, [ENTRY, 'sync', '--start', data, t.url, t.id, token], { detached: true, stdio: 'ignore', env: childEnv() }).unref();
+      } catch (e) { return { error: e.message }; }
+      let got = null;
+      const read = () => { if (!got) { try { const r = JSON.parse(fs.readFileSync(report, 'utf8')); if (r.run === token) got = r; } catch { /* not yet */ } } return got; };
+      return { job: { first: !hasClone(dir), done: () => !!read(), result: () => { const r = read() || {}; return r.cloneError ? { cloneError: r.cloneError } : r.error ? { error: r.error } : {}; } } };
+    },
+    // begin, waiting for it (up to `left` ms). { cloneError } | { pending } | { error } | {}.
+    prepare({ left = 15000, source = 'startup' } = {}) {
+      const b = this.begin({ source });
+      if (!b.job) return b;
+      const end = Date.now() + left;
+      while (!b.job.done() && Date.now() < end) sleep(20);
+      return b.job.done() ? b.job.result() : b.job.first ? { pending: true } : {};
     },
     // Before a project is added: a clone that is up to date. { dir } | { error, step: 'reach' | 'fetch' }.
     ensure({ envValues = [] } = {}) {

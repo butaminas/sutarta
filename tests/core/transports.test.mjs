@@ -89,3 +89,21 @@ test('transport git: a repo that cannot be cloned is said, and not tried again f
   assert.equal(t.prepare({ source: 'startup' }).cloneError, first.cloneError, 'the kept reason, without a new clone');
   assert.match(t.status().join('\n'), /clone: failed/);
 });
+
+test('transport git: recording a memory never waits on a sync (network work holds its own lock)', () => {
+  const { loc } = KINDS.git();
+  const t = transportFor(loc, tmpdir());
+  assert.equal(t.ensure().error, undefined);
+  // A sync in progress elsewhere (a slow push): its lock is held.
+  const sync = path.join(path.dirname(t.dir), 'lock');
+  fs.mkdirSync(sync);
+  fs.writeFileSync(path.join(sync, 'owner'), 'another process');
+  assert.notEqual(t.lockPath, sync);
+  fs.mkdirSync(path.join(t.dir, 'memories'), { recursive: true });
+  fs.writeFileSync(path.join(t.dir, 'memories', '20261210-bbbbbbbb.md'), '---\nid: "20261210-bbbbbbbb"\n---\nx\n');
+  const a = Date.now();
+  const r = t.record('sutarta: add hold 20261210-bbbbbbbb', { wait: false });
+  assert.equal(r.error, undefined, r.error);
+  assert.ok(Date.now() - a < 400, `recorded at once (${Date.now() - a} ms)`);
+  fs.rmSync(sync, { recursive: true });
+});

@@ -29,6 +29,7 @@ export function folderTransport(loc) {
   return {
     kind: 'folder', id: loc.id, url: loc.location, location: loc.location, dir, leavesMachine: false, lockPath: path.join(dir, '.lock'),
     ready,
+    begin: () => ({}),
     prepare: () => ({}),
     // Before a project is added: the folder, with a README saying what it is (one already there is kept).
     ensure() {

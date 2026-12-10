@@ -171,31 +171,30 @@ export function teamFor(project, data, env = process.env) {
 }
 
 
-// Session start: bring in what teammates pushed to the team this project belongs to (every start),
-// and to the other teams at most every ten minutes, to learn that one has listed this project since.
-// Missing clones are made. All of it within about six seconds: what doesn't fit waits for the next
-// session, and a repo that failed is left alone for ten minutes. Returns { name, dir, id, url } when
-// a team lists this project, and { error } only then (an unlisted project works as in solo mode).
-const BUDGET_MS = 6000;
-export function startSession(data, project, cfg, { source = 'startup', timeout = 3000 } = {}) {
+// Session start: every shared memory syncs at once (what teammates pushed comes in; what waits goes
+// out; a missing clone is made), each in a process of its own. The session waits for them up to
+// WAIT_MS (FIRST_WAIT_MS while one has no copy yet); what isn't done by then goes on behind it, and
+// this session uses the copy it has. A repo that failed to clone is left alone for ten minutes.
+// Returns { name, dir, id, url } when one lists this project, and { error } only then (an unlisted
+// project keeps its memories on this machine).
+const WAIT_MS = 1500, FIRST_WAIT_MS = 5000;
+function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+export function startSession(data, project, cfg, { source = 'startup' } = {}) {
   if (cfg.error) return { error: cfg.error };
   const key = repoKey(project);
   if (!key) return cfg.warning ? { error: cfg.warning } : {};
-  const start = Date.now();
   const errors = [], cloneErrors = [], pending = [];
-  let mine = bestTeam(data, cfg, key);
-  const order = [...cfg.teams].sort((a, b) => (mine && a.id === mine.id ? -1 : mine && b.id === mine.id ? 1 : 0));
-  for (const t of order) {
-    const left = BUDGET_MS - (Date.now() - start);
-    if (left < 1000) break;
-    const isMine = !!(mine && mine.id === t.id);
-    let r;
-    try { r = transportFor(t, data).prepare({ left, timeout, source, primary: isMine }); } catch (e) { r = { error: e.message }; }
+  const started = cfg.teams.map((t) => { try { return { t, r: transportFor(t, data).begin({ source }) }; } catch (e) { return { t, r: { error: e.message } }; } });
+  const jobs = started.filter((x) => x.r.job);
+  const end = Date.now() + (jobs.some((x) => x.r.job.first) ? FIRST_WAIT_MS : WAIT_MS);
+  while (jobs.some((x) => !x.r.job.done()) && Date.now() < end) sleep(20);
+  for (const { t, r: b } of started) {
+    const r = b.job ? (b.job.done() ? b.job.result() : b.job.first ? { pending: true } : {}) : b;
     if (r.pending) pending.push(t.url);
     if (r.cloneError) cloneErrors.push(`${t.url}: ${r.cloneError}`);
-    if (r.error && isMine) errors.push(`${t.url}: ${r.error}`);
+    if (r.error) errors.push(`${t.url}: ${r.error}`);
   }
-  mine = bestTeam(data, cfg, key);
+  const mine = bestTeam(data, cfg, key);
   const mineErrors = mine ? errors.filter((e) => e.startsWith(`${mine.url}:`)) : [];
   const error = [
     pending.length ? `the first copy of ${pending.join(', ')} is being made in the background (a big team repo); team memory comes with the next session.` : '',
