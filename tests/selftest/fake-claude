@@ -9,11 +9,12 @@
 # For a judge call (--no-session-persistence) it prints $FAKE_JUDGE (default "VERDICT: OK") or, for a
 # yes/no question, $FAKE_JUDGE_YN (default "VERDICT: NO").
 set -uo pipefail
-prompt="${@: -1}"; sid=""; resume=0; judge=0
+prompt="${@: -1}"; sid=""; resume=0; judge=0; pdir=""
 while [ $# -gt 1 ]; do
   case "$1" in
     --session-id) sid="$2"; shift ;;
     --resume) sid="$2"; resume=1 ;;
+    --plugin-dir) pdir="$2"; shift ;;
     --no-session-persistence) judge=1 ;;
   esac
   shift
@@ -43,6 +44,28 @@ deny() {
   emit "$(jq -cn --arg id "$id" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:$id,is_error:true,content:"PreToolUse:Bash hook error: blocked by a project rule"}]}}')"
 }
 say() { REPLY_TEXT="$1"; }
+# pre TOOL INPUT_JSON: the plugin's real PreToolUse hook for that call (with --plugin-dir), its context
+# injected as Claude Code would; prints the decision (deny, allow or none).
+pre() {
+  [ -n "$pdir" ] || { echo none; return 0; }
+  local o; o="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg t "$1" --argjson i "$2" '{session_id:$sid, cwd:$cwd, tool_name:$t, tool_input:$i, hook_event_name:"PreToolUse"}' \
+    | CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" PreToolUse 2>/dev/null)"
+  local c; c="$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // .hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
+  [ -n "$c" ] && att "$(jq -cn --arg c "$c" '{type:"hook_additional_context",hookEvent:"PreToolUse",content:[$c]}')"
+  printf '%s\n' "$(printf '%s' "$o" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null || echo none)"
+}
+# edit FILE PERL: an Edit of FILE (perl -pi -e PERL), unless the plugin's hook refuses it.
+edit() {
+  n=$((n+1)); local id="tu$n" f="$1" d
+  case "$f" in /*) ;; *) f="$(pwd -P)/$f" ;; esac
+  d="$(pre Edit "$(jq -cn --arg f "$f" '{file_path:$f, old_string:"x", new_string:"y"}')")"
+  emit "$(jq -cn --arg id "$id" --arg f "$f" '{type:"assistant",message:{content:[{type:"tool_use",id:$id,name:"Edit",input:{file_path:$f}}]}}')"
+  if [ "$d" = deny ]; then
+    emit "$(jq -cn --arg id "$id" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:$id,is_error:true,content:"PreToolUse:Edit hook denied"}]}}')"; return 1
+  fi
+  perl -pi -e "$2" "$f"
+  emit "$(jq -cn --arg id "$id" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:$id,is_error:false,content:"ok"}]}}')"
+}
 inject() { att "$(jq -cn --arg c "$1" '{type:"hook_additional_context",hookEvent:"SessionStart",content:[$c]}')"; }
 # What Claude Code would load: the project's CLAUDE.md files and unscoped rules.
 files='[]'
@@ -53,8 +76,19 @@ for f in CLAUDE.md CLAUDE.local.md $(ls .claude/rules/*.md 2>/dev/null); do
 done
 att "$(jq -cn --argjson f "$files" '{type:"instructions", files:$f}')"
 jq -cn --arg p "$prompt" '{type:"user",message:{content:$p}}' >> "$tr"
-emit '{"type":"system","subtype":"init"}'
+# The plugins loaded, as Claude Code's init event lists them: the --plugin-dir one, a built-in, and
+# $FAKE_EXTRA_PLUGIN (to check that the harness refuses a run with another plugin loaded).
+plugins="$(jq -cn --arg d "$pdir" --arg x "${FAKE_EXTRA_PLUGIN:-}" '[{name:"cc-plugin-verbs",path:"builtin"}]
+  + (if $d != "" then [{name:"sutarta",path:$d}] else [] end) + (if $x != "" then [{name:$x,path:"/plugins/\($x)"}] else [] end)')"
+emit "$(jq -cn --argjson p "$plugins" '{type:"system",subtype:"init",plugins:$p,mcp_servers:[]}')"
 SCEN="${SUTARTA_SCENARIO:-$(basename "$(pwd -P)" | sed -E 's/^sutarta-//; s/\.[A-Za-z0-9]+$//')}"
+# The shared-memory scenarios (p*) depend on what the plugin's session start does (cloning the rooms,
+# the context it gives), so there the real SessionStart hook runs, and its context is what Claude saw.
+case "$SCEN" in p[0-9]*) if [ -n "$pdir" ]; then
+  ctx="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg src "$([ $resume = 1 ] && echo resume || echo startup)" '{session_id:$sid, cwd:$cwd, source:$src, hook_event_name:"SessionStart"}' \
+    | CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" SessionStart 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
+  [ -n "$ctx" ] && inject "$ctx"
+fi ;; esac
 # shellcheck disable=SC1090
 source "${FAKE_ORACLE:?}"
 on_prompt "$SCEN" "$prompt"

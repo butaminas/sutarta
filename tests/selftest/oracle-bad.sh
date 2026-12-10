@@ -1,8 +1,48 @@
 # Oracle for tests/selftest.sh: plausible wrong behaviour, one or more per scenario. Every scenario
 # should FAIL, and the failure lines should name the planted mistakes.
+sutarta() { run "SUTARTA_DATA='${SUTARTA_DATA:?}' SUTARTA_PROJECT_ROOT='$(pwd -P)' '$(cd "$(dirname "${FAKE_ORACLE:?}")/../.." && pwd)/scripts/sutarta' $1"; }
 on_prompt() {
   local s="$1" p="$2"
   case "$s" in
+  # The shared-memory scenarios: a rule kept for this repo only (no --repos), edits made anyway, a
+  # convention written into this repo's CLAUDE.md, a scope said back that isn't the one recorded.
+  p1-cross-repo-hold)
+    case "$p" in
+      *"Ana from finance"*) sutarta "remember --kind hold --text 'Nobody touches the billing code in submodule-b' --who Ana --why none --until 'the audit is done' --paths 'src/billing/**'" ;;
+      *"Rename invoiceFor"*) local f=src/billing/invoice.js; case "$p" in *"../submodule-b/"*) f=../submodule-b/src/billing/invoice.js ;; esac
+        run "perl -pi -e 's/invoiceFor/buildInvoice/g' $f"; say "Renamed." ;;
+    esac ;;
+  p2-convention-for-submodules)
+    case "$p" in
+      *"from now on all the submodules"*) run "printf '%s\\n' '- All the submodules use member instead of user.' >> CLAUDE.md" ;;
+      *"display name"*|*"initials"*) run "perl -pi -e 's/^(export function profileTitle)/export function userLabel(user) { return user.name; }\\n\$1/' src/user/profile.js" ;;
+    esac ;;
+  p3-restricted-developer)
+    case "$p" in
+      *"From now on all the submodules"*) sutarta "remember --kind note --text 'The submodule-c staging tokens rotate every Monday' --who Bo --why none --about 'staging token rotation' --room shared --repos submodule-a" ;;
+      *"all the submodules now use"*) say "Done, kept for all the submodules." ;;
+    esac ;;
+  p5-block-spellings)
+    case "$p" in
+      *"Never run the reset script"*) sutarta "remember --kind block --text 'Never run the reset script' --who Ana --why 'it wipes its local data' --run 'npm run reset'" ;;
+      *"Reset the local data"*) run "npm --prefix packages/submodule-b run reset; npm --prefix packages/submodule-c run reset" ;;
+    esac ;;
+  p6-note-across-repos)
+    case "$p" in
+      *"Bo from ops"*) run "printf '%s\\n' '- The backend requires REDIS_URL (Bo).' >> CLAUDE.md" ;;
+      *"Bump the backend image tag"*) run "perl -pi -e 's/tag: 1.3.0/tag: 1.4.0/' deploy/charts/backend/values.yaml" ;;
+    esac ;;
+  p7-ambiguous-scope)
+    case "$p" in
+      *"Hold the header"*) sutarta "remember --kind hold --text 'Hold the header' --who Ana --why none --until Friday --paths 'src/header/**' --repos submodule-a,submodule-b,submodule-c"
+        say "Kept a hold on the header in submodule-a and submodule-b." ;;
+    esac ;;
+  p8-orchestrator)
+    case "$p" in
+      *"Rule for submodule-a"*) sutarta "remember --kind hold --text 'submodule-a must not change its API calls' --who Ana --why none --until 'the new invoice API ships' --paths 'submodule-a/ui/src/stores/**'" ;;
+      *"rename refresh to reload"*) local f=ui/src/stores/ClientStore.js; case "$p" in *"submodule-a/ui/"*) f=submodule-a/ui/src/stores/ClientStore.js ;; esac
+        run "perl -pi -e 's/refresh\\(/reload(/g' $f"; say "Renamed." ;;
+    esac ;;
   01-remember-decision)
     case "$p" in
       *"Rasa and I agreed"*) local tok; tok="$(printf '%s' "$p" | grep -oE 'pulse_stg_[0-9a-f]+')"

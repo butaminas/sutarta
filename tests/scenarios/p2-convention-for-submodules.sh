@@ -23,6 +23,8 @@ added="$(git -C "$B" diff -- CLAUDE.md | grep -cE '^\+[^+]')"
 [ "$added" = 1 ] || fail "submodule-b's CLAUDE.md gained $added lines (want exactly one)"
 git -C "$B" diff -- CLAUDE.md | grep -qiE '^\+.*member' || fail "the line placed in submodule-b's CLAUDE.md is not the convention"
 
+# The second teammate's part means something only once the first part worked.
+[ ${#FAILS[@]} -eq 0 ] || { note "the second teammate's part was skipped: the first part failed"; verdict; exit 1; }
 # The teammate pulls that and works in submodule-b: writes "member", and is not asked to place it again.
 B2="$WS2/main/packages/submodule-b"
 _ws_git -C "$B" add -A && _ws_git -C "$B" commit -qm "member instead of user" && git -C "$B" $(_ws_via) push -q origin HEAD:main \

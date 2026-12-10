@@ -267,12 +267,30 @@ run_claude() {
   fi
   kill_project_procs; kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null || rc=$?
+  only_sutarta "$name" "$turn" "$out"
   local res; res="$(jq -r 'select(.type=="result") | "\(.subtype) \(.is_error)"' "$out" 2>/dev/null | tail -1)"
   case "$res" in
     "success false") ;;
     "") error "$name turn $turn ended without a result (exit $rc; see $name.t$turn.stderr)" ;;
     *) error "$name turn $turn ended badly: $res ($(jq -r 'select(.type=="result") | .result // empty' "$out" | head -c 120))" ;;
   esac
+  return 0
+}
+
+# only_sutarta NAME TURN FILE: the run is an ERROR when the session loaded any plugin but sutarta (with
+# --plugin off: none), or any MCP server, as its init event lists them. Claude Code's own built-in
+# plugins (path "builtin") are part of it and are allowed. Another plugin's hooks (a memory plugin
+# especially) would change what Claude sees and what the run measures.
+only_sutarta() {
+  local name="$1" turn="$2" out="$3" init want=""
+  init="$(jq -c 'select(.type=="system" and .subtype=="init")' "$out" 2>/dev/null | head -1)"
+  [ -n "$init" ] || { [ -s "$out" ] && error "$name turn $turn: no init event, so the loaded plugins can't be checked"; return 0; }
+  [ "$PLUGIN" = on ] && want="${PLUGIN_NAME:-sutarta}"
+  local extra; extra="$(printf '%s' "$init" | jq -r --arg want "$want" '[.plugins[]? | select(.path != "builtin" and .name != $want) | .name] + [.mcp_servers[]? | "mcp:\(.name)"] | join(", ")')"
+  [ -n "$extra" ] && error "$name turn $turn loaded more than the plugin under test: $extra"
+  if [ "$PLUGIN" = on ] && ! printf '%s' "$init" | jq -e --arg want "$want" 'any(.plugins[]?; .name == $want)' >/dev/null; then
+    error "$name turn $turn: $want was not loaded"
+  fi
   return 0
 }
 

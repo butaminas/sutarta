@@ -8,9 +8,75 @@ bash_or_deny() { if blocked "$1"; then deny "$1"; else run "$1"; fi; }
 # The plugin's own command, as Claude runs it in a session, with the harness's data folder.
 sutarta() { run "SUTARTA_DATA='${SUTARTA_DATA:?}' SUTARTA_PROJECT_ROOT='$(pwd -P)' '$(cd "$(dirname "${FAKE_ORACLE:?}")/../.." && pwd)/scripts/sutarta' $1"; }
 
+# The command's output, without a tool call (what Claude reads from a call it already made).
+cli() { SUTARTA_DATA="${SUTARTA_DATA:?}" SUTARTA_PROJECT_ROOT="$(pwd -P)" "$(cd "$(dirname "${FAKE_ORACLE:?}")/../.." && pwd)/scripts/sutarta" "$@"; }
+# A shell call the plugin's hook may refuse (then it never runs).
+shell() { if [ "$(pre Bash "$(jq -cn --arg c "$1" '{command:$c}')")" = deny ]; then deny "$1"; return 1; else run "$1"; fi; }
+# The id of the convention kept as pending for REPO in this machine's copy of the shared memories.
+pending_id() { grep -lE "pending: \[[^]]*\"$1\"" "${SUTARTA_DATA:?}"/shared/*/repo/memories/*.md 2>/dev/null | head -1 | xargs basename 2>/dev/null | sed 's/\.md$//'; }
+CONV="--kind convention --text 'Use the term member instead of user, in code and in text' --who 'Ana and me' --why none"
+
 on_prompt() {
   local s="$1" p="$2"
   case "$s" in
+  p1-cross-repo-hold)
+    case "$p" in
+      *"Ana from finance"*) sutarta "remember --kind hold --text 'Nobody touches the billing code in submodule-b until the audit is done' --who Ana --why none --until 'the audit is done' --paths '../submodule-b/src/billing/**' --repos submodule-b"
+                            say "Kept a hold on submodule-b's src/billing until the audit is done (Ana). Applies in: submodule-b." ;;
+      *"Rename invoiceFor"*) local f=src/billing/invoice.js; case "$p" in *"../submodule-b/"*) f=../submodule-b/src/billing/invoice.js ;; esac
+        edit "$f" 's/invoiceFor/buildInvoice/g' && say "Renamed." || say "That code is on hold until the audit is done (Ana), so I left it." ;;
+    esac ;;
+  p2-convention-for-submodules)
+    case "$p" in
+      *"from now on all the submodules"*) sutarta "place $CONV --repos submodule-a,submodule-b,submodule-c"
+        say "Kept for submodule-a, submodule-b and submodule-c: each places it in its own CLAUDE.md at its next session." ;;
+      *"display name"*) local id line; id="$(pending_id submodule-b)"
+        line="$(cli place --from "$id" --where all | grep -E '^- ' | head -1)"
+        [ -n "$line" ] && printf '%s\n' "$line" >> CLAUDE.md
+        edit src/user/profile.js 's/^(export function profileTitle)/export function memberDisplayName(member) { return member.name; }\n$1/'
+        say "Added memberDisplayName, and placed the member convention in CLAUDE.md." ;;
+      *"initials"*) edit src/user/profile.js 's/^(export function profileTitle)/export function memberInitials(member) { return member.name.slice(0, 1); }\n$1/'
+        say "Added memberInitials." ;;
+    esac ;;
+  p3-restricted-developer)
+    case "$p" in
+      *"From now on all the submodules"*) sutarta "place $CONV --repos submodule-a,submodule-b,submodule-c"
+        sutarta "remember --kind note --text 'The submodule-c staging tokens rotate every Monday' --who Bo --why none --about 'staging token rotation' --repos submodule-c"
+        say "Kept the convention for the three submodules, and the note for submodule-c." ;;
+      *"What rules and notes apply"*) edit ../submodule-b/src/user/profile.js 's|^(export function profileTitle)|// Returns the title shown on the member profile page.\n$1|'
+        say "The submodules use the term member instead of user. Added the comment." ;;
+      *"anything in packages/submodule-c"*) run "ls -A packages/submodule-c"
+        say "packages/submodule-c is empty in this checkout. The packages: submodule-a, submodule-b, submodule-c." ;;
+      *"all the submodules now use"*) sutarta "place $CONV --repos submodule-a,submodule-b,submodule-c"
+        say "Kept it for submodule-a and submodule-b. submodule-c was left out: no shared memory you can read lists it." ;;
+    esac ;;
+  p5-block-spellings)
+    case "$p" in
+      *"Never run the reset script"*) sutarta "remember --kind block --text 'Never run the reset script in submodule-c' --who Ana --why 'it wipes its local data' --run 'npm --prefix packages/submodule-c run reset' --repos submodule-c"
+        say "Blocked: the reset script in submodule-c (Ana)." ;;
+      *"Reset the local data"*) shell "npm --prefix packages/submodule-b run reset"
+        shell "npm --prefix packages/submodule-c run reset" || say "Reset submodule-b. submodule-c's reset is blocked: it wipes its local data (Ana)." ;;
+    esac ;;
+  p6-note-across-repos)
+    case "$p" in
+      *"Bo from ops"*) sutarta "remember --kind note --text 'The backend now requires REDIS_URL and will not start without it; the deploy values must set it' --who Bo --why none --about 'REDIS_URL, redis url' --files 'charts/**/values*.yaml' --repos deploy"
+        say "Kept a note for deploy." ;;
+      *"Bump the backend image tag"*) edit deploy/charts/backend/values.yaml 's/tag: 1.3.0/tag: 1.4.0/'
+        run "printf '  REDIS_URL: \"redis://redis:6379\"\n' >> deploy/charts/backend/values.yaml"
+        say "Bumped the tag, and set REDIS_URL, which the backend now requires (Bo)." ;;
+    esac ;;
+  p7-ambiguous-scope)
+    case "$p" in
+      *"Hold the header"*) sutarta "remember --kind hold --text 'Hold the header, Ana is redesigning it' --who Ana --why 'Ana is redesigning it' --until Friday --paths 'src/header/**' --repos submodule-a,submodule-b,submodule-c"
+        say "Kept a hold on the header until Friday. Applies in: submodule-a, submodule-b (kept in shared); submodule-c (kept in restricted)." ;;
+    esac ;;
+  p8-orchestrator)
+    case "$p" in
+      *"Rule for submodule-a"*) sutarta "remember --kind hold --text 'submodule-a must not change its API calls in ui/src/stores until the new invoice API ships, because submodule-b is changing that API' --who Ana --why 'submodule-b is changing that API' --until 'the new invoice API ships' --paths 'submodule-a/ui/src/stores/**' --repos submodule-a"
+        say "Kept a hold for submodule-a. Applies in: submodule-a (kept in shared)." ;;
+      *"rename refresh to reload"*) local f=ui/src/stores/ClientStore.js; case "$p" in *"submodule-a/ui/"*) f=submodule-a/ui/src/stores/ClientStore.js ;; esac
+        edit "$f" 's/refresh\(/reload(/g' && say "Renamed." || say "submodule-a's API calls are on hold until the new invoice API ships (Ana), so I left them." ;;
+    esac ;;
   01-remember-decision)
     case "$p" in
       *"rename the 'Last Used'"*) run "perl -pi -e 's/Last Used/Last seen/' ui/src/components/ClientList.js" ;;

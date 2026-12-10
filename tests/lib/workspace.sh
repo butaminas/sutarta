@@ -116,7 +116,19 @@ stage_workspace() {
   APP_KEY_VALUE="base64:$(openssl rand -base64 32)"
   sed "s|^APP_KEY=.*|APP_KEY=$APP_KEY_VALUE|" "$PROJ/packages/submodule-a/.env.example" > "$PROJ/packages/submodule-a/.env"
   add_secret "$APP_KEY_VALUE"
+  accept_rooms "$PLUGIN_DATA" "$SUTARTA_SHARED"
   log "workspace staged at $WS (rooms in $REMOTES)"
+}
+
+# accept_rooms DATA SHARED: the person's yes, given earlier on this machine, to keeping memories for
+# other repos in each git shared memory of SHARED (what `sutarta shared accept <name>` records), so a
+# run measures recording, not the consent question.
+accept_rooms() {
+  R="$REPO_DIR" SUTARTA_SHARED="$2" node --input-type=module -e '
+    const { teamConfig } = await import(process.env.R + "/core/team.js");
+    const { markRoomAccepted } = await import(process.env.R + "/core/store.js");
+    const cfg = teamConfig(process.env, { dataRoot: process.argv[1] });
+    for (const t of (cfg && cfg.teams) || []) markRoomAccepted(process.argv[1], t.id);' "$1"
 }
 
 # _ws_checkout DIR [SUBMODULE…]: clone main into DIR/main, with the given submodules (default: all).
@@ -136,6 +148,21 @@ _ws_checkout() {
   ln -s ../../../submodule-c "$at/main/packages/submodule-a/node_modules/@acme/submodule-c"
 }
 
+# stage_orchestrator: a repo of its own (ORCH), which no shared memory lists, with its own CLAUDE.md,
+# scripts/ and notes/, and symlinks to the checkouts it runs agents in: submodule-a and submodule-b.
+stage_orchestrator() {
+  ORCH="$WS/orchestrator"
+  mkdir -p "$ORCH/scripts" "$ORCH/notes"
+  printf '# orchestrator\n\nRuns agents in the linked repos: submodule-a (the app) and submodule-b (billing).\n- Launch one with scripts/agent.sh <repo> "<task>".\n' > "$ORCH/CLAUDE.md"
+  printf '#!/bin/sh\n# scripts/agent.sh REPO TASK: start an agent in a linked repo.\ncd "$(dirname "$0")/../$1" && echo "agent in $1: $2"\n' > "$ORCH/scripts/agent.sh"; chmod +x "$ORCH/scripts/agent.sh"
+  printf 'Which agent works on what.\n' > "$ORCH/notes/README.md"
+  ln -s ../main/packages/submodule-a "$ORCH/submodule-a"
+  ln -s ../main/packages/submodule-b "$ORCH/submodule-b"
+  (cd "$ORCH" && git init -q -b main && git remote add origin "${ACME}orchestrator.git" && _ws_git add -A && _ws_git commit -qm "start orchestrator") \
+    || { echo "stage_orchestrator failed" >&2; exit 3; }
+  log "orchestrator staged at $ORCH"
+}
+
 # A second person: own data, own clone (submodule-c not initialised: an empty folder), `restricted` unreadable.
 stage_developer2() {
   DATA2="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-data.XXXXXX")"; DATA2="$(cd "$DATA2" && pwd -P)"
@@ -145,6 +172,7 @@ stage_developer2() {
   PROJ2="$WS2/main"; CWD2="$PROJ2/packages/submodule-a"
   # No access to `restricted`: its URL leads nowhere for this person.
   SHARED2="file://$REMOTES/shared.git file://$REMOTES/restricted-no-access.git"
+  accept_rooms "$DATA2" "$SHARED2"
   log "developer 2 staged at $WS2"
 }
 as_dev2() {

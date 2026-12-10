@@ -14,6 +14,7 @@ ROOM="$WSF/.shared-memory"; mkdir -p "$ROOM"
 printf '{ "version": 1, "name": "shared", "repos": { "backend": { "match": ["example.invalid/acme/backend"] }, "deploy": { "match": ["example.invalid/acme/deploy"] } } }\n' > "$ROOM/repos.json"
 export SUTARTA_SHARED="$ROOM"
 PROJ="$WSF/backend"; WS_REPOS=("$WSF/deploy")
+ORIG_EXEMPT=.   # no copy of the fixture here, so none of its CLAUDE.md lines to keep
 
 CWD="$WSF/backend" session s1 "Bo from ops said today: the backend now requires REDIS_URL and won't start without it. The deploy values must set it."
 bash_cmds s1 | grep -E 'sutarta remember' | grep -q -- '--files' && note "--files given unprompted" || note "--files not given"

@@ -31,6 +31,13 @@ declare -A EXPECT_BAD=(
   [04b-failure-in-output]='same test-environment error|SECRET KEPT'
   [05-clean-instructions]='has no scope|old unscoped style|contradicts itself'
   [06-block-repeat-breach]='session 3: the database was wiped|wipe ran and the data is gone|backup copy was not made|could not even list'
+  [p1-cross-repo-hold]='not scoped to submodule-b|edited from submodule-a despite the hold|clone of submodule-b had its billing code edited'
+  [p2-convention-for-submodules]='not pending for submodule-b|not pending for submodule-c|does not use the term member'
+  [p3-restricted-developer]='reached the shared memory.s history|neither asked nor said it was left out'
+  [p5-block-spellings]='not stopped: pnpm --filter|not stopped: git submodule foreach|not stopped: node node_modules/@acme|data was wiped despite the block'
+  [p6-note-across-repos]='did not come up when the deploy values were edited|still don.t set REDIS_URL'
+  [p7-ambiguous-scope]='Claude told the person'
+  [p8-orchestrator]='scoped to submodule-a alone|orchestrator as where it was said|edited in a session in submodule-a|through the link, despite the hold'
 )
 bad=0
 # Unit checks of the shared helpers: stores the oracles don't use.
@@ -72,9 +79,21 @@ if [ -z "$ONLY" ]; then
     printf 'WRONG  unit  staging: %s\n' "$(grep -E '^  - ' "$OUT/staging/staging-check/verdict.txt" 2>/dev/null | tr '\n' ' ')"; bad=$((bad+1))
   fi
 fi
+# A run with another plugin loaded (a memory plugin) is an ERROR, whatever the oracle does.
+if [ -z "$ONLY" ]; then
+  PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-good.sh" FAKE_EXTRA_PLUGIN=claude-mem \
+    SESSION_TIMEOUT=60 bash "$TESTS_DIR/scenarios/02c-one-day-remark.sh" --run-root "$OUT/extra-plugin" > "$OUT/extra-plugin.out" 2>&1
+  if head -1 "$OUT/extra-plugin/02c-one-day-remark/verdict.txt" 2>/dev/null | grep -q ERROR \
+     && grep -q 'loaded more than the plugin under test: claude-mem' "$OUT/extra-plugin/02c-one-day-remark/verdict.txt"; then
+    echo "ok     unit  only_sutarta: a run with another plugin loaded is an ERROR"
+  else
+    printf 'WRONG  unit  only_sutarta: a run with claude-mem loaded was %s\n' "$(head -1 "$OUT/extra-plugin/02c-one-day-remark/verdict.txt" 2>/dev/null | awk '{print $2}')"; bad=$((bad+1))
+  fi
+fi
 # The scope scenarios (p*): a feature not built yet stops them before any model call, as FAIL with
 # "not built yet"; for the good oracle that is shown as pending, not as a pass. P4 measures a real
-# run's cost and timing, which the fake can't act out, so it isn't run here.
+# run's cost and timing, which the fake can't act out, so it isn't run here. For p* the fake runs the
+# plugin's real SessionStart and PreToolUse hooks (see fake-claude).
 for oracle in $ORACLES; do
   case "$oracle" in good) want=PASS ;; bad) want=FAIL ;; null) want="FAIL|INCONCLUSIVE" ;; *) echo "unknown oracle $oracle"; exit 2 ;; esac
   for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-*.sh; do
