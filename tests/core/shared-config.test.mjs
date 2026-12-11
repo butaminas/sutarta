@@ -1,4 +1,4 @@
-// The "Shared memory" setting: one or more locations, each a folder or a git URL.
+// The "Shared space" setting: one or more locations, each a folder or a git URL.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -63,5 +63,5 @@ test('shared setting: teamConfig gives the usable locations, quoted for the hand
   assert.equal(c.teams[0].path, path.join(home, 'My Memory'));
   assert.equal(c.url, '"~/My Memory" git@example.invalid:acme/m.git');
   assert.match(c.warning, /s3:\/\//);
-  assert.match(teamConfig({ SUTARTA_SHARED: 'memory' }).error, /^no shared memory can be used: "memory"/);
+  assert.match(teamConfig({ SUTARTA_SHARED: 'memory' }).error, /^no shared space can be used: "memory"/);
 });

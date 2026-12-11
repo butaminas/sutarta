@@ -13,8 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks } from './store.js';
+import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations } from './team.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, roomYes, markRoomAccepted, greeted, markGreeted, holdsMemories } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
@@ -272,14 +272,14 @@ const pendingItem = (c) => `- ${c.meta.kind} ${c.meta.id} from ${homeOf(c)} (${(
 // At a session start in the repo: one short line each, and one how-to.
 function pendingLines(list, extra) {
   const ask = list.some((c) => !c.placedBy);
-  return [`${P}not yet in this repo's instruction files (kept in a shared memory); follow in this work:`, ...list.map(pendingItem),
+  return [`${P}not yet in this repo's instruction files (kept in a shared space); follow in this work:`, ...list.map(pendingItem),
     ...(extra > 0 ? [`(and ${extra} more)`] : []),
     ...(ask ? ['Tell the person; after the task at hand, place each: sutarta place --from <id> --where <folder>|all, then make the edit it prints (on their no: --decline \'<their words>\').'] : [])];
 }
 // When a call reaches another repo: what it has pending, for this work there.
 const pendingThere = (c, repo) => `${P}${repo} has a ${c.meta.kind} from ${homeOf(c)} not yet in its instruction files: "${cut(c.body.split('\n')[0])}" (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}). Follow it in this work on ${repo}; it is placed in a session there.`;
 // Declines of what was said in this repo, from the repos it was for: once each.
-// Every shared memory this machine reads, not only those listing this repo: what was said here for a
+// Every shared space this machine reads, not only those listing this repo: what was said here for a
 // restricted repo is kept where that repo is listed.
 function declinesFor(store, project, host) {
   const key = repoKey(project);
@@ -365,13 +365,13 @@ const RECORD_FOR = (w) => `For them: --repos <names> with the ${w.remember} (a r
 // for them. One line, small: the repos' descriptions come with a message that is meant to last.
 function reachLines(ctx, store) {
   const { named, unread } = reachNames(ctx);
-  const none = unread.length ? ` In no shared memory you can read: ${unread.join(', ')} (if the person means them too, name them in --repos; sutarta says what was left out).` : '';
-  const reach = (named.length > 1 || (named.length && !named[0].self) ? ` Repos you reach, by shared memory: ${byRoom(named)}.` : '') + none;
+  const none = unread.length ? ` In no shared space you can read: ${unread.join(', ')} (if the person means them too, name them in --repos; sutarta says what was left out).` : '';
+  const reach = (named.length > 1 || (named.length && !named[0].self) ? ` Repos you reach, by shared space: ${byRoom(named)}.` : '') + none;
   const w = ctx.host.words;
   const t = store.team;
   const roomName = t ? (rooms(ctx.host.dataRoot, ctx.host.env).find((r) => r.id === t.id)?.name || t.url) : null;
   if (t && t.accepted) {
-    const line = `${P}shared memory: what is recorded here is kept in ${roomName} (${t.inFolder ? 'a folder every agent on this machine reads' : 'everyone who can read it reads it'}; --audience me: the person only).${reach}${reach ? ` ${RECORD_FOR(w)}` : ''}`;
+    const line = `${P}shared space: what is recorded here is kept in ${roomName} (${t.inFolder ? 'a folder every agent on this machine reads' : 'everyone who can read it reads it'}; --audience me: the person only).${reach}${reach ? ` ${RECORD_FOR(w)}` : ''}`;
     return { line };
   }
   if (t) {
@@ -379,12 +379,12 @@ function reachLines(ctx, store) {
     let notice = null;
     try {
       const seen = store.getState('team-seen', {});
-      if (seen.id !== t.id) { store.setState('team-seen', { id: t.id }); notice = `sutarta: the shared memory ${roomName} (${t.url}) lists this project, so its rules apply here. What you record stays on this machine until you say yes to it (ask ${w.agent} to share memory with ${roomName}).`; }
+      if (seen.id !== t.id) { store.setState('team-seen', { id: t.id }); notice = `sutarta: the shared space ${roomName} (${t.url}) lists this project, so its rules apply here. What you record stays on this machine until you say yes to it (ask ${w.agent} to share memory with ${roomName}).`; }
     } catch { /* shown next time */ }
     return { line, notice };
   }
   if (!reach) return {};
-  return { line: `${P}shared memory: no shared memory lists this repo, so what is recorded for it alone stays here.${reach} ${RECORD_FOR(w)}` };
+  return { line: `${P}shared space: no shared space lists this repo, so what is recorded for it alone stays here.${reach} ${RECORD_FOR(w)}` };
 }
 // On a message meant to last: the repos' descriptions, so the person's words ("the backend", "all the
 // submodules") can be mapped to names. At most 12.
@@ -392,8 +392,29 @@ function reachAbout(ctx) {
   try {
     const { named, unread } = reachNames(ctx);
     if (named.length < 2 && !unread.length) return '';
-    return `${P}the repos you reach, for --repos: ${named.slice(0, 12).map((x) => `${x.name} (${x.room.name}${x.self ? ', this repo' : ''})${x.about ? `: ${unhidden(x.about)}` : ''}`).join('; ')}.${unread.length ? ` In no shared memory you can read: ${unread.join(', ')}.` : ''}`;
+    return `${P}the repos you reach, for --repos: ${named.slice(0, 12).map((x) => `${x.name} (${x.room.name}${x.self ? ', this repo' : ''})${x.about ? `: ${unhidden(x.about)}` : ''}`).join('; ')}.${unread.length ? ` In no shared space you can read: ${unread.join(', ')}.` : ''}`;
   } catch { return ''; }
+}
+
+// A git location the person saved in the plugin's own setting is their yes to it: they chose it, in
+// the dialog or by answering the agent. One that reaches the hooks only some other way (an environment
+// variable, which a cloned repo's settings can set) still waits for their yes in chat.
+function acceptPersonSet(host, team) {
+  if (!team || team.error || !host.personSet) return;
+  const git = team.teams.filter((t) => t.kind === 'git' && !roomYes(host.dataRoot, t.id));
+  if (!git.length) return;
+  const mine = new Set(((parseLocations(host.personSet(), { dataRoot: host.dataRoot }) || {}).locations || []).map((l) => l.id));
+  for (const t of git) if (mine.has(t.id)) markRoomAccepted(host.dataRoot, t.id);
+}
+// The first session after install, with nothing recorded yet: one line the agent says, once. One
+// stat on every later start. SUTARTA_GREETING=off: never (test and scenario runs, headless use).
+function greeting(data, team, env = {}) {
+  if (greeted(data)) return '';
+  const fresh = !holdsMemories(data) && !/^(?:off|0|false|no)$/i.test(String(env.SUTARTA_GREETING || ''));
+  markGreeted(data);
+  if (!fresh) return '';
+  const space = team && !team.error ? ` Your shared space is set: ${team.url}.` : '';
+  return `${P}first session with sutarta. Start your first reply with this one line, in the person's language, then go on as usual: "Sutarta is on: it remembers the rules you agree on and brings each one up where it applies. Just talk to me, and tell me to remember a rule any time.${space}"`;
 }
 
 // A session starts (source: 'startup', 'resume', 'clear' or 'compact'). First the host gets what
@@ -406,9 +427,10 @@ export function sessionStart(ctx, { source = null } = {}) {
   const project = identify(dir);
   const team = teamConfig(host.env, { dataRoot: data });
   host.handOff({ project, team, sessionId });
+  try { acceptPersonSet(host, team); } catch { /* asked instead */ }
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
   let shared = null;
-  if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared memory unavailable (${e.message}).` }; } }
+  if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared space unavailable (${e.message}).` }; } }
   const store = openStore(project, { data, env: host.env, hostName: host.name });
   store.alias = dir;
   // Once per session: check every memory file, so one edited by hand is picked up.
@@ -439,6 +461,7 @@ export function sessionStart(ctx, { source = null } = {}) {
     } catch { /* shown next time */ }
   }
   const lines = [staleLines(project.root, host.files.list)];
+  if (source === 'startup' || source == null) { try { lines.push(greeting(data, team, host.env)); } catch { /* next session */ } }
   if (team) {
     try { const all = pendingFor(store, project.root, host); if (all.length) lines.push(...pendingLines(all.slice(0, PENDING_SHOWN), all.length - PENDING_SHOWN)); } catch { /* next session */ }
     try {
@@ -483,7 +506,7 @@ export function prompt(ctx, text) {
       let carried = false;
       if (level !== 'strong' && prev.cue === 'strong' && !prev.recorded && !prev.carried && prompt.length < 80 && YES.test(prompt)) { level = 'strong'; carried = true; }
       // The answer to a question the agent asked about what was to be recorded (which repos, which
-      // shared memory) carries the remark: it still has to be recorded.
+      // shared space) carries the remark: it still has to be recorded.
       if (level !== 'strong' && prev.asked && prev.cue === 'strong' && !prev.recorded && !prev.carried && prompt.length < 300) { level = 'strong'; carried = true; }
       cur.prev = { cue: prev.cue || 'none', recorded: !!prev.recorded };
       cur.turn = { p: shortHash(turnId), cue: level, carried, recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
@@ -789,7 +812,7 @@ export function turnEnd(ctx, { quiet = false } = {}) {
   let block = null;
   store.updateSession(sid, (cur) => {
     const t = cur.turn;
-    // asked: sutarta refused and said to ask the person (which repos, which shared memory): the turn
+    // asked: sutarta refused and said to ask the person (which repos, which shared space): the turn
     // ends with that question, and their answer carries the remark to the next turn.
     if (!t || t.p !== p || t.recorded || t.blocked || t.asked) return;
     if (t.cue === 'strong') block = t.placed ? stopPlaced(t.placed) : STOP_LINE(host.words);

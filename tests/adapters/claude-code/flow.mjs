@@ -24,7 +24,8 @@ export function hook(event, input, env) {
 export function session(root, data = tmpdir(), extra = {}) {
   const env = { CLAUDE_PLUGIN_DATA: data, CLAUDE_PROJECT_DIR: root, CLAUDE_ENV_FILE: path.join(tmpdir(), 'env'), ...extra };
   const sid = crypto.randomUUID();
-  const base = { session_id: sid, cwd: root, transcript_path: path.join(tmpdir(), 'projects/x', sid + '.jsonl') };
+  // The transcript sits in Claude Code's config folder (a test may give one: CLAUDE_CONFIG_DIR).
+  const base = { session_id: sid, cwd: root, transcript_path: path.join(extra.CLAUDE_CONFIG_DIR || tmpdir(), 'projects/x', sid + '.jsonl') };
   // The person's messages, as the CLI reads them (a test may give its own transcript instead).
   const said = extra.SUTARTA_TRANSCRIPT || path.join(tmpdir(), 'said.jsonl');
   const say = (text) => fs.appendFileSync(said, JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');

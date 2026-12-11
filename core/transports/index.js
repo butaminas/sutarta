@@ -1,4 +1,4 @@
-// Transports: where a shared memory is kept. Each gives the store a local folder (dir) holding the
+// Transports: where a shared space is kept. Each gives the store a local folder (dir) holding the
 // repo list and memories/, which the store reads and writes directly, and does whatever keeping it
 // elsewhere needs around that. A later transport (an S3 bucket, say) fits the same shape: dir is a
 // local copy, prepare downloads, record and send upload.

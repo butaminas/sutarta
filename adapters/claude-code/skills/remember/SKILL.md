@@ -1,6 +1,6 @@
 ---
 name: remember
-description: Record what should outlast this task. Use when the person, in passing or directly, states a decision, convention, rule, hold, deadline or correction about the project ("we agreed…", "from now on…", "always…", "never…", "leave X alone until…", "you missed…"), reverses or repeats one, or when a command failed because of how the project really works. Also for rules meant for other repos, and to share this project's memory. Records it once, in the right place, with who said it, when and why, without asking first unless sutarta says to ask. Not for facts that only matter to the current task, and never for secrets.
+description: Record what should outlast this task. Use when the person, in passing or directly, states a decision, convention, rule, hold, deadline or correction about the project ("we agreed…", "from now on…", "always…", "never…", "leave X alone until…", "you missed…"), reverses or repeats one, or when a command failed because of how the project really works. Also for rules meant for other repos, and when the person wants their repos to share rules (a shared space), or mentions another repo of theirs while none is set. Records it once, in the right place, with who said it, when and why, without asking first unless sutarta says to ask. Not for facts that only matter to the current task, and never for secrets.
 ---
 
 # Record it once, in the right place
@@ -21,7 +21,7 @@ If it only matters for the task at hand, or it is already recorded as it stands,
 | Only for one kind of task | `task` | "every hotfix also gets a changelog line" |
 | Only at one moment | `moment` | "run the linter before any commit" |
 | A command that must never run, or files that must never change, said outright; or a rule you broke and the person objects ("again?!") | `block` | "never run the reset script: it wipes the data" |
-| A fact other repos must account for (with a shared memory) | `note` | "sessions are short now; the UI should warn before logging out" |
+| A fact other repos must account for (with a shared space) | `note` | "sessions are short now; the UI should warn before logging out" |
 
 ## 2. Lasting kinds (decision, convention, lesson): ask where it goes, then make the edit
 
@@ -61,13 +61,28 @@ sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<c
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.
 When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids).
 
-When the person asks to share this project's memory: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). Tell them everyone with access to it will read its rules. Only the person can remove a shared memory.
+## Shared space: rules across repos
 
-## Other repos (with a shared memory)
+A shared space is a folder or git repo where the person's repos keep rules together. One holds any number of rules. The person never types a command or a setting for it: you set it up.
+
+When they ask to share rules with other repos, or mention another repo of theirs ("the backend too", "same in the deploy repo") and `sutarta shared status` says none is set:
+
+1. Ask once, in one question, with a suggestion: "Keep rules your repos share in `~/sutarta-space` on this machine, or in a git repo so other machines and teammates get them too? For git, paste the URL." A git repo must already be reachable by their git (ssh key or credential helper). Never a URL with a password or token in it.
+2. On their answer, set it yourself. Keep what is already set (locations go one after another, separated by a space):
+   ```
+   claude plugin configure "${SUTARTA_PLUGIN_ID:-sutarta@sutarta}" --json   # inputs.shared_space: what is set now
+   printf '%s' '{"shared_space":"<what is set now> <their location>"}' | claude plugin configure "${SUTARTA_PLUGIN_ID:-sutarta@sutarta}" --values-stdin
+   ```
+   Their answer is their yes: a location they chose is never asked about again, also a git one.
+3. Put this repo in it now: `SUTARTA_SHARED='<the full value you saved>' sutarta shared connect` (`--team <their location>` when there are several). Tell them in one line: it is saved, and rules go there from their next session (restart Claude Code); everyone who can read that git repo reads its rules.
+
+When the person asks to share this project's memory and a shared space is already set: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). Only the person can remove a shared space.
+
+## Other repos (with a shared space)
 
 The session start lists the repos you reach. A rule said here can be for them:
 
-- `--repos <names>|all` on `remember` and `place`. Without it, the rule applies in this repo only, also when you work in a submodule or linked repo from here: a rule about that repo names it. The person names repos in their own words ("all the submodules", "the backend too"): map them to the listed names. If the words could mean different repos, ask. sutarta refuses a name it doesn't know and prints the list; never drop a repo to get past a refusal. Name every repo the person meant, also one the session start says no shared memory you can read lists: sutarta then says it was left out, and you tell the person.
+- `--repos <names>|all` on `remember` and `place`. Without it, the rule applies in this repo only, also when you work in a submodule or linked repo from here: a rule about that repo names it. The person names repos in their own words ("all the submodules", "the backend too"): map them to the listed names. If the words could mean different repos, ask. sutarta refuses a name it doesn't know and prints the list; never drop a repo to get past a refusal. Name every repo the person meant, also one the session start says no shared space you can read lists: sutarta then says it was left out, and you tell the person.
 - `--paths` as you see them from here (`../submodule-b/src/**`, `packages/submodule-b/src/**`), or from each target repo's root (`src/billing/**`). sutarta makes them per repo.
 - A decision or convention for other repos: `sutarta place … --repos <names>`. Each repo places it in its own files at its next session. When a session start says one is pending here, tell the person and place it once the task at hand is done.
 - A fact other repos must account for is a note: `sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics, as someone working there would name them>' --files '<the files there it concerns: **/values*.yaml>'`. Record it instead of a `CLAUDE.md` line, not as well.

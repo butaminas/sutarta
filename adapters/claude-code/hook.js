@@ -62,7 +62,7 @@ export async function main([event]) {
   return 0;
 }
 
-// SUTARTA_TRACE=<file>: one line per hook (event, tool, ms in the engine, the shared memories set,
+// SUTARTA_TRACE=<file>: one line per hook (event, tool, ms in the engine, the shared spaces set,
 // the characters put into context, why an after-hook started Node, and the input, so a run can be
 // replayed through run.sh). For
 // measuring only; reads (Read) that run.sh answers without Node are traced there.

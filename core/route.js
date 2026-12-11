@@ -7,7 +7,7 @@
 // `npm --prefix x`, `pnpm --filter <package>`, `git -C x`, `git submodule foreach '…'`, and a script
 // path in another repo each move a part of it there.
 //
-// A memory for other repos (sutarta remember --repos) is kept in a shared memory (a room) that lists
+// A memory for other repos (sutarta remember --repos) is kept in a shared space (a room) that lists
 // every repo it is for. When no one room lists them all, it is split per repo, one part per room, the
 // parts linked by `group`. A repo that no room this machine can read lists is left out, and said.
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ import { walkScope } from './walk.js';
 
 // --- rooms ------------------------------------------------------------------------------------------
 
-// The shared memories this machine can read: [{ id, url, kind, name, dir, transport, repos }]. name:
+// The shared spaces this machine can read: [{ id, url, kind, name, dir, transport, repos }]. name:
 // repos.json's "name", else the last part of its location.
 export function rooms(data, env) {
   const cfg = teamConfig(env, { dataRoot: data });
@@ -280,7 +280,7 @@ export function linkedRepos(root, depth = 2, home = os.homedir()) {
 // it), or names as the rooms list them. → { names, all } | { error }.
 export function parseRepos(spec) {
   const s = String(spec || '').trim();
-  if (!s) return { error: "--repos needs this, all, or repo names as the shared memory lists them (comma-separated)" };
+  if (!s) return { error: "--repos needs this, all, or repo names as the shared space lists them (comma-separated)" };
   if (s === 'this') return { names: [], self: true };
   if (s === 'all') return { names: [], all: true };
   const names = s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -303,11 +303,11 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
   let names = [...spec.names.filter((n) => n !== 'this')];
   if (spec.self) {
     const n = mine.map(homeName);
-    if (!n.length) return { error: "this repo isn't listed in a shared memory this machine reads, so a memory for it stays here: leave out --repos", rooms: all.map((r) => r.name) };
+    if (!n.length) return { error: "this repo isn't listed in a shared space this machine reads, so a memory for it stays here: leave out --repos", rooms: all.map((r) => r.name) };
     names.push(n[0]);
   }
   if (spec.all) {
-    if (!mine.length) return { error: "--repos all means every repo of the shared memory this repo is in, and no shared memory this machine reads lists it", rooms: all.map((r) => r.name) };
+    if (!mine.length) return { error: "--repos all means every repo of the shared space this repo is in, and no shared space this machine reads lists it", rooms: all.map((r) => r.name) };
     const r = want.length ? mine.find((x) => want.includes(x.name)) : mine.length === 1 ? mine[0] : null;
     if (!r) return { error: `--repos all: this repo is in ${mine.map((x) => x.name).join(' and ')}; say which with --room <name>, or name the repos`, rooms: mine.map((x) => x.name) };
     return { parts: [{ room: r, names: ['*'], home: homeName(r) }], left: [] };
@@ -316,7 +316,7 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
   const listing = (n) => all.filter((r) => Object.hasOwn(r.repos, n));
   const left = names.filter((n) => !listing(n).length);
   names = names.filter((n) => listing(n).length);
-  if (!names.length) return { error: `no shared memory this machine reads lists ${left.join(', ')}. The repos they list: ${[...new Set(all.flatMap((r) => Object.keys(r.repos)))].slice(0, 30).join(', ') || 'none'}. Map the person's words to these names, or ask them which repos they meant; don't drop repos to get past this`, rooms: all.map((r) => r.name) };
+  if (!names.length) return { error: `no shared space this machine reads lists ${left.join(', ')}. The repos they list: ${[...new Set(all.flatMap((r) => Object.keys(r.repos)))].slice(0, 30).join(', ') || 'none'}. Map the person's words to these names, or ask them which repos they meant; don't drop repos to get past this`, rooms: all.map((r) => r.name) };
   const home = (r) => homeName(r) || key;
   // One room for all of them: the one asked for, the one picked before, the only one, or the one
   // whose repos are a strict subset of every other candidate's. In a split, the same per repo: --room
@@ -331,7 +331,7 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
     const prev = pick[k];
     if (prev && cands.some((x) => x.name === prev)) return { r: cands.find((x) => x.name === prev) };
     if (room) return { error: `--room ${room} doesn't list ${label}; the rooms that do: ${cands.map((x) => x.name).join(', ')} (give --room once for each tie)`, rooms: cands.map((x) => x.name), tie: true };
-    return { error: `more than one shared memory lists ${label}: ${cands.map((x) => x.name).join(', ')}. Ask the person which; then run this again with --room <name>`, rooms: cands.map((x) => x.name), tie: true };
+    return { error: `more than one shared space lists ${label}: ${cands.map((x) => x.name).join(', ')}. Ask the person which; then run this again with --room <name>`, rooms: cands.map((x) => x.name), tie: true };
   };
   if (covering.length && (!want.length || covering.some((r) => want.includes(r.name)))) {
     const c = choose(covering, names.join(', '), names.slice().sort().join(','));
@@ -362,7 +362,7 @@ export function appliesLine(plan) {
   // A room that doesn't list the repo it was said in gets that repo's key with the memory: said.
   const said = (p) => (p.home && !Object.hasOwn(p.room.repos || {}, p.home) ? `, which will show it was said in ${String(p.home).split('/').pop()}` : '');
   const where = plan.parts.map((p) => `${p.names.includes('*') ? `every repo ${p.room.name} lists` : p.names.join(', ')}${plan.parts.length > 1 || p.room ? ` (kept in ${p.room.name}${said(p)})` : ''}`);
-  const left = plan.left.length ? ` Left out: ${plan.left.join(', ')} (no shared memory you can read lists ${plan.left.length > 1 ? 'them' : 'it'}).` : '';
+  const left = plan.left.length ? ` Left out: ${plan.left.join(', ')} (no shared space you can read lists ${plan.left.length > 1 ? 'them' : 'it'}).` : '';
   return `Applies in: ${where.join('; ')}.${left}`;
 }
 
@@ -401,7 +401,7 @@ export function rebaseGlobs(globs, { root, names, nameOf, data = null }) {
     const r = chainOf(abs)[0];
     if (!r || r === here || !(abs === r || abs.startsWith(r + '/'))) { out.push(g); continue; }
     const name = nameOf(identityOf(r, data).key);
-    if (!name) return { error: `'${g}' is in ${path.relative(root, r) || r}, which no shared memory you can read lists` };
+    if (!name) return { error: `'${g}' is in ${path.relative(root, r) || r}, which no shared space you can read lists` };
     if (!names.includes('*') && !names.includes(name)) return { error: `'${g}' is in ${name}, which isn't in --repos (${names.join(', ')}); add it, or give the path in the repos you meant` };
     out.push(`${name}:${path.relative(r, abs).split(path.sep).join('/') || '**'}`);
   }

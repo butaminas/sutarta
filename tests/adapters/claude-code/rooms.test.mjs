@@ -60,7 +60,7 @@ test('rooms: no one room lists them all: one part per room, linked; ending one e
   const m = session(w.main, data, w.env);
   const outp = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the header', '--who', 'Ana', '--why', 'she is redesigning it', '--until', 'Friday', '--paths', 'src/header/**', '--repos', 'submodule-a,submodule-b,submodule-c,frontend'));
   assert.match(outp, /Recorded hold \S+ and \S+ /);
-  assert.match(outp, /Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted, which will show it was said in main\)\. Left out: frontend \(no shared memory you can read lists it\)\./);
+  assert.match(outp, /Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted, which will show it was said in main\)\. Left out: frontend \(no shared space you can read lists it\)\./);
   assert.match(outp, /Tell the person where it applies and what was left out\./);
   const [s1] = roomFiles(w.shared), [r1] = roomFiles(w.restricted);
   const group = /group: "([0-9a-f]+)"/.exec(s1.text)[1];
@@ -86,7 +86,7 @@ test('rooms: no one room lists them all: one part per room, linked; ending one e
   // Only names no readable room lists: refused, with the names there are.
   const none = m.sutarta('remember', '--kind', 'hold', '--text', 'Hold it', '--who', 'Ana', '--why', 'none', '--until', 'Friday', '--paths', 'src/**', '--repos', 'frontend');
   assert.equal(none.status, 2);
-  assert.match(none.stderr, /no shared memory this machine reads lists frontend\. The repos they list: main, submodule-a, submodule-b, backend, submodule-c/);
+  assert.match(none.stderr, /no shared space this machine reads lists frontend\. The repos they list: main, submodule-a, submodule-b, backend, submodule-c/);
 });
 
 test('rooms: a hold for other repos says where its paths match no file, and when its end can\'t be seen', () => {
@@ -193,16 +193,16 @@ test('rooms: a decision for other repos that forbids a command says a block is w
   for (const args of [['place', '--help'], ['remember', '--help', '--kind', 'hold'], ['--help'], ['shared', 'show', '-h']]) assert.match(ok(m.sutarta(...args)), /sutarta place --kind decision/, args.join(' '));
 });
 
-test('rooms: a repo no shared memory this person can read lists is named at the start, and left out and said when meant', () => {
+test('rooms: a repo no shared space this person can read lists is named at the start, and left out and said when meant', () => {
   const w = workspace();
-  assert.doesNotMatch(ctxOf(session(w.a, tmpdir(), w.env).first), /In no shared memory you can read/, 'one who reads every room');
+  assert.doesNotMatch(ctxOf(session(w.a, tmpdir(), w.env).first), /In no shared space you can read/, 'one who reads every room');
   // A second person: no access to restricted, submodule-c not checked out.
   execFileSync('git', ['-C', w.main, 'submodule', 'deinit', '-q', '-f', 'packages/submodule-c'], { stdio: 'ignore' });
   const env2 = { SUTARTA_SHARED: w.shared };
   const a = session(w.a, tmpdir(), env2);
-  assert.match(ctxOf(a.first), /In no shared memory you can read: submodule-c \(if the person means them too, name them in --repos/);
+  assert.match(ctxOf(a.first), /In no shared space you can read: submodule-c \(if the person means them too, name them in --repos/);
   const o = ok(a.sutarta('place', '--kind', 'convention', '--text', 'Use the term member', '--who', 'Ana', '--why', 'none', '--where', 'all', '--repos', 'submodule-a,submodule-b,submodule-c'));
-  assert.match(o, /Left out: submodule-c \(no shared memory you can read lists it\)\. Tell the person where it applies and what was left out\./);
+  assert.match(o, /Left out: submodule-c \(no shared space you can read lists it\)\. Tell the person where it applies and what was left out\./);
 });
 
 test('rooms: a note with --files reaches the files it names in the repos it is for; --for keeps a rule from other agents', () => {
@@ -253,7 +253,7 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   fs.writeFileSync(path.join(clone, 'memories', 'x.md'), 'x\n');
   execFileSync('git', ['add', '-A'], { cwd: clone });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'unpushed'], { cwd: clone });
-  a.prompt('Please remove the team shared memory.');
+  a.prompt('Please remove the team shared space.');
   const kept = a.sutarta('shared', 'remove', 'team');
   assert.equal(kept.status, 4);
   assert.match(kept.stderr, /never reached .* Removing it now loses them/);
@@ -309,7 +309,7 @@ test('rooms: the repos a session reaches are worked out once and kept while the 
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, file), 'utf8')).near.list.length, 4);
 });
 
-test('rooms: a yes given per project before it was per shared memory counts once, then is cleared', () => {
+test('rooms: a yes given per project before it was per shared space counts once, then is cleared', () => {
   const w = workspace();
   const bare = path.join(tmpdir(), 'room.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
@@ -353,10 +353,10 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   m.prompt('What is in there?');
   const no = m.sutarta('shared', 'remove', 'restricted');
   assert.equal(no.status, 4);
-  assert.match(no.stderr, /only the person can remove a shared memory/);
+  assert.match(no.stderr, /only the person can remove a shared space/);
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
   assert.ok(!m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'never approved by itself');
-  m.prompt('Please remove the restricted shared memory, we are done with it.');
+  m.prompt('Please remove the restricted shared space, we are done with it.');
   // A move that fails is said as one, and nothing else is removed.
   fs.writeFileSync(path.join(data, 'removed'), 'a file in the way');
   const stuck = m.sutarta('shared', 'remove', 'restricted');
@@ -375,10 +375,10 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.match(moved, /^restricted-\d{4}-\d\d-\d\d-/);
   assert.equal(fs.readdirSync(path.join(data, 'removed', moved, 'memories')).filter((f) => f.endsWith('.md')).length, 1);
   assert.ok(fs.existsSync(path.join(data, 'removed', moved, 'repos.json')));
-  // "don't forget to update the shared memory" is not a request to remove one.
-  m.prompt("Don't forget to update the shared memory when you are done.");
+  // "don't forget to update the shared space" is not a request to remove one.
+  m.prompt("Don't forget to update the shared space when you are done.");
   assert.equal(m.sutarta('shared', 'remove', 'shared').status, 4);
-  m.prompt('Remember to wipe nothing; never delete the shared memory.');
+  m.prompt('Remember to wipe nothing; never delete the shared space.');
   assert.equal(m.sutarta('shared', 'remove', 'shared').status, 4);
 });
 

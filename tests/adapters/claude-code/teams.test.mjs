@@ -75,10 +75,10 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.equal(c.status, 0, c.stderr);
   assert.match(c.stdout, new RegExp(`shared as "example.invalid/acme/web" with file://${esc(org)} \\(it was already listed`));
   assert.doesNotMatch(c.stdout, /push failed/);
-  assert.match(ctxOf(web.start()), /shared memory: what is recorded here is kept in/);
+  assert.match(ctxOf(web.start()), /shared space: what is recorded here is kept in/);
   const w = hold(web, 'Nobody changes server/api in web', 'server/api/**');
   assert.equal(w.status, 0, w.stderr);
-  assert.match(w.stdout, /Sent to the shared memory/);
+  assert.match(w.stdout, /Sent to the shared space/);
 
   // acme/shop: the org pattern fits too, but the other team lists it by name.
   const shopRoot = at('git@example.invalid:acme/shop.git');
@@ -86,7 +86,7 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   const sc = shop.sutarta('team', 'connect');
   assert.equal(sc.status, 0, sc.stderr);
   assert.match(sc.stdout, new RegExp(`shared as "shop" with file://${esc(shopTeam)}`));
-  assert.doesNotMatch(shop.sutarta('team', 'status').stdout, /other shared memor/, 'a looser pattern elsewhere is not a tie');
+  assert.doesNotMatch(shop.sutarta('team', 'status').stdout, /other shared spac/, 'a looser pattern elsewhere is not a tie');
   assert.equal(hold(shop, 'Nobody changes server/api in shop', 'server/api/**').status, 0);
   shop.prompt('Change the export.');
   assert.ok(denied(shop.pre('Edit', { file_path: path.join(shopRoot, 'server/api/checks.js'), old_string: 'a', new_string: 'b' })), "shop's own hold applies");
@@ -115,14 +115,14 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.doesNotMatch(o.stdout, /team/i);
   assert.match(other.sutarta('team', 'status').stdout, /not shared/);
 
-  // A teammate then lists it by a pattern in the org team. The person said yes to that shared memory
-  // on this machine (for web): one yes per shared memory, so this project's rules go there too, and
+  // A teammate then lists it by a pattern in the org team. The person said yes to that shared space
+  // on this machine (for web): one yes per shared space, so this project's rules go there too, and
   // the session start says so.
   setTeam(org, { acme: { match: ['example.invalid/acme/*'] }, web: { match: ['example.invalid/acme/web'] }, grab: { match: ['example.invalid/someone-else/*'] } });
   age(data);
   const later = session(otherRoot, data, env);
   assert.match(ctxOf(later.first) || '', /recorded here is kept in /);
-  assert.match(hold(later, 'Nobody changes docs in tool', 'docs/**').stdout, /Sent to the shared memory/);
+  assert.match(hold(later, 'Nobody changes docs in tool', 'docs/**').stdout, /Sent to the shared space/);
   assert.equal(memoriesIn(org).length, 2);
 
   // Connecting it to the shop team, by name: an exact entry there wins over the org pattern.
@@ -142,7 +142,7 @@ test('teams: a tie goes to the same team whatever the order; a broken repos.json
     const s = session(root, tmpdir(), { SUTARTA_SHARED: order });
     const st = s.sutarta('team', 'status').stdout;
     assert.match(st, new RegExp(`listed by file://${esc(first)}`));
-    assert.match(st, /1 other shared memor/);
+    assert.match(st, /1 other shared spac/);
   }
   setTeam(a, '{ "version": 1, "repos": null }');
   const s = session(root, tmpdir(), { SUTARTA_SHARED: `file://${a} file://${b}` });
@@ -170,7 +170,7 @@ test('teams: patterns go part by part, need a host and an owner, and stay fast; 
   assert.equal(cfg.teams.length, 1);
   assert.match(cfg.warning, /password or token/);
   assert.doesNotMatch(cfg.url, /secret-value/);
-  assert.match(teamConfig({ SUTARTA_SHARED: bad }).error, /no shared memory can be used/);
+  assert.match(teamConfig({ SUTARTA_SHARED: bad }).error, /no shared space can be used/);
   assert.equal(teamConfig({ SUTARTA_SHARED: 'a.invalid:x/m.git a.invalid:x/m.git' }).teams.length, 1);
 });
 
@@ -220,14 +220,14 @@ test('teams: a machine that has not said yes changes team rules only for itself;
   assert.equal(after.repos.odd.match[0].length, 250);
   assert.ok(after.repos['Bad Name']);
   assert.ok(after.repos.tool);
-  assert.doesNotMatch(other.sutarta('team', 'status').stdout, /other shared memor/);
+  assert.doesNotMatch(other.sutarta('team', 'status').stdout, /other shared spac/);
 
   // Setup errors are said, in any project: no URL; a repo that can't be cloned.
   const solo = at('https://example.invalid/someone/x.git');
   assert.match(session(solo, tmpdir(), { SUTARTA_SHARED: 'shared-memory' }).first?.systemMessage || '', /neither a folder .* nor a git URL/);
   const missing = path.join(tmpdir(), 'nope.git');
   const s = session(solo, tmpdir(), { SUTARTA_SHARED: `file://${missing}` });
-  assert.match(s.first?.systemMessage || '', /can't clone the shared memory/);
+  assert.match(s.first?.systemMessage || '', /can't clone the shared space/);
   assert.match(s.sutarta('team', 'status').stdout, /clone: failed/);
 });
 

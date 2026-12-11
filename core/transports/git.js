@@ -1,4 +1,4 @@
-// The git transport: a shared memory kept in a git repo, read and written through a local clone.
+// The git transport: a shared space kept in a git repo, read and written through a local clone.
 // Network: git clone, fetch and push to the repo URL, nothing else. Every git call runs with no
 // prompt (no terminal, no askpass, ssh in batch mode) and under a hard time limit, so a session never
 // waits on a password or a dead host. Only memories/ and repos.json are ever committed, and the staged
@@ -86,7 +86,7 @@ export function ensureClone(data, cfg, { timeout = 15000 } = {}) {
   if (hasClone(dir)) return { dir };
   const tmp = `${dir}.tmp-${process.pid}`;
   removeDir(tmp);
-  writeChecked(path.join(teamRoot(data, cfg), 'README'), 'The Sutarta plugin keeps a clone of a shared memory git repo here.\n');
+  writeChecked(path.join(teamRoot(data, cfg), 'README'), 'The Sutarta plugin keeps a clone of a shared space git repo here.\n');
   const r = run(teamRoot(data, cfg), ['clone', '--quiet', cfg.url, tmp], { timeout });
   if (!r.ok) { removeDir(tmp); return { error: why(r) }; }
   if (!moveDir(tmp, dir)) removeDir(tmp); // another session cloned it first
@@ -315,7 +315,7 @@ export function gitTransport(loc, data) {
     kind: 'git', id: loc.id, url: loc.url, location: loc.url, dir, leavesMachine: true, lockPath: memLockOf(dir), lockStaleMs: MEM_STALE_MS,
     ready: () => hasClone(dir),
     // Session start: make the clone if it is missing, push what waits, fetch and merge, in a process
-    // of its own, so every shared memory syncs at once and what doesn't finish in time goes on behind
+    // of its own, so every shared space syncs at once and what doesn't finish in time goes on behind
     // the session. Skipped when the last attempt was under ATTEMPT_MS ago or a sync is running (on a
     // resume or compact, also while the last fetch is under ten minutes old). A clone that fails is
     // said once on this machine, then tried again in the background every ten minutes, never waited for.
@@ -336,7 +336,7 @@ export function gitTransport(loc, data) {
       const token = crypto.randomBytes(6).toString('hex');
       const report = reportFile(data, t, token);
       try {
-        writeChecked(path.join(root, 'README'), 'The Sutarta plugin keeps a clone of a shared memory git repo here.\n');
+        writeChecked(path.join(root, 'README'), 'The Sutarta plugin keeps a clone of a shared space git repo here.\n');
         writeChecked(attemptFile(data, t), `${new Date().toISOString()}\n`);
         clearOldReports(data, t);
         spawn(process.execPath, [ENTRY, 'sync', '--start', data, t.url, t.id, token], { detached: true, stdio: 'ignore', env: childEnv() }).unref();

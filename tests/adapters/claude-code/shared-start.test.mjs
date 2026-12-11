@@ -1,4 +1,4 @@
-// Session start syncs every shared memory at once; one that is slow doesn't hold the session up,
+// Session start syncs every shared space at once; one that is slow doesn't hold the session up,
 // and the others' news still arrives.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,7 +29,7 @@ function push(r, id, meta, body) {
   execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: r.work });
 }
 
-test('a slow shared memory does not hold the session start; the other one syncs', () => {
+test('a slow shared space does not hold the session start; the other one syncs', () => {
   const slow = room({ other: { match: ['example.invalid/acme/other'] } });
   const mine = room({ web: { match: ['example.invalid/acme/web'] } });
   const root = project(); git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
@@ -49,6 +49,6 @@ test('a slow shared memory does not hold the session start; the other one syncs'
     s.start();
     const took = Date.now() - a;
     assert.ok(took < 3500, `the start waited ${took} ms`);
-    assert.ok(denied(edit()), 'the hold from the other shared memory arrived');
+    assert.ok(denied(edit()), 'the hold from the other shared space arrived');
   } finally { fs.rmSync(lock, { recursive: true, force: true }); }
 });

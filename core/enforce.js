@@ -102,7 +102,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
   const lines = shown.map((m) => `- ${m.meta.repo ? `from ${m.meta.repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
   return {
     ids: due.map((m) => m.meta.id),
-    text: `${P}the shared memory keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nIt is a fact about the system this code is part of. Let it shape what you build here, without being asked (for example handle the case it describes), and tell the person in one line how it did. Don't record it again.`,
+    text: `${P}the shared space keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nIt is a fact about the system this code is part of. Let it shape what you build here, without being asked (for example handle the case it describes), and tell the person in one line how it did. Don't record it again.`,
   };
 }
 
@@ -216,10 +216,10 @@ const NOT = /\b(?:don'?t|do not|never|no need to)\b[^.?!\n]{0,20}\b(?:unblock|re
 export function asksUnblock(prompt) {
   return statements(prompt).some((s) => UNBLOCK.test(s) && !NOT.test(s));
 }
-// The person's own words asking to remove a shared memory (what sutarta keeps there).
-const FORGET = /\b(?:remove|delete|forget|wipe|erase|clear|drop)\b[^.?!\n]{0,40}\b(?:shared memor(?:y|ies)|memory folder|sutarta(?:'s)? memor(?:y|ies))\b/i;
+// The person's own words asking to remove a shared space (what sutarta keeps there).
+const FORGET = /\b(?:remove|delete|forget|wipe|erase|clear|drop)\b[^.?!\n]{0,40}\b(?:shared (?:memor(?:y|ies)|spaces?)|memory folder|sutarta(?:'s)? memor(?:y|ies))\b/i;
 export function asksForget(prompt) {
-  // "forget to update the shared memory" is about doing something, not about forgetting it.
+  // "forget to update the shared space" is about doing something, not about forgetting it.
   return statements(prompt).some((s) => FORGET.test(s) && !NOT.test(s) && !/\bforg[eo]t(?:ting)? to\b/i.test(s));
 }
 export const UNBLOCK_LINE = `${P}the person asked to lift a block. sutarta list --kind block shows the blocks; lift the one they mean with sutarta end <id> --why '<their words>'.`;

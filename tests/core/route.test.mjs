@@ -113,9 +113,9 @@ test('route: a memory for other repos goes to the room that lists them all, else
 test('route: a repo no readable room lists is left out and said; only unknown names are refused', () => {
   const p = plan(w.main, 'submodule-b,frontend');
   assert.deepEqual(p.left, ['frontend']);
-  assert.match(appliesLine(p), /Left out: frontend \(no shared memory you can read lists it\)/);
+  assert.match(appliesLine(p), /Left out: frontend \(no shared space you can read lists it\)/);
   const none = plan(w.main, 'frontend');
-  assert.match(none.error, /no shared memory this machine reads lists frontend\. The repos they list: .*submodule-b/);
+  assert.match(none.error, /no shared space this machine reads lists frontend\. The repos they list: .*submodule-b/);
 });
 
 test('route: two rooms that list the same repos: the narrower wins, a real tie is refused, --room and an earlier pick decide', () => {
@@ -129,12 +129,12 @@ test('route: two rooms that list the same repos: the narrower wins, a real tie i
   fs.writeFileSync(path.join(also, 'repos.json'), JSON.stringify({ version: 1, name: 'also', repos: { 'submodule-b': { match: ['example.invalid/acme/submodule-b'] }, backend: { match: ['example.invalid/acme/backend'] }, x: { match: ['example.invalid/acme/x'] }, y: { match: ['example.invalid/acme/y'] } } }));
   const tie = p('submodule-b');
   assert.ok(tie.tie);
-  assert.match(tie.error, /more than one shared memory lists submodule-b: (shared, also|also, shared)\. Ask the person which/);
+  assert.match(tie.error, /more than one shared space lists submodule-b: (shared, also|also, shared)\. Ask the person which/);
   assert.deepEqual(where(p('submodule-b', { room: 'also' })), ['also:submodule-b@example.invalid/acme/submodule-a']);
   assert.deepEqual(where(p('submodule-b', { pick: { 'submodule-b': 'shared' } })), ['shared:submodule-b@submodule-a']);
   assert.match(p('submodule-b', { room: 'restricted' }).error, /--room restricted doesn't list submodule-b/);
   // A split with a tie: --room settles the repos it lists; the others go where they would anyway.
-  assert.match(p('submodule-b,submodule-c').error, /more than one shared memory lists submodule-b/);
+  assert.match(p('submodule-b,submodule-c').error, /more than one shared space lists submodule-b/);
   assert.deepEqual(where(p('submodule-b,submodule-c', { room: 'also' })).sort(), ['also:submodule-b@example.invalid/acme/submodule-a', 'restricted:submodule-c@example.invalid/acme/submodule-a']);
   assert.deepEqual(where(p('submodule-b,submodule-c', { pick: { 'submodule-b': 'shared' } })).sort(), ['restricted:submodule-c@example.invalid/acme/submodule-a', 'shared:submodule-b@submodule-a']);
   assert.match(p('submodule-b,submodule-c', { room: 'nowhere' }).error, /--room nowhere doesn't list/);
@@ -146,7 +146,7 @@ test('route: two rooms that list the same repos: the narrower wins, a real tie i
   const p3 = (spec, more = {}) => planRooms({ data: tmpdir(), env: env3, project: project(w.a), spec: parseRepos(spec), ...more });
   const one = p3('submodule-b,submodule-c', { room: 'also' });
   assert.ok(one.tie);
-  assert.match(one.error, /more than one shared memory lists submodule-c: restricted, third|--room also doesn't list submodule-c; the rooms that do: restricted, third \(give --room once for each tie\)/);
+  assert.match(one.error, /more than one shared space lists submodule-c: restricted, third|--room also doesn't list submodule-c; the rooms that do: restricted, third \(give --room once for each tie\)/);
   assert.deepEqual(where(p3('submodule-b,submodule-c', { room: ['also', 'third'] })).sort(), ['also:submodule-b@example.invalid/acme/submodule-a', 'third:submodule-c@example.invalid/acme/submodule-a']);
   assert.deepEqual(where(p3('submodule-b,submodule-c', { room: 'also,third' })).sort(), ['also:submodule-b@example.invalid/acme/submodule-a', 'third:submodule-c@example.invalid/acme/submodule-a']);
   fs.rmSync(third, { recursive: true, force: true });

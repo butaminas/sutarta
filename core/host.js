@@ -31,6 +31,9 @@
 // @property {RegExp} writesKnowledge a shell command that writes into one of those files
 // @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; 'yes!' when a message agreed to what was asked)
 // @property {() => Set<string>|null} [lastHeard]  the same, for the person's last message only
+// @property {() => string} [personSet]  the shared space locations the person saved in the host's
+//                                    own setting for the plugin (never one a project's settings can
+//                                    set); a git one there needs no other yes
 // @property {(info) => void} handOff at session start, give the sutarta command what it needs to run
 //                                    in the agent's shell ({ project, team, sessionId })
 // @property {object} [scoped]        optional: folder rules the shell would otherwise miss
@@ -47,7 +50,7 @@
 //   scopedTo(glob)  how a folder rule is scoped
 //   longFile(n)     why a file past n lines is a problem
 //   noData          the error when dataRoot is unknown
-//   teamOff         how to set a shared memory
+//   teamOff         how to set a shared space
 //
 // A tool call, as the engine sees it (an adapter maps its host's tools onto this):
 // @typedef {object} ToolCall

@@ -1,4 +1,4 @@
-// A shared memory in a folder on this machine: no remote, no yes beyond being listed, and every
+// A shared space in a folder on this machine: no remote, no yes beyond being listed, and every
 // memory of a listed repo kept in the folder, where every agent on this machine reads it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,7 +29,7 @@ test('folder: connect needs no yes and says nothing leaves; every memory of the 
 
   const c = api.sutarta('team', 'connect');
   assert.equal(c.status, 0, c.stderr);
-  assert.match(c.stdout, new RegExp(`uses the shared memory in ${mem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} as "api"`));
+  assert.match(c.stdout, new RegExp(`uses the shared space in ${mem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} as "api"`));
   assert.match(c.stdout, /stays on this machine/);
   assert.doesNotMatch(c.stdout, /Everyone with access/);
   assert.ok(fs.existsSync(path.join(mem, 'README')));
@@ -40,7 +40,7 @@ test('folder: connect needs no yes and says nothing leaves; every memory of the 
   api.prompt('Nobody changes the export code until Jonas sends the list.');
   const r = hold(api, 'Nobody changes the export code', 'server/api/**');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Kept in the shared memory in /);
+  assert.match(r.stdout, /Kept in the shared space in /);
   const mine = hold(api, 'Keep my commits to one file each', 'ui/**', '--audience', 'me');
   assert.equal(mine.status, 0, mine.stderr);
   assert.equal(memories(mem).length, 2);
@@ -52,7 +52,7 @@ test('folder: connect needs no yes and says nothing leaves; every memory of the 
   assert.equal(memories(mem).length, 3);
   const back = api.sutarta('move', idOf(r.stdout), '--to', 'me');
   assert.equal(back.status, 0, back.stderr);
-  assert.match(back.stdout, /already in the shared memory/);
+  assert.match(back.stdout, /already in the shared space/);
   assert.equal(memories(mem).length, 3);
 
   // Another agent on this machine (its own data folder) has all three.
@@ -76,7 +76,7 @@ test('folder: a repo listed in repos.json by hand needs no connect; notes reach 
   fs.writeFileSync(path.join(mem, 'repos.json'), JSON.stringify({ version: 1, repos: { api: { match: ['example.invalid/acme/api'] }, web: { match: ['example.invalid/acme/*'] } } }));
   const env = { SUTARTA_SHARED: mem };
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), env);
-  assert.match(ctxOf(api.first), /shared memory: what is recorded here is kept in/, 'listed: in use at once');
+  assert.match(ctxOf(api.first), /shared space: what is recorded here is kept in/, 'listed: in use at once');
   api.prompt('Sessions now expire after 15 minutes. The UI should warn people before logout.');
   const n = api.sutarta('remember', '--kind', 'note', '--text', 'Sessions now expire after 15 minutes; the UI should warn before logout', '--who', 'me', '--why', 'none', '--about', 'login, logout, user session');
   assert.equal(n.status, 0, n.stderr);
@@ -84,7 +84,7 @@ test('folder: a repo listed in repos.json by hand needs no connect; notes reach 
   assert.match(ctxOf(web.prompt('Fix the login page.')) || '', /expire after 15 minutes/);
   const h = hold(web, 'Leave the header alone', 'ui/header/**');
   assert.equal(h.status, 0, h.stderr);
-  assert.match(h.stdout, /Kept in the shared memory/);
+  assert.match(h.stdout, /Kept in the shared space/);
   assert.equal(memories(mem).length, 2);
 });
 

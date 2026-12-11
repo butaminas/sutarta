@@ -1,4 +1,4 @@
-// The scan index: one per shared memory, never holding a secret, and still used when one memory
+// The scan index: one per shared space, never holding a secret, and still used when one memory
 // would put a secret in it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +27,7 @@ test('a memory that holds a .env value is kept in the index by name only, and re
   assert.match(text, /"skip":true/);
   assert.match(text, /Sessions last 15 minutes/);
 
-  // Another project reading the same shared memory uses the same index, without rebuilding it.
+  // Another project reading the same shared space uses the same index, without rebuilding it.
   const t0 = fs.statSync(path.join(data, 'cache', index)).mtimeMs;
   const s = open('bbbbbbbbbbbbbbbb');
   assert.deepEqual(s.listOwn().map((m) => m.body).sort(), ['Sessions last 15 minutes.', `The staging password is ${VALUE}.`]);
@@ -35,7 +35,7 @@ test('a memory that holds a .env value is kept in the index by name only, and re
   assert.ok(!fs.existsSync(path.join(data, 'projects', 'bbbbbbbbbbbbbbbb', 'cache')), 'no index per project');
 });
 
-test('a folder that just changed is checked once per store, and an unchanged index is not rewritten; the index is named by the shared memory', () => {
+test('a folder that just changed is checked once per store, and an unchanged index is not rewritten; the index is named by the shared space', () => {
   const data = tmpdir(), memDir = path.join(tmpdir(), 'memories');
   fs.mkdirSync(memDir);
   for (let i = 0; i < 3; i++) fs.writeFileSync(path.join(memDir, `20261210-0000000${i}.md`), mem(`20261210-0000000${i}`, `Note ${i}.`));
@@ -43,7 +43,7 @@ test('a folder that just changed is checked once per store, and an unchanged ind
   const s = open();
   assert.equal(s.listOwn().length, 3); // the folder changed just now: a deep pass, and the index is written
   const index = path.join(data, 'cache', 'scan-room-room-id-1.all.json');
-  assert.ok(fs.existsSync(index), 'named by the shared memory, not by its path');
+  assert.ok(fs.existsSync(index), 'named by the shared space, not by its path');
   const t0 = fs.statSync(index).mtimeMs;
   // Later listings on the same store use its pass; another store's deep pass finds nothing changed.
   let stats = 0;

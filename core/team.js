@@ -1,10 +1,10 @@
-// Shared memory: kept rules (holds, task and moment rules, blocks) and notes shared by several repos,
+// Shared space: kept rules (holds, task and moment rules, blocks) and notes shared by several repos,
 // kept in a folder on this machine or in a git repo (transports/). Off unless the person sets one
 // (the setting SUTARTA_SHARED); without one nothing here runs and nothing leaves the machine. A
-// project belongs to the shared memory whose repos.json lists it (exactly, or by a pattern such as
+// project belongs to the shared space whose repos.json lists it (exactly, or by a pattern such as
 // github.com/acme/*); a project none lists keeps its memory to itself.
 //
-// In a shared memory (a folder, or a git repo's clone under <data root>/shared/<id>/repo):
+// In a shared space (a folder, or a git repo's clone under <data root>/shared/<id>/repo):
 //   repos.json           which project repos it covers ({ repos: { name: { match } } }); a match is a
 //                        repo (github.com/acme/app, or its git URL) or a pattern (github.com/acme/*:
 //                        * is one path part, a final ** any number)
@@ -29,11 +29,11 @@ export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneL
 
 // --- configuration -------------------------------------------------------------------------------
 
-// Where shared memories are kept: the setting SUTARTA_SHARED (the host maps its own option to it),
+// Where shared spaces are kept: the setting SUTARTA_SHARED (the host maps its own option to it),
 // one or more locations separated by spaces, each a folder (/… or ~/…) or a git URL. A location
 // with a space in it goes in double quotes. What can't be used is left out with a warning.
 const SCHEMES = new Set(['ssh', 'git+ssh', 'ssh+git', 'git', 'http', 'https', 'file']);
-const CREDENTIAL = 'a shared memory URL holds a password or token, which would be kept on disk, so it is left out. Give the URL without it; git uses your credential helper or ssh key.';
+const CREDENTIAL = 'a shared space URL holds a password or token, which would be kept on disk, so it is left out. Give the URL without it; git uses your credential helper or ssh key.';
 export function splitLocations(raw) {
   return [...String(raw || '').matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] ?? m[2]).trim()).filter(Boolean);
 }
@@ -41,8 +41,8 @@ export function splitLocations(raw) {
 export function parseLocation(x, { dataRoot = null, home = os.homedir() } = {}) {
   if (x.startsWith('/') || x.startsWith('~/')) {
     const p = path.resolve(x.startsWith('~/') ? path.join(home, x.slice(2)) : x);
-    if (findSecrets(p).length) return { warning: 'a folder in the Shared memory setting looks like it holds a password or token, so it is left out.' };
-    if (p === path.parse(p).root || p === path.resolve(home)) return { warning: `${x} in the Shared memory setting is ${p === path.resolve(home) ? 'your home folder' : 'the root folder'}, so it is left out. Choose a folder of its own, such as ~/sutarta-memory.` };
+    if (findSecrets(p).length) return { warning: 'a folder in the Shared space setting looks like it holds a password or token, so it is left out.' };
+    if (p === path.parse(p).root || p === path.resolve(home)) return { warning: `${x} in the Shared space setting is ${p === path.resolve(home) ? 'your home folder' : 'the root folder'}, so it is left out. Choose a folder of its own, such as ~/sutarta-space.` };
     const d = dataRoot ? path.resolve(dataRoot) : null;
     if (d && (p === d || p.startsWith(d + path.sep))) return { warning: `${x} is inside the plugin's data folder, which is deleted on uninstall, so it is left out. Choose a folder of your own.` };
     return { kind: 'folder', location: x, path: p, id: shortHash('folder:' + p, 12) };
@@ -50,14 +50,14 @@ export function parseLocation(x, { dataRoot = null, home = os.homedir() } = {}) 
   const git = () => (credentialed(x) || findSecrets(x).length ? { warning: CREDENTIAL } : { kind: 'git', url: x, id: shortHash(normaliseRemote(x) || x, 12) });
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(x);
   if (scheme) {
-    if (!SCHEMES.has(scheme[1].toLowerCase())) return { warning: `"${scheme[1]}://" in the Shared memory setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
+    if (!SCHEMES.has(scheme[1].toLowerCase())) return { warning: `"${scheme[1]}://" in the Shared space setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
     return git();
   }
   // git's own rule for the scp form (git@host:owner/repo): a colon before any slash. A drive letter
   // (C:/x) or a backslash is a Windows path, which is not read.
   const c = x.indexOf(':'), sl = x.indexOf('/');
   if (c > 1 && (sl === -1 || c < sl) && c < x.length - 1 && !x.includes('\\')) return git();
-  return { warning: `"${x}" in the Shared memory setting is neither a folder (starting with / or ~/) nor a git URL, so it is left out.` };
+  return { warning: `"${x}" in the Shared space setting is neither a folder (starting with / or ~/) nor a git URL, so it is left out.` };
 }
 export function parseLocations(raw, opts = {}) {
   const items = splitLocations(raw);
@@ -72,12 +72,12 @@ export function parseLocations(raw, opts = {}) {
 }
 const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
 
-// null when no shared memory is set; { teams: [location], url, warning? } (url: the usable ones, for
+// null when no shared space is set; { teams: [location], url, warning? } (url: the usable ones, for
 // the hand-off to the command); { error } when none of them can be used.
 export function teamConfig(env = process.env, { dataRoot = null } = {}) {
   const p = parseLocations(env.SUTARTA_SHARED, { dataRoot });
   if (!p) return null;
-  if (!p.locations.length) return { error: `no shared memory can be used: ${p.warnings.join(' ')}` };
+  if (!p.locations.length) return { error: `no shared space can be used: ${p.warnings.join(' ')}` };
   return { teams: p.locations, url: p.locations.map((l) => quoted(l.url || l.location)).join(' '), ...(p.warnings.length ? { warning: p.warnings.join(' ') } : {}) };
 }
 
@@ -151,7 +151,7 @@ export function otherProjects(dir, names = []) {
 }
 export const noteHint = (others) => `The other repos it lists (${others.join(', ')}) never load this project's files. A fact said here that they must account for (a limit, a contract, a behaviour their code has to handle) is a note, not a line in this project's files: sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics someone working there would touch>' --files '<the files there it concerns>'. A way of working they must follow (a term, a pattern) is a convention for them: sutarta place --kind convention … --repos <names>.`;
 
-// Every shared memory (of those with a copy here) that lists this project, the best fit first; a tie
+// Every shared space (of those with a copy here) that lists this project, the best fit first; a tie
 // goes to the URL that sorts first, so every teammate picks the same one whatever order they listed
 // them in.
 function listing(data, cfg, key) {
@@ -207,7 +207,7 @@ export function pathsFor(paths, names) {
 export const forHost = (meta, host) => !Array.isArray(meta.for) || !host || meta.for.includes(host);
 
 
-// Session start: every shared memory syncs at once (what teammates pushed comes in; what waits goes
+// Session start: every shared space syncs at once (what teammates pushed comes in; what waits goes
 // out; a missing clone is made), each in a process of its own. The session waits for them up to
 // WAIT_MS (FIRST_WAIT_MS while one has no copy yet); what isn't done by then goes on behind it, and
 // this session uses the copy it has. A repo that failed to clone is left alone for ten minutes.
@@ -236,9 +236,9 @@ export function startSession(data, project, cfg, { source = 'startup' } = {}) {
   const mine = bestTeam(data, cfg, key);
   const mineErrors = mine ? errors.filter((e) => e.startsWith(`${mine.url}:`)) : [];
   const error = [
-    pending.length ? `the first copy of ${pending.join(', ')} is being made in the background (a big shared memory); its memories come with the next session.` : '',
-    cloneErrors.length ? `can't clone the shared memory ${cloneErrors.join('; ')}; check the URL and your access (tried again in ten minutes).` : '',
-    mineErrors.length ? `shared memory unavailable (${mineErrors.join('; ')}); this session uses what was last synced.` : '',
+    pending.length ? `the first copy of ${pending.join(', ')} is being made in the background (a big shared space); its memories come with the next session.` : '',
+    cloneErrors.length ? `can't clone the shared space ${cloneErrors.join('; ')}; check the URL and your access (tried again in ten minutes).` : '',
+    mineErrors.length ? `shared space unavailable (${mineErrors.join('; ')}); this session uses what was last synced.` : '',
     cfg.warning || '',
   ].filter(Boolean).join(' ');
   // Not listed, but a listed repo has the same owner and name under another host: said, never guessed.
@@ -261,13 +261,13 @@ export function startSession(data, project, cfg, { source = 'startup' } = {}) {
 // Which configured team `sutarta team connect --team x` means: its URL, or a part of it.
 export function pickTeam(cfg, want) {
   if (cfg.teams.length === 1 && !want) return { team: cfg.teams[0] };
-  if (!want) return { error: `there are ${cfg.teams.length} shared memories; say which with --team <url>: ${cfg.teams.map((t) => t.url).join(', ')}` };
+  if (!want) return { error: `there are ${cfg.teams.length} shared spaces; say which with --team <url>: ${cfg.teams.map((t) => t.url).join(', ')}` };
   const w = normaliseRemote(String(want)) || String(want).toLowerCase();
   const asFolder = parseLocation(String(want));
   const hits = cfg.teams.filter((t) => (t.kind === 'folder' && asFolder.path === t.path) || (normaliseRemote(t.url) || t.url.toLowerCase()) === w);
   const loose = hits.length ? hits : cfg.teams.filter((t) => (normaliseRemote(t.url) || t.url.toLowerCase()).includes(w));
   if (loose.length === 1) return { team: loose[0] };
-  return { error: `--team ${want} names ${loose.length ? 'more than one' : 'none'} of the shared memories: ${cfg.teams.map((t) => t.url).join(', ')}` };
+  return { error: `--team ${want} names ${loose.length ? 'more than one' : 'none'} of the shared spaces: ${cfg.teams.map((t) => t.url).join(', ')}` };
 }
 
 // `sutarta team connect`: the person's yes to sharing this project with a team. Adds it to that team's
@@ -292,10 +292,10 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
   if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta shared connect --team ${best.url}` };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
-  if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the shared memory: ${c.error}` };
+  if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the shared space: ${c.error}` };
   if (as) {
     const near = nearMisses(manifest(c.dir).repos, key, { rootCommit: project.root ? firstCommit(project.root) : null });
-    if (!near.some((n) => n.name === as)) return { error: `--as ${as}: "${as}" in that shared memory doesn't look like this repo (${key}): --as is only for the same repo under another URL (an ssh host alias) or an entry an older version wrote. A different repo is listed on its own: sutarta shared connect`, refused: true };
+    if (!near.some((n) => n.name === as)) return { error: `--as ${as}: "${as}" in that shared space doesn't look like this repo (${key}): --as is only for the same repo under another URL (an ssh host alias) or an entry an older version wrote. A different repo is listed on its own: sutarta shared connect`, refused: true };
     join = as;
   }
   const inFolder = !transport.leavesMachine;
@@ -314,7 +314,7 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
 // The repos.json part of connect: { name, already } or { error }.
 function addRepo(dir, key, { best, t, name, join, envValues }) {
   const have = repoMatch(dir, key);
-  if (have && join && have.exact && have.name !== join) return { error: `that shared memory already lists this repo as "${have.name}". To join it to "${join}", move its line in repos.json.` };
+  if (have && join && have.exact && have.name !== join) return { error: `that shared space already lists this repo as "${have.name}". To join it to "${join}", move its line in repos.json.` };
   if (have && (have.exact || !best || best.id === t.id) && (!join || have.name === join)) return { name: have.name, already: true };
   // Add the one entry to repos.json as the team wrote it: what this version doesn't read is kept.
   let raw = {};
@@ -324,7 +324,7 @@ function addRepo(dir, key, { best, t, name, join, envValues }) {
   let n;
   if (join) {
     const g = Object.hasOwn(raw.repos, join) ? raw.repos[join] : null;
-    if (!g || typeof g !== 'object' || !Array.isArray(g.match)) return { error: `no project "${join}" in that shared memory's repos.json (sutarta shared status lists the names)` };
+    if (!g || typeof g !== 'object' || !Array.isArray(g.match)) return { error: `no project "${join}" in that shared space's repos.json (sutarta shared status lists the names)` };
     g.match.push(key);
     n = join;
   } else {
@@ -340,15 +340,15 @@ function addRepo(dir, key, { best, t, name, join, envValues }) {
 // For `sutarta team status`.
 export function describe(data, project, env = process.env) {
   const cfg = teamConfig(env, { dataRoot: data });
-  if (!cfg) return 'shared memory: none set (memories stay per repo, on this machine)';
-  if (cfg.error) return `shared memory: not working: ${cfg.error}`;
+  if (!cfg) return 'shared space: none set (memories stay per repo, on this machine)';
+  if (cfg.error) return `shared space: not working: ${cfg.error}`;
   const mine = bestTeam(data, cfg, repoKey(project));
   const lines = [];
   if (cfg.warning) lines.push(`warning: ${cfg.warning}`);
   for (const t of cfg.teams) {
     const transport = transportFor(t, data);
     const dir = transport.dir;
-    lines.push(`shared memory: ${t.url} (${t.kind})`, ...transport.status());
+    lines.push(`shared space: ${t.url} (${t.kind})`, ...transport.status());
     if (t.kind === 'folder' && project.root && (dir === project.root || dir.startsWith(project.root + path.sep))) lines.push(`  warning: ${dir} is inside this project's repo; its memories would be committed with the code.`);
     if (!transport.ready()) continue;
     const names = Object.keys(manifest(dir).repos);
@@ -359,7 +359,7 @@ export function describe(data, project, env = process.env) {
     const yes = !mine.transport.leavesMachine || fs.existsSync(path.join(data, 'shared', String(mine.id), 'accepted'));
     lines.push(yes ? `this project: shared as "${mine.name}" with ${mine.url}; everyone with access to that repo reads its kept rules`
       : `this project: listed by ${mine.url} as "${mine.name}"; its rules apply here, but what you record stays on this machine until the person says yes to it here (sutarta shared accept)`);
-    if (mine.others) lines.push(`warning: ${mine.others} other shared memories list this project too; it uses ${mine.url}. Remove it from the others' repos.json.`);
+    if (mine.others) lines.push(`warning: ${mine.others} other shared spaces list this project too; it uses ${mine.url}. Remove it from the others' repos.json.`);
   }
   return lines.join('\n');
 }

@@ -1,12 +1,106 @@
 {
   "name": "sutarta",
-  "description": "Sutarta: project memory for Claude Code. Keeps decisions with who, when and why, ends rules when their condition is met, scopes rules to a folder, task or moment, learns from failures, keeps instruction files free of duplicates, and blocks a rule that keeps getting broken. Solo, or shared with a team through a git repo.",
-  "owner": { "name": "Mindaugas Kristutis" },
+  "description": "Sutarta: project memory for Claude Code. It remembers the rules you agree on, per repo or in a shared space across repos.",
+  "owner": {
+    "name": "Mindaugas Kristutis"
+  },
   "plugins": [
     {
       "name": "sutarta",
       "source": "./",
-      "description": "Project memory for Claude Code: keeps what was agreed and why, ends rules when they stop applying, brings them up only where they belong, learns from failures, keeps instructions clean, and blocks a rule that keeps getting broken."
+      "description": "Project memory for Claude Code: remembers the rules you agree on, brings each up where it applies, and ends it when it stops applying. You just talk.",
+      "version": "0.2.2",
+      "author": {
+        "name": "Mindaugas Kristutis"
+      },
+      "homepage": "https://github.com/butaminas/sutarta",
+      "repository": "https://github.com/butaminas/sutarta",
+      "license": "MIT",
+      "keywords": [
+        "memory",
+        "rules",
+        "project-memory",
+        "claude-md",
+        "conventions",
+        "decisions",
+        "hooks",
+        "shared-space"
+      ],
+      "category": "productivity",
+      "skills": [
+        "./adapters/claude-code/skills/"
+      ],
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" SessionStart",
+                "timeout": 20
+              }
+            ]
+          }
+        ],
+        "UserPromptSubmit": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" UserPromptSubmit",
+                "timeout": 10
+              }
+            ]
+          }
+        ],
+        "PreToolUse": [
+          {
+            "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" PreToolUse",
+                "timeout": 10
+              }
+            ]
+          }
+        ],
+        "PostToolUse": [
+          {
+            "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" PostToolUse",
+                "timeout": 10
+              }
+            ]
+          }
+        ],
+        "PostToolUseFailure": [
+          {
+            "matcher": "Bash",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" PostToolUseFailure",
+                "timeout": 10
+              }
+            ]
+          }
+        ],
+        "Stop": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" Stop",
+                "timeout": 15
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "name": "sutarta",
-  "version": "0.2.1",
-  "description": "Project memory for Claude Code: keeps what was agreed and why, ends rules when they stop applying, brings them up only where they belong, learns from failures, keeps instructions clean, and blocks a rule that keeps getting broken.",
+  "version": "0.2.2",
+  "description": "Project memory for Claude Code: remembers the rules you agree on, brings each up where it applies, and ends it when it stops applying. You just talk.",
   "author": {
     "name": "Mindaugas Kristutis"
   },
@@ -9,19 +9,30 @@
   "repository": "https://github.com/butaminas/sutarta",
   "license": "MIT",
   "hooks": "./adapters/claude-code/hooks.json",
-  "skills": ["./adapters/claude-code/skills/"],
+  "skills": [
+    "./adapters/claude-code/skills/"
+  ],
   "keywords": [
     "memory",
     "rules",
+    "project-memory",
     "claude-md",
+    "conventions",
+    "decisions",
     "hooks",
-    "shared-memory"
+    "shared-space"
   ],
   "userConfig": {
-    "shared_memory": {
+    "shared_space": {
       "type": "string",
-      "title": "Shared memory",
-      "description": "Empty: memory stays per repo, on this machine. Otherwise one or more locations, separated by spaces: a folder (/… or ~/…) or a git URL. Each one's repos.json lists the repos it covers. A git repo must already be reachable by your git (ssh key or credential helper)."
+      "title": "Share rules with your other repos?",
+      "description": "Optional. Paste a folder (~/sutarta-space) or a git URL to make it a shared space: a folder or git repo where your repos keep rules together. Leave empty to keep each repo's rules on this machine only. You can also just ask Claude later."
+    },
+    "stop_nudge": {
+      "type": "boolean",
+      "title": "Remind Claude to record rules at end of turn",
+      "default": true,
+      "description": "On: when you said something meant to last and Claude ends the turn without recording it, Claude is sent back once to record it. Off: never."
     }
   }
 }

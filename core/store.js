@@ -105,9 +105,9 @@ export class Store {
   // lockDir: the lock for writes (a shared folder's own .lock, which every agent on the machine uses);
   // lockStaleMs: how old that lock must be before it counts as left by a dead process (the git
   // transport holds its memory lock across a merge, longer than the default).
-  // indexDir: where the scan index goes (a shared memory's is one per data folder, whatever project reads it).
+  // indexDir: where the scan index goes (a shared space's is one per data folder, whatever project reads it).
   // hostName: the agent this store writes for (stamped on what it writes; a memory `for` other hosts is left out).
-  // indexName: what the scan index is called (a shared memory's id), so a copied or moved data folder keeps it.
+  // indexName: what the scan index is called (a shared space's id), so a copied or moved data folder keeps it.
   constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null, indexName = null }) {
     this.data = data;
     this.project = project;
@@ -118,7 +118,7 @@ export class Store {
     this.indexDir = indexDir || path.join(this.dir, 'cache');
     this.indexName = indexName ? `room-${String(indexName).replace(/[^A-Za-z0-9_-]/g, '_')}` : memDir ? shortHash(memDir) : 'own';
     this.hostName = hostName;
-    // The shared memories (rooms) that list this project, the best fit first: [{ store, dir, id, url,
+    // The shared spaces (rooms) that list this project, the best fit first: [{ store, dir, id, url,
     // name, names, transport, accepted, inFolder, push: 'later' | 'none' }]. team: the first, where
     // what is recorded for this project alone goes.
     this.rooms = [];
@@ -175,7 +175,7 @@ export class Store {
   write(meta, body = '') {
     if (this.hostName && !meta.host) meta = { ...meta, host: this.hostName };
     if (this.team && meta.audience === 'team' && !this.team.accepted) meta = { ...meta, audience: 'me' }; // not yet shared from this machine
-    // A shared memory in a folder stays on this machine: every memory of the project goes there, where
+    // A shared space in a folder stays on this machine: every memory of the project goes there, where
     // every agent reads it. In a git repo only what is shared does; the rest stays in this store.
     if (this.team && (meta.audience === 'team' || this.team.inFolder)) {
       const r = this.team.store.write({ ...meta, repo: this.team.name }, body);
@@ -411,7 +411,7 @@ export class Store {
     return this.update(id, { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null, ...(this.hostName ? { ended_host: this.hostName } : {}) });
   }
 
-  // Whether this store itself holds the memory (not a shared memory's copy).
+  // Whether this store itself holds the memory (not a shared space's copy).
   hasOwn(id) { try { return fs.existsSync(this.memoryFile(id)); } catch { return false; } }
 
   // A personal memory taken out (it moved to the team).
@@ -420,7 +420,7 @@ export class Store {
     this.withLock(() => fs.rmSync(this.memoryFile(id), { force: true }));
   }
 
-  // Record a change in the shared memory (git: a commit); send it in the background unless the caller sends it itself.
+  // Record a change in the shared space (git: a commit); send it in the background unless the caller sends it itself.
   teamChanged(what, room = this.team) {
     let r;
     // Busy (a sync in progress) or failing: the file stays in memories/ and the next sync commits it.
@@ -587,13 +587,13 @@ export function openStore(project, { data, env = process.env, push = 'later', ho
   if (!data) throw new Error('the data folder is unknown');
   const envValues = storeSecrets(project.root), guardValues = guardSecrets(project.root);
   const store = new Store({ data, project, envValues, guardValues, hostName });
-  // Each shared memory that lists the project: a second store over its memories/. Sending memory to
-  // a git repo needs the person's yes, given once per shared memory on this machine (sutarta shared
+  // Each shared space that lists the project: a second store over its memories/. Sending memory to
+  // a git repo needs the person's yes, given once per shared space on this machine (sutarta shared
   // accept, or connect); a folder stays on this machine, so being listed is the yes.
   let found = [];
-  try { found = teamsFor(project, data, env); } catch { /* an unreadable shared memory: none for this session */ }
+  try { found = teamsFor(project, data, env); } catch { /* an unreadable shared space: none for this session */ }
   if (found.length) {
-    // A yes given before it was per shared memory (per project, by connect) still counts, once.
+    // A yes given before it was per shared space (per project, by connect) still counts, once.
     let old = null;
     try { old = store.getState('team', {}).id || null; } catch { /* none */ }
     store.rooms = found.map((t) => {
@@ -648,4 +648,14 @@ export const roomYes = (data, id) => fs.existsSync(path.join(data, 'shared', Str
 export function markRoomAccepted(data, id) {
   if (!/^[0-9a-f]{6,32}$/.test(String(id))) throw new Error('bad room id');
   atomicWrite(path.join(data, 'shared', id, 'accepted'), new Date().toISOString() + '\n');
+}
+
+// The first session after install: greeted once, never again. A data folder that already holds a
+// memory (an earlier version's) needs no greeting. Bounded: at most 200 project folders looked at.
+export const greeted = (data) => fs.existsSync(path.join(data, 'greeted'));
+export function markGreeted(data) { atomicWrite(path.join(data, 'greeted'), new Date().toISOString() + '\n'); }
+export function holdsMemories(data) {
+  let projects = [];
+  try { projects = fs.readdirSync(path.join(data, 'projects')).slice(0, 200); } catch { return false; }
+  return projects.some((p) => { try { return fs.readdirSync(path.join(data, 'projects', p, 'memories')).some((f) => f.endsWith('.md')); } catch { return false; } });
 }

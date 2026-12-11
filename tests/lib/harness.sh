@@ -59,6 +59,8 @@ if [ -z "${SUTARTA_TEST_DATA:-}" ]; then
 fi
 export SUTARTA_TEST_DATA
 export SUTARTA_DATA="$SUTARTA_TEST_DATA"
+# The once-only first-session greeting stays out of scenario runs (it would change what they measure).
+export SUTARTA_GREETING=off
 PLUGIN_DATA="$SUTARTA_DATA"
 
 usage() {
