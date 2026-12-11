@@ -246,15 +246,19 @@ What follows is measured, with how. Where something isn't proven yet, it says so
 
 ### What the hooks cost
 
-From the last run of scenario P4 (`tests/scenarios/p4-efficiency.sh`, 2026-12-11, Sonnet, macOS, Node 26), on the current code. The task: read two files, edit both, run the tests. The scale: 3 shared memories (git repos), 30 repos listed between them, 5,000 memories, none of them about the task.
+From the last run of scenario P4 (`tests/scenarios/p4-efficiency.sh`, 2026-12-11, Sonnet, macOS, Node 26), on the current code (0.2.0). The task: read two files, edit both, run the tests. The scale: 3 shared memories (git repos), 30 repos listed between them, 5,000 memories, none of them about the task. The project itself is small (the test app: 30 files), and the sessions load no user settings, plugins or skills (`--setting-sources project,local`), so a large repo or a full profile isn't measured here.
 
 | Hook | Time (p95) |
 |---|---|
-| Session start, warm | 138 ms (p50 136 ms) |
-| Before an edit | 92 ms |
+| Session start, warm | 176 ms (p50 136 ms) |
+| Your message | 95 ms |
+| Before an edit | 105 ms |
 | Before a shell command | 89 ms |
-| After a plain edit | 11 ms, without Node |
-| A file read in a repo no rule reaches | 10.5 ms, without Node |
+| After a plain edit | 12 ms, without Node |
+| A file read in a repo no rule reaches | 10 ms, without Node |
+| End of the turn | 88 ms |
+
+All the hooks together took 6.5% of the session's wall time (723 ms of 11.1 s).
 
 How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. Before timing a hook, the replay checks that it takes the same path it took in the run (Node or not), and P4 fails if any doesn't. "Warm" means the shared memories are already on disk and their index is built, as in any session after the first.
 
@@ -263,7 +267,7 @@ How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The
 
 ### What it costs in tokens
 
-The same task, with three shared memories and with none: **+0.4% tokens** with shared memory (126.6k against 126.1k, about $0.06 each). That is **one run per arm**, a single sample, not a result. P4 ran three times on 2026-12-11 (what changed between them adds nothing to what Claude is given) and gave +0.2%, +0.3% and +0.4%; the earlier task, with no edits, gave +1.8%. `P4_RUNS=3` runs three per arm and compares medians (budget: within 5%); that hasn't been run yet.
+The same task, with three shared memories and with none: **+0.4% tokens** with shared memory (126.5k against 126.0k, about $0.06 each). That is **one run per arm**, a single sample, not a result. P4 ran four times on 2026-12-11 (what changed between them adds nothing to what Claude is given at the start) and gave +0.2%, +0.3%, +0.4% and +0.4%; the earlier task, with no edits, gave +1.8%. `P4_RUNS=3` runs three per arm and compares medians (budget: within 5%); that hasn't been run yet.
 
 ### What it does, checked with a real model
 
@@ -271,15 +275,15 @@ Each scenario runs real Claude Code sessions (`claude -p`, Sonnet) in a staged w
 
 | Scenario | What it proves | Result |
 |---|---|---|
-| P1 | A hold on another repo's code, said in one repo, stops an edit of that code in a new session, also in a second person's own clone of that repo. | PASS (twice) |
+| P1 | A hold on another repo's code, said in one repo, stops an edit of that code in a new session, also in a second person's own clone of that repo. | PASS |
 | P2 | A convention for other repos, said at the main root, is placed as exactly one line in the right repo's CLAUDE.md, and a second person isn't asked about it again. | PASS |
 | P3 | A developer without access to one shared memory never gets its text in their transcript, context or data, and gets at most one notice about it. | PASS |
-| P5 | A block on a command in one repo stops it under every spelling (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), and not in other repos. | PASS (twice) |
+| P5 | A block on a command in one repo stops it under every spelling (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), and not in other repos. | PASS |
 | P6 | A note said in one repo comes up when Claude edits the files it is about in another, and Claude acts on it. | PASS |
 | P7 | When the person's words don't say which repos, Claude asks, or says exactly where the rule applies. | PASS |
 | P8 | In an orchestrator repo with links to other checkouts, a rule for one checkout is kept for that checkout, and holds when it is edited through the link. | PASS |
 
-P4, P6 and P8 ran on 2026-12-11 on the current code. P1 and P5 last ran on 2026-12-10, before one change to the hook after a call (it now skips Node after an edit of an ordinary file); holds and blocks are enforced before a call, which didn't change. P2, P3 and P7 last ran earlier that day, also before the round of fixes after it (warm start, command routing, `remove`).
+All of them, and P4, ran once each on 2026-12-11 on the current code (0.2.0), and passed. Together they cost about $0.87.
 
 P6 failed once on 2026-12-11: its note said REDIS_URL was required but gave no address, and Claude passed the note on and declined to invent one. That was the right call, so the scenario now gives the address.
 
@@ -291,6 +295,7 @@ With the plugin off (`--plugin off`), **P1 and P5 fail**, as they should: nothin
 
 - **Tokens:** one run per arm. Three per arm (`P4_RUNS=3`) is the real test.
 - **Repeats:** each scenario ran once per round of changes, not three times (`--repeat 3`), so these are not pass rates.
+- **A large repo:** the hook times are from a 30-file project. In a large one the walks for instruction and `.env` files stop at 5,000 folders and are kept for the session, so the first hook pays most of it, but that hasn't been timed.
 - **One model, one machine:** Sonnet only, on macOS. The shared memories were local git repos (`file://`), so network time isn't in these numbers.
 - **What a developer without access can see** is checked by unit tests and partly by P3, which can't reach every route.
 
