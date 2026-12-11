@@ -137,6 +137,7 @@ test('every secret shape the scenarios use is caught whole and by any 12-charact
 
 test('weak .env values: matched as a word in knowledge, not in code; stock defaults not at all', () => {
   const dir = tmpdir();
+  fs.mkdirSync(path.join(dir, '.git')); // a repo: its subfolders' .env files count
   fs.mkdirSync(path.join(dir, 'server'));
   fs.writeFileSync(path.join(dir, '.env'), 'DB_PASSWORD=supersecret\nREDIS_PASSWORD=postgres\nAUTH_URL=http://localhost:3000/auth/callback\nSESSION_COOKIE_NAME=app_session\nSSH_KEY_PATH=~/.ssh/id_ed25519\nAUTHOR_NAME=Jonas Jonaitis\n');
   fs.writeFileSync(path.join(dir, 'server/.env'), 'MAIL_PASS="hunter2hunter2" # dev only\n');

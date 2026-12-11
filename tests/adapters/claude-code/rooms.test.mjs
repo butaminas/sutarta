@@ -294,7 +294,7 @@ test('rooms: the repos a session reaches are worked out once and kept while the 
   const m = session(w.main, data, w.env);
   m.start();
   m.prompt('Tidy up.');
-  const file = fs.readdirSync(path.join(data), { recursive: true }).map(String).find((f) => f.includes(m.base.session_id) && f.endsWith('.json'));
+  const file = fs.readdirSync(path.join(data), { recursive: true }).map(String).find((f) => f.includes(m.base.session_id) && f.endsWith('.json') && !f.includes('walks-'));
   const near = JSON.parse(fs.readFileSync(path.join(data, file), 'utf8')).near;
   assert.ok(near && near.list.length === 4, 'main and its three submodules');
   // A list kept for this key is used as it is.

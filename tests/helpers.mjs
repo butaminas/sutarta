@@ -15,6 +15,11 @@ export const CODE = [CORE, path.join(PLUGIN, 'adapters')];
 // on, SUTARTA_DATA is the real data folder, and it overrides the temp one a test gives the hooks.
 for (const k of Object.keys(process.env)) if (/^SUTARTA_(?!NODE$)|^CLAUDE_PLUGIN_(?:DATA|ROOT|OPTION_)|^CLAUDE_ENV_FILE$|^CLAUDE_PROJECT_DIR$/.test(k)) delete process.env[k];
 
+// Nothing a test runs reads the person's own folders: the home folder (and so ~/.claude, ~/.gitconfig)
+// is a temp folder of its own, made once per test file.
+delete process.env.CLAUDE_CONFIG_DIR;
+process.env.HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sutarta-home-')));
+
 export function tmpdir(prefix = 'sutarta-unit-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }

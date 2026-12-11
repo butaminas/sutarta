@@ -12,6 +12,7 @@
 // parts linked by `group`. A repo that no room this machine can read lists is left out, and said.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
 import { transportFor } from './transports/index.js';
@@ -19,6 +20,7 @@ import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js'
 import { splitCommands, simple } from './shell.js';
 import { Store, roomYes } from './store.js';
 import { parse } from './frontmatter.js';
+import { walkScope } from './walk.js';
 
 // --- rooms ------------------------------------------------------------------------------------------
 
@@ -245,16 +247,25 @@ export function nearby(root, data = null, max = 12) {
   return out;
 }
 // Repos inside a folder, two levels down: links to a checkout, and checkouts that are no submodule.
-export function linkedRepos(root, depth = 2) {
+// Never from the home folder or / (their children are Documents, cloud storage, network volumes); one
+// level when the folder isn't in a git work tree (a folder of checkouts); never onto another device.
+export function linkedRepos(root, depth = 2, home = os.homedir()) {
   const out = [];
+  if (!root) return out;
+  let real = root, dev = null;
+  try { real = fs.realpathSync(root); dev = fs.statSync(real).dev; } catch { return out; }
+  const h = (() => { try { return fs.realpathSync(home); } catch { return home; } })();
+  if (real === h || path.dirname(real) === real) return out;
+  if (walkScope(real, home) !== 'tree') depth = Math.min(depth, 1);
+  const sameDev = (p) => { try { return fs.statSync(p).dev === dev; } catch { return false; } };
   const walk = (d, left) => {
     let entries;
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of entries.slice(0, 300)) {
       if (e.name === '.git' || e.name === 'node_modules' || (e.name.startsWith('.') && !e.isSymbolicLink())) continue;
       const p = path.join(d, e.name);
-      if (e.isSymbolicLink()) { try { if (fs.statSync(p).isDirectory() && fs.existsSync(path.join(p, '.git'))) out.push(p); } catch { /* a broken link */ } continue; }
-      if (!e.isDirectory()) continue;
+      if (e.isSymbolicLink()) { try { if (sameDev(p) && fs.statSync(p).isDirectory() && fs.existsSync(path.join(p, '.git'))) out.push(p); } catch { /* a broken link */ } continue; }
+      if (!e.isDirectory() || !sameDev(p)) continue;
       if (fs.existsSync(path.join(p, '.git'))) out.push(p);
       else if (left > 1) walk(p, left - 1);
     }

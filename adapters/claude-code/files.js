@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSafe } from '../../core/lines.js';
+import { walkTree, walkScope, cachedList } from '../../core/walk.js';
 
 export { readSafe };
 
@@ -11,31 +12,22 @@ const SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', '.
 const NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md']);
 
 // Relative paths of instruction files: CLAUDE.md files (any depth up to 4), .claude/CLAUDE.md and
-// everything under .claude/rules/.
+// everything under .claude/rules/. Bounded and kept for the session (core/walk.js): outside a git work
+// tree, in the home folder or at /, only the folder's own.
 export function instructionFiles(root, { maxDepth = 4, maxFiles = 200 } = {}) {
-  const out = [];
-  const walk = (dir, depth) => {
-    if (out.length >= maxFiles || depth > maxDepth) return;
-    let entries;
-    try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const rel = dir ? `${dir}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        if (rel === '.claude') { walkRules(); continue; }
-        if (SKIP_DIRS.has(e.name) || e.name.startsWith('.')) continue;
-        walk(rel, depth + 1);
-      } else if (NAMES.has(e.name)) out.push(rel);
-    }
-  };
-  const walkRules = () => {
+  return cachedList(`instr-${maxDepth}-${maxFiles}`, root, () => {
+    const out = [];
+    walkTree(root, {
+      maxDepth: walkScope(root) === 'tree' ? maxDepth : 0,
+      enter: (e) => !SKIP_DIRS.has(e.name) && !e.name.startsWith('.'),
+      file: (e, rel) => { if (NAMES.has(e.name)) out.push(rel); return out.length < maxFiles; },
+    });
     if (fs.existsSync(path.join(root, '.claude/CLAUDE.md'))) out.push('.claude/CLAUDE.md');
-    const rulesDir = path.join(root, '.claude/rules');
     let files = [];
-    try { files = fs.readdirSync(rulesDir, { recursive: true }); } catch { return; }
-    for (const f of files) if (String(f).endsWith('.md')) out.push(`.claude/rules/${String(f).replace(/\\/g, '/')}`);
-  };
-  walk('', 0);
-  return out.sort();
+    try { files = fs.readdirSync(path.join(root, '.claude/rules'), { recursive: true }); } catch { /* none */ }
+    for (const f of files.slice(0, maxFiles)) if (String(f).endsWith('.md')) out.push(`.claude/rules/${String(f).replace(/\\/g, '/')}`);
+    return out.sort();
+  });
 }
 
 // Is this path (relative to the project root) an instruction file Claude Code loads?

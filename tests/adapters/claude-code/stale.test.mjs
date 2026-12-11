@@ -58,6 +58,7 @@ test('references and removed scripts', () => {
 
 test('instruction files and rule frontmatter', () => {
   const d = tmpdir();
+  fs.mkdirSync(path.join(d, '.git')); // a repo: walked down (outside one, only the folder's own)
   fs.mkdirSync(path.join(d, '.claude/rules/sub'), { recursive: true });
   fs.mkdirSync(path.join(d, 'server/api'), { recursive: true });
   fs.mkdirSync(path.join(d, 'node_modules/x'), { recursive: true });

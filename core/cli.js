@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { openStore, readIdentity, SecretError, shortHash, ID_RE } from './store.js';
+import { openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
+import { walkSession } from './walk.js';
 import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
@@ -101,7 +102,10 @@ export function parseArgs(argv) {
 
 // The host this run serves (set by main).
 let host = null;
-const open = (project, opts) => openStore(project, { data: host.dataRoot, env: host.env, hostName: host.name, ...opts });
+const open = (project, opts) => {
+  walkSession({ data: host.dataRoot, sid: process.env.SUTARTA_SESSION || null, save: saveWalks }); // the session's walks
+  return openStore(project, { data: host.dataRoot, env: host.env, hostName: host.name, ...opts });
+};
 
 function projectHere(env = process.env) {
   const dir = env.SUTARTA_PROJECT_ROOT || process.cwd();

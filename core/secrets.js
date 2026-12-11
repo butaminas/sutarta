@@ -15,6 +15,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { walkTree, walkScope, cachedList } from './walk.js';
 
 export const REMOVED = '[removed]';
 const WINDOW = 12;
@@ -165,23 +166,24 @@ export function parseEnv(text) {
   return out;
 }
 
-const ENV_SKIP = new Set(['node_modules', 'vendor', '.git', 'dist', 'build', '.venv', 'venv', 'target', '.next']);
+const ENV_SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'venv', 'target']);
 
 const ENV_NAME = /^(?:\.env(?:\..+)?|.+\.env|\.envrc)$/;
+// The project's env files: four levels down, not into dot folders (~/.ssh, ~/.aws, .git, .venv), bounded
+// and kept for the session (core/walk.js); outside a git work tree, only the folder's own.
 function envFiles(root) {
-  const out = [];
-  const walk = (dir, depth) => {
-    let entries;
-    try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (out.length >= 40) return;
-      const rel = dir ? `${dir}/${e.name}` : e.name;
-      if (e.isFile() && ENV_NAME.test(e.name) && !/\.(example|sample|template|dist)$/.test(e.name) && !/^\.env\.(example|sample|template)/.test(e.name)) out.push(rel);
-      else if (e.isDirectory() && depth < 4 && !ENV_SKIP.has(e.name)) walk(rel, depth + 1);
-    }
-  };
-  walk('', 0);
-  return out;
+  return cachedList('env', root, () => {
+    const out = [];
+    walkTree(root, {
+      maxDepth: walkScope(root) === 'tree' ? 4 : 0,
+      enter: (e) => !ENV_SKIP.has(e.name) && !e.name.startsWith('.'),
+      file: (e, rel) => {
+        if (e.isFile() && ENV_NAME.test(e.name) && !/\.(example|sample|template|dist)$/.test(e.name) && !/^\.env\.(example|sample|template)/.test(e.name)) out.push(rel);
+        return out.length < 40;
+      },
+    });
+    return out;
+  });
 }
 
 const stampOf = (root, files) => files.map((f) => { try { return f + ':' + fs.statSync(path.join(root, f)).mtimeMs; } catch { return f; } }).join('|');

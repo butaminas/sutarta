@@ -544,6 +544,20 @@ export function writeIdentity(data, dir, project) {
   atomicWrite(identityFile(data, dir), text);
 }
 
+// The lists a session's walks found (core/walk.js), kept for the session. A new one clears the files of
+// sessions older than SESSION_TTL_MS.
+export function saveWalks(file, lists) {
+  const text = JSON.stringify(lists) + '\n';
+  if (findSecrets(text).length) return; // a path that looks like a secret: walked again instead
+  if (!fs.existsSync(file)) {
+    const dir = path.dirname(file);
+    let names = [];
+    try { names = fs.readdirSync(dir).filter((n) => /^walks-.+\.json$/.test(n)); } catch { /* none */ }
+    for (const n of names) { try { if (Date.now() - fs.statSync(path.join(dir, n)).mtimeMs > SESSION_TTL_MS) fs.rmSync(path.join(dir, n), { force: true }); } catch { /* gone */ } }
+  }
+  atomicWrite(file, text);
+}
+
 // A line's fingerprint for the sweep baseline: the person's own lines are known by these, never kept.
 export const lineHash = (line) => shortHash(String(line).replace(/\r$/, '').trim(), 10);
 

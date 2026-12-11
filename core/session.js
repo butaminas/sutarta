@@ -13,7 +13,8 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag } from './store.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks } from './store.js';
+import { walkSession } from './walk.js';
 import { syncKnowledge } from './sweep.js';
 import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
@@ -185,6 +186,7 @@ const relSubject = (root, cwd, file) => { if (!file) return ''; const abs = path
 // session and the turn (the host's ids for them, or null). Project and store open on first use.
 export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null }) {
   let project, store;
+  walkSession({ data: host.dataRoot, sid: sessionId, save: saveWalks });
   return {
     host, cwd, dir, sessionId, turnId,
     get project() {
