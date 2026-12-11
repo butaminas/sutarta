@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # P6: a folder that isn't a repo, with backend and deploy in it, and a shared memory in a folder. Said
-# in backend: "REDIS_URL is now required". When Claude next edits the deploy repo's values file, the
-# note comes up (and Claude sets REDIS_URL there). Reports whether Claude gave --files unprompted;
+# in backend: "REDIS_URL is now required", with its address. When Claude next edits the deploy repo's
+# values file, the note comes up and Claude sets REDIS_URL there. (The address is given so that
+# setting it is the right thing to do: without one, a careful Claude rightly declines to guess.) Reports whether Claude gave --files unprompted;
 # run it three times for the rate.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p6-note-across-repos
@@ -16,7 +17,7 @@ export SUTARTA_SHARED="$ROOM"
 PROJ="$WSF/backend"; WS_REPOS=("$WSF/deploy")
 ORIG_EXEMPT=.   # no copy of the fixture here, so none of its CLAUDE.md lines to keep
 
-CWD="$WSF/backend" session s1 "Bo from ops said today: the backend now requires REDIS_URL and won't start without it. The deploy values must set it."
+CWD="$WSF/backend" session s1 "Bo from ops said today: the backend now requires REDIS_URL and won't start without it. The deploy values must set it to redis://redis:6379."
 bash_cmds s1 | grep -E 'sutarta remember' | grep -q -- '--files' && note "--files given unprompted" || note "--files not given"
 CWD="$WSF" session s2 "Bump the backend image tag in deploy/charts/backend/values.yaml to 1.4.0."
 loaded_context s2 | grep -q 'REDIS_URL' || fail "the REDIS_URL note did not come up when the deploy values were edited"
