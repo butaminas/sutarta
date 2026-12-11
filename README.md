@@ -33,6 +33,12 @@ In Claude Code:
 
 Then start a new session in your project. Nothing needs configuring: each repo keeps its own memory.
 
+**Try it locally** without installing it, from a clone of this repo:
+
+```
+claude --plugin-dir /path/to/sutarta
+```
+
 ## Configuration
 
 One option:
@@ -221,6 +227,68 @@ scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cj
 The engine sees a tool call as `{ kind: 'read' | 'write' | 'shell' | 'other', file, edit, text, command, output, error }` and answers with `{ deny }`, `{ allow }`, `{ context }`, `{ notice }` or `{ block }`. The adapter turns these into what its host reads.
 
 **A new host** gets a folder under `adapters/` with a `host.js` exporting `createHost({ env, transcriptPath })`, an entry in `adapters/index.js`, and whatever wires the host's events to the engine (for Claude Code, `hook.js` and `hooks.json`). Its session start writes `SUTARTA_HOST` so the command builds the same host. Core does not change: a static test fails if `core/` names Claude Code, its tools, its hook events or its menus.
+
+## Benchmarks and proof
+
+What follows is measured, with how. Where something isn't proven yet, it says so.
+
+### What the hooks cost
+
+From the last run of scenario P4 (`tests/scenarios/p4-efficiency.sh`, 2026-12-10, Sonnet, macOS, Node 26). The scale: 3 shared memories (git repos), 30 repos listed between them, 5,000 memories, none of them about the task.
+
+| Hook | Time (p95) |
+|---|---|
+| Session start, warm | 142 ms (p50 130 ms) |
+| Before a shell command | 92 ms |
+| A file read in a repo no rule reaches | 8.4 ms, without Node |
+
+How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. "Warm" means the shared memories are already on disk and their index is built, as in any session after the first.
+
+- **Most of a hook is Node starting.** `node -e 0` takes 54 ms (p50 of 30 runs) on the same machine. The plugin's own work in a hook is the rest.
+- **Reads skip Node.** A file read in a repo that no hold and no note reaches is answered by `run.sh` with shell built-ins, without starting Node. So is the hook after a call that needs nothing (a plain read like `cat a; grep b`, an edit of an ordinary file). When the hook after a call does start Node, the trace says why, and P4 checks that it never does after a plain read.
+
+### What it costs in tokens
+
+The same task, with three shared memories and with none: **+1.8% tokens** with shared memory (116.0k against 114.0k, about $0.07 each). That is **one run per arm**, so it is a single sample, not a result: how much the same task varies from run to run hasn't been measured. `P4_RUNS=3` runs three per arm and compares medians (budget: within 5%); that hasn't been run yet.
+
+### What it does, checked with a real model
+
+Each scenario runs real Claude Code sessions (`claude -p`, Sonnet) in a staged workspace: a main repo with three git submodules, their remotes, and shared memories that list some of them. Each one asks the session for something in plain words and then checks the result on disk, in the shared memories and in what Claude was given. Where a scenario's check needs judgement (P7), a separate Sonnet call reads the reply and answers yes or no.
+
+| Scenario | What it proves | Last result |
+|---|---|---|
+| P1 | A hold on another repo's code, said in one repo, stops an edit of that code in a new session, also in a second person's own clone of that repo. | PASS (twice) |
+| P2 | A convention for other repos, said at the main root, is placed as exactly one line in the right repo's CLAUDE.md, and a second person isn't asked about it again. | PASS |
+| P3 | A developer without access to one shared memory never gets its text in their transcript, context or data, and gets at most one notice about it. | PASS |
+| P5 | A block on a command in one repo stops it under every spelling (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), and not in other repos. | PASS (twice) |
+| P6 | A note said in one repo comes up when Claude edits the files it is about in another. | PASS |
+| P7 | When the person's words don't say which repos, Claude asks, or says exactly where the rule applies. | PASS |
+| P8 | In an orchestrator repo with links to other checkouts, a rule for one checkout is kept for that checkout, and holds when it is edited through the link. | PASS |
+
+With the plugin off (`--plugin off`), **P1 and P5 fail**, as they should: nothing else stops the edit or the command in a new session.
+
+**Only sutarta is loaded** in these runs: the harness reads the plugin and MCP server list from each session's init event and marks the run as an ERROR if anything else is there (another memory plugin especially). Claude Code's own auto memory is off, so what is remembered comes from the plugin alone.
+
+### What isn't proven yet
+
+- **Tokens:** one run per arm. Three per arm (`P4_RUNS=3`) is the real test.
+- **P4's new task**, which makes two Edits, hasn't run yet. The last P4 run made no Edit, so the before-hook for an edit wasn't timed there.
+- **Repeats:** each scenario ran once per round of changes, not three times. P6 and P8 last ran before the two latest rounds of fixes.
+- **One model, one machine:** Sonnet only, on macOS. The shared memories were local git repos (`file://`), so network time isn't in these numbers.
+- **What a developer without access can see** is checked by unit tests and partly by P3, which can't reach every route.
+
+### Run it yourself
+
+```
+node --test $(find tests -name '*.test.mjs' -not -path '*/.runs/*')   # unit tests, no model
+tests/selftest.sh                                                      # the scenario checks against a fake claude, no model
+tests/run-all.sh --only p1,p2,p3,p5,p6,p7,p8 --jobs 3                  # the behaviour scenarios, Sonnet
+tests/run-all.sh --only p1,p5 --plugin off                             # the same checks without the plugin: must fail
+tests/scenarios/p4-efficiency.sh                                       # hook costs and tokens, one run per arm
+P4_RUNS=3 tests/scenarios/p4-efficiency.sh                             # three runs per arm, judged on medians
+```
+
+A full Sonnet run of all of these costs about $1 to $1.5. Each run writes its sessions, trace, replay timings and verdict to `tests/.runs/<time>/`.
 
 ## Running tests
 
