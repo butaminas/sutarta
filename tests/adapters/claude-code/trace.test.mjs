@@ -29,6 +29,28 @@ test('trace: every hook is traced (reads answered without Node too), and the tra
   assert.ok(lines[2].input?.tool_input?.file_path, 'the fast path traces its input');
 });
 
+test('trace: a replay takes the run\'s path for each call, though the run ended with a failure noted', () => {
+  const root = project();
+  const trace = path.join(tmpdir(), 'trace.jsonl');
+  const s = session(root, tmpdir(), { SUTARTA_TRACE: trace });
+  s.prompt('Change the 404 response.');
+  s.post('Edit', { file_path: path.join(root, 'server/app.js'), old_string: 'a', new_string: 'b' });
+  s.fail('npm test', 'Exit code 1');
+  assert.ok(fs.existsSync(path.join(s.data, 'after', s.base.session_id)), 'the run ends with the failure flag set');
+  const r = spawnSync(process.execPath, [path.join(REPO, 'tests/bench/replay.mjs'), trace, '--data', s.data, '--json'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const rows = JSON.parse(r.stdout);
+  const edit = rows.find((x) => x.hook === 'PostToolUse Edit (no Node)');
+  assert.ok(edit && edit['wall p50 ms'] > 0, JSON.stringify(rows));
+  assert.deepEqual(rows.filter((x) => x['path differs']), [], 'every call replayed on the path it took in the run');
+  // And a call said to have started Node in the run, which replays without it, is reported.
+  const lines = fs.readFileSync(trace, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const forged = path.join(tmpdir(), 'forged.jsonl');
+  fs.writeFileSync(forged, lines.map((l) => JSON.stringify(l.event === 'PostToolUse' ? { ...l, fast: false } : l)).join('\n') + '\n');
+  const f = JSON.parse(spawnSync(process.execPath, [path.join(REPO, 'tests/bench/replay.mjs'), forged, '--data', s.data, '--json'], { encoding: 'utf8' }).stdout);
+  assert.equal(f.find((x) => x.hook === 'PostToolUse Edit')['path differs'], 1, JSON.stringify(f));
+});
+
 test('trace: a transcript path and a tool call id in their real shapes (random-looking) keep the input, so it can be replayed', async () => {
   const { appendTrace } = await import('../../../core/store.js');
   const file = path.join(tmpdir(), 'trace.jsonl');

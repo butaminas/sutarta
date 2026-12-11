@@ -106,6 +106,8 @@ note "after-hook Node starts by reason: $whys"
 wall_of() { printf '%s' "$h" | jq -r --arg k "$1" --arg f "$2" '[.[] | select(.hook == $k) | .[$f]] | first // empty'; }
 need_row() { [ -n "$(wall_of "$1" 'wall p95 ms')" ] || inconclusive "no timed '$1' row in the replay (the run never did it, or it was not traced)"; }
 need_row 'SessionStart (startup)'; need_row 'PreToolUse Edit'; need_row 'PreToolUse Bash'
+differs="$(printf '%s' "$h" | jq -r '[.[] | select(.["path differs"]) | .hook] | join(", ")')"
+[ -z "$differs" ] || fail "the replay took another path than the run for: $differs (its times would measure something else)"
 [ -n "$(wall_of 'PreToolUse Read (no Node)' 'wall p95 ms')$(wall_of 'PreToolUse Read' 'wall p95 ms')" ] || inconclusive "no timed Read in the replay"
 
 if [ "$P4_ARM" = shared ]; then

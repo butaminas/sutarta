@@ -29,16 +29,26 @@ const inputOf = (l) => JSON.stringify({ ...l.input, ...(l.transcript ? { transcr
 const runOne = (l, traceFile = '') => spawnSync('sh', [RUN, l.event], { input: inputOf(l), encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: data, SUTARTA_TRACE: traceFile } });
 // One pass that isn't measured: a first listing builds each index (a real session has them).
 for (const l of lines) if (l.input) runOne(l);
+// The flags of a turn (a failure noted: after/<session>) say where the run ended, not where each call
+// stood: left in place, every after-hook replayed before the failure would take the flag's path and
+// start Node when the run didn't. The replay in order sets them again where the run did.
+const keyOf = (l, fast) => `${l.event}${l.tool ? ` ${l.tool}` : ''}${fast ? ' (no Node)' : ''}${l.source ? ` (${l.source})` : ''}`;
+fs.rmSync(path.join(data, 'after'), { recursive: true, force: true });
+const differs = new Map();   // hook kind -> calls whose replay took another path than the run
 for (const l of lines) {
-  // A synthetic line (added by a scenario, not from the run): whether Node ran is what run.sh traces now.
-  let fast = l.fast;
-  if (l.synthetic && l.input) {
-    const t = path.join(data, 'synthetic-trace.jsonl');
+  // Whether Node runs is what run.sh traces now, in a run that isn't timed: for a synthetic line
+  // (added by a scenario, not from the run) that is its path; for any other, it must be the run's.
+  let fast = l.fast === true;
+  if (l.input) {
+    const t = path.join(data, 'replay-trace.jsonl');
     fs.rmSync(t, { force: true });
     runOne(l, t);
-    try { fast = JSON.parse(fs.readFileSync(t, 'utf8').trim().split('\n').pop()).fast === true; } catch { fast = false; }
+    let now = false;
+    try { now = JSON.parse(fs.readFileSync(t, 'utf8').trim().split('\n').pop()).fast === true; } catch {}
+    if (l.synthetic) fast = now;
+    else if (now !== fast) differs.set(keyOf(l, fast), (differs.get(keyOf(l, fast)) || 0) + 1);
   }
-  const key = `${l.event}${l.tool ? ` ${l.tool}` : ''}${fast ? ' (no Node)' : ''}${l.source ? ` (${l.source})` : ''}`;
+  const key = keyOf(l, fast);
   if (!l.input) { add(key, { engine: l.fast ? 0 : l.ms, ctx: l.ctx }); continue; }
   for (let i = 0; i < times; i++) {
     const a = process.hrtime.bigint();
@@ -49,6 +59,8 @@ for (const l of lines) {
 const pct = (xs, p) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return Math.round(s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] * 10) / 10; };
 // wall total: what the hooks of this kind took in the run (every sample, divided by --times).
 const rows = [...groups.entries()].map(([k, g]) => ({ hook: k, calls: g.n / (g.wall.length ? times : 1), 'wall p50 ms': pct(g.wall, 50), 'wall p95 ms': pct(g.wall, 95),
-  'wall total ms': g.wall.length ? Math.round(g.wall.reduce((a, b) => a + b, 0) / times) : null, 'engine p95 ms': pct(g.engine, 95), 'ctx chars': g.ctx }));
+  'wall total ms': g.wall.length ? Math.round(g.wall.reduce((a, b) => a + b, 0) / times) : null, 'engine p95 ms': pct(g.engine, 95), 'ctx chars': g.ctx,
+  // Calls whose replay took another path than the run (Node where it had none, or the reverse): their times measure something else.
+  ...(differs.get(k) ? { 'path differs': differs.get(k) } : {}) }));
 if (args.includes('--json')) console.log(JSON.stringify(rows)); else console.table(rows);
 fs.rmSync(data, { recursive: true, force: true });
