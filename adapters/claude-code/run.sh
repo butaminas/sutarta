@@ -60,9 +60,10 @@ case "$event" in PostToolUse)
   case "$sid" in ''|*[!A-Za-z0-9_-]*) sid= ;; esac
   if [ -n "$data" ] && [ -n "$sid" ]; then
     if [ -f "$data/after/$sid" ]; then why=flag; else
-    # The input without the session's own paths (the transcript path and cwd say nothing about the call).
+    # The input without what describes the session, not the call: its paths and its model (a model
+    # named claude-... would otherwise read as an instruction file and send every call to Node).
     body=$input
-    for k in transcript_path cwd; do
+    for k in transcript_path cwd model; do
       case "$body" in *"\"$k\":\""*)
         pre=${body%%\"$k\":\"*}; rest=${body#*\"$k\":\"}; rest=${rest#*\"}; body=$pre$rest ;;
       esac

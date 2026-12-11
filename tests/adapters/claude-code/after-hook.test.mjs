@@ -65,6 +65,19 @@ test('after-hook: skipped without Node for a plain edit or read; run, with its r
   assert.equal(fs.existsSync(flag), true);
 });
 
+test('after-hook: the session\'s model and paths (claude-..., ~/.claude/...) don\'t send a plain edit to Node', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const trace = path.join(tmpdir(), 'trace.jsonl');
+  const s = session(w.b, data, { SUTARTA_TRACE: trace });
+  Object.assign(s.base, { model: 'claude-sonnet-5-5', permission_mode: 'default', effort: { level: 'medium' }, transcript_path: path.join(tmpdir(), '.claude/projects/x/t.jsonl') });
+  s.prompt('Tidy the profile code.');
+  s.post('Edit', { file_path: path.join(w.b, 'src/user/profile.js'), old_string: 'a', new_string: 'b' });
+  assert.equal(lastTrace(trace).fast, true, 'a plain edit: no Node after it');
+  s.post('Edit', { file_path: path.join(w.b, 'CLAUDE.md'), old_string: 'a', new_string: 'b' });
+  assert.equal(lastTrace(trace).why, 'knowledge', 'an instruction file still starts Node');
+});
+
 test('after-hook: every file the classifier calls instructions or knowledge starts Node, in any case', () => {
   const w = workspace();
   const data = tmpdir();
