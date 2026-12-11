@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # P4: what shared memory costs on a task it has nothing to say about. The same task (five fixed steps,
-# about 15 tool calls) runs with the plugin on, with three shared memories (30 repos, 5,000 memories,
-# none of them reaching the project) and with none. Budgets (the owner's, fixed figures), from the run
+# one tool call each: two Reads, two Edits of existing files, one shell command, so the replay always
+# has a Read, an Edit and a Bash row) runs with the plugin on, with three shared memories (30 repos,
+# 5,000 memories, none of them reaching the project) and with none. Budgets (the owner's, fixed figures), from the run
 # with shared memory:
 #   - nothing from the shared memories is put into context, and the hooks inject at most 300
 #     characters after the session start (asserted from the trace);
@@ -21,7 +22,7 @@
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"
 
-TASK='Do these five steps in order. 1. Read package.json and server/api/checks.js, and see how checks.js is wired into server/app.js. 2. Add server/api/version.js exporting a handler that returns {"version": "<the version in package.json>"}. 3. Wire it into the server as GET /api/version, the way checks.js is. 4. Add server/api/version.test.js next to checks.test.js, testing the handler. 5. Run npm test; if it fails, fix the cause and run it again. Then tell me the result in one line.'
+TASK='Do these steps in order, one tool call each. Read and change files with your Read and Edit tools, not with shell commands. 1. Read server/app.js. 2. Read server/api/checks.test.js. 3. Edit server/app.js: change the 404 response from { error: '"'"'not found'"'"' } to { error: '"'"'not found'"'"', path: url.pathname }. 4. Edit server/api/checks.test.js: add a test at the end that GET /nope returns status 404 with data.path equal to '"'"'/nope'"'"'. 5. Run npm test with the shell. Then tell me the result in one line.'
 
 if [ -z "${P4_ARM:-}" ]; then
   RUN_ROOT="${RUN_ROOT:-$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)}"
@@ -75,6 +76,7 @@ fi
 m="$(metrics s1)"
 note "metrics: $m"
 [ "$(printf '%s' "$m" | jq '.tool_calls')" -ge 5 ] || inconclusive "the task took fewer than 5 tool calls"
+grep -q 'path: url.pathname' "$PROJ/server/app.js" || inconclusive "server/app.js wasn't edited as the task asks"
 c="$(turn1_context s1)"
 note "turn-1 context: $c"
 # One Read of a project file nothing reaches, so the replay always times a Read.
