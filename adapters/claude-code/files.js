@@ -27,7 +27,7 @@ export function instructionFiles(root, { maxDepth = 4, maxFiles = 200 } = {}) {
     try { files = fs.readdirSync(path.join(root, '.claude/rules'), { recursive: true }); } catch { /* none */ }
     for (const f of files.slice(0, maxFiles)) if (String(f).endsWith('.md')) out.push(`.claude/rules/${String(f).replace(/\\/g, '/')}`);
     return out.sort();
-  });
+  }, ['.claude', '.claude/rules']);
 }
 
 // Is this path (relative to the project root) an instruction file Claude Code loads?
@@ -94,7 +94,7 @@ export function sizeNotice(root, last) {
 //   always    CLAUDE.md, CLAUDE.local.md, AGENTS.md, .claude/CLAUDE.md, rules without paths:
 //   scoped    a CLAUDE.md in a subfolder, rules with paths:
 //   knowledge skills, commands, agents (no paths of their own)
-//   env       .env files: Claude must be able to fix them
+//   env       .env files and .claude/settings.local.json: Claude must be able to fix them
 //   other     everything else in the project
 const FOLD = process.platform === 'darwin' || process.platform === 'win32'; // case-insensitive file systems
 export function classify(relPath, afterText = null) {
@@ -105,6 +105,9 @@ export function classify(relPath, afterText = null) {
   if (is('CLAUDE.md') || is('CLAUDE.local.md') || is('AGENTS.md') || is('.claude/CLAUDE.md')) return 'always';
   if (re('^\\.claude/rules/.+\\.md$').test(p)) return ruleFrontmatter(afterText ?? '').paths ? 'scoped' : 'always';
   if (re('(^|/)(CLAUDE(\\.local)?|AGENTS)\\.md$').test(p)) return 'scoped';
+  // .claude/settings.local.json is the file meant for a person's keys (not shared, not instructions): as
+  // a .env file, Claude may put one there.
+  if (re('^\\.claude/settings\\.local\\.json$').test(p)) return 'env';
   // Everything else Claude Code or another agent reads as instructions: skills, commands, agents,
   // agent memory, settings, and other tools' instruction files.
   if (/^\.claude\//i.test(p) || is('GEMINI.md') || is('.cursorrules') || is('.github/copilot-instructions.md') || re('^\\.cursor/rules/').test(p)) return 'knowledge';

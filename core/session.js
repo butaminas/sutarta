@@ -9,13 +9,14 @@
 //   turnEnd(ctx, { quiet })         →  { block }
 // Any of them may return null (nothing to say). `call` is a tool call as host.js describes it.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks } from './store.js';
-import { walkSession } from './walk.js';
-import { syncKnowledge } from './sweep.js';
+import { walkSession, freshWalks } from './walk.js';
+import { syncKnowledge, sweptNotice } from './sweep.js';
 import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, SUTARTA_SAFE } from './guards.js';
@@ -184,6 +185,37 @@ const relSubject = (root, cwd, file) => { if (!file) return ''; const abs = path
 
 // The state of one event: the host, where the agent works (cwd; dir, the project folder), the
 // session and the turn (the host's ids for them, or null). Project and store open on first use.
+// --- the sweep ---------------------------------------------------------------------------------------
+// The files it checks: the host's, with the person's own profile files this session wrote (kept in the
+// session as `wrote`). → what it removed, as a notice (never silent), or null.
+// fresh: walk again whatever the session kept (the turn's end: a file a route nothing named created).
+function sweep(ctx, mode, { fresh = false } = {}) {
+  const { host, store, project, sessionId: sid } = ctx;
+  let wrote = [];
+  try { wrote = store.getSession(sid).wrote || []; } catch { /* none */ }
+  const removed = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
+  const home = os.homedir();
+  return sweptNotice(removed, (f) => relPath(project.root, f) || (home && f.startsWith(home + path.sep) ? '~' + f.slice(home.length) : f));
+}
+// A write this call makes to a file the sweep checks (an edit, or a path its shell command names): what
+// the file holds now is the person's (the baseline), and it is swept from here on in this session (the
+// person's own profile only then; a new file in the project although the walk is kept for the session).
+function noteWrites(ctx, files) {
+  const { host, store, project, sessionId: sid } = ctx;
+  if (!sid || store.readOnly || !host.isSwept) return;
+  const mine = [...new Set(files.filter((f) => f && host.isSwept(f, project.root)))];
+  if (!mine.length) return;
+  try { syncKnowledge(store, sid, mine, 'baseline'); } catch { /* not swept */ return; }
+  try { store.updateSession(sid, (cur) => { cur.wrote = [...new Set([...(cur.wrote || []), ...mine])].slice(-100); }); } catch { /* not swept */ }
+}
+// The paths a shell command names, as absolute paths (~ and $HOME expanded).
+function pathsIn(command, cwd) {
+  const home = os.homedir();
+  return String(command).split(/[\s'"<>|;&()=]+/).filter((t) => /[/~]/.test(t))
+    .map((t) => t.replace(/^~(?=\/|$)/, home).replace(/^\$\{?HOME\}?(?=\/|$)/, home))
+    .map((t) => path.resolve(cwd || '.', t));
+}
+
 export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null }) {
   let project, store;
   walkSession({ data: host.dataRoot, sid: sessionId, save: saveWalks });
@@ -384,7 +416,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   try { store.saveProject(); } catch { /* a locked or read-only store must not stop the session */ }
   if (source === 'startup') { try { store.pruneSessions(); } catch { /* next time */ } }
   if (sessionId) { try { store.updateSession(sessionId, (cur) => { cur.started = cur.started || Date.now(); }); } catch { /* optional */ } }
-  try { syncKnowledge(store, sessionId, host.knowledgeFiles(project.root), 'baseline'); } catch { /* the guards still apply */ }
+  try { syncKnowledge(store, sessionId, host.knowledgeFiles(project.root), 'baseline'); } catch { /* the guards still apply */ } // nothing written yet
   if (ctx.adopt) ctx.adopt(project, store);
   // The repos this session reaches: their rules are worked out now (each keeps its hot file), and the
   // folders where a read can bring one up are added to this project's hot file by the path the
@@ -437,10 +469,11 @@ export function prompt(ctx, text) {
   }
   // Edits made between turns are the person's: take them as the baseline. If the last turn never
   // reached its end (interrupted), sweep what it left first.
+  let swept = null;
   if (sid) {
     try {
       const t = store.getSession(sid).turn;
-      syncKnowledge(store, sid, host.knowledgeFiles(project.root), t && !t.stopped ? 'sweep' : 'baseline');
+      swept = sweep(ctx, t && !t.stopped ? 'sweep' : 'baseline');
     } catch { /* the guards still apply */ }
   }
   if (sid && turnId && !store.readOnly) {
@@ -484,7 +517,9 @@ export function prompt(ctx, text) {
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
-  return lines.length ? contextOut(lines.join('\n')) : null;
+  const out = lines.length ? contextOut(lines.join('\n')) : {};
+  if (swept) out.notice = swept;
+  return Object.keys(out).length ? out : null;
 }
 
 // Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context. The checks run
@@ -538,6 +573,7 @@ export function beforeTool(ctx, call) {
     if (held) return held;
     const rule = each((r, a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
     if (rule) { remember(rule.keys); return rule.out; }
+    noteWrites(ctx, pathsIn(command, ctx.cwd));
     const texts = [];
     if (host.scoped) {
       try {
@@ -571,6 +607,7 @@ export function beforeTool(ctx, call) {
   });
   remember(res.keys);
   if (res.out) return res.out;
+  noteWrites(ctx, [path.resolve(ctx.cwd || project.root, call.file || '')]);
   const texts = [];
   for (const r of rs) {
     try {
@@ -640,8 +677,9 @@ export function afterTool(ctx, call) {
   const { host, store, project, sessionId: sid } = ctx;
   if (!sid) return null;
   // The safety net, after every change by any route: lines the agent added to a knowledge file are swept.
-  try { syncKnowledge(store, sid, host.knowledgeFiles(project.root), 'sweep'); } catch { /* best effort */ }
-  if (store.readOnly) return null;
+  let swept = null;
+  try { swept = sweep(ctx, 'sweep'); } catch { /* best effort */ }
+  if (store.readOnly) return swept ? { notice: swept } : null;
   const shell = call.kind === 'shell';
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
@@ -690,7 +728,9 @@ export function afterTool(ctx, call) {
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command, cur }); }
   });
-  return context ? contextOut(context) : null;
+  const out = context ? contextOut(context) : {};
+  if (swept) out.notice = swept;
+  return Object.keys(out).length ? out : null;
 }
 
 // After a tool call failed. Only shell commands count.
@@ -712,13 +752,15 @@ export function toolFailed(ctx, call) {
 export function turnEnd(ctx, { quiet = false } = {}) {
   const { host, store, project, sessionId: sid, turnId } = ctx;
   if (!sid) return null;
-  try { syncKnowledge(store, sid, host.knowledgeFiles(project.root), 'sweep'); } catch { /* best effort */ }
-  if (store.readOnly) return null;
+  let swept = null;
+  try { swept = sweep(ctx, 'sweep', { fresh: true }); } catch { /* best effort */ }
+  const said = (r) => (swept ? { ...(r || {}), notice: swept } : r);
+  if (store.readOnly) return said(null);
   if (turnId) {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; }); } catch { /* optional */ }
   }
-  if (quiet || !turnId) return null;
+  if (quiet || !turnId) return said(null);
   const p = shortHash(turnId);
   let block = null;
   store.updateSession(sid, (cur) => {
@@ -730,5 +772,5 @@ export function turnEnd(ctx, { quiet = false } = {}) {
     else if (t.lesson) block = lessonLine(host.words);
     if (block) t.blocked = true;
   });
-  return block ? { block } : null;
+  return said(block ? { block } : null);
 }

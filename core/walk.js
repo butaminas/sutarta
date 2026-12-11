@@ -72,15 +72,23 @@ export function walkSession(opts) {
   session = { file, save, lists };
 }
 
+// Run fn with every list walked again (and kept) when fresh is true.
+export function freshWalks(fresh, fn) {
+  if (!fresh || !session) return fn();
+  session.fresh = true;
+  try { return fn(); } finally { session.fresh = false; }
+}
+
 const mtimeOf = (root) => { try { return fs.statSync(root).mtimeMs; } catch { return null; } };
 
-// The list `kind` for root, from the session's cache while root's mtime is unchanged, else compute().
-export function cachedList(kind, root, compute) {
+// The list `kind` for root, from the session's cache while root's mtime (and those of `also`, folders
+// under it where a new file matters at once) are unchanged, else compute().
+export function cachedList(kind, root, compute, also = []) {
   if (!session) return compute();
   const k = `${kind}:${root}`;
-  const mtime = mtimeOf(root);
+  const mtime = [root, ...also.map((a) => path.join(root, a))].map(mtimeOf).join('|');
   const hit = session.lists[k];
-  if (hit && hit.mtime === mtime && Array.isArray(hit.list)) return hit.list;
+  if (!session.fresh && hit && hit.mtime === mtime && Array.isArray(hit.list)) return hit.list;
   const list = compute();
   session.lists[k] = { mtime, list };
   try { session.save(session.file, session.lists); } catch { /* walked again next time */ }

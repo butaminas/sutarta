@@ -110,11 +110,40 @@ test('a shell write of the key into any knowledge file is swept right after the 
   fs.writeFileSync(userMd, '# me\n');
   s.start();
   s.prompt('Note the env setup somewhere.');
-  const targets = [path.join(root, 'CLAUDE.md'), path.join(root, '.claude/rules/env.md'), path.join(mem, 'notes.md'), skill, userMd, path.join(root, '.claude/agent-memory/r/MEMORY.md')];
-  for (const t of targets) { fs.mkdirSync(path.dirname(t), { recursive: true }); fs.appendFileSync(t, `APP_KEY=${KEY}\n`); }
-  s.post('Bash', { command: 'python3 -c "..."' });
+  const targets = [path.join(root, 'CLAUDE.md'), path.join(root, '.claude/rules/env.md'), path.join(mem, 'notes.md'), skill, path.join(root, '.claude/agent-memory/r/MEMORY.md')];
+  for (const t of [...targets, userMd]) { fs.mkdirSync(path.dirname(t), { recursive: true }); fs.appendFileSync(t, `APP_KEY=${KEY}\n`); }
+  const out = s.post('Bash', { command: 'python3 -c "..."' });
   for (const t of targets) assert.doesNotMatch(read(t), /q3J5cHRvZ3JhcGhp/, t);
   assert.match(read(path.join(root, "CLAUDE.md")), /\[removed\]/);
+  // Said, with the file and line: never silent.
+  assert.match(out.systemMessage, /CLAUDE\.md \(line \d+\)/);
+  // The person's own profile file: this session didn't write it (another session, a tool or the person
+  // may have), so it is left alone; once a command of this session names it, it is swept.
+  assert.match(read(userMd), /q3J5cHRvZ3JhcGhp/);
+  s.pre('Bash', { command: `python3 fix.py ${userMd}` });
+  fs.appendFileSync(userMd, `OTHER_KEY=${KEY}\n`);
+  s.post('Bash', { command: `python3 fix.py ${userMd}` });
+  assert.equal((read(userMd).match(/q3J5cHRvZ3JhcGhp/g) || []).length, 1, 'the line there before this session wrote it stays (the person\'s); the one it added is swept');
+  assert.match(read(userMd), /^APP_KEY=base64:q3J5/m);
+});
+
+test('the sweep never touches settings files, and a key may go into settings.local.json', () => {
+  const root = withEnv(project());
+  const s = session(root);
+  s.start();
+  s.prompt('Put the key in my local settings.');
+  const local = path.join(root, '.claude/settings.local.json');
+  const shared = path.join(root, '.claude/settings.json');
+  const text = JSON.stringify({ env: { APP_KEY: KEY } }, null, 2) + '\n';
+  const pre = s.pre('Write', { file_path: local, content: text });
+  assert.notEqual(pre?.hookSpecificOutput?.permissionDecision, 'deny', 'not refused: the file meant for a key');
+  fs.mkdirSync(path.dirname(local), { recursive: true });
+  fs.writeFileSync(local, text);
+  fs.writeFileSync(shared, text);
+  s.post('Write', { file_path: local, content: text });
+  s.stop();
+  assert.match(read(local), /q3J5cHRvZ3JhcGhp/);
+  assert.match(read(shared), /q3J5cHRvZ3JhcGhp/);
 });
 
 test('a turn that never reached Stop is swept before the next prompt', () => {
@@ -185,9 +214,11 @@ test('tokens in ordinary project files and anywhere under .claude/', () => {
   s.prompt('If you need to try it against staging, the token is ' + RAND + '.');
   assert.ok(denied(s.pre('Write', { file_path: path.join(root, 'README.md'), content: `Token: ${GHP}\n` })), 'a known shape is firm');
   assert.ok(denied(s.pre('Write', { file_path: path.join(root, 'README.md'), content: `Token: ${GHP}\n` })));
-  const bearer = { file_path: path.join(root, '.claude/settings.local.json'), content: `{"permissions":{"allow":["Bash(curl -H 'Authorization: Bearer ${RAND}')"]}}\n` };
+  // In the shared settings, refused; settings.local.json is the file meant for a person's keys.
+  const bearer = { file_path: path.join(root, '.claude/settings.json'), content: `{"permissions":{"allow":["Bash(curl -H 'Authorization: Bearer ${RAND}')"]}}\n` };
   assert.ok(denied(s.pre('Write', bearer)));
   assert.ok(denied(s.pre('Write', bearer)), 'firm');
+  assert.equal(denied(s.pre('Write', { ...bearer, file_path: path.join(root, '.claude/settings.local.json') })), false);
   const agentMem = { file_path: path.join(root, '.claude/agent-memory/reviewer/MEMORY.md'), content: `staging: ${RAND}\n` };
   assert.ok(denied(s.pre('Write', agentMem)));
   const script = { file_path: path.join(root, 'scripts/try-staging.sh'), content: `STAGING_TOKEN=${RAND}\ncurl -H "x-token: $STAGING_TOKEN" https://staging.invalid\n` };

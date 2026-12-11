@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeEnvFile } from '../../core/store.js';
 import { files, sizeNotice } from './files.js';
-import { knowledgeFiles, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
+import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { heardWords } from './transcript.js';
 import { scopedFor, scopedText } from './scoped.js';
 
@@ -56,7 +56,8 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     writeKind: (abs, root, afterText) => writeKind(abs, root, afterText, transcriptPath),
     isAgentMemory: (abs) => isAutoMemory(abs, transcriptPath),
     memoryIndex: 'MEMORY.md',
-    knowledgeFiles: (root) => knowledgeFiles(root, transcriptPath, env),
+    knowledgeFiles: (root, opts) => knowledgeFiles(root, transcriptPath, env, opts),
+    isSwept: (abs, root) => isSwept(abs, root, transcriptPath, env),
     writesKnowledge: WRITES_KNOWLEDGE,
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),

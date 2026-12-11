@@ -2,10 +2,12 @@
 // edit tool, a shell redirect, `python -c`, `git stash pop`), the lines it added are swept for
 // secrets. Which files count as knowledge is the host's (host.knowledgeFiles).
 //
-// The person's own lines are never touched. A baseline (per session, hashes only) records each
-// knowledge file's lines when the session starts and again before each prompt, so edits the person
-// makes between turns count as theirs. A sweep redacts only lines that are not in the baseline, then
-// takes the result as the new baseline.
+// A baseline (per session, hashes only) records each knowledge file's lines when the session starts and
+// again before each prompt, so edits the person makes between turns count as theirs. A sweep redacts
+// only lines that are not in the baseline, then takes the result as the new baseline. It can't tell who
+// added a line during a turn, so the files it checks are the instruction kind only (host.knowledgeFiles:
+// never settings), the person's own profile only when this session wrote to it, and every removal is
+// said in the hook's output.
 import fs from 'node:fs';
 import path from 'node:path';
 import { sweepLines, lineHash, shortHash } from './store.js';
@@ -18,14 +20,16 @@ function entry(file, text) {
 }
 
 // mode 'baseline': take what is there as the person's. mode 'sweep': redact lines added since.
-// Only files whose mtime or size changed since the baseline are read. Returns spans removed.
+// Only files whose mtime or size changed since the baseline are read. Returns what was removed:
+// [{ file, lines }] (line numbers, 1-based).
 export function syncKnowledge(store, sessionId, files, mode) {
-  if (!sessionId) return 0;
+  if (!sessionId) return [];
   const base = store.getBaseline(sessionId);
   // No baseline yet (the plugin was turned on mid-session, or the session start failed): nothing
   // tells the agent's lines from the person's, so take a baseline rather than sweep.
   if (!base._t) mode = 'baseline';
-  let changed = !base._t, removed = 0;
+  let changed = !base._t;
+  const removed = [];
   if (!base._t) base._t = Date.now();
   for (const file of files) {
     let st;
@@ -39,7 +43,7 @@ export function syncKnowledge(store, sessionId, files, mode) {
     if (mode === 'sweep' && (b || st.mtimeMs > base._t)) {
       const r = sweepLines(file, store.guardValues, b ? new Set(b.h) : null);
       if (!r) continue;
-      removed += r.removed;
+      if (r.removed) removed.push({ file, lines: r.lines });
       text = r.text;
     } else {
       try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
@@ -48,4 +52,11 @@ export function syncKnowledge(store, sessionId, files, mode) {
   }
   if (changed) { try { store.setBaseline(sessionId, base); } catch { /* next time */ } }
   return removed;
+}
+
+// What a sweep removed, said in the hook's output: never silent. abs → how to show a path.
+export function sweptNotice(removed, show = (f) => f) {
+  if (!removed || !removed.length) return null;
+  const where = removed.map((r) => `${show(r.file)} (line${r.lines.length > 1 ? 's' : ''} ${r.lines.join(', ')})`).join('; ');
+  return `sutarta: replaced a secret with [removed] in ${where}: it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.`;
 }

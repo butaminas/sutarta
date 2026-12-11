@@ -89,11 +89,13 @@ test('walk: a list is kept for the session, and walked again when the root chang
     assert.deepEqual(instructionFiles(d), ['src/CLAUDE.md'], 'the root is unchanged: the kept list');
     // Another process of the same session reads the kept list.
     walkSession(null); walkSession({ data, sid: 'sess-1', save: saveWalks });
-    assert.deepEqual(cachedList('instr-4-200', d, () => ['walked']), ['src/CLAUDE.md']);
+    assert.deepEqual(cachedList('instr-4-200', d, () => ['walked'], ['.claude', '.claude/rules']), ['src/CLAUDE.md']);
     put(path.join(d, 'README.md'), '# x\n'); // an entry added at the root: its mtime changes
     assert.deepEqual(instructionFiles(d), ['src/CLAUDE.md', 'src/deeper/CLAUDE.md']);
+    put(path.join(d, '.claude/rules/new.md'), 'x\n'); // a new rule file: seen at once
+    assert.deepEqual(instructionFiles(d), ['.claude/rules/new.md', 'src/CLAUDE.md', 'src/deeper/CLAUDE.md']);
     // Another session walks for itself.
     walkSession({ data, sid: 'sess-2', save: saveWalks });
-    assert.deepEqual(cachedList('instr-4-200', d, () => ['walked']), ['walked']);
+    assert.deepEqual(cachedList('instr-4-200', d, () => ['walked'], ['.claude', '.claude/rules']), ['walked']);
   } finally { walkSession(null); }
 });

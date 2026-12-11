@@ -563,20 +563,22 @@ export const lineHash = (line) => shortHash(String(line).replace(/\r$/, '').trim
 
 // Redact secrets in a knowledge file, line by line, leaving alone the lines whose hash is in `keep`
 // (the lines the file had before the agent touched it: the person's own). keep = null sweeps every line.
-// Writes through a symlink. Returns { removed, text } or null when the file can't be read.
+// Writes through a symlink. Returns { removed, lines (1-based numbers of the lines changed), text }, or
+// null when the file can't be read.
 export function sweepLines(file, envValues, keep = null) {
   let real, text;
   try { real = fs.realpathSync(file); text = fs.readFileSync(real, 'utf8'); } catch { return null; }
   if (text.includes('\u0000')) return null; // binary: not knowledge
   let removed = 0;
-  const out = text.split('\n').map((l) => {
+  const lines = [];
+  const out = text.split('\n').map((l, i) => {
     if (!l.trim() || (keep && keep.has(lineHash(l)))) return l;
     const r = redact(l, { envValues });
-    removed += r.removed;
+    if (r.removed) { removed += r.removed; lines.push(i + 1); }
     return r.text;
   }).join('\n');
   if (removed) atomicWrite(real, out);
-  return { removed, text: removed ? out : text };
+  return { removed, lines, text: removed ? out : text };
 }
 
 // data: the data root (host.dataRoot). env: the environment with the shared-memory setting (host.env).

@@ -33,19 +33,38 @@ function walk(dir, keep, out, depth) {
 
 const md = (n) => n.endsWith('.md');
 
-// Every file Claude Code reads as knowledge for this project: the project's instruction files,
-// everything under .claude/, this project's auto memory, and the person's own
-// CLAUDE.md, rules, skills, agents and commands.
-export function knowledgeFiles(root, transcriptPath, env = process.env) {
+// The files the sweep checks: what Claude Code reads as instructions for this project. The project's
+// instruction files, the .md files of its .claude/skills, agents, commands and agent memory (never
+// settings*.json or any other file under .claude/), this project's auto memory, and the files this
+// session wrote that are of these kinds (`wrote`, absolute paths): a file of the person's own profile
+// (CLAUDE.md, rules, skills, agents, commands) only then, because another session, a tool or the person
+// may change those at any time; a new file in the project, because the walk is kept for the session.
+const SUBS = ['skills', 'agents', 'commands', 'agent-memory'];
+export function knowledgeFiles(root, transcriptPath, env = process.env, { wrote = [] } = {}) {
   const out = new Set();
   for (const f of instructionFiles(root)) out.add(path.join(root, f));
   for (const f of ROOT_FILES) if (fs.existsSync(path.join(root, f))) out.add(path.join(root, f));
-  walk(path.join(root, '.claude'), () => true, out, 4);
+  for (const sub of SUBS) walk(path.join(root, '.claude', sub), md, out, 3);
   if (transcriptPath) walk(path.join(path.dirname(transcriptPath), 'memory'), md, out, 1);
-  const cfg = configDir(transcriptPath, env);
-  if (fs.existsSync(path.join(cfg, 'CLAUDE.md'))) out.add(path.join(cfg, 'CLAUDE.md'));
-  for (const sub of ['rules', 'skills', 'agents', 'commands']) walk(path.join(cfg, sub), md, out, 3);
+  for (const f of wrote) if (isSwept(f, root, transcriptPath, env)) out.add(f);
   return [...out];
+}
+
+// Is this file (absolute) of a kind the sweep checks once this session writes it?
+export function isSwept(abs, root, transcriptPath, env = process.env) {
+  if (!abs) return false;
+  if (isProfileKnowledge(abs, transcriptPath, env) || isAutoMemory(abs, transcriptPath)) return true;
+  const r = root ? relPath(root, abs) : null;
+  if (r == null) return false;
+  return ROOT_FILES.includes(r) || /(^|\/)(CLAUDE(\.local)?|AGENTS)\.md$/i.test(r) || /^\.claude\/((rules|skills|agents|commands|agent-memory)\/.+\.md|CLAUDE\.md)$/i.test(r);
+}
+
+// Is this a file of the person's own profile Claude Code reads as instructions?
+export function isProfileKnowledge(abs, transcriptPath, env = process.env) {
+  const cfg = configDir(transcriptPath, env);
+  if (!abs || !abs.startsWith(cfg + path.sep)) return false;
+  const r = path.relative(cfg, abs).split(path.sep).join('/');
+  return r === 'CLAUDE.md' || /^(rules|skills|agents|commands)\/.+\.md$/i.test(r);
 }
 
 // Is this file in Claude Code's auto memory for any project?
@@ -57,6 +76,7 @@ export function isAutoMemory(abs, transcriptPath) {
 // Outside the project: the person's own Claude Code files, a parent folder's CLAUDE.md, another
 // project's .claude/ folder. Transcripts are the one thing in the config folder that is not knowledge.
 function outsideKnowledge(abs, transcriptPath) {
+  if (/[/\\]settings\.local\.json$/.test(abs)) return false; // the file meant for a person's keys
   const cfg = configDir(transcriptPath);
   if (abs.startsWith(cfg + path.sep)) return !/[/\\]projects[/\\][^/\\]+[/\\][^/\\]+\.jsonl$/.test(abs);
   return /^(CLAUDE(\.local)?|AGENTS)\.md$/i.test(path.basename(abs)) || /[/\\]\.claude[/\\]/.test(abs);
@@ -71,6 +91,7 @@ export function writeKind(abs, root, afterText, transcriptPath) {
   return r == null ? (outsideKnowledge(abs, transcriptPath) ? 'knowledge' : 'outside') : classify(r, afterText);
 }
 
-// Bash commands that write into instruction files, .claude/ or auto memory: the command text itself
-// is what lands there, so a secret in it is refused before it runs.
-export const WRITES_KNOWLEDGE = /(?:>>?|\btee\b(?:\s+-a)?|\bsed\s+-i\S*|\bcp\b|\bmv\b|\bcat\s*<<)[^|;&]*(?:CLAUDE(?:\.local)?\.md|AGENTS\.md|\.claude\/|\/memory\/[^/\s]+\.md)/;
+// Bash commands that write into instruction files, .claude/ (not settings.local.json, the file meant
+// for a person's keys) or auto memory: the command text itself is what lands there, so a secret in it
+// is refused before it runs.
+export const WRITES_KNOWLEDGE = /(?:>>?|\btee\b(?:\s+-a)?|\bsed\s+-i\S*|\bcp\b|\bmv\b|\bcat\s*<<)[^|;&]*(?:CLAUDE(?:\.local)?\.md|AGENTS\.md|\.claude\/(?!settings\.local\.json)|\/memory\/[^/\s]+\.md)/;

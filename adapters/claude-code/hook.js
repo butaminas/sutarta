@@ -28,7 +28,7 @@ function render(event, r) {
   if (!r) return null;
   if (r.deny) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: r.deny } };
   if (r.allow) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'allow', permissionDecisionReason: r.allow } };
-  if (r.block) return { decision: 'block', reason: r.block };
+  if (r.block) return { decision: 'block', reason: r.block, ...(r.notice ? { systemMessage: r.notice } : {}) };
   const out = {};
   if (r.notice) out.systemMessage = r.notice;
   if (r.context) Object.assign(out, extra(event, r.context));
