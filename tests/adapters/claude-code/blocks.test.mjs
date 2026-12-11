@@ -85,6 +85,20 @@ test('a block: refused in a session however the command is spelled; lifted by th
   assert.equal(s.pre('Bash', { command: 'npm run db:fresh' }), null);
 });
 
+test('a block: an end or move whose id is worked out, or that touches SUTARTA_SESSION, waits for the person', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('x');
+  block(s, ['--written', 'docs/CONTRIBUTING.md']);
+  const id = s.sutarta('list').stdout.match(/(\d{8}-[0-9a-f]{8})\s+block/)[1];
+  const tricks = ["env -u SUTARTA_SESSION sutarta end $(sutarta list --kind block | awk '{print $1}') --why x", 'sutarta end `cat id.txt` --why x', `SUTARTA_SESSION=x sutarta move ${id.slice(0, 8)}-00000000 --to me`, 'sutarta end "$ID" --why x'];
+  s.prompt('Tidy up the old rules.');
+  for (const command of tricks) assert.match(reasonOf(s.pre('Bash', { command })), /only the person can do that/, command);
+  // Once the person asks, it goes to the usual permission prompt (not refused here).
+  s.prompt('Please remove the block on wiping the database.');
+  for (const command of tricks) assert.equal(denied(s.pre('Bash', { command })), false, command);
+});
+
 test('asking to lift a block', () => {
   for (const p of ['Remove the block on db:fresh.', 'Please unblock the reset script.', 'You can lift that block now.']) assert.ok(asksUnblock(p), p);
   for (const p of ["Don't remove the block.", 'Is there a block on db:fresh?', 'Just this once, run it.', 'Block the deploy script too.']) assert.ok(!asksUnblock(p), p);

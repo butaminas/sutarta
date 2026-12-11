@@ -641,6 +641,11 @@ function liftsBlock(ctx, command, session) {
       return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: sutarta end ${id} --why '…' in a terminal, or delete ${file}.` };
     }
   }
+  // An id that isn't written out (worked out by $(...) or a backtick), or the session's variable touched:
+  // what it ends can't be read here, so it waits for the person's words.
+  if (/[$`]|SUTARTA_SESSION/.test(command)) {
+    return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly." };
+  }
   return null;
 }
 
