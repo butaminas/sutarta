@@ -99,3 +99,21 @@ test('walk: a list is kept for the session, and walked again when the root chang
     assert.deepEqual(cachedList('instr-4-200', d, () => ['walked'], ['.claude', '.claude/rules']), ['walked']);
   } finally { walkSession(null); }
 });
+
+test('walk: a session in the home folder takes its .claude as the profile, swept only once written', async () => {
+  const { knowledgeFiles } = await import('../../adapters/claude-code/knowledge.js');
+  const home = process.env.HOME;
+  const skill = path.join(home, '.claude/skills/s/SKILL.md');
+  const rule = path.join(home, '.claude/rules/r.md');
+  put(skill, '# s\n'); put(rule, 'r\n'); put(path.join(home, 'CLAUDE.md'), '# home\n');
+  const tp = path.join(home, '.claude/projects/x/t.jsonl');
+  const files = knowledgeFiles(home, tp, { HOME: home });
+  assert.ok(files.includes(path.join(home, 'CLAUDE.md')));
+  assert.ok(!files.includes(skill) && !files.includes(rule), 'not as the project\'s');
+  assert.ok(knowledgeFiles(home, tp, { HOME: home }, { wrote: [skill] }).includes(skill), 'once this session wrote it');
+  // In a project, its own .claude is the project's.
+  const d = tmpdir();
+  fs.mkdirSync(path.join(d, '.git'));
+  put(path.join(d, '.claude/skills/s/SKILL.md'), '# s\n');
+  assert.ok(knowledgeFiles(d, tp, { HOME: home }).includes(path.join(d, '.claude/skills/s/SKILL.md')));
+});

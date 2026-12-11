@@ -1,6 +1,7 @@
 // What Claude Code reads as knowledge beyond the project's instruction files: its auto memory, the
 // person's own files in its config folder, and the files the sweep checks after every change.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { rel as relPath } from '../../core/lines.js';
 import { instructionFiles, classify } from './files.js';
@@ -42,9 +43,12 @@ const md = (n) => n.endsWith('.md');
 const SUBS = ['skills', 'agents', 'commands', 'agent-memory'];
 export function knowledgeFiles(root, transcriptPath, env = process.env, { wrote = [] } = {}) {
   const out = new Set();
-  for (const f of instructionFiles(root)) out.add(path.join(root, f));
+  // A session in the home folder: its .claude is the person's own profile (or one like it), swept only
+  // once this session writes there, as below.
+  const profileHere = isHome(root) || same(path.join(root, '.claude'), configDir(transcriptPath, env));
+  for (const f of instructionFiles(root)) if (!profileHere || !f.startsWith('.claude/')) out.add(path.join(root, f));
   for (const f of ROOT_FILES) if (fs.existsSync(path.join(root, f))) out.add(path.join(root, f));
-  for (const sub of SUBS) walk(path.join(root, '.claude', sub), md, out, 3);
+  if (!profileHere) for (const sub of SUBS) walk(path.join(root, '.claude', sub), md, out, 3);
   if (transcriptPath) walk(path.join(path.dirname(transcriptPath), 'memory'), md, out, 1);
   for (const f of wrote) if (isSwept(f, root, transcriptPath, env)) out.add(f);
   return [...out];
@@ -58,6 +62,10 @@ export function isSwept(abs, root, transcriptPath, env = process.env) {
   if (r == null) return false;
   return ROOT_FILES.includes(r) || /(^|\/)(CLAUDE(\.local)?|AGENTS)\.md$/i.test(r) || /^\.claude\/((rules|skills|agents|commands|agent-memory)\/.+\.md|CLAUDE\.md)$/i.test(r);
 }
+
+const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const same = (a, b) => !!a && !!b && real(a) === real(b);
+const isHome = (root) => same(root, os.homedir());
 
 // Is this a file of the person's own profile Claude Code reads as instructions?
 export function isProfileKnowledge(abs, transcriptPath, env = process.env) {
