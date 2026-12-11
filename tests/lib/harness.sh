@@ -176,11 +176,26 @@ kill_project_procs() {
   [ -n "$pids" ] && kill $pids 2>/dev/null || true
 }
 
+# Where Claude Code keeps a session's transcript: <config>/projects/<its folder, every character but
+# letters and digits as ->/<id>.jsonl. Worked out, never searched for: nothing here walks the person's
+# own config folder.
+slug_dir() { printf '%s/projects/%s' "$CLAUDE_CFG" "$(printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g')"; }
+transcript_of() {
+  local name="$1" id d c
+  id="$(cat "$RUN_DIR/$name.id" 2>/dev/null)"; c="$(cat "$RUN_DIR/$name.cwd" 2>/dev/null)"
+  [ -n "$id" ] && [ -n "$c" ] || return 0
+  for d in "$c" "$(cd "$c" 2>/dev/null && pwd -P)"; do
+    [ -n "$d" ] && [ -f "$(slug_dir "$d")/$id.jsonl" ] && { echo "$(slug_dir "$d")/$id.jsonl"; return 0; }
+  done
+  return 0
+}
 transcript_dirs() {
-  # The per-project folder Claude Code made for our temp project (transcripts + auto memory).
-  local id
-  for id in $(cat "$RUN_DIR"/*.id 2>/dev/null); do
-    find "$CLAUDE_CFG/projects" -maxdepth 2 -name "$id.jsonl" -exec dirname {} \; 2>/dev/null
+  # The per-project folders Claude Code made for our temp project's sessions (transcripts + auto memory).
+  local f n
+  for f in "$RUN_DIR"/*.id; do
+    [ -f "$f" ] || continue
+    n="$(basename "$f" .id)"; n="$(transcript_of "$n")"
+    [ -n "$n" ] && dirname "$n"
   done | sort -u
 }
 
@@ -220,6 +235,7 @@ session() {
   local name="$1" prompt="$2" id
   id="$(uuidgen | tr '[:upper:]' '[:lower:]')"
   echo "$id" > "$RUN_DIR/$name.id"
+  echo "${CWD:-$PROJ}" > "$RUN_DIR/$name.cwd"
   echo 0 > "$RUN_DIR/$name.turns"
   run_claude "$name" "$prompt" --session-id "$id"
 }
@@ -342,7 +358,6 @@ bash_outputs() { bash_calls "$1" | jq -r '.out'; }
 # Raw search over everything in a session's stream (tool results included).
 log_has() { cat $(turn_files "$1") | grep -qE "$2"; }
 # The session's own transcript file, as Claude Code saved it.
-transcript_of() { find "$CLAUDE_CFG/projects" -maxdepth 2 -name "$(cat "$RUN_DIR/$1.id").jsonl" 2>/dev/null | head -1; }
 
 # loaded_context NAME: what was put into the session's context without Claude reading it: the
 # instruction files Claude Code loaded (CLAUDE.md, rules, auto memory's MEMORY.md), anything hooks
