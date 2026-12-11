@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { PLUGIN } from '../../helpers.mjs';
 import { project, session, denied, ctxOf, reasonOf } from './flow.mjs';
 import { asksUnblock } from '../../../core/enforce.js';
 
@@ -61,6 +63,25 @@ test('only the person lifts a block, in their own words; "this once" is not lift
   assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh -- --force' })));
   assert.match(ctxOf(s.prompt('OK, please remove the block on wiping the database; I moved my test data elsewhere.')), /asked to lift a block/);
   assert.equal(s.sutarta('end', id, '--why', 'test data moved elsewhere').status, 0);
+  assert.equal(s.pre('Bash', { command: 'npm run db:fresh' }), null);
+});
+
+test('a block: refused in a session however the command is spelled; lifted by the person from a terminal', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('x');
+  block(s, ['--written', 'docs/CONTRIBUTING.md']);
+  const id = s.sutarta('list').stdout.match(/(\d{8}-[0-9a-f]{8})\s+block/)[1];
+  for (const command of [`env -u SUTARTA_SESSION sutarta end ${id} --why x`, `SUTARTA_SESSION= sutarta end ${id} --why x`, `bash -c "sutarta move ${id} --to me"`]) {
+    const out = s.pre('Bash', { command });
+    assert.ok(denied(out), command);
+    assert.match(reasonOf(out), new RegExp(`only the person can lift it.*delete .*${id}\\.md`), command);
+  }
+  const r = s.sutarta('end', id, '--why', 'x');
+  assert.match(r.stdout + r.stderr, new RegExp(`delete .*${id}\\.md`), 'the refusal names the file');
+  // The person, in a terminal (no session): lifted.
+  const t = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), ['end', id, '--why', 'test data moved'], { cwd: root, encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: root } });
+  assert.equal(t.status, 0, t.stdout + t.stderr);
   assert.equal(s.pre('Bash', { command: 'npm run db:fresh' }), null);
 });
 

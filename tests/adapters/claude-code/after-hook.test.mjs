@@ -28,11 +28,11 @@ test('after-hook: skipped without Node for a plain edit or read; run, with its r
   fast('a plain edit: no Node after it');
   assert.equal(fs.existsSync(flag), false);
   // Reader chains, also with their errors sent away; a reader that names CLAUDE.md can't write it.
-  for (const command of ['git status', 'cat package.json src/user/profile.js; ls src', 'grep -rn user src | head -20', 'ls src 2>/dev/null && wc -l src/user/profile.js', 'cat CLAUDE.md 2>&1', 'grep -rn "build" src | head -5', 'cat a.js; grep -n "x" b.js']) {
+  for (const command of ['git status', 'cat package.json src/user/profile.js; ls src', 'grep -rn user src | head -20', 'ls src 2>/dev/null && wc -l src/user/profile.js', 'cat CLAUDE.md 2>&1', 'grep -rn "build" src | head -5', 'cat a.js; grep -n "x" b.js', 'sort -n a.txt | uniq -c', 'uniq a.txt', 'sort -k2 -t, a.csv']) {
     s.post('Bash', { command }, { stdout: 'ok' });
     fast(`${command}: a read, no Node`);
   }
-  for (const [command, why] of [['npm run gen', 'program'], ['git status > notes.txt', 'write'], ['cat a | tee b', 'program'], ['cd x && ls', 'program'], ['echo "$HOME"', 'write'], ['git diff --output=x.txt', 'write'], ['rg --pre ./x foo', 'write'], ['grep "a\\nb" f', 'write'], ['echo "x" > CLAUDE.md', 'write']]) {
+  for (const [command, why] of [['npm run gen', 'program'], ['git status > notes.txt', 'write'], ['cat a | tee b', 'program'], ['cd x && ls', 'program'], ['echo "$HOME"', 'write'], ['git diff --output=x.txt', 'write'], ['rg --pre ./x foo', 'write'], ['grep "a\\nb" f', 'write'], ['echo "x" > CLAUDE.md', 'write'], ['sort -o CLAUDE.md a.txt', 'write'], ['sort -uo out.txt a.txt', 'write'], ['sort -oout.txt a.txt', 'write'], ['uniq a.txt CLAUDE.md', 'write'], ['cat <(npm run gen)', 'program']]) {
     s.post('Bash', { command }, { stdout: 'done' });
     node(why, `${command}: could have written a knowledge file, Node sweeps`);
   }

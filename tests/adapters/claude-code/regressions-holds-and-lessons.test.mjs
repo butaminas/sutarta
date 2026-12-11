@@ -119,6 +119,17 @@ test('flaky reruns, narrower runs, shell edits and interrupts are not lessons', 
   assert.equal(s.stop()?.decision, 'block');
 });
 
+test('SUTARTA_STOP_NUDGE=off: the turn end never sends Claude back', () => {
+  const root = project();
+  for (const [v, sent] of [[null, true], ['off', false]]) {
+    const s = session(root, undefined, v ? { SUTARTA_STOP_NUDGE: v } : {});
+    s.prompt('Run the tests.');
+    s.fail('npm test', 'Exit code 1');
+    s.post('Bash', { command: 'npm run build:ui && npm test' });
+    assert.equal(s.stop()?.decision === 'block', sent, String(v));
+  }
+});
+
 test('binaries, other packages and lines that already say it are not stale', () => {
   const root = project();
   write(root, 'ui/package.json', JSON.stringify({ scripts: { storybook: 'storybook dev' } }));

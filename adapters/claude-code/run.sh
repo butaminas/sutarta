@@ -54,6 +54,19 @@ esac
 # in a way its output shows (a reader's output is never a lesson: it has no command to learn about).
 # A tool not named here always runs Node. When Node runs, the reason goes with it
 # (SUTARTA_AFTER_WHY) into the trace: flag, knowledge, sutarta, write, program or tool.
+# A reader that writes a file all the same: sort -o FILE (also -uo, -oFILE), uniq IN OUT.
+writes_arg() {
+  set -f; set -- $1; set +f
+  c=$1; shift; n=0
+  for w in "$@"; do
+    case "$c:$w" in
+      sort:-o*|sort:-[!-]*o*) return 0 ;;
+      uniq:-*) ;;
+      uniq:*) n=$((n + 1)) ;;
+    esac
+  done
+  [ "$c" = uniq ] && [ "$n" -ge 2 ]
+}
 why=
 case "$event" in PostToolUse)
   sid=${input#*\"session_id\":\"}; sid=${sid%%\"*}
@@ -84,6 +97,7 @@ case "$event" in PostToolUse)
         done
         case "$cmd" in
           *'>'*|*'$'*|*'`'*|*'\'*|*--output*|*--pre*|'') why=write ;;
+          *'<('*) why=program ;; # cat <(prog) runs a program
           *)
             rest=$cmd
             while [ -n "$rest" ]; do
@@ -91,7 +105,8 @@ case "$event" in PostToolUse)
               part=${part#"${part%%[! ]*}"}
               case "$part" in
                 '') ;;
-                ls|'ls '*|'cat '*|'head '*|'tail '*|'grep '*|'rg '*|'wc '*|pwd|echo|'echo '*|'git status'*|'git diff'*|'git log'*|'git show'*|'git branch'|'git branch '|'sort '*|'uniq'|'uniq '*) ;;
+                'sort '*|'uniq '*) if writes_arg "$part"; then why=write; break; fi ;;
+                ls|'ls '*|'cat '*|'head '*|'tail '*|'grep '*|'rg '*|'wc '*|pwd|echo|'echo '*|'git status'*|'git diff'*|'git log'*|'git show'*|'git branch'|'git branch '|'uniq') ;;
                 *) why=program; break ;;
               esac
             done

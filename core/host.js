@@ -23,8 +23,11 @@
 //                                    or files.kind of its project path
 // @property {(abs) => boolean} isAgentMemory   abs is in the agent's own memory
 // @property {string} memoryIndex    the name of that memory's index file (writes to it pass)
-// @property {(root) => string[]} knowledgeFiles  absolute paths of every instruction file that can
-//                                    reach the agent, in and outside the project (swept for drift)
+// @property {(root, opts?: { wrote: string[] }) => string[]} knowledgeFiles  absolute paths of the
+//                                    instruction and memory files the sweep checks: the project's, and of
+//                                    `wrote` (the files this session wrote) those of a kind it checks
+// @property {(abs, root) => boolean} [isSwept]  a file of a kind the sweep checks once this session
+//                                    writes it (the person's own profile files only then)
 // @property {RegExp} writesKnowledge a shell command that writes into one of those files
 // @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; 'yes!' when a message agreed to what was asked)
 // @property {() => Set<string>|null} [lastHeard]  the same, for the person's last message only

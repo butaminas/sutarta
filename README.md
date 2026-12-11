@@ -49,6 +49,11 @@ One option:
 
 Some Claude Code versions ask for it during install; others leave it empty without asking. To change it later: `/plugin` → **Installed** → **sutarta** → **Configure options**. Or set `SUTARTA_SHARED=<locations>` in the environment Claude Code starts in. Start a new session after a change. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
 
+Two environment variables, set in the environment Claude Code starts in:
+
+- `SUTARTA_STOP_NUDGE=off`: Claude is never sent back at the end of a turn to record something it was told but didn't record. Useful for headless runs (`claude -p`) and agents other tools start.
+- `SUTARTA_DATA=<folder>`: keep the plugin's data there instead (see below).
+
 A folder stays on this machine; every agent here reads it, and being listed in its `repos.json` is all a repo needs. A folder that a sync tool copies (iCloud Drive, Dropbox, OneDrive, Google Drive) leaves the machine with no yes asked, and two machines writing at once can leave conflicted copies, which are ignored: for more than one machine, use a git repo. Uninstalling the plugin never removes a shared memory folder.
 
 ## Ways to use shared memory
@@ -115,9 +120,11 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 The plugin itself edits instruction and memory files (these, Claude's auto memory for the project, and your own `~/.claude` files this session wrote) only to replace a secret added during the turn with `[removed]`, and it says each one (file and line). It never edits a settings file; `.claude/settings.local.json` is where Claude may put a key you ask it to.
 
-**It reads and keeps nothing of** this session's transcript (its last 16 MB, your own messages only), so that a reason Claude records for a rule is one you actually gave. A reason whose words you never used is refused; Claude records your words, or no reason.
+**It reads, and never keeps,** this session's transcript (its last 16 MB, your own messages only), so that a reason Claude records for a rule is one you actually gave. A reason whose words you never used is refused; Claude records your words, or no reason.
 
-**In the plugin's data folder**, never in your repo: `~/.claude/plugins/data/sutarta-sutarta/` (the folder Claude Code gives the plugin as `$CLAUDE_PLUGIN_DATA`), or the folder in `SUTARTA_DATA` if that is set in the environment Claude Code starts in:
+**What it looks at in your project:** the instruction files (`CLAUDE.md` four folders down, `.claude/rules`), the `.env` files (four folders down, not in dot folders such as `.ssh` or `.config`), and repos linked into it. In a git repo it reads at most 5,000 folders for these and never crosses into another disk or a network volume. In the home folder, at `/`, or in a folder that isn't in a git repo, it looks only at the folder itself, so starting Claude in `~` doesn't walk your disk. What it finds is kept for the session and looked for again when the folder changes.
+
+**In the plugin's data folder**, never in your repo: `~/.claude/plugins/data/sutarta-sutarta/` (the folder Claude Code gives the plugin as `$CLAUDE_PLUGIN_DATA`; under `$CLAUDE_CONFIG_DIR` instead of `~/.claude` when that is set), or the folder in `SUTARTA_DATA` if that is set in the environment Claude Code starts in:
 
 | Path | What | Kept |
 |---|---|---|
@@ -129,9 +136,14 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 | `projects/<key>/cache/` | An index of the parsed memories, so hooks don't reread every file. A memory that would put a secret in it is listed by name only and read from its file. | Rebuilt when memories change |
 | `hot/<key>` | The folders under which a file read can bring something up (a hold's folders, or the whole repo while a note can come up; `*` for every read); a read anywhere else doesn't start Node | While one is active |
 | `cache/`, `node-path` | Project identity cache; one index per shared memory (as above); the Node path that worked | Until removed |
+| `cache/walks-<session>.json` | The instruction and `.env` files found in the session's folder (paths only), so each hook doesn't look again | 3 days |
+| `after/<session>` | Set when the hook after a tool call must start Node in this session (a failure noted this turn, or a watched block or moment rule the call reached) | Until the next turn's first tool call |
 | `no-node-notice` | The day the "needs Node 22+" notice was last shown | Until removed |
 | `.lock`, `shared/<id>/lock` | Short-lived lock folders, so two sessions don't write at once | Removed when done |
 | `shared/<id>/repo/`, `README`, `cloning`, `failed` | A git shared memory only: a clone of each one, a note saying what the folder is, a marker while cloning, the last clone error | Until removed |
+| `shared/<id>/accepted` | Your yes to sending to that shared memory, on this machine | Until removed |
+| `shared/<id>/attempt` | When this machine last tried to sync it (a session started within 90 seconds of that doesn't try again) | Replaced at each try |
+| `removed/<name>-<date>-…/` | What `sutarta shared remove` moved out of a shared memory folder (`repos.json`, `memories/`), so it can be put back | Until you delete it |
 
 Nothing stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
 
@@ -139,17 +151,17 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 - the lines in `CLAUDE.md` (or `.claude/CLAUDE.md`)
 - the files in `.claude/rules/`
-- a shared memory folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` lists what each holds and `sutarta shared remove <name>` deletes what the plugin put there (only on your words); afterwards, delete them by hand.
+- a shared memory folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` lists what each holds. `sutarta shared remove <name>` (only on your words) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
 
 **In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST` (and with a shared memory, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a shared rule to just you, `sutarta shared remove`, and any command with a pipe or substitution still ask.
 
 ## Network
 
-**Without a shared memory, or with a folder: none.** The hooks run `git` read-only on your local repository (`rev-parse`, `log`, `status`, `diff`, `show`, `merge-base`, `cherry`, `for-each-ref`, `rev-list`, `symbolic-ref`, `config --get`, `stash show`), with a time limit and prompts off. They never fetch, pull or push. No model or web calls; the secret check runs locally.
+**Without a shared memory, or with a folder: none.** The hooks run `git` read-only on your local repository (`rev-parse`, `log`, `status`, `diff`, `show`, `merge-base`, `cherry`, `for-each-ref`, `rev-list`, `symbolic-ref`, `config --get`, `remote get-url`, `stash show`), with a time limit and prompts off. They never fetch, pull or push. No model or web calls; the secret check runs locally.
 
 **With a git shared memory (only when you set one):** `git clone`, `fetch` and `push` to the git URLs you configured, nowhere else.
 
-- At session start: clone each git shared memory the first time (a clone too big for a few seconds is made in the background, for the next session); fetch and merge the one this project belongs to, waiting at most about 3 seconds before carrying on from the last copy; fetch the others at most every 10 minutes, to learn that a project was added. A fetch sends nothing about the project.
+- At session start: clone each git shared memory the first time (a clone too big for a few seconds is made in the background, for the next session); fetch and merge every git shared memory, each in a process of its own, unless this machine tried in the last 90 seconds. The session waits at most 1.5 seconds (5 seconds while one has no copy yet), then carries on from the last copy while the rest finishes behind it. When a session is resumed or compacted, only one whose last fetch is over 10 minutes old is fetched. A fetch sends nothing about the project.
 - After a rule is recorded, ended or moved: commit in the local clone and push.
 - Every git call runs with prompts off (no terminal, no askpass, ssh in batch mode) and a time limit. Only `repos.json` and `memories/` are committed. A git URL holding a password or token is left out with a warning.
 
@@ -161,7 +173,7 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 |---|---|
 | `sutarta place --kind decision\|convention\|lesson --text … --who … --why … --where <folder>\|all` | Where a lasting rule goes and the exact line to write. Writes nothing itself. A lesson takes `--failed '<command>'` instead of `--who`. |
 | `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; blocks `--run` and/or `--paths`; notes `--about`. |
-| `sutarta end <id> --why …` | A kept rule no longer applies. |
+| `sutarta end <id> --why …` | A kept rule no longer applies. A block is the person's to lift: in a session only after their own message asks for it; you can lift one yourself from a terminal (`SUTARTA_DATA` set to the data folder), or delete its file, whose path the refusal prints. |
 | `sutarta list [--all] [--kind k]` | What is recorded (`--all` includes ended ones). |
 | `sutarta status` | Where this project's memories are kept. |
 | `sutarta remember … --repos <names>\|all [--room <name>] [--for <agent>]` | With a shared memory: a rule for other repos (`--room` picks the shared memory when two list them; `--for` keeps it to one agent). Notes also take `--files`. |
@@ -169,7 +181,7 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta move <id> --to shared\|me` | Share a memory, or keep it just for you. |
 | `sutarta shared status` | The shared memories, the repos each lists, which this project uses, the last sync, anything waiting to be pushed. |
 | `sutarta shared connect [--team <url>] [--as <name>]` | Share this project's memory in a shared memory. |
-| `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared memory holds; your yes to one on this machine; deleting what the plugin put in one (only on your words). |
+| `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared memory holds; your yes to one on this machine; moving what the plugin put in a folder to the data folder, or removing this machine's copy of a git one (only on your words). |
 
 ## Requirements
 

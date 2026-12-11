@@ -500,10 +500,13 @@ const commands = {
     if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!opt.why || opt.why === true) throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
+    // A block is the person's to lift: in a session, in their own message (the session's before-hook
+    // checks that too, whatever the shell does with the environment); run by them outside one, at once.
     if (cur.meta.kind === 'block') {
       const sid = process.env.SUTARTA_SESSION;
-      const turn = sid ? (store.getSession(sid).turn || {}) : {};
-      if (!turn.unblock) throw new Refusal(4, 'sutarta end: only the person can lift a block, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don\'t lift it for them.');
+      const turn = sid ? (store.getSession(sid).turn || {}) : { unblock: true };
+      const file = away ? path.join(away.room.dir, 'memories', `${id}.md`) : store.memoryFile(id);
+      if (!turn.unblock) throw new Refusal(4, `sutarta end: only the person can lift a block, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: sutarta end ${id} --why '…' in a terminal, or delete ${file}.`);
     }
     if (findSecrets(String(opt.why), { envValues: store.envValues }).length) throw new Refusal(3, 'sutarta end: the reason holds what looks like a secret. Run it again without the value.');
     const by = opt.who ? resolveWho(opt.who, project.root) : whoami(project.root);
@@ -545,7 +548,7 @@ const commands = {
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared memory' : 'just yours'}.`); return 0; }
     if (to === 'me' && cur.meta.kind === 'block') {
       const sid = process.env.SUTARTA_SESSION;
-      if (!(sid ? (store.getSession(sid).turn || {}) : {}).unblock) throw new Refusal(4, 'sutarta move: taking a block out of the shared memory lifts it for everyone; only the person can do that, in their own message.');
+      if (sid && !(store.getSession(sid).turn || {}).unblock) throw new Refusal(4, `sutarta move: taking a block out of the shared memory lifts it for everyone; only the person can do that, in their own message, or themselves: sutarta move ${id} --to me in a terminal.`);
     }
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
     if (to === 'team') {

@@ -24,7 +24,7 @@ import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedGroups } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
 
 const P = 'sutarta: ';
@@ -559,6 +559,8 @@ export function beforeTool(ctx, call) {
     const command = String(call.command || '');
     const d = checkBash({ host, command, envValues: store.guardValues, data });
     if (d) return d;
+    const lift = liftsBlock(ctx, command, session);
+    if (lift) return lift;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
     if (SUTARTA_SAFE.test(command) && !/^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b)/.test(command) && !connectsGit(command, host)) {
@@ -626,6 +628,22 @@ export function beforeTool(ctx, call) {
   texts.push(...pendingReached(ctx, rs, session));
   return texts.length ? contextOut(texts.join('\n')) : null;
 }
+// `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
+// here, before the command runs, so it holds however the command is spelled around it (an emptied
+// SUTARTA_SESSION, a subshell). Lifting a block is the person's.
+function liftsBlock(ctx, command, session) {
+  if (!/\bsutarta\b[^\n]*\b(?:end|move)\b/.test(command) || turnOf(session, ctx.turnId).unblock) return null;
+  for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
+    let m = null, file = null;
+    try { m = ctx.store.read(id); if (m) file = ctx.store.memoryFile(id); } catch { /* not here */ }
+    if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
+    if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
+      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: sutarta end ${id} --why '…' in a terminal, or delete ${file}.` };
+    }
+  }
+  return null;
+}
+
 // The hook after this call needs Node when the call reaches a watched block or a moment rule, or a
 // failure was noted this turn (a success or an edit then counts for a lesson).
 function afterNeeded(ctx, rs, session) {
@@ -760,7 +778,8 @@ export function turnEnd(ctx, { quiet = false } = {}) {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; }); } catch { /* optional */ }
   }
-  if (quiet || !turnId) return said(null);
+  // SUTARTA_STOP_NUDGE=off: never sent back (headless runs, agents other tools start).
+  if (quiet || !turnId || /^(?:off|0|false|no)$/i.test(String((host.env || {}).SUTARTA_STOP_NUDGE || ''))) return said(null);
   const p = shortHash(turnId);
   let block = null;
   store.updateSession(sid, (cur) => {
