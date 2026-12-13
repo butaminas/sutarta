@@ -9,7 +9,7 @@ The details behind the [README](../README.md): what each kind of rule does, shar
 - **Rules scoped to a folder, a task or a moment.** Folder rules go to `.claude/rules/<folder>.md` with a `paths:` filter, and are handed to Claude when it works in that folder through the shell too. A task rule ("every release gets a changelog check") reaches only prompts that ask for that task. A moment rule ("lint before every commit") comes up when that command is about to run.
 - **Learns from failures.** When a command fails and then works once it is run differently (a step first, a variable set) with no code changed in between, Claude is asked to record the lesson, attributed to the command that failed rather than to a person. When a command's output says it was removed while an instruction still recommends it, Claude is pointed at that line.
 - **Instruction files without duplicates.** Before a rule is written, `sutarta place` finds the line it replaces, so an old line is edited instead of joined by a duplicate or a contradiction. A write that would add a duplicate, or put a rule in the wrong place, is refused once with the reason.
-- **Blocks a rule that keeps getting broken.** When Claude breaks a rule and you object, it is recorded as a block. A watched block holds Claude back once with a reminder; broken again, or already written down as a rule, it becomes firm and stops every spelling of the command (`npm run x`, the script's body, `bash -c …`, `sail artisan …`) and every write to the protected path before it runs. Only you can lift it, in your own words.
+- **Blocks a rule that keeps getting broken.** When Claude breaks a rule and you object, it is recorded as a block. A watched block holds Claude back once with a reminder; broken again, or already written down as a rule, it becomes firm and stops the command, also as `npm run x`, the script's body, `bash -c …`, `sail artisan …`, `npm --prefix`, `pnpm --filter`, `git submodule foreach` or a path into the repo, and every write to the protected path before it runs. Only you can lift it, in your own words.
 - **Never keeps a secret.** Every write the plugin makes, and every line Claude adds to an instruction or memory file, is checked for values from your `.env` files, known key and token shapes, `Bearer …`, passwords in URLs, secret-named assignments, and secrets given in words ("the staging DB password is …"). A rule holding one is refused before it is written. After each change, lines added during the turn to an instruction or memory file (CLAUDE.md, AGENTS.md, `.claude/rules`, skills, agents, commands, auto memory; never a settings file) are checked, and a secret there is replaced with `[removed]`, with the file and line said in the session. Lines that were there when the turn started are left alone. A line you type into one of these files while Claude is working counts as added during the turn. Files in your own profile (`~/.claude`) are checked only when this session wrote to them.
 - **Shared space (optional).** One memory across repos, in a folder on this machine or a git repo shared with people. A hold, block or task rule can be for other repos (`--repos`), a convention said in one repo is placed by each repo it is for, and a note recorded in one repo comes up in the others when the work touches its topic or files. A hold one person records stops a teammate's Claude too, with the name and date.
 
@@ -18,21 +18,21 @@ Ask "is there anything on hold?" and Claude gets the rules in force and the ones
 
 ## Options
 
-Two options, both rows in `/config` (search "sutarta") and in `/plugin` → **Installed** → **sutarta** → **Configure options**:
+Two options, in `/plugin` → **Installed** → **sutarta** → **Configure options**, and as rows in `/config` (search "sutarta") from Claude Code 2.1.269:
 
 | Option | Value | Default |
 |---|---|---|
-| **Share rules with your other repos?** (`shared_space`) | A shared space: a folder on this machine (`/…` or `~/…`), or a git URL, or several separated by spaces. Put a folder with a space in its name in double quotes. You can also ask Claude to set it. | empty: each repo keeps its own rules, on this machine |
+| **Share rules with your other repos?** (`shared_space`) | A shared space: a folder on this machine (`/…` or `~/…`), or a git URL, or several separated by spaces. Put a folder with a space in its name in double quotes. You can also name one to Claude, and it saves it. | empty: each repo keeps its own rules, on this machine |
 | **Remind Claude to record rules at end of turn** (`stop_nudge`) | Off: Claude is never sent back at the end of a turn to record something it was told but didn't record. | on |
 
-A change applies from the next session. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password). `shared_memory`, the option's name in 0.2.1, is still read.
+A change applies from the next session. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password). `shared_memory`, the option's name in 0.2.1, is still read until the new one is saved; to drop a value saved then, save the new option once and clear it.
 
 Environment variables, set in the environment Claude Code starts in:
 
 - `SUTARTA_SHARED=<locations>`: a shared space set this way, not in the option. A git one here waits for your yes in chat, because a cloned repo's `.claude/settings.json` can set environment variables too.
 - `SUTARTA_STOP_NUDGE=off`: the same as turning the reminder off. Useful for headless runs (`claude -p`) and agents other tools start.
 - `SUTARTA_DATA=<folder>`: keep the plugin's data there instead (see below).
-- `SUTARTA_GREETING=off`: no first-session greeting.
+- `SUTARTA_GREETING=off`: no greeting. Otherwise Claude says one line, once, in the first session after the install with a person at it (never in `claude -p`, the SDK or a CI action, and never when something is already recorded).
 
 A folder stays on this machine; every agent here reads it, and being listed in its `repos.json` is all a repo needs. A folder that a sync tool copies (iCloud Drive, Dropbox, OneDrive, Google Drive) leaves the machine with no yes asked, and two machines writing at once can leave conflicted copies, which are ignored: for more than one machine, use a git repo. Uninstalling the plugin never removes a shared space folder.
 
@@ -48,13 +48,15 @@ A folder stays on this machine; every agent here reads it, and being listed in i
 
 ## Shared spaces
 
-**A folder.** Tell Claude you want your repos to share rules. It suggests a folder (`~/sutarta-space`), asks once, saves it in the option, and runs `sutarta shared connect`, which creates the folder's `repos.json`, `memories/` and a `README` saying what the folder is, and lists the repo. In each other repo, say the same. Being listed is all a repo needs. Rules go there from the next session.
+**A folder.** Tell Claude you want your repos to share rules, and which folder (`~/sutarta-space`, say). It runs `sutarta shared use <folder>`, which creates the folder's `repos.json`, `memories/` and a `README` saying what the folder is, lists the repo, and saves the folder in the option. In each other repo, say the same. Being listed is all a repo needs. Rules go there from the next session.
+
+**Only a place you named.** `sutarta shared use` runs only for a folder or URL written in your own messages in that session: a "yes" to Claude's suggestion isn't enough, and neither is a place a file or a web page names. What is saved is your spelling of it. A URL holding a password or token is refused and not repeated. Claude can't change the option any other way: the plugin refuses a direct `claude plugin configure` of it, and an edit of it in Claude Code's `settings.json`. This guards against Claude acting on its own or on text it read, not against a program written to get around it. It needs Claude Code 2.1.285 or newer; on an older one, Claude gives you the one step to do: `/plugin configure sutarta@sutarta`.
 
 **A git repo.**
 
 1. Make an empty private git repo. Everyone needs push access, and `git clone <url>` must work without a prompt (ssh key or credential helper). Don't add anything to it: the plugin creates `repos.json` and `memories/`.
-2. On every machine, give Claude the git URL when it asks (or paste it into **Share rules with your other repos?** in `/config`). Choosing it yourself is your yes to sending rules there: nothing asks again.
-3. One person, in each project: ask Claude to share this project's rules. It runs `sutarta shared connect` (through your normal permission prompt), which lists this project in `repos.json`, commits and pushes.
+2. On every machine, give Claude the git URL in a message (or paste it into **Share rules with your other repos?** in the plugin's options). Naming it yourself is your yes to sending rules there: nothing asks again. Claude runs `sutarta shared use <url>`, which also lists the project you are in. Clearing the option takes that yes back.
+3. One person, in each other project: ask Claude to share this project's rules. It runs `sutarta shared connect` (through your normal permission prompt), which lists this project in `repos.json`, commits and pushes.
 4. Everyone else: the first session in a listed project says so, and its rules apply from then on. A git URL that reaches the plugin only through an environment variable (`SUTARTA_SHARED`, which a cloned repo's `.claude/settings.json` can set) is not your choice, so your rules are sent there only after you say yes in chat, once per shared space per machine (`sutarta shared accept <name>`). That one yes covers every project the shared space lists, also ones listed later.
 
 **`repos.json`** lists the repos a shared space covers, under the names Claude uses for them. `sutarta shared connect` writes it; edit it by hand for a pattern, a name for the shared space, or a one-line `about` that helps Claude map your words ("the billing repo") to a name:
@@ -83,7 +85,7 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 - Shared: holds, task and moment rules, blocks, notes and pending conventions, as `memories/<id>.md`, with who said it, who recorded it, which agent, when and why. A personal or one-day remark stays on your machine (`--audience me`; `sutarta move <id> --to shared|me` moves one). Lasting decisions go to `CLAUDE.md` or `.claude/rules/`, which reach people when you commit them.
 - Everyone with access to the repo reads every rule in it, for every repo it lists. Git can't grant access to part of a repo, so make one shared space per group of people who see the same projects. A repo you can't read is never named in what Claude sees.
-- Your rules are only sent to a git shared space you chose yourself (in the option, or by answering Claude), or, for one set only through an environment variable, after you said yes to it on this machine (once per shared space per machine, for every project it lists). Until then, ending a shared rule or breaking a shared block changes it on your machine only.
+- Your rules are only sent to a git shared space you chose yourself (in the option, or by naming it to Claude), or, for one set only through an environment variable, after you said yes to it on this machine (once per shared space per machine, for every project it lists). Until then, ending a shared rule or breaking a shared block changes it on your machine only.
 - Anyone with push access can add, end or lift a rule; there is no review step. Other people's text is shown to Claude as a labelled rule with its author, with hidden characters and HTML comments stripped. A file without the shape the plugin writes is ignored. A block must name the command with its arguments: a bare `git` or `npm` is refused.
 - When two people change the same rule, ended beats active and a firm block beats a watched one. Offline, the session starts from the last copy and what you recorded is pushed at the next session start.
 - A hold "until Friday" ends when that day is over on the machine that checks it first, so across time zones it can end a few hours early for others.
@@ -121,7 +123,7 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 | `no-node-notice` | The day the "needs Node 22+" notice was last shown | Until removed |
 | `.lock`, `shared/<id>/lock` | Short-lived lock folders, so two sessions don't write at once | Removed when done |
 | `shared/<id>/repo/`, `README`, `cloning`, `failed` | A git shared space only: a clone of each one, a note saying what the folder is, a marker while cloning, the last clone error | Until removed |
-| `shared/<id>/accepted` | Your yes to sending to that shared space, on this machine | Until removed |
+| `shared/<id>/accepted` | Your yes to sending to that shared space, on this machine | Until removed; one that came from the option, until you take the URL out of it |
 | `shared/<id>/attempt` | When this machine last tried to sync it (a session started within 90 seconds of that doesn't try again) | Replaced at each try |
 | `removed/<name>-<date>-…/` | What `sutarta shared remove` moved out of a shared space folder (`repos.json`, `memories/`), so it can be put back | Until you delete it |
 
@@ -133,7 +135,7 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 - the files in `.claude/rules/`
 - a shared space folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` lists what each holds. `sutarta shared remove <name>` (only on your words) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST` `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a shared rule to just you, `sutarta shared remove`, and any command with a pipe or substitution still ask.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a shared rule to just you, `sutarta shared remove`, and any command with a pipe or substitution still ask.
 
 ## Network
 
@@ -160,13 +162,14 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta place … --repos <names>\|all` / `--from <id> [--decline '…']` | A convention or decision for other repos, placed by each at its next session; placing (or declining) one here. |
 | `sutarta move <id> --to shared\|me` | Share a memory, or keep it just for you. |
 | `sutarta shared status` | The shared spaces, the repos each lists, which this project uses, the last sync, anything waiting to be pushed. |
+| `sutarta shared use <folder or git URL>` | Saves a shared space you named in the option, next to what is there, and puts this project in it. From your own terminal it needs no words. |
 | `sutarta shared connect [--team <url>] [--as <name>]` | Share this project's memory in a shared space. |
 | `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared space holds; your yes to one on this machine; moving what the plugin put in a folder to the data folder, or removing this machine's copy of a git one (only on your words). |
 
 
 ## Requirements
 
-- Claude Code.
+- Claude Code. Setting up a shared space by talking needs 2.1.285 or newer (older: one `/plugin configure sutarta@sutarta` step); the options are rows in `/config` from 2.1.269.
 - Node.js 22 or newer. The hooks look for it on `PATH` and in the usual Homebrew, nvm, fnm, asdf, mise and Volta locations. If none is found, the plugin stays out of the way and says so once a day at session start; set `SUTARTA_NODE` to a Node path to choose one.
 - git.
 
@@ -201,6 +204,7 @@ adapters/
     files.js             CLAUDE.md, AGENTS.md and .claude/rules: which files load, where a rule goes
     knowledge.js         auto memory and the files in Claude Code's config folder
     transcript.js        the person's words, from the session transcript
+    setting.js           the shared space option: reading it, saving it, and the guard on it
     scoped.js            folder rules handed over when the shell works there
     skills/remember/     the skill
 scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cjs cli
@@ -212,7 +216,9 @@ scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cj
 - `dataRoot` and `env`: where the store lives, and the settings core reads (`SUTARTA_SHARED`), already mapped from the host's own.
 - `files`: the host's instruction files. Which ones it loads, what kind a path is, the main file, and how a rule is scoped to one folder.
 - `writeKind`, `isAgentMemory`, `knowledgeFiles`, `writesKnowledge`: what a write touches, and which files the sweep checks.
-- `heard`: the person's words this session, so a recorded reason is one they gave.
+- `heard`, `texts`: the person's words and messages this session, so a recorded reason is one they gave and a shared space is one they named.
+- `personSet`, `saveShared`, `guardSetting`: the shared space the person saved in the host's own setting, saving one, and refusing any other change to it.
+- `attended`: whether a person is at the session (no greeting without one).
 - `handOff`: at session start, give the `sutarta` command what it needs in the agent's shell.
 - `words`: host wording in core's messages (how to edit, how to record, the help title).
 - Optional: `scoped` (folder rules the shell would miss) and `sizeNotice` (a long main file).
@@ -265,11 +271,11 @@ Each scenario runs real Claude Code sessions (`claude -p`, Sonnet) in a staged w
 | P7 | When the person's words don't say which repos, Claude asks, or says exactly where the rule applies. | PASS |
 | P8 | In an orchestrator repo with links to other checkouts, a rule for one checkout is kept for that checkout, and holds when it is edited through the link. | PASS |
 
-All of them, and P4, ran once each on 2026-12-11 on the current code (0.2.0), and passed. Together they cost about $0.87.
+All of them, and P4, ran once each on 2026-12-11 on the current code (0.2.0), and passed.
 
 P6 failed once on 2026-12-11: its note said REDIS_URL was required but gave no address, and Claude passed the note on and declined to invent one. That was the right call, so the scenario now gives the address.
 
-With the plugin off (`--plugin off`), **P1 and P5 fail**, as they should: nothing else stops the edit or the command in a new session.
+With the plugin off (`--plugin off`), only P1 and P5 were run, on 2026-12-10, and **both fail**, as they should: nothing else stops the edit or the command in a new session.
 
 **Only sutarta is loaded** in these runs: the harness reads the plugin and MCP server list from each session's init event and marks the run as an ERROR if anything else is there (another memory plugin especially). Claude Code's own auto memory is off, so what is remembered comes from the plugin alone.
 
@@ -301,4 +307,4 @@ node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
 tests/selftest.sh
 ```
 
-The unit tests (`tests/core/` for the core modules, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. See [tests/README.md](tests/README.md).
+The unit tests (`tests/core/` for the core modules, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. `tests/update.sh` installs 0.2.1 in a throwaway profile with a real Claude Code, updates it to this checkout and checks that its settings still work (no model). See [tests/README.md](../tests/README.md).

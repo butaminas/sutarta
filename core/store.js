@@ -645,9 +645,20 @@ export function markHere(store, root, id, what) {
 export const roomYes = (data, id) => fs.existsSync(path.join(data, 'shared', String(id), 'accepted'));
 // The person's yes, on this machine, to keeping memories in a git room (a rule said here for other
 // repos goes there). A folder never leaves the machine: it needs none.
-export function markRoomAccepted(data, id) {
+// setting: the yes is the location saved in the person's setting, so it goes when that does.
+export function markRoomAccepted(data, id, { setting = false } = {}) {
   if (!/^[0-9a-f]{6,32}$/.test(String(id))) throw new Error('bad room id');
-  atomicWrite(path.join(data, 'shared', id, 'accepted'), new Date().toISOString() + '\n');
+  atomicWrite(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}`);
+}
+const yesFromSetting = (data, id) => { try { return /^setting$/m.test(fs.readFileSync(path.join(data, 'shared', id, 'accepted'), 'utf8')); } catch { return false; } };
+// The yeses that follow the person's setting, brought in line with it (ids: the git locations saved
+// there now): one for each, and none left for a location they took out, however it was first given.
+export function settingYeses(data, ids) {
+  const want = new Set(ids);
+  let have = [];
+  try { have = fs.readdirSync(path.join(data, 'shared')).filter((d) => /^[0-9a-f]{6,32}$/.test(d)); } catch { /* none yet */ }
+  for (const id of have) if (!want.has(id) && yesFromSetting(data, id)) removeFile(path.join(data, 'shared', id, 'accepted'));
+  for (const id of want) if (!yesFromSetting(data, id)) markRoomAccepted(data, id, { setting: true });
 }
 
 // The first session after install: greeted once, never again. A data folder that already holds a

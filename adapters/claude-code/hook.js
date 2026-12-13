@@ -3,7 +3,7 @@
 // A handler error never reaches the session (entry.cjs exits 0 for hooks).
 import path from 'node:path';
 import * as engine from '../../core/session.js';
-import { createHost } from './host.js';
+import { createHost, coreEnv } from './host.js';
 import { beforeCall, afterCall, failedCall } from './tools.js';
 import { appendTrace } from '../../core/store.js';
 import { teamConfig } from '../../core/team.js';
@@ -70,7 +70,7 @@ function trace(event, input, out, ms) {
   try {
     const env = process.env;
     let rooms = 0;
-    try { const c = teamConfig({ SUTARTA_SHARED: env.CLAUDE_PLUGIN_OPTION_SHARED_MEMORY || env.SUTARTA_SHARED }, {}); rooms = c && !c.error ? c.teams.length : 0; } catch { /* none */ }
+    try { const c = teamConfig(coreEnv(env, input.transcript_path || null)); rooms = c && !c.error ? c.teams.length : 0; } catch { /* none */ }
     const ctx = (out?.hookSpecificOutput?.additionalContext || '').length + (out?.systemMessage || '').length + (out?.reason || '').length + (out?.hookSpecificOutput?.permissionDecisionReason || '').length;
     appendTrace(env.SUTARTA_TRACE, {
       at: new Date().toISOString(), event, tool: input.tool_name || null, source: input.source || null, session: input.session_id || null,

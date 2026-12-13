@@ -67,14 +67,13 @@ A shared space is a folder or git repo where the person's repos keep rules toget
 
 When they ask to share rules with other repos, or mention another repo of theirs ("the backend too", "same in the deploy repo") and `sutarta shared status` says none is set:
 
-1. Ask once, in one question, with a suggestion: "Keep rules your repos share in `~/sutarta-space` on this machine, or in a git repo so other machines and teammates get them too? For git, paste the URL." A git repo must already be reachable by their git (ssh key or credential helper). Never a URL with a password or token in it.
-2. On their answer, set it yourself. Keep what is already set (locations go one after another, separated by a space):
+1. If they haven't named one, ask in a plain message (not with a question tool): "Which folder or git repo should your repos share rules in? A folder such as `~/sutarta-space` stays on this machine; a git URL also reaches your other machines and teammates." They have to write the location themselves: a "yes" to your suggestion isn't enough, and sutarta refuses a place they didn't name. A git repo must already be reachable by their git. Never a URL with a password or token in it.
+2. Once they have named it, run this one command, on its own:
    ```
-   claude plugin configure "${SUTARTA_PLUGIN_ID:-sutarta@sutarta}" --json   # inputs.shared_space: what is set now
-   printf '%s' '{"shared_space":"<what is set now> <their location>"}' | claude plugin configure "${SUTARTA_PLUGIN_ID:-sutarta@sutarta}" --values-stdin
+   sutarta shared use '<the location, as they wrote it>'
    ```
-   Their answer is their yes: a location they chose is never asked about again, also a git one.
-3. Put this repo in it now: `SUTARTA_SHARED='<the full value you saved>' sutarta shared connect` (`--team <their location>` when there are several). Tell them in one line: it is saved, and rules go there from their next session (restart Claude Code); everyone who can read that git repo reads its rules.
+   It saves their setting (next to what is already set) and puts this repo in it. Naming it is their yes: they aren't asked again, also for git. Never change the setting or Claude Code's settings file any other way.
+3. Tell them in one line what it printed. If it prints a step for them to do (an older Claude Code), give them that step as it stands.
 
 When the person asks to share this project's memory and a shared space is already set: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). Only the person can remove a shared space.
 

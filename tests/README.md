@@ -23,6 +23,14 @@ tests/selftest.sh good 03b        one oracle, some scenarios
 
 Checks the scenario checks without calling a model. A fake `claude` (`selftest/fake-claude`) acts out each scenario from an oracle file: `good` (every scenario must pass), `bad` (plausible wrong behaviour: every scenario must fail, for the expected reasons) and `null` (Claude does nothing: no scenario may pass). It uses a throwaway Claude Code config folder. Needs bash 4+, jq and sqlite3.
 
+## Update check
+
+```
+tests/update.sh
+```
+
+Installs 0.2.1 (from this repo's history) with a real Claude Code in a throwaway profile, saves its option, updates to this checkout, and checks that the hooks still use what was saved. No model is called. Needs Claude Code 2.1.285 or newer.
+
 ## Scenarios
 
 ```

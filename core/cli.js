@@ -15,7 +15,7 @@ import { PROV, rulePart, normLine } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
-import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocations } from './team.js';
+import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, nearby } from './route.js';
 import { markRoomAccepted, roomYes, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
@@ -67,6 +67,7 @@ const HELP = (title) => `${title}
   sutarta remember … --audience me   keep it for yourself (personal, or only for today); default: the shared space
   sutarta move <id> --to shared|me   share a memory, or keep it just for yourself
   sutarta shared status|connect [--team <url>] [--as <name>]  the shared spaces, and sharing this project's memory in one (--as: this repo is the listed repo <name>, reached under another URL, such as an ssh host alias)
+  sutarta shared use <folder or git URL>   keep rules in a shared space the person named: saves it in their setting and puts this project in it
   sutarta shared show | accept <name> | remove <name>   what each holds; the person's yes to one; removing one (only on their words)
 `;
 
@@ -261,6 +262,41 @@ function writeRouted(project, store, plan, meta, text) {
     sent += sendRoom(p.room, `add ${r.meta.kind} ${r.meta.id}`, store.envValues);
   }
   return { ids, meta: first, sent };
+}
+
+// `sutarta shared use <location>`: the person named where their repos share rules. Put this project in
+// it, then save it in their setting, next to what is there. Only a location from their own messages;
+// from a terminal (no session) it is the person who runs it.
+function useSpace({ pos, opt }) {
+  const opts = { dataRoot: host.dataRoot };
+  const extra = Object.keys(opt).length || pos.length > 2;
+  if (extra) throw new Refusal(2, 'sutarta shared use: give one location, a folder or a git URL (in quotes when it has a space)');
+  const inSession = !!(process.env.SUTARTA_SESSION || process.env.SUTARTA_TRANSCRIPT);
+  const r = mayUse(inSession ? (host.texts ? host.texts() : null) : [pos[1]], pos[1], opts);
+  if (r.no) throw new Refusal(2, `sutarta shared use: ${r.no}`);
+  const loc = parseLocation(r.where, opts);
+  const saved = host.personSet ? host.personSet() : null;
+  if (saved == null) throw new Refusal(1, `sutarta shared use: the person's settings can't be read, so nothing was changed. ${host.words.setByHand(r.where)}`);
+  const before = (parseLocations(saved, opts) || {}).locations || [];
+  const already = before.some((l) => l.id === loc.id);
+  const value = already ? saved : [saved, quoted(r.where)].filter(Boolean).join(' ');
+  const project = projectHere();
+  const cfg = teamConfig({ SUTARTA_SHARED: value }, opts);
+  const store = open(project, { push: 'none' });
+  // First into the space (a git URL that can't be reached is said before anything is saved).
+  const c = repoKey(project) ? connect(host.dataRoot, cfg, project, { team: r.where, envValues: store.envValues }) : null;
+  // A repo is in one shared space: one listed in another already stays there, and the new one is saved.
+  if (c && c.error && !c.listedIn) throw new Refusal(c.refused ? 2 : 1, `sutarta shared use: ${c.error} Nothing was saved.`);
+  const listed = c && c.listedIn ? `This repo stays in ${c.listedIn} (a repo is in one shared space); the new one is for the person's other repos.` : c ? `This repo is in it as "${c.name}"${c.already ? ' (it was already)' : ''}${!c.already && !c.inFolder && !c.pushed ? `; the push failed (${c.pushError}) and is retried at the next session start` : ''}.` : "This project has no git history another checkout could know it by, so it isn't listed there; its own rules stay here.";
+  if (!already) {
+    const s = host.saveShared ? host.saveShared(value) : { unsupported: true };
+    if (s.unsupported) { out(`${listed} The setting isn't saved yet. ${host.words.setByHand(value)}`); return 0; }
+    if (s.error) throw new Refusal(1, `sutarta shared use: ${listed} The setting could not be saved: ${s.error}. ${host.words.setByHand(value)}`);
+  }
+  if (loc.kind === 'git') markRoomAccepted(host.dataRoot, loc.id, { setting: true });
+  markTurn(store, { recorded: true });
+  out(`Saved: ${r.where} is ${before.length && !already ? 'now also ' : ''}the shared space. ${listed} ${loc.kind === 'git' ? 'Everyone who can read that git repo reads the rules kept there.' : 'It stays on this machine.'} Sessions started from now on keep holds, task and moment rules, blocks and notes there. In each other repo that should share them, the person asks the same.`);
+  return 0;
 }
 
 const commands = {
@@ -597,13 +633,14 @@ const commands = {
       out(`This project is now shared as "${r.name}" with ${r.url}${r.already ? ' (it was already listed; from now on this machine shares too)' : ''}. Holds, task and moment rules and blocks recorded from now on are shared${r.already || r.pushed ? '' : ` (the push failed: ${r.pushError}; it is retried at the next session start)`}. To share one recorded earlier: sutarta move <id> --to shared. Everyone with access to that repo reads them, also people who can't open this project's own repo.${others.length ? ` ${noteHint(others)}` : ''}`);
       return 0;
     }
-    throw new Refusal(2, 'sutarta shared: status, connect, show, accept <name> or remove <name>');
+    throw new Refusal(2, 'sutarta shared: use <location>, status, connect, show, accept <name> or remove <name>');
   },
 
   // sutarta shared status|connect (as team), show, accept <room>, remove <room>.
   shared(args) {
     const sub = args.pos[0] || 'status';
     if (sub === 'status' || sub === 'connect') return commands.team(args);
+    if (sub === 'use') return useSpace(args);
     const all = rooms(host.dataRoot, host.env);
     const cfg = teamConfig(host.env, { dataRoot: host.dataRoot });
     if (!cfg || cfg.error) throw new Refusal(2, `sutarta shared ${sub}: no shared space is set. ${host.words.teamOff}`);
@@ -668,7 +705,7 @@ const commands = {
       }
       return 0;
     }
-    throw new Refusal(2, 'sutarta shared: status, connect, show, accept <name> or remove <name>');
+    throw new Refusal(2, 'sutarta shared: use <location>, status, connect, show, accept <name> or remove <name>');
   },
 
   list({ opt }) {

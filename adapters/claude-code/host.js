@@ -1,12 +1,12 @@
 // The Claude Code host (core/host.js describes the shape). Built per hook event from its input and
 // environment, and by the sutarta command from what the session start handed it (SUTARTA_*).
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeEnvFile } from '../../core/store.js';
 import { files, sizeNotice } from './files.js';
-import { knowledgeFiles, isSwept, isAutoMemory, writeKind, configDir, WRITES_KNOWLEDGE } from './knowledge.js';
-import { heardWords } from './transcript.js';
+import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
+import { personSet, saveShared, guardSetting, pluginId, MIN_VERSION } from './setting.js';
+import { heardWords, personTexts } from './transcript.js';
 import { scopedFor, scopedText } from './scoped.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -17,40 +17,26 @@ export const NAME = 'claude-code';
 export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || null;
 
 // Plugin options (set in /plugin → sutarta → Configure options, or /config) as the SUTARTA_* names
-// core reads. "Shared space" (shared_space) is SUTARTA_SHARED; shared_memory is its 0.2.1 name, still
-// exported for installs that saved it. "Nudge at end of turn" (stop_nudge, on unless set false) turns
-// SUTARTA_STOP_NUDGE off; that variable set to off still works on its own.
+// core reads. "Share rules with your other repos?" (shared_space) is SUTARTA_SHARED; shared_memory is
+// its 0.2.1 name, read only while shared_space was never saved (saved empty, it means none). When
+// Claude Code exports neither, the person's settings are read (an option under its old name, or one
+// saved during this session); a SUTARTA_SHARED from the environment comes last. "Remind Claude…"
+// (stop_nudge, on unless set false) turns SUTARTA_STOP_NUDGE off; that variable still works on its own.
 const OFF = /^(?:off|0|false|no)$/i;
-export function coreEnv(env) {
+const filled = (v) => (v && String(v).trim() ? v : null);
+export function coreEnv(env, transcriptPath = null) {
   const out = { ...env };
-  const shared = [env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE, env.CLAUDE_PLUGIN_OPTION_SHARED_MEMORY, env.SUTARTA_SHARED].find((v) => v && String(v).trim());
+  const option = env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE !== undefined ? env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE : env.CLAUDE_PLUGIN_OPTION_SHARED_MEMORY;
+  const shared = filled(option) || filled(personSet(env, transcriptPath)) || filled(env.SUTARTA_SHARED);
   if (shared) out.SUTARTA_SHARED = shared; else delete out.SUTARTA_SHARED;
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_STOP_NUDGE || '').trim())) out.SUTARTA_STOP_NUDGE = 'off';
   return out;
 }
 
-// The Shared space value the person saved themselves: the plugin's entry in their user settings
-// (pluginConfigs is read from user and managed settings only, never from a project's; managed
-// settings are an admin's, so they don't count). A repo's own settings can set SUTARTA_SHARED or an
-// unset option through `env`, so only this says the person chose a location. '' when none.
-const SETTINGS_MAX = 1 << 20;
-export function personSet(env, transcriptPath) {
-  try {
-    const file = path.join(configDir(transcriptPath, env), 'settings.json');
-    if (fs.statSync(file).size > SETTINGS_MAX) return '';
-    const cfg = JSON.parse(fs.readFileSync(file, 'utf8')).pluginConfigs || {};
-    return Object.entries(cfg).filter(([id, v]) => /^sutarta@/.test(id) && v && v.options)
-      .map(([, v]) => [v.options.shared_space, v.options.shared_memory].filter((x) => typeof x === 'string').join(' '))
-      .join(' ').trim();
-  } catch { return ''; }
-}
-
-// The plugin's id as Claude Code knows it (<plugin>@<marketplace>), from where it is installed
-// (…/plugins/cache/<marketplace>/<plugin>/<version>), for `claude plugin configure`.
-export function pluginId(env) {
-  const parts = String(env.CLAUDE_PLUGIN_ROOT || '').split(path.sep);
-  const i = parts.lastIndexOf('cache');
-  return i > 0 && parts[i - 1] === 'plugins' && parts[i + 1] && parts[i + 2] ? `${parts[i + 2]}@${parts[i + 1]}` : 'sutarta@sutarta';
+// Is a person at this session? Not in `claude -p`, the SDK or a CI action: no greeting there.
+export function attended(env) {
+  if (env.CLAUDE_CODE_SESSION_ATTENDED !== undefined && env.CLAUDE_CODE_SESSION_ATTENDED !== '') return env.CLAUDE_CODE_SESSION_ATTENDED !== '0';
+  return !/^(?:sdk|mcp|claude-code-github-action)/.test(env.CLAUDE_CODE_ENTRYPOINT || '');
 }
 
 export const words = {
@@ -66,7 +52,8 @@ export const words = {
   scopedTo: (glob) => `with paths: "${glob}"`,
   longFile: (n) => `Claude Code's docs suggest under ${n}; longer files are followed less closely`,
   noData: 'the plugin data folder is unknown (run inside a Claude Code session with the plugin enabled)',
-  teamOff: 'Ask the person once which folder or git URL to use, then set it yourself (the sutarta:remember skill, "Shared space"). It applies from the next session.',
+  teamOff: 'Ask the person which folder or git URL their repos should share rules in; once they name it in their own message: sutarta shared use <it>.',
+  setByHand: (where) => `This Claude Code can't save the setting from here (that needs ${MIN_VERSION} or newer). Tell the person this one step: run /plugin configure sutarta@sutarta, put ${where} in "Share rules with your other repos?", save, and start a new session.`,
 };
 
 // env: the process environment; transcriptPath: the session transcript (hook input, or
@@ -77,7 +64,8 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     name: NAME,
     knownHosts: ['claude-code', 'codex'], // the agents sutarta has adapters for (or will): --for names one
     dataRoot: data,
-    env: coreEnv(env),
+    env: coreEnv(env, transcriptPath),
+    attended: attended(env),
     files,
     writeKind: (abs, root, afterText) => writeKind(abs, root, afterText, transcriptPath),
     isAgentMemory: (abs) => isAutoMemory(abs, transcriptPath),
@@ -86,6 +74,9 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     isSwept: (abs, root) => isSwept(abs, root, transcriptPath, env),
     writesKnowledge: WRITES_KNOWLEDGE,
     personSet: () => personSet(env, transcriptPath),
+    saveShared: (value) => saveShared(value, env, transcriptPath),
+    guardSetting: (call, cwd) => guardSetting(call, { cwd, env, transcriptPath }),
+    texts: () => personTexts(transcriptPath),
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),
     // The Bash tool's environment has no CLAUDE_PLUGIN_DATA or plugin options, so the session start

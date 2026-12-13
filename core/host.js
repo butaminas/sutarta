@@ -31,9 +31,16 @@
 // @property {RegExp} writesKnowledge a shell command that writes into one of those files
 // @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; 'yes!' when a message agreed to what was asked)
 // @property {() => Set<string>|null} [lastHeard]  the same, for the person's last message only
-// @property {() => string} [personSet]  the shared space locations the person saved in the host's
-//                                    own setting for the plugin (never one a project's settings can
-//                                    set); a git one there needs no other yes
+// @property {() => string|null} [personSet]  the shared space locations the person saved in the
+//                                    host's own setting for the plugin, '' when none, null when
+//                                    unreadable (never one a project's settings can set); a git one
+//                                    there needs no other yes
+// @property {(value) => object} [saveShared]  save that setting: { ok }, { unsupported } (this host
+//                                    can't from here) or { error }
+// @property {(call, cwd) => string|null} [guardSetting]  why a call may not run: it would change that
+//                                    setting some other way
+// @property {() => string[]|null} [texts]  the person's messages this session, or null
+// @property {boolean} [attended]     a person is at this session (false: headless, no greeting)
 // @property {(info) => void} handOff at session start, give the sutarta command what it needs to run
 //                                    in the agent's shell ({ project, team, sessionId })
 // @property {object} [scoped]        optional: folder rules the shell would otherwise miss
@@ -51,6 +58,7 @@
 //   longFile(n)     why a file past n lines is a problem
 //   noData          the error when dataRoot is unknown
 //   teamOff         how to set a shared space
+//   setByHand(where)  the step for the person when saveShared is unsupported
 //
 // A tool call, as the engine sees it (an adapter maps its host's tools onto this):
 // @typedef {object} ToolCall

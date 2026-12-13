@@ -70,7 +70,54 @@ export function parseLocations(raw, opts = {}) {
   }
   return { locations, warnings };
 }
-const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
+export const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
+
+// A location that holds a password or token (also in a shape that is no location at all).
+export const holdsCredential = (x) => credentialed(x) || findSecrets(x).length > 0 || /^[^/\s]*:[^/\s]*@/.test(x.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''));
+
+// The location the person named in their own messages (texts), in their spelling, when it is the one
+// wanted; null when they never named it. The same place in another spelling counts (~/x and its full
+// path, https and ssh), but theirs is what is used: the agent can't change the host part or scheme.
+// Their latest mention decides ("not ~/x" takes back an earlier "use ~/x"). A yes to a suggestion
+// names nothing.
+export function saidLocation(texts, want, opts = {}) {
+  const target = parseLocation(want, opts);
+  if (!target.id) return null;
+  const refused = (before) => /\b(?:do not|don'?t|never|not|instead of|rather than|avoid)\b[^.?!,;]{0,40}$/i.test(before.replace(/’/g, "'"));
+  const home = opts.home || os.homedir();
+  // A folder with a space in its name is looked for written out as it is.
+  const spaced = target.kind === 'folder' && /\s/.test(target.path)
+    ? [target.path, ...(target.path.startsWith(home + path.sep) ? ['~' + target.path.slice(home.length)] : [])] : [];
+  for (const t of [...(texts || [])].reverse()) {
+    const text = String(t), hits = [];
+    for (const m of text.matchAll(/[^\s`"'“”‘’<>()[\]{},;]+/g)) {
+      const x = [m[0], m[0].replace(/[.:!?]+$/, '')].find((w) => w && parseLocation(w, opts).id === target.id);
+      if (x) hits.push({ at: m.index, x });
+    }
+    for (const x of spaced) {
+      for (let i = text.indexOf(x); i >= 0; i = text.indexOf(x, i + 1)) {
+        if (/^(?:$|[\s`"'”’,;:!?)\]]|\/?\.?(?:\s|$))/.test(text.slice(i + x.length)) && /(?:^|[\s`"'“‘(])$/.test(text.slice(0, i))) hits.push({ at: i, x });
+      }
+    }
+    if (!hits.length) continue;
+    const last = hits.sort((p, q) => p.at - q.at).pop();
+    return refused(text.slice(0, last.at)) ? null : last.x;
+  }
+  return null;
+}
+
+// Why `sutarta shared use <where>` may not run, or { where } (the person's spelling). texts: their
+// messages this session, null when they can't be read. A credential is never repeated in the answer.
+export function mayUse(texts, where, opts = {}) {
+  const x = typeof where === 'string' ? where.trim() : '';
+  if (!x) return { no: 'give the folder or git URL the person named: sutarta shared use <location>' };
+  if (holdsCredential(x)) return { no: 'that location holds a password or token. It is not saved and not repeated here. Ask the person for the URL without it (git uses their ssh key or credential helper), and suggest they replace that token: it is in this conversation now.' };
+  const loc = parseLocation(x, opts);
+  if (loc.warning) return { no: loc.warning.replace(/, so it is left out\b/, ', so it can\'t be used') };
+  const said = saidLocation(texts, x, opts);
+  if (!said) return { no: `the person hasn't named ${x} in their own messages this session, so it isn't saved: a yes to a suggestion isn't enough. Ask them, in a plain message, to write the folder or git URL they want, then run this again.` };
+  return { where: said };
+}
 
 // null when no shared space is set; { teams: [location], url, warning? } (url: the usable ones, for
 // the hand-off to the command); { error } when none of them can be used.
@@ -289,7 +336,7 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
   if (pick.error) return { error: pick.error };
   const t = pick.team;
   if (consent) { const no = consent(t); if (no) return { error: no, refused: true }; }
-  if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta shared connect --team ${best.url}` };
+  if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta shared connect --team ${best.url}`, listedIn: best.url };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
   if (c.error) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the shared space: ${c.error}` };

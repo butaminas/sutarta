@@ -13,8 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, roomYes, markRoomAccepted, greeted, markGreeted, holdsMemories } from './store.js';
+import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse } from './team.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
@@ -26,6 +26,7 @@ import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, c
 import { chainOf, realish, repoChain, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
+import { commands } from './shell.js';
 
 const P = 'sutarta: ';
 // A shell write that changes the project's code (a sed -i fix), not its setup (npm install writing a
@@ -397,17 +398,17 @@ function reachAbout(ctx) {
 }
 
 // A git location the person saved in the plugin's own setting is their yes to it: they chose it, in
-// the dialog or by answering the agent. One that reaches the hooks only some other way (an environment
-// variable, which a cloned repo's settings can set) still waits for their yes in chat.
-function acceptPersonSet(host, team) {
-  if (!team || team.error || !host.personSet) return;
-  const git = team.teams.filter((t) => t.kind === 'git' && !roomYes(host.dataRoot, t.id));
-  if (!git.length) return;
-  const mine = new Set(((parseLocations(host.personSet(), { dataRoot: host.dataRoot }) || {}).locations || []).map((l) => l.id));
-  for (const t of git) if (mine.has(t.id)) markRoomAccepted(host.dataRoot, t.id);
+// the dialog or by naming it to the agent. Taken out of the setting, the yes goes too. One that
+// reaches the hooks only some other way (an environment variable, which a cloned repo's settings can
+// set) still waits for their yes in chat. Settings that can't be read change nothing.
+function followSetting(host) {
+  const value = host.personSet ? host.personSet() : null;
+  if (value == null) return;
+  settingYeses(host.dataRoot, ((parseLocations(value, { dataRoot: host.dataRoot }) || {}).locations || []).filter((l) => l.kind === 'git').map((l) => l.id));
 }
-// The first session after install, with nothing recorded yet: one line the agent says, once. One
-// stat on every later start. SUTARTA_GREETING=off: never (test and scenario runs, headless use).
+// The first session after install, with nothing recorded yet: one line the agent says, once. Only
+// when a person is there to read it (host.attended); until then it waits. One stat on every later
+// start. SUTARTA_GREETING=off: never.
 function greeting(data, team, env = {}) {
   if (greeted(data)) return '';
   const fresh = !holdsMemories(data) && !/^(?:off|0|false|no)$/i.test(String(env.SUTARTA_GREETING || ''));
@@ -427,7 +428,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   const project = identify(dir);
   const team = teamConfig(host.env, { dataRoot: data });
   host.handOff({ project, team, sessionId });
-  try { acceptPersonSet(host, team); } catch { /* asked instead */ }
+  try { followSetting(host); } catch { /* asked instead */ }
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
   let shared = null;
   if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared space unavailable (${e.message}).` }; } }
@@ -461,7 +462,7 @@ export function sessionStart(ctx, { source = null } = {}) {
     } catch { /* shown next time */ }
   }
   const lines = [staleLines(project.root, host.files.list)];
-  if (source === 'startup' || source == null) { try { lines.push(greeting(data, team, host.env)); } catch { /* next session */ } }
+  if ((source === 'startup' || source == null) && host.attended !== false) { try { lines.push(greeting(data, team, host.env)); } catch { /* next session */ } }
   if (team) {
     try { const all = pendingFor(store, project.root, host); if (all.length) lines.push(...pendingLines(all.slice(0, PENDING_SHOWN), all.length - PENDING_SHOWN)); } catch { /* next session */ }
     try {
@@ -582,6 +583,8 @@ export function beforeTool(ctx, call) {
     const command = String(call.command || '');
     const d = checkBash({ host, command, envValues: store.guardValues, data });
     if (d) return d;
+    const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
+    if (own) return own;
     const lift = liftsBlock(ctx, command, session);
     if (lift) return lift;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
@@ -614,6 +617,8 @@ export function beforeTool(ctx, call) {
     return texts.length ? contextOut(texts.join('\n')) : null;
   }
   if (call.kind !== 'write') return null;
+  const own = changesSetting(ctx, call);
+  if (own) return own;
   const rs = routesOr(ctx, () => fileRoutes(ctx, call.file), { cwd: ctx.cwd, file: call.file });
   afterNeeded(ctx, rs, session);
   // A kept rule that can't be read must never switch off the checks below it.
@@ -650,6 +655,29 @@ export function beforeTool(ctx, call) {
   }
   texts.push(...pendingReached(ctx, rs, session));
   return texts.length ? contextOut(texts.join('\n')) : null;
+}
+// Where the person's repos share rules is theirs to choose. The setting is changed only through
+// `sutarta shared use`, never directly (the host knows its own settings and commands).
+function changesSetting({ host, cwd }, call) {
+  const why = host.guardSetting ? host.guardSetting(call, cwd) : null;
+  return why ? { deny: why } : null;
+}
+// `sutarta shared use <location>` runs only for a location the person named, and written plainly (no
+// variable, pipe or inner shell), so what is checked here is what runs. The command checks it again.
+const USE_PLAIN = 'sutarta: run it on its own, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
+function namesNoSpace({ host }, command) {
+  if (!/sutarta|\bcli\.js\b/.test(command)) return null;
+  const is = (w, re) => re.test(w || '') || /[$`]/.test(w || '');
+  let found = false;
+  for (const { argv } of commands(command)) {
+    const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|cli\.js)$/.test(w));
+    if (i >= 0 && is(argv[i + 1], /^(?:shared|team)$/) && is(argv[i + 2], /^use$/)) found = true;
+  }
+  if (!found) return null;
+  const { argv } = commands(command)[0];
+  if (!SUTARTA_SAFE.test(command) || argv.length !== 4) return { deny: USE_PLAIN };
+  const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot });
+  return r.no ? { deny: `sutarta: ${r.no}` } : null;
 }
 // `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
 // here, before the command runs, so it holds however the command is spelled around it (an emptied

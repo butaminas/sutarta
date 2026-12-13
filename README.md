@@ -11,12 +11,12 @@ Every new Claude Code session starts from zero. The rule you agreed on yesterday
 
 | You say | What happens |
 |---|---|
-| "Leave the footer alone until the `footer-redesign` branch merges." | Edits to the footer are refused, in this session and the next ones. When git shows the branch merged, the hold ends by itself. |
+| "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**: a rule that stands until something happens. Edits to the footer are refused, in this session and the next ones. When git shows the branch merged, the hold ends by itself. |
 | "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md`, with who said it, the date and the reason. Ask "why do we do this?" next month and Claude answers. |
-| "Never run the reset script, it wipes the data." | The command is stopped before it runs, however it is spelled (`npm run reset`, the script's body, `bash -c …`). Only you can lift it. |
-| In `backend`: "The API moved to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your shared space for `frontend` and `deploy`. When Claude next edits the API client in `frontend` or the deployment values in `deploy`, it gets this, with who said it and why. |
+| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also as `npm --prefix`, `pnpm --filter`, `git submodule foreach` or a path into the repo. Only you can lift it. |
+| In `backend`: "The API moved to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your **shared space** (a folder or git repo where your repos keep rules together) for `frontend` and `deploy`. When Claude next edits the API client in `frontend` or the deployment values in `deploy`, it gets this, with who said it and why. |
 
-You never type a command or a setting. Talk to Claude as usual; to share rules across repos, just say so and Claude sets it up.
+You never type a command or a setting. Talk to Claude as usual; to share rules across repos, say so and name the folder or git URL, and Claude sets it up.
 
 ## Install
 
@@ -27,12 +27,14 @@ In Claude Code:
 /plugin install sutarta@sutarta
 ```
 
-Nothing to configure. There is one optional question, **Share rules with your other repos?**, in `/config`, and you never need to open it: tell Claude when you want your repos to share rules, and it asks for a folder or a git URL and saves it.
+Nothing to configure. There are two optional settings: **Share rules with your other repos?** (a shared space) and **Remind Claude to record rules at end of turn** (on). You never need to open them: tell Claude when you want your repos to share rules, and which folder or git URL to use. It saves only a place you named yourself.
+
+Needs Node.js 22+ and git. Setting up a shared space by talking needs Claude Code 2.1.285 or newer; on an older one, Claude gives you one `/plugin configure sutarta@sutarta` step instead. The settings show up as rows in `/config` from 2.1.269.
 
 ## What it stores and where
 
 - **On your machine only**, unless you choose a shared space. Rules that last go into your repo's `CLAUDE.md` or `.claude/rules/`, through normal edits you see. Rules that end, blocks and notes are plain Markdown in the plugin's data folder (`~/.claude/plugins/data/sutarta-sutarta/`).
-- **A shared space** is a folder or git repo where your repos keep rules together. One holds any number of rules. A folder stays on this machine; a git repo reaches everyone who can read it. Nothing is sent anywhere else, and no model or service is called.
+- **A shared space** holds any number of rules. A folder stays on this machine; a git repo reaches everyone who can read it. Nothing is sent anywhere else, and no model or service is called.
 - **Secrets are never stored.** Every rule is checked against your `.env` values and known key, token and password shapes before it is written, and one holding a secret is refused. A secret Claude adds to an instruction file during a turn is replaced with `[removed]`, and you are told where.
 - **To remove everything:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The lines in `CLAUDE.md` and `.claude/rules/` are yours and stay in your repo. A shared space stays until you ask Claude to remove it, or delete it yourself.
 
@@ -42,8 +44,8 @@ Real Claude Code sessions (Sonnet) in a staged workspace: a main repo with submo
 
 | Check | Result |
 |---|---|
-| P1 to P8: holds across repos and clones, conventions placed once, no leaks to someone without access, blocks under every spelling, notes across repos, asking when unclear, orchestrator repos | All pass |
-| The same checks with the plugin off | P1 and P5 fail, as they should |
+| P1 to P8: holds across repos and clones, conventions placed once, no leaks to someone without access, a block under four spellings (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), notes across repos, asking when unclear, orchestrator repos | All pass |
+| P1 and P5 with the plugin off (the only two run that way, 2026-12-10) | Both fail, as they should |
 | Extra tokens with 3 shared spaces, 30 repos and 5,000 unrelated rules | +0.4% (one run per arm) |
 | Session start, warm (p95) | 176 ms |
 | Before an edit / a shell command (p95) | 105 ms / 89 ms |
@@ -61,9 +63,9 @@ Hooks, one skill and a small CLI. **Claude runs these, not you**; they are liste
 | `sutarta remember` | Keeps a hold, task or moment rule, block or note, with who, when, why and what ends it |
 | `sutarta end` | Ends a rule; a block only on your own words |
 | `sutarta list` | Shows what is kept |
-| `sutarta shared connect` / `status` | Lists this repo in your shared space; shows what is in use |
-| `claude plugin configure sutarta@sutarta` | Saves the shared space you chose (from your next session) |
+| `sutarta shared use` | Saves the shared space you named and puts this repo in it. Refused for a place you didn't name, or a URL holding a password |
+| `sutarta shared connect` / `status` | Puts this repo in a shared space already set; shows what is in use |
 
-Needs Node.js 22+ and git. Plain JavaScript, no dependencies. Every option, file, network call and command: [docs/reference.md](docs/reference.md). Tests: `node --test $(find tests -name '*.test.mjs' -not -path '*/.runs/*')`.
+Plain JavaScript, no dependencies. Every option, file, network call and command: [docs/reference.md](docs/reference.md). Tests: `node --test $(find tests -name '*.test.mjs' -not -path '*/.runs/*')`.
 
 MIT. See [LICENSE](LICENSE).
