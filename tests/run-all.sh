@@ -54,8 +54,10 @@ export SUTARTA_SHARED_RUN=1
 SUTARTA_TEST_DATA="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-data.XXXXXX")"
 export SUTARTA_TEST_DATA="$(cd "$SUTARTA_TEST_DATA" && pwd -P)"
 reset_data() {
-  ( PLUGIN="$PLUGIN"; source "$TESTS_DIR/lib/harness.sh"; [ "$PLUGIN" = on ] && reset_plugin_data "$1" ) || true
+  ( PLUGIN="$PLUGIN"; source "$TESTS_DIR/lib/harness.sh"; [ "$PLUGIN" = on ] && reset_plugin_data "$1"; remove_test_home ) || true
 }
+# No token: stop here, with the hint, before any scenario.
+( source "$TESTS_DIR/lib/harness.sh"; need_login; remove_test_home ) || { rm -rf "$SUTARTA_TEST_DATA"; rmdir "$RUN_ROOT" 2>/dev/null; exit 3; }
 
 run_one() {
   local s="$1" root="$2" name; name="$(basename "$s" .sh)"

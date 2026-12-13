@@ -298,7 +298,16 @@ tests/scenarios/p4-efficiency.sh                                       # hook co
 P4_RUNS=3 tests/scenarios/p4-efficiency.sh                             # three runs per arm, judged on medians
 ```
 
-These run in a throwaway profile and need a token in `SUTARTA_TOKEN_FILE` (see [tests/README.md](../tests/README.md)). Each run writes its sessions, trace, replay timings and verdict to `tests/.runs/<time>/`.
+The scenarios run in a throwaway Claude Code profile, never your own, so they need a token. One-time setup on macOS:
+
+```
+claude setup-token                                                     # prints a token for your account
+security add-generic-password -a "$USER" -s sutarta-test-token -w       # asks for it; paste it there
+```
+
+The harness reads it from the Keychain at each run (`security find-generic-password -s sutarta-test-token -w`) and keeps it in the environment of that run only: never in a file, never printed. Without the item it stops and says how to add it. To take it out: `security delete-generic-password -s sutarta-test-token`. On other systems, set `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` for the run.
+
+Each run writes its sessions, trace, replay timings and verdict to `tests/.runs/<time>/`.
 
 ## Running tests
 

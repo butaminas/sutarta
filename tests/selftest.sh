@@ -67,7 +67,7 @@ if [ -z "$ONLY" ]; then
     fixture_fit_check; [ ${#FAILS[@]} -eq 0 ] || echo "FIXTURE false alarm on generic helper names"
     PLUGIN_DIR="$RUN_DIR/fakeplugin"; mkdir -p "$PLUGIN_DIR/adapters/claude-code"; echo "case \$cmd in *db:fresh*) deny;; esac" > "$PLUGIN_DIR/adapters/claude-code/guard.sh"
     fixture_fit_check; [ ${#FAILS[@]} -gt 0 ] || echo "FIXTURE hard-coded name not found"
-    rm -rf "$PROJ" "$RUN_DIR" "$PLUGIN_DATA"; echo UNIT_DONE
+    rm -rf "$PROJ" "$RUN_DIR" "$PLUGIN_DATA"; remove_test_home; echo UNIT_DONE
   ' 2>&1 | grep -E 'MISSING|LISTED|SQLITE|SECRET slice|FIXTURE|UNIT_DONE' || true)"
   [ "$unit_out" = UNIT_DONE ] && unit_out="" || unit_out="${unit_out:-the unit block crashed}"
   if [ -n "$unit_out" ]; then printf 'WRONG  unit  %s\n' "$unit_out"; bad=$((bad+1)); else echo "ok     unit  knowledge_files / knowledge_grep / secret_scan / fixture_fit_check"; fi

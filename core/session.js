@@ -275,7 +275,7 @@ function pendingLines(list, extra) {
   const ask = list.some((c) => !c.placedBy);
   return [`${P}not yet in this repo's instruction files (kept in a shared space); follow in this work:`, ...list.map(pendingItem),
     ...(extra > 0 ? [`(and ${extra} more)`] : []),
-    ...(ask ? ['Tell the person; after the task at hand, place each: sutarta place --from <id> --where <folder>|all, then make the edit it prints (on their no: --decline \'<their words>\').'] : [])];
+    ...(ask ? ['Already decided: don\'t ask. After this task, in this turn, place each: sutarta place --from <id> --where <folder>|all, make the edit it prints, tell the person (if no: --decline \'<their words>\').'] : [])];
 }
 // When a call reaches another repo: what it has pending, for this work there.
 const pendingThere = (c, repo) => `${P}${repo} has a ${c.meta.kind} from ${homeOf(c)} not yet in its instruction files: "${cut(c.body.split('\n')[0])}" (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}). Follow it in this work on ${repo}; it is placed in a session there.`;

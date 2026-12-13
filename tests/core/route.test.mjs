@@ -38,6 +38,17 @@ test('route: every spelling of a command in another repo is a part there, as typ
   assert.deepEqual(parts('sh -c "npm --prefix packages/submodule-c run reset"', w.main), [[C, 'npm run reset']]);
 });
 
+test('route: a folder changed in one subshell, or left again, does not carry over to the next command', () => {
+  const both = [[B, 'npm run reset'], [C, 'npm run reset']];
+  assert.deepEqual(parts('(cd packages/submodule-b && npm run reset) && (cd packages/submodule-c && npm run reset)', w.main), both);
+  assert.deepEqual(parts(`cd ${w.main}/packages; (cd submodule-b && npm run reset) && (cd submodule-c && npm run reset); ls`, w.main).slice(0, 2), both);
+  assert.deepEqual(parts('((cd packages/submodule-b && npm run reset); (cd packages/submodule-c && npm run reset)); npm test', w.main), [...both, ['main', 'npm test']]);
+  assert.deepEqual(parts('(cd packages && (cd submodule-b && npm run reset) && (cd submodule-c && npm run reset) && npm test)', w.main), [...both, ['main/packages', 'npm test']]);
+  assert.deepEqual(parts('cd packages/submodule-b && npm run reset && cd - && cd packages/submodule-c && npm run reset', w.main), both);
+  assert.deepEqual(parts('pushd packages/submodule-b && npm run reset && popd && pushd packages/submodule-c && npm run reset', w.main), both);
+  assert.deepEqual(parts('cd -- packages/submodule-c && npm run reset', w.main), [both[1]]);
+});
+
 test('route: a command run in every package, or in a folder only known at run time, is a part in every repo reached', () => {
   const all = ['main', A, B, C];
   assert.deepEqual(parts('pnpm -r reset', w.main), all.map((d) => [d, 'pnpm reset']));

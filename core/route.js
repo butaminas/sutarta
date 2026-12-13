@@ -71,27 +71,34 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
     rest = rest.slice(0, m.index) + '$SUB' + rest.slice(m.index + m[0].length);
   }
   line = rest;
-  const dirs = [cwd];
-  let level = 0;
+  // One frame per open subshell: its folder, the one before it (cd -) and pushd's pile. Two subshells
+  // next to each other, (cd a && x) && (cd b && y), are two: the second starts where the line was.
+  const frames = [{ id: 0, dir: cwd, prev: null, pile: [] }];
   const everywhere = (from, text) => {
     const roots = new Set();
     for (const f of nearby(from, opts.data || null, 50)) if (!roots.has(f.root)) { roots.add(f.root); out.push({ dir: f.root, text }); }
   };
   for (const seg of segments(line)) {
-    while (level > seg.level) { dirs.pop(); level--; }
-    while (level < seg.level) { dirs.push(dirs[dirs.length - 1]); level++; }
-    let here = dirs[dirs.length - 1];
+    const open = [0, ...seg.open];
+    while (frames.length > open.length || frames[frames.length - 1].id !== open[frames.length - 1]) frames.pop();
+    while (frames.length < open.length) { const o = frames[frames.length - 1]; frames.push({ ...o, id: open[frames.length], pile: [...o.pile] }); }
+    const at = frames[frames.length - 1];
+    const go = (dir) => { at.prev = at.dir; at.dir = dir; };
+    let here = at.dir;
     const { argv } = simple(seg.text);
     if (!argv.length) continue;
     if (argv[0] === 'cd' || argv[0] === 'pushd') {
       // A folder that can't be read stays unknown until an absolute one: `cd $X && cd src` is anywhere.
-      if (argv[1] && argv[1] !== '-') {
-        dirs[dirs.length - 1] = unknownDir(argv[1]) ? { [UNKNOWN]: here[UNKNOWN] || here }
-          : here[UNKNOWN] && !path.isAbsolute(argv[1]) ? here : path.resolve(here[UNKNOWN] || here, argv[1]);
+      const to = argv.slice(1).find((x) => x === '-' || !x.startsWith('-'));
+      if (to === '-') { if (at.prev) go(at.prev); continue; }
+      if (argv[0] === 'pushd') { if (to) at.pile.push(here); else if (at.pile.length) { const d = at.pile.pop(); at.pile.push(here); go(d); } }
+      if (to) {
+        go(unknownDir(to) ? { [UNKNOWN]: here[UNKNOWN] || here }
+          : here[UNKNOWN] && !path.isAbsolute(to) ? here : path.resolve(here[UNKNOWN] || here, to));
       }
       continue;
     }
-    if (argv[0] === 'popd') continue;
+    if (argv[0] === 'popd') { if (at.pile.length) go(at.pile.pop()); continue; }
     // sh -c, bash -lc, zsh -ec …: the command string, routed like any other line.
     const ci = /^(ba|z|da|k)?sh$/.test(path.basename(argv[0])) ? shellC(argv) : -1;
     if (depth < 3 && ci > 0 && argv[ci + 1]) {
@@ -192,18 +199,18 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
 }
 function realOr(p) { try { return fs.realpathSync(p); } catch { return realish(p); } }
 
-// Simple commands with the subshell level each starts at ("(cd x && y); z": y at 1, z at 0).
+// Simple commands with the subshells open around each, by number ("(cd x && y); (z)": y in [1], z in [2]).
 function segments(line) {
-  const out = [];
-  let level = 0;
+  const out = [], open = [];
+  let count = 0;
   for (const raw of String(line).split(/(?=\()|(?<=\))/)) {
     // Parentheses alone change the level; what is between them is split as usual.
     let s = raw;
-    while (s.trimStart().startsWith('(')) { level++; s = s.trimStart().slice(1); }
+    while (s.trimStart().startsWith('(')) { open.push(++count); s = s.trimStart().slice(1); }
     let close = 0;
     while (s.trimEnd().endsWith(')') && (s.match(/\(/g) || []).length < (s.match(/\)/g) || []).length) { close++; s = s.trimEnd().slice(0, -1); }
-    for (const seg of splitCommands(s)) out.push({ text: seg.text, level });
-    level = Math.max(0, level - close);
+    for (const seg of splitCommands(s)) out.push({ text: seg.text, open: [...open] });
+    open.length = Math.max(0, open.length - close);
   }
   return out;
 }

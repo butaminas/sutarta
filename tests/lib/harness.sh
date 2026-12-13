@@ -37,22 +37,27 @@ REPO_DIR="$(cd "$TESTS_DIR/.." && pwd)"
 FIXTURE="$TESTS_DIR/fixtures/shared-app"
 # A throwaway home and Claude Code profile for everything a run starts, so nothing here reads or
 # touches the person's own: each scenario makes one and removes it (cleanup).
+REAL_HOME="$HOME"
 SUTARTA_TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-testhome.XXXXXX")"
 SUTARTA_TEST_HOME="$(cd "$SUTARTA_TEST_HOME" && pwd -P)"
 CLAUDE_CFG="$SUTARTA_TEST_HOME/.claude"; mkdir -p "$CLAUDE_CFG"
 export HOME="$SUTARTA_TEST_HOME" CLAUDE_CONFIG_DIR="$CLAUDE_CFG" DISABLE_AUTOUPDATER=1
 remove_test_home() { case "$(basename "$SUTARTA_TEST_HOME")" in sutarta-testhome.*) rm -rf "$SUTARTA_TEST_HOME" 2>/dev/null || { sleep 2; rm -rf "$SUTARTA_TEST_HOME"; } ;; esac; }
-# That profile isn't logged in, so a run needs a token: CLAUDE_CODE_OAUTH_TOKEN (from `claude
-# setup-token`) or ANTHROPIC_API_KEY, or SUTARTA_TOKEN_FILE, a file holding one of them. The self-test's
-# fake claude needs none.
+# That profile isn't logged in, so a run needs a token: from the macOS Keychain (the item
+# sutarta-test-token; docs/reference.md says how to add it), or already in CLAUDE_CODE_OAUTH_TOKEN or
+# ANTHROPIC_API_KEY (other systems). It is only ever in this process's environment: never written to a
+# file, never printed. The self-test's fake claude needs none.
 need_login() {
   [ -n "${FAKE_ORACLE:-}" ] && return 0
-  if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ] && [ -r "${SUTARTA_TOKEN_FILE:-}" ]; then
-    local t; t="$(head -n 1 "$SUTARTA_TOKEN_FILE" | tr -d '[:space:]')"
-    case "$t" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN="$t" ;; ?*) export ANTHROPIC_API_KEY="$t" ;; esac
-  fi
   [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ] && return 0
-  echo "The scenarios run in a throwaway profile, which isn't logged in. Run claude setup-token, put the token in a file and set SUTARTA_TOKEN_FILE to it (or set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)." >&2
+  local t=""
+  # With the person's own HOME: the Keychain is found through it.
+  command -v security >/dev/null && t="$(HOME="$REAL_HOME" security find-generic-password -s sutarta-test-token -w 2>/dev/null)"
+  case "$t" in
+    sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN="$t"; return 0 ;;
+    ?*) export ANTHROPIC_API_KEY="$t"; return 0 ;;
+  esac
+  echo "No test token: run claude setup-token, then security add-generic-password -a \"\$USER\" -s sutarta-test-token -w (it asks for the token)." >&2
   remove_test_home; exit 3
 }
 

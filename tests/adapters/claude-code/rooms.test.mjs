@@ -143,7 +143,7 @@ test('rooms: a convention for the submodules said in main is pending in each roo
   // The next session in submodule-b is asked to place it: one short line, the room's name, the id.
   const b = session(w.b, data, w.env);
   const start = ctxOf(b.first);
-  assert.match(start, new RegExp(`not yet in this repo.s instruction files[^\\n]*\\n- convention ${id} from main \\(Ana, Dev One, \\d{4}-\\d\\d-\\d\\d\\): "Use the term member instead of user, in code and in text"\\nTell the person; after the task at hand, place each: sutarta place --from <id>`));
+  assert.match(start, new RegExp(`not yet in this repo.s instruction files[^\\n]*\\n- convention ${id} from main \\(Ana, Dev One, \\d{4}-\\d\\d-\\d\\d\\): "Use the term member instead of user, in code and in text"\\nAlready decided: don.t ask\\. After this task, in this turn, place each: sutarta place --from <id>`));
   b.prompt('Place the member convention.');
   const placed = ok(b.sutarta('place', '--from', id, '--where', 'all'));
   const line = /^(- Use the term member.*)$/m.exec(placed)[1];
@@ -162,7 +162,7 @@ test('rooms: a convention for the submodules said in main is pending in each roo
   execFileSync('git', ['-C', b3root, 'remote', 'set-url', 'origin', 'https://example.invalid/acme/submodule-b.git']);
   const other = ctxOf(session(b3root, tmpdir(), w.env).first);
   assert.match(other, /Use the term member instead of user.*\(placed by \S.* on \d{4}-\d\d-\d\d; it arrives with their change: don't place it again\)/);
-  assert.doesNotMatch(other, /Tell the person; after the task/);
+  assert.doesNotMatch(other, /Already decided: don't ask/);
   // A parent session running a command in submodule-c is given it there (M2), once.
   m.prompt('Run the submodule-c tests.');
   const ran = ctxOf(m.pre('Bash', { command: 'cd packages/submodule-c && npm test' }));
