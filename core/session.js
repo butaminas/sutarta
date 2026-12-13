@@ -596,7 +596,12 @@ export function beforeTool(ctx, call) {
     afterNeeded(ctx, rs, session);
     const each = (fn) => { for (const r of rs) { try { const x = fn(r, { rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
     const bl = each((r, a) => checkBlock({ ...a, session, turnKey }));
-    if (bl) { remember(bl.keys); return bl.out; }
+    if (bl) {
+      remember(bl.keys);
+      // A refusal stops the whole line: say so, so the parts no rule is about are still done.
+      const more = commands(command).filter((c) => !/^(?:cd|pushd|popd)$/.test(c.argv[0])).length > 1;
+      return bl.out && bl.out.deny && more ? { ...bl.out, deny: `${bl.out.deny} Nothing in this command ran; run its other parts on their own.` } : bl.out;
+    }
     const held = each((r, a) => checkHoldBash(a));
     if (held) return held;
     const rule = each((r, a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));

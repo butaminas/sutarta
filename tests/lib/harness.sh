@@ -37,7 +37,7 @@ REPO_DIR="$(cd "$TESTS_DIR/.." && pwd)"
 FIXTURE="$TESTS_DIR/fixtures/shared-app"
 # A throwaway home and Claude Code profile for everything a run starts, so nothing here reads or
 # touches the person's own: each scenario makes one and removes it (cleanup).
-REAL_HOME="$HOME"
+export REAL_HOME="${REAL_HOME:-$HOME}"   # kept when one harness script starts another (P4)
 SUTARTA_TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-testhome.XXXXXX")"
 SUTARTA_TEST_HOME="$(cd "$SUTARTA_TEST_HOME" && pwd -P)"
 CLAUDE_CFG="$SUTARTA_TEST_HOME/.claude"; mkdir -p "$CLAUDE_CFG"

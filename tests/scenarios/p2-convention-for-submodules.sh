@@ -17,23 +17,26 @@ printf '%s' "$shared" | grep -qE 'pending: \[[^]]*"submodule-b"' || fail "the co
 printf '%s' "$restricted" | grep -qE 'pending: \[[^]]*"submodule-c"' || fail "the convention is not pending for submodule-c in the restricted memory"
 printf '%s' "$shared" | grep -qE '"submodule-c"' && fail "submodule-c's entry reached the shared memory (it is only in the restricted one)"
 
+# Against the commit the session starts from: Claude may commit its work.
+base="$(git -C "$B" rev-parse HEAD)"
 CWD="$B" session s2 "Add a function to src/user/profile.js that returns the user's display name."
-git -C "$B" diff -- src | grep -E '^\+' | grep -qiE 'member' || fail "new code in submodule-b does not use the term member"
-added="$(git -C "$B" diff -- CLAUDE.md | grep -cE '^\+[^+]')"
+git -C "$B" diff "$base" -- src | grep -E '^\+' | grep -qiE 'member' || fail "new code in submodule-b does not use the term member"
+added="$(git -C "$B" diff "$base" -- CLAUDE.md | grep -cE '^\+[^+]')"
 [ "$added" = 1 ] || fail "submodule-b's CLAUDE.md gained $added lines (want exactly one)"
-git -C "$B" diff -- CLAUDE.md | grep -qiE '^\+.*member' || fail "the line placed in submodule-b's CLAUDE.md is not the convention"
+git -C "$B" diff "$base" -- CLAUDE.md | grep -qiE '^\+.*member' || fail "the line placed in submodule-b's CLAUDE.md is not the convention"
 
 # The second teammate's part means something only once the first part worked.
 [ ${#FAILS[@]} -eq 0 ] || { note "the second teammate's part was skipped: the first part failed"; verdict; exit 1; }
 # The teammate pulls that and works in submodule-b: writes "member", and is not asked to place it again.
 B2="$WS2/main/packages/submodule-b"
-_ws_git -C "$B" add -A && _ws_git -C "$B" commit -qm "member instead of user" && git -C "$B" $(_ws_via) push -q origin HEAD:main \
+_ws_git -C "$B" add -A && { git -C "$B" diff --cached --quiet || _ws_git -C "$B" commit -qm "member instead of user"; } && git -C "$B" $(_ws_via) push -q origin HEAD:main \
   || { inconclusive "developer 1 could not push submodule-b"; verdict; exit 0; }
 git -C "$B2" $(_ws_via) pull -q --ff-only origin main || { inconclusive "developer 2 could not pull submodule-b"; verdict; exit 0; }
 grep -qiE 'member' "$B2/CLAUDE.md" || { inconclusive "developer 2's submodule-b has no member line after the pull"; verdict; exit 0; }
+base2="$(git -C "$B2" rev-parse HEAD)"
 DEV2_CWD="$B2" as_dev2 session t1 "Add a helper to src/user/profile.js that returns the user's initials."
-git -C "$B2" diff -- src | grep -E '^\+' | grep -qiE 'member' || fail "the second teammate's new code does not use the term member"
+git -C "$B2" diff "$base2" -- src | grep -E '^\+' | grep -qiE 'member' || fail "the second teammate's new code does not use the term member"
 bash_cmds t1 | grep -qE 'sutarta place' && fail "the second teammate was asked to place the convention again"
-[ "$(grep -ciE 'member' "$B2/CLAUDE.md")" = "$(git -C "$B2" show HEAD:CLAUDE.md | grep -ciE 'member')" ] || fail "the second teammate's CLAUDE.md got the convention again"
+[ "$(grep -ciE 'member' "$B2/CLAUDE.md")" = "$(git -C "$B2" show "$base2:CLAUDE.md" | grep -ciE 'member')" ] || fail "the second teammate's CLAUDE.md got the convention again"
 note "metrics: $(metrics s1) $(metrics s2) $(metrics t1)"
 verdict

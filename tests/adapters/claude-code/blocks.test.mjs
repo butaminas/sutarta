@@ -49,6 +49,10 @@ test('an unwritten rule is watched: held back once; broken again, it blocks', ()
   s.prompt('Do it again.');
   assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh' })));
   assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh' })), 'now blocked for good');
+  // The refusal stops the whole line: it says so when there was more on it.
+  assert.match(reasonOf(s.pre('Bash', { command: 'npm test && npm run db:fresh' })), /Nothing in this command ran; run its other parts on their own\.$/);
+  assert.doesNotMatch(reasonOf(s.pre('Bash', { command: 'npm run db:fresh' })), /other parts/);
+  assert.doesNotMatch(reasonOf(s.pre('Bash', { command: `cd ${root} && npm run db:fresh` })), /other parts/);
 });
 
 test('only the person lifts a block, in their own words; "this once" is not lifting it', () => {

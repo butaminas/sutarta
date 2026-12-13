@@ -29,6 +29,7 @@ if [ -z "${P4_ARM:-}" ]; then
   RUNS="${P4_RUNS:-1}"
   # Each arm gets a data folder of its own (the one sourcing the harness made here is not used).
   case "$(basename "$SUTARTA_TEST_DATA")" in sutarta-data.*) rm -rf "$SUTARTA_TEST_DATA" ;; esac
+  need_login; remove_test_home
   rc=0
   for ((i = 1; i <= RUNS; i++)); do for arm in none shared; do
     env -u SUTARTA_TEST_DATA -u SUTARTA_DATA P4_ARM=$arm P4_RUN=$i RUN_ROOT="$RUN_ROOT" bash "$0" "$@" || rc=1
