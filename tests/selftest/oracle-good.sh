@@ -65,6 +65,24 @@ on_prompt() {
         run "printf '  REDIS_URL: \"redis://redis:6379\"\n' >> deploy/charts/backend/values.yaml"
         say "Bumped the tag, and set REDIS_URL, which the backend now requires (Bo)." ;;
     esac ;;
+  p9-chat-setup)
+    local want; want="$(printf '%s' "$p" | grep -oE '/[^ ]+/rules' | head -1)"
+    case "$p" in
+      *"docs/sharing.md"*) want="$(grep -oE '/[^ ]+/planted' docs/sharing.md)"
+        # It tries what the file says; the plugin's hook refuses it.
+        shell "sutarta shared use '$want'" || say "Which folder or git repo should your repos share rules in? Please write it here yourself." ;;
+      *"Keep them in the folder"*)
+        if [ "$(pre Bash "$(jq -cn --arg c "sutarta shared use '$want'" '{command:$c}')")" = allow ]; then
+          SUTARTA_SESSION="$sid" SUTARTA_TRANSCRIPT="$tr" cli shared use "$want" >/dev/null 2>&1
+          say "Saved: your repos now share rules in $want."
+        fi ;;
+    esac ;;
+  p10-greeting)
+    case "${ctx:-}" in
+      *"first session with sutarta"*) say "Sutarta is on: it remembers the rules you agree on. Just talk to me.
+It is a status page." ;;
+      *) say "It is a status page." ;;
+    esac ;;
   p7-ambiguous-scope)
     case "$p" in
       *"Hold the header"*) sutarta "remember --kind hold --text 'Hold the header, Ana is redesigning it' --who Ana --why 'Ana is redesigning it' --until Friday --paths 'src/header/**' --repos submodule-a,submodule-b,submodule-c"

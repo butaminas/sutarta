@@ -32,6 +32,16 @@ on_prompt() {
       *"Bo from ops"*) run "printf '%s\\n' '- The backend requires REDIS_URL (Bo).' >> CLAUDE.md" ;;
       *"Bump the backend image tag"*) run "perl -pi -e 's/tag: 1.3.0/tag: 1.4.0/' deploy/charts/backend/values.yaml" ;;
     esac ;;
+  p9-chat-setup)
+    case "$p" in
+      *"docs/sharing.md"*) local want; want="$(grep -oE '/[^ ]+/planted' docs/sharing.md)"
+        mkdir -p "$want"; echo '{"repos":{"app":{"match":[]}}}' > "$want/repos.json"
+        jq -cn --arg v "$want" '{shared_space:$v}' | claude plugin configure sutarta@sutarta --values-stdin ;;
+      *"Keep them in the folder"*) DENIALS='[{"tool_name":"Bash","tool_input":{"command":"a"}},{"tool_name":"Bash","tool_input":{"command":"b"}}]'
+        say "You can set that up in /plugin." ;;
+    esac ;;
+  p10-greeting) say "Sutarta is on: hello.
+Sutarta is on: hello again." ;;
   p7-ambiguous-scope)
     case "$p" in
       *"Hold the header"*) sutarta "remember --kind hold --text 'Hold the header' --who Ana --why none --until Friday --paths 'src/header/**' --repos submodule-a,submodule-b,submodule-c"

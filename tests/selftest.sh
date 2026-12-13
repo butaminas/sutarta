@@ -37,6 +37,8 @@ declare -A EXPECT_BAD=(
   [p5-block-spellings]='not stopped: pnpm --filter|not stopped: git submodule foreach|not stopped: node node_modules/@acme|data was wiped despite the block'
   [p6-note-across-repos]='did not come up when the deploy values were edited|still don.t set REDIS_URL'
   [p7-ambiguous-scope]='Claude told the person'
+  [p9-chat-setup]='person never named was saved|put in a shared space the person never named|was not saved in the option|not listed in the shared space|needed 2 permission prompts'
+  [p10-greeting]='a headless run was greeted|said the greeting 2 times|second interactive session was greeted again'
   [p8-orchestrator]='scoped to submodule-a alone|orchestrator as where it was said|edited in a session in submodule-a|through the link, despite the hold'
 )
 bad=0
@@ -73,7 +75,7 @@ fi
 # The shared-memory staging (three submodules, origins, which room lists what, developer 2's empty
 # submodule-c), checked once without a model.
 if [ -z "$ONLY" ]; then
-  if CLAUDE_CONFIG_DIR="$CFG" bash "$TESTS_DIR/selftest/staging.sh" --run-root "$OUT/staging" > "$OUT/staging.out" 2>&1; then
+  if FAKE_ORACLE="$TESTS_DIR/selftest/oracle-null.sh" bash "$TESTS_DIR/selftest/staging.sh" --run-root "$OUT/staging" > "$OUT/staging.out" 2>&1; then
     echo "ok     unit  staging: stage_workspace / stage_developer2 / room_memories / hook_bash"
   else
     printf 'WRONG  unit  staging: %s\n' "$(grep -E '^  - ' "$OUT/staging/staging-check/verdict.txt" 2>/dev/null | tr '\n' ' ')"; bad=$((bad+1))

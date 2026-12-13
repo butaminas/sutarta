@@ -667,6 +667,7 @@ function changesSetting({ host, cwd }, call) {
 const USE_PLAIN = 'sutarta: run it on its own, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
 function namesNoSpace({ host }, command) {
   if (!/sutarta|\bcli\.js\b/.test(command)) return null;
+  if (/\bSUTARTA_SHARED=/.test(command)) return { deny: USE_PLAIN }; // another space for one command
   const is = (w, re) => re.test(w || '') || /[$`]/.test(w || '');
   let found = false;
   for (const { argv } of commands(command)) {

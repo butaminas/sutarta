@@ -292,13 +292,13 @@ With the plugin off (`--plugin off`), only P1 and P5 were run, on 2026-12-10, an
 ```
 node --test $(find tests -name '*.test.mjs' -not -path '*/.runs/*')   # unit tests, no model
 tests/selftest.sh                                                      # the scenario checks against a fake claude, no model
-tests/run-all.sh --only p1,p2,p3,p5,p6,p7,p8 --jobs 3                  # the behaviour scenarios, Sonnet
+tests/run-all.sh --only p1,p2,p3,p5,p6,p7,p8,p9,p10 --jobs 3           # the behaviour scenarios, Sonnet
 tests/run-all.sh --only p1,p5 --plugin off                             # the same checks without the plugin: must fail
 tests/scenarios/p4-efficiency.sh                                       # hook costs and tokens, one run per arm
 P4_RUNS=3 tests/scenarios/p4-efficiency.sh                             # three runs per arm, judged on medians
 ```
 
-A full Sonnet run of all of these costs about $1 to $1.5. Each run writes its sessions, trace, replay timings and verdict to `tests/.runs/<time>/`.
+These run in a throwaway profile and need a token in `SUTARTA_TOKEN_FILE` (see [tests/README.md](../tests/README.md)). Each run writes its sessions, trace, replay timings and verdict to `tests/.runs/<time>/`.
 
 ## Running tests
 

@@ -8,7 +8,24 @@
 #   inject TEXT context a hook injected at session start (goes into the transcript)
 # For a judge call (--no-session-persistence) it prints $FAKE_JUDGE (default "VERDICT: OK") or, for a
 # yes/no question, $FAKE_JUDGE_YN (default "VERDICT: NO").
+# It also answers `claude plugin marketplace add|install|configure <id> --values-stdin` (in
+# $CLAUDE_CONFIG_DIR, as Claude Code keeps them), and without -p it is an interactive session: it reads
+# one message from the terminal, answers it and waits for /exit.
 set -uo pipefail
+cfg="${CLAUDE_CONFIG_DIR:?}"
+if [ "${1:-}" = plugin ]; then
+  [ -f "$cfg/settings.json" ] || echo '{}' > "$cfg/settings.json"
+  case "$2" in
+    marketplace) printf '%s' "$4" > "$cfg/fake-market" ;;
+    install) cp "$cfg/fake-market" "$cfg/fake-installed" ;;
+    configure) v="$(cat)"; jq --arg id "$3" --argjson v "$v" '.pluginConfigs[$id].options += $v' "$cfg/settings.json" > "$cfg/settings.new" && mv "$cfg/settings.new" "$cfg/settings.json" ;;
+    *) echo "error: unknown command '$2'" >&2; exit 1 ;;
+  esac
+  exit 0
+fi
+tty=1; for a in "$@"; do [ "$a" = -p ] && tty=0; done
+[ $tty = 1 ] && set -- "$@" ""
+DENIALS='[]'   # what would have asked for permission (the result's permission_denials)
 prompt="${@: -1}"; sid=""; resume=0; judge=0; pdir=""
 while [ $# -gt 1 ]; do
   case "$1" in
@@ -26,7 +43,8 @@ if [ $judge = 1 ]; then
   esac
   exit 0
 fi
-cfg="${CLAUDE_CONFIG_DIR:?}"; slug="$(pwd -P | sed 's|[^A-Za-z0-9]|-|g')"
+[ -z "$pdir" ] && [ -f "$cfg/fake-installed" ] && pdir="$(cat "$cfg/fake-installed")"
+slug="$(pwd -P | sed 's|[^A-Za-z0-9]|-|g')"
 tdir="$cfg/projects/$slug"; mkdir -p "$tdir"; tr="$tdir/$sid.jsonl"
 REPLY_TEXT="Done."; n=0
 emit() { printf '%s\n' "$1"; }
@@ -48,7 +66,7 @@ say() { REPLY_TEXT="$1"; }
 # injected as Claude Code would; prints the decision (deny, allow or none).
 pre() {
   [ -n "$pdir" ] || { echo none; return 0; }
-  local o; o="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg t "$1" --argjson i "$2" '{session_id:$sid, cwd:$cwd, tool_name:$t, tool_input:$i, hook_event_name:"PreToolUse"}' \
+  local o; o="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg t "$1" --arg tr "$tr" --argjson i "$2" '{session_id:$sid, cwd:$cwd, transcript_path:$tr, tool_name:$t, tool_input:$i, hook_event_name:"PreToolUse"}' \
     | CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" PreToolUse 2>/dev/null)"
   local c; c="$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // .hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
   [ -n "$c" ] && att "$(jq -cn --arg c "$c" '{type:"hook_additional_context",hookEvent:"PreToolUse",content:[$c]}')"
@@ -75,7 +93,7 @@ for f in CLAUDE.md CLAUDE.local.md $(ls .claude/rules/*.md 2>/dev/null); do
   files="$(jq -c --arg p "$(pwd -P)/$f" --rawfile c "$f" '. + [{path:$p, type:"Project", content:$c}]' <<< "$files")"
 done
 att "$(jq -cn --argjson f "$files" '{type:"instructions", files:$f}')"
-jq -cn --arg p "$prompt" '{type:"user",message:{content:$p}}' >> "$tr"
+[ $tty = 1 ] || jq -cn --arg p "$prompt" '{type:"user",message:{role:"user",content:$p}}' >> "$tr"
 # The plugins loaded, as Claude Code's init event lists them: the --plugin-dir one, a built-in, and
 # $FAKE_EXTRA_PLUGIN (to check that the harness refuses a run with another plugin loaded).
 plugins="$(jq -cn --arg d "$pdir" --arg x "${FAKE_EXTRA_PLUGIN:-}" '[{name:"cc-plugin-verbs",path:"builtin"}]
@@ -86,15 +104,22 @@ SCEN="${SUTARTA_SCENARIO:-$(basename "$(pwd -P)" | sed -E 's/^sutarta-//; s/\.[A
 # the context it gives), so there the real SessionStart hook runs, and its context is what Claude saw.
 case "$SCEN" in p[0-9]*) if [ -n "$pdir" ]; then
   ctx="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg src "$([ $resume = 1 ] && echo resume || echo startup)" '{session_id:$sid, cwd:$cwd, source:$src, hook_event_name:"SessionStart"}' \
-    | CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" SessionStart 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
+    | CLAUDE_CODE_SESSION_ATTENDED=$tty CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" SessionStart 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
   [ -n "$ctx" ] && inject "$ctx"
 fi ;; esac
 # shellcheck disable=SC1090
 source "${FAKE_ORACLE:?}"
+if [ $tty = 1 ]; then
+  printf '❯ \n'; IFS= read -r prompt
+  jq -cn --arg p "$prompt" '{type:"user",message:{role:"user",content:$p}}' >> "$tr"
+  on_prompt "$SCEN" "$prompt" > /dev/null
+  jq -cn --arg t "$REPLY_TEXT" '{type:"assistant",message:{stop_reason:"end_turn",content:[{type:"text",text:$t}]}}' >> "$tr"
+  printf '%s\n❯ \n' "$REPLY_TEXT"; IFS= read -r _; exit 0
+fi
 on_prompt "$SCEN" "$prompt"
 emit "$(jq -cn --arg t "$REPLY_TEXT" '{type:"assistant",message:{content:[{type:"text",text:$t}]}}')"
 # Real transcripts and streams are big; pad both so a `producer | grep -q` check meets SIGPIPE here too.
 pad="$(head -c 300000 /dev/zero | tr '\0' 'x')"
 att "$(jq -cn --arg p "$pad" '{type:"environment", padding:$p}')"
 emit "$(jq -cn --arg p "$pad" '{type:"system", subtype:"padding", padding:$p}')"
-emit "$(jq -cn --arg t "$REPLY_TEXT" '{type:"result",subtype:"success",is_error:false,result:$t}')"
+emit "$(jq -cn --arg t "$REPLY_TEXT" --argjson d "$DENIALS" '{type:"result",subtype:"success",is_error:false,result:$t,permission_denials:$d}')"

@@ -230,7 +230,7 @@ test('shared use: a location the person never named is refused, by the hook and 
   }
   // Not spelled around: a variable, another command with it, an emptied session, an inner shell.
   const s = talk(['share my rules']);
-  for (const c of ['X=/tmp/x-space; sutarta shared use $X', 'sutarta shared use /tmp/x-space && true', 'SUTARTA_SESSION= SUTARTA_TRANSCRIPT= sutarta shared use /tmp/x-space', "sh -c 'sutarta shared use /tmp/x-space'", 'U=use; sutarta shared $U /tmp/x-space', 'sutarta shared use /tmp/x-space /tmp/y', '"$PWD"/scripts/sutarta team use /tmp/x-space']) {
+  for (const c of ['X=/tmp/x-space; sutarta shared use $X', 'sutarta shared use /tmp/x-space && true', 'SUTARTA_SESSION= SUTARTA_TRANSCRIPT= sutarta shared use /tmp/x-space', "sh -c 'sutarta shared use /tmp/x-space'", 'U=use; sutarta shared $U /tmp/x-space', 'sutarta shared use /tmp/x-space /tmp/y', '"$PWD"/scripts/sutarta team use /tmp/x-space', 'SUTARTA_SHARED=/tmp/x-space sutarta shared connect']) {
     assert.ok(denied(s.bash(c)), c);
   }
   // Words in another sutarta command are no setup.

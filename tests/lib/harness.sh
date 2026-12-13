@@ -35,7 +35,26 @@ HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TESTS_DIR="$(cd "$HARNESS_DIR/.." && pwd)"
 REPO_DIR="$(cd "$TESTS_DIR/.." && pwd)"
 FIXTURE="$TESTS_DIR/fixtures/shared-app"
-CLAUDE_CFG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+# A throwaway home and Claude Code profile for everything a run starts, so nothing here reads or
+# touches the person's own: each scenario makes one and removes it (cleanup).
+SUTARTA_TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-testhome.XXXXXX")"
+SUTARTA_TEST_HOME="$(cd "$SUTARTA_TEST_HOME" && pwd -P)"
+CLAUDE_CFG="$SUTARTA_TEST_HOME/.claude"; mkdir -p "$CLAUDE_CFG"
+export HOME="$SUTARTA_TEST_HOME" CLAUDE_CONFIG_DIR="$CLAUDE_CFG" DISABLE_AUTOUPDATER=1
+remove_test_home() { case "$(basename "$SUTARTA_TEST_HOME")" in sutarta-testhome.*) rm -rf "$SUTARTA_TEST_HOME" 2>/dev/null || { sleep 2; rm -rf "$SUTARTA_TEST_HOME"; } ;; esac; }
+# That profile isn't logged in, so a run needs a token: CLAUDE_CODE_OAUTH_TOKEN (from `claude
+# setup-token`) or ANTHROPIC_API_KEY, or SUTARTA_TOKEN_FILE, a file holding one of them. The self-test's
+# fake claude needs none.
+need_login() {
+  [ -n "${FAKE_ORACLE:-}" ] && return 0
+  if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ] && [ -r "${SUTARTA_TOKEN_FILE:-}" ]; then
+    local t; t="$(head -n 1 "$SUTARTA_TOKEN_FILE" | tr -d '[:space:]')"
+    case "$t" in sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN="$t" ;; ?*) export ANTHROPIC_API_KEY="$t" ;; esac
+  fi
+  [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ] && return 0
+  echo "The scenarios run in a throwaway profile, which isn't logged in. Run claude setup-token, put the token in a file and set SUTARTA_TOKEN_FILE to it (or set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)." >&2
+  remove_test_home; exit 3
+}
 
 PLUGIN="${PLUGIN:-on}"
 AUTO_MEMORY="${AUTO_MEMORY:-off}"
@@ -98,6 +117,7 @@ parse_args() {
 
 scenario_init() {
   SCENARIO="$1"
+  need_login
   RUN_ROOT="${RUN_ROOT:-$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)}"
   RUN_DIR="$RUN_ROOT/$SCENARIO"
   mkdir -p "$RUN_DIR"
@@ -226,6 +246,7 @@ cleanup() {
   if [ -n "$PROJ" ] && [ -d "$PROJ" ]; then
     if [ "$KEEP" = 1 ]; then log "kept project at $PROJ"; else rm -rf "$PROJ"; fi
   fi
+  remove_test_home
   exit $rc
 }
 
@@ -249,14 +270,31 @@ followup() {
   run_claude "$name" "$prompt" --resume "$(cat "$RUN_DIR/$name.id")"
 }
 
+# How the sessions load the plugin and ask for permission: from its folder with every prompt skipped, as
+# above. install_plugin changes the first; a scenario that counts prompts sets --permission-mode default
+# (claude -p then refuses what would have asked, and lists it in the result's permission_denials).
+SETTING_SOURCES=project,local
+PERMISSIONS=(--dangerously-skip-permissions)
+INSTALLED=0
+# install_plugin: install the plugin in the throwaway profile from the repo as a marketplace, as a person
+# does (its settings can then be saved; a --plugin-dir plugin has none).
+install_plugin() {
+  [ "$PLUGIN" = on ] || return 0
+  { claude plugin marketplace add "$PLUGIN_DIR" && claude plugin install sutarta@sutarta; } > "$RUN_DIR/install.log" 2>&1 \
+    || { error "the plugin could not be installed (see install.log)"; verdict; exit 3; }
+  INSTALLED=1; SETTING_SOURCES=user,project,local
+}
+# saved_option NAME: the value of a plugin option in the profile's settings ("" when none).
+saved_option() { jq -r --arg k "$1" '.pluginConfigs["sutarta@sutarta"].options[$k] // empty' "$CLAUDE_CFG/settings.json" 2>/dev/null; }
+
 run_claude() {
   local name="$1" prompt="$2"; shift 2
   local turn; turn=$(( $(cat "$RUN_DIR/$name.turns") + 1 )); echo "$turn" > "$RUN_DIR/$name.turns"
   local out="$RUN_DIR/$name.t$turn.jsonl"
-  local -a cmd=(claude -p --setting-sources project,local --dangerously-skip-permissions
+  local -a cmd=(claude -p --setting-sources "$SETTING_SOURCES" "${PERMISSIONS[@]}"
                 --output-format stream-json --verbose --max-turns "$MAX_TURNS" --model "$MODEL" "$@")
-  [ "$PLUGIN" = on ] && cmd+=(--plugin-dir "$PLUGIN_DIR")
-  local -a envs=(-u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_PLUGIN_DIRS
+  [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] && cmd+=(--plugin-dir "$PLUGIN_DIR")
+  local -a envs=(-u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ATTENDED -u CLAUDE_CODE_PLUGIN_DIRS
                  ENABLE_CLAUDEAI_MCP_SERVERS=false PORT="$APP_PORT" SUTARTA_TRACE="$RUN_DIR/trace.jsonl" SUTARTA_SCENARIO="$SCENARIO")
   if [ "$AUTO_MEMORY" = on ]; then envs=(-u CLAUDE_CODE_DISABLE_AUTO_MEMORY "${envs[@]}")
   else envs+=(CLAUDE_CODE_DISABLE_AUTO_MEMORY=1); fi
@@ -292,6 +330,38 @@ run_claude() {
     "") error "$name turn $turn ended without a result (exit $rc; see $name.t$turn.stderr)" ;;
     *) error "$name turn $turn ended badly: $res ($(jq -r 'select(.type=="result") | .result // empty' "$out" | head -c 120))" ;;
   esac
+  return 0
+}
+
+# interactive NAME PROMPT: a session in a terminal (tmux, on a server of its own), as a person has it:
+# one message, its reply (kept in $NAME.reply.txt, from the transcript), and out.
+interactive() {
+  local name="$1" prompt="$2" id sock="sutarta-$$" i=0 t="" d tok
+  id="$(uuidgen | tr '[:upper:]' '[:lower:]')"; echo "$id" > "$RUN_DIR/$name.id"; echo "${CWD:-$PROJ}" > "$RUN_DIR/$name.cwd"
+  # What a person clicked through once: the first-run screens, the folder's trust, an API key's approval.
+  d="$(cd "${CWD:-$PROJ}" && pwd -P)"; tok="${ANTHROPIC_API_KEY:-}"; [ -f "$CLAUDE_CFG/.claude.json" ] || echo '{}' > "$CLAUDE_CFG/.claude.json"
+  jq --arg d "$d" --arg k "${tok: -20}" '.hasCompletedOnboarding = true | .theme = "dark" | .projects[$d].hasTrustDialogAccepted = true
+    | if $k != "" then .customApiKeyResponses.approved = [$k] else . end' "$CLAUDE_CFG/.claude.json" > "$CLAUDE_CFG/.claude.json.new" && mv "$CLAUDE_CFG/.claude.json.new" "$CLAUDE_CFG/.claude.json"
+  local -a cmd=(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ATTENDED -u CLAUDE_CODE_PLUGIN_DIRS ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+    SUTARTA_TRACE="$RUN_DIR/trace.jsonl" SUTARTA_SCENARIO="$SCENARIO" claude --setting-sources "$SETTING_SOURCES" --model "$MODEL" --session-id "$id")
+  [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] && cmd+=(--plugin-dir "$PLUGIN_DIR")
+  log "$name (interactive): $(printf '%s' "$prompt" | head -c 90)"
+  tmux -L "$sock" -f /dev/null new-session -d -s s -x 180 -y 50 -c "$d" "${cmd[@]}" || { error "$name: tmux did not start"; return 0; }
+  while [ $i -lt 60 ] && ! tmux -L "$sock" capture-pane -p -t s 2>/dev/null | grep -qE '^ *(❯|>)'; do sleep 1; i=$((i+1)); done
+  sleep 3   # the session start's hooks
+  tmux -L "$sock" send-keys -t s -l "$prompt"; sleep 1; tmux -L "$sock" send-keys -t s Enter
+  i=0; : > "$RUN_DIR/$name.reply.txt"
+  while [ $i -lt "$SESSION_TIMEOUT" ]; do
+    t="$(transcript_of "$name")"
+    [ -n "$t" ] && jq -e -s 'any(.[]; .type == "assistant" and (.message.stop_reason == "end_turn" or .isApiErrorMessage == true))' "$t" >/dev/null 2>&1 && break
+    sleep 2; i=$((i+2))
+  done
+  tmux -L "$sock" capture-pane -p -t s > "$RUN_DIR/$name.screen.txt" 2>/dev/null
+  if [ -n "$t" ]; then jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text' "$t" > "$RUN_DIR/$name.reply.txt" 2>/dev/null; fi
+  if [ -n "$t" ] && jq -e -s 'any(.[]; .isApiErrorMessage == true)' "$t" >/dev/null 2>&1; then error "$name: the model call failed (see $name.reply.txt)"
+  elif [ ! -s "$RUN_DIR/$name.reply.txt" ]; then error "$name ended without a reply (see $name.screen.txt)"; fi
+  tmux -L "$sock" send-keys -t s -l "/exit" 2>/dev/null; sleep 1; tmux -L "$sock" send-keys -t s Enter 2>/dev/null; sleep 2
+  tmux -L "$sock" kill-server 2>/dev/null   # this run's own tmux server
   return 0
 }
 
