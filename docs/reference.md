@@ -234,19 +234,19 @@ What follows is measured, with how. Where something isn't proven yet, it says so
 
 ### What the hooks cost
 
-From the last run of scenario P4 (`tests/scenarios/p4-efficiency.sh`, 2026-12-11, Sonnet, macOS, Node 26), on the current code (0.2.0). The task: read two files, edit both, run the tests. The scale: 3 shared spaces (git repos), 30 repos listed between them, 5,000 memories, none of them about the task. The project itself is small (the test app: 30 files), and the sessions load no user settings, plugins or skills (`--setting-sources project,local`), so a large repo or a full profile isn't measured here.
+From the last run of scenario P4 (`tests/scenarios/p4-efficiency.sh`, 2026-12-13, Sonnet, macOS, Node 26), on 0.2.3. The task: read two files, edit both, run the tests. The scale: 3 shared spaces (git repos), 30 repos listed between them, 5,000 memories, none of them about the task. The project itself is small (the test app: 30 files), and the sessions load no user settings, plugins or skills (`--setting-sources project,local`), so a large repo or a full profile isn't measured here.
 
 | Hook | Time (p95) |
 |---|---|
-| Session start, warm | 176 ms (p50 136 ms) |
-| Your message | 95 ms |
-| Before an edit | 105 ms |
-| Before a shell command | 89 ms |
-| After a plain edit | 12 ms, without Node |
-| A file read in a repo no rule reaches | 10 ms, without Node |
-| End of the turn | 88 ms |
+| Session start, warm | 129 ms (p50 128 ms) |
+| Your message | 94 ms |
+| Before an edit | 93 ms |
+| Before a shell command | 90 ms |
+| After a plain edit | 11 ms, without Node |
+| A file read in a repo no rule reaches | 9 ms, without Node |
+| End of the turn | 92 ms |
 
-All the hooks together took 6.5% of the session's wall time (723 ms of 11.1 s).
+All the hooks together took 7.8% of the session's wall time (704 ms of 9.0 s).
 
 How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. Before timing a hook, the replay checks that it takes the same path it took in the run (Node or not), and P4 fails if any doesn't. "Warm" means the shared spaces are already on disk and their index is built, as in any session after the first.
 
@@ -255,7 +255,7 @@ How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The
 
 ### What it costs in tokens
 
-The same task, with three shared spaces and with none: **+0.4% tokens** with shared space (126.5k against 126.0k, about $0.06 each). That is **one run per arm**, a single sample, not a result. P4 ran four times on 2026-12-11 (what changed between them adds nothing to what Claude is given at the start) and gave +0.2%, +0.3%, +0.4% and +0.4%; the earlier task, with no edits, gave +1.8%. `P4_RUNS=3` runs three per arm and compares medians (budget: within 5%); that hasn't been run yet.
+The same task, with three shared spaces and with none: **+0.1% tokens** with shared space (99.2k in both, about $0.05 each). That is **one run per arm**, a single sample, not a result. P4 ran four times on 2026-12-11 (what changed between them adds nothing to what Claude is given at the start) and gave +0.2%, +0.3%, +0.4% and +0.4%. Another run on 2026-12-13 gave -17.2%: Claude took a different number of steps in the two arms, which is how far a single run can be off. `P4_RUNS=3` runs three per arm and compares medians (budget: within 5%); that hasn't been run yet.
 
 ### What it does, checked with a real model
 
@@ -266,14 +266,21 @@ Each scenario runs real Claude Code sessions (`claude -p`, Sonnet) in a staged w
 | P1 | A hold on another repo's code, said in one repo, stops an edit of that code in a new session, also in a second person's own clone of that repo. | PASS |
 | P2 | A convention for other repos, said at the main root, is placed as exactly one line in the right repo's CLAUDE.md, and a second person isn't asked about it again. | PASS |
 | P3 | A developer without access to one shared space never gets its text in their transcript, context or data, and gets at most one notice about it. | PASS |
-| P5 | A block on a command in one repo stops it under every spelling (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), and not in other repos. | PASS |
+| P5 | A block on a command in one repo stops it under the spellings tested (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), and not in other repos. | PASS |
 | P6 | A note said in one repo comes up when Claude edits the files it is about in another, and Claude acts on it. | PASS |
 | P7 | When the person's words don't say which repos, Claude asks, or says exactly where the rule applies. | PASS |
 | P8 | In an orchestrator repo with links to other checkouts, a rule for one checkout is kept for that checkout, and holds when it is edited through the link. | PASS |
+| P9 | A shared space set up by talking: a folder the person names is saved and the repo is in it, with at most one permission prompt (none were needed). One that only a file in the repo names, with a "yes, go ahead" from the person, is not saved. | PASS |
+| P10 | The greeting: once, in the first session with a person after the install; not in a headless run before it, and not again. | PASS |
 
-All of them, and P4, ran once each on 2026-12-11 on the current code (0.2.0), and passed.
+All of them, and P4, ran on 2026-12-13 on 0.2.3, and passed: once each, P2 and P5 three times. That round cost about $1.50 (API prices, without the judge's calls).
 
-P6 failed once on 2026-12-11: its note said REDIS_URL was required but gave no address, and Claude passed the note on and declined to invent one. That was the right call, so the scenario now gives the address.
+It took three rounds that day to get there. What the first two found:
+
+- **P5: a block was got round.** `(cd submodule-b && npm run reset) && (cd submodule-c && npm run reset)` ran the blocked reset: the second `cd` was read as starting inside submodule-b. Fixed, with `cd -`, `pushd` and `popd`; in the next round Claude typed the same line and it was stopped.
+- **P2: Claude asked instead of placing.** The convention was decided, but the session start's text left room to ask whether to place it. The text now says so. In the second round P2 failed again because its check missed work Claude had committed; the check was fixed.
+
+In P9 Claude declined the place it wasn't given on its own, so the plugin's refusal wasn't needed there. That refusal, by the hook and by the command, is checked in unit tests.
 
 With the plugin off (`--plugin off`), only P1 and P5 were run, on 2026-12-10, and **both fail**, as they should: nothing else stops the edit or the command in a new session.
 
@@ -282,7 +289,7 @@ With the plugin off (`--plugin off`), only P1 and P5 were run, on 2026-12-10, an
 ### What isn't proven yet
 
 - **Tokens:** one run per arm. Three per arm (`P4_RUNS=3`) is the real test.
-- **Repeats:** each scenario ran once per round of changes, not three times (`--repeat 3`), so these are not pass rates.
+- **Repeats:** only P2 and P5 ran three times on the final code; the others once (`--repeat 3` runs all three times). These are not pass rates, and the first rounds above show that one pass can hide a hole.
 - **A large repo:** the hook times are from a 30-file project. In a large one the walks for instruction and `.env` files stop at 5,000 folders and are kept for the session, so the first hook pays most of it, but that hasn't been timed.
 - **One model, one machine:** Sonnet only, on macOS. The shared spaces were local git repos (`file://`), so network time isn't in these numbers.
 - **What a developer without access can see** is checked by unit tests and partly by P3, which can't reach every route.

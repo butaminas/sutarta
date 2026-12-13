@@ -40,16 +40,16 @@ Needs Node.js 22+ and git. Setting up a shared space by talking needs Claude Cod
 
 ## Proof
 
-Real Claude Code sessions (Sonnet) in a staged workspace: a main repo with submodules, plus shared spaces. Each scenario checks the result on disk. Last run 2026-12-11, on 0.2.0.
+Real Claude Code sessions (Sonnet) in a staged workspace: a main repo with submodules, plus shared spaces. Each scenario checks the result on disk. Last run 2026-12-13, on 0.2.3.
 
 | Check | Result |
 |---|---|
-| P1 to P8: holds across repos and clones, conventions placed once, no leaks to someone without access, a block under four spellings (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), notes across repos, asking when unclear, orchestrator repos | All pass |
+| P1 to P10: holds across repos and clones, conventions placed once, no leaks to someone without access, a block under four spellings (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), notes across repos, asking when unclear, orchestrator repos, a shared space set up by talking, the one-time greeting | All pass |
 | P1 and P5 with the plugin off (the only two run that way, 2026-12-10) | Both fail, as they should |
-| Extra tokens with 3 shared spaces, 30 repos and 5,000 unrelated rules | +0.4% (one run per arm) |
-| Session start, warm (p95) | 176 ms |
-| Before an edit / a shell command (p95) | 105 ms / 89 ms |
-| A file read no rule reaches | 10 ms, without starting Node |
+| Extra tokens with 3 shared spaces, 30 repos and 5,000 unrelated rules | +0.1% (one run per arm) |
+| Session start, warm (p95) | 129 ms |
+| Before an edit / a shell command (p95) | 93 ms / 90 ms |
+| A file read no rule reaches | 9 ms, without starting Node |
 
 How each number was measured, and what isn't proven yet: [docs/reference.md](docs/reference.md#benchmarks-and-proof).
 
