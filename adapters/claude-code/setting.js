@@ -63,8 +63,8 @@ export function saveShared(value, env, transcriptPath) {
 // --- the guard -----------------------------------------------------------------------------------
 
 const DENY = 'sutarta: where this person\'s repos share rules is theirs to choose, so this setting isn\'t changed directly. When they have named a folder or git URL in their own message: sutarta shared use <it>. To take one out, they clear it in /config.';
+const DENY_FILE = 'sutarta: this names Claude Code\'s own settings file, which holds a choice that is the person\'s, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.';
 const NAMES = /pluginConfigs|sutarta@|shared_space|shared_memory/;
-const READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'rg', 'jq', 'less', 'more', 'wc', 'ls', 'stat', 'file', 'diff', 'echo', 'printf', 'git']);
 const real = (p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 // What the settings text says about sutarta, for comparing (null: not readable as settings).
 function ours(text) {
@@ -74,33 +74,87 @@ function ours(text) {
     return JSON.stringify(Object.fromEntries(Object.entries(all).filter(([id]) => id.startsWith('sutarta@')).sort()));
   } catch { return null; }
 }
-const read = (f) => { try { return fs.statSync(f).size > MAX ? null : fs.readFileSync(f, 'utf8'); } catch { return null; } };
 
+// Commands that only read the files they are given, and the parts of a line that run nothing.
+const READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'less', 'more', 'wc', 'ls', 'stat', 'file', 'diff', 'cmp', 'echo', 'printf', 'test', '[', 'cd', 'pwd', 'true', 'export', 'for']);
+// Git commands that leave the files alone: a path there is read, or is words in a message.
+const GIT = new Set(['log', 'diff', 'show', 'status', 'blame', 'grep', 'add', 'commit', 'tag']);
+function readsOnly({ argv }) {
+  const name = path.basename(argv[0] || ''), rest = argv.slice(1);
+  if (name === 'jq') return !rest.some((w) => /^(?:-[A-Za-z]*i|--in-?place)/.test(w));
+  if (name === 'rg') return !rest.some((w) => /^--pre(?:=|$)/.test(w));
+  if (name === 'less') return !rest.some((w) => /^(?:-[A-Za-z]*[oO]|--log-file)/i.test(w));
+  if (name === 'git') {
+    let i = 0;
+    while (/^-/.test(rest[i] || '')) i += /^-[cC]$/.test(rest[i]) ? 2 : 1;
+    return GIT.has(rest[i]) && !rest.some((w) => /^--output/.test(w));
+  }
+  if (name === 'gh') return /^(?:pr|issue)$/.test(rest[0] || ''); // words in a title or body
+  return name === 'sutarta' || READERS.has(name);
+}
+// Is the whole line plainly read-only? Text in quotes runs nothing, unless it holds a $(…).
+function plainlyReads(command) {
+  const bare = command
+    .replace(/\$\(cat <<-?\s*(['"])(\w+)\1\n[\s\S]*?\n\s*\2\s*\)/g, 'Q') // a message passed as a quoted heredoc
+    .replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, (m) => {
+      if (m[0] === '\\') return /\s/.test(m[1]) ? (m[1] === '\n' ? ' ' : 'Q') : /\w/.test(m[1]) ? m[1] : 'Q';
+      if (m[0] === '"' && /`|\$\(/.test(m.replace(/\\[\s\S]/g, ''))) return m;
+      return /^[\w@%+=:,./~-]+$/.test(m.slice(1, -1)) ? m.slice(1, -1) : 'Q';
+    })
+    .replace(/(?:\d|&)?>\s*\/dev\/null(?![\w/.])|\d?>&\d/g, ' ');
+  return !/>|`|\$\(|<\(/.test(bare) && commands(bare).every(readsOnly);
+}
+// Does the line name this settings file: by its path, from the folder it goes to, through ~, $HOME or
+// a variable set in the same line, or joined from the home folder in a one-liner?
+function namesFile(command, cwd, file) {
+  const home = os.homedir();
+  const vars = { HOME: home, PWD: path.resolve(cwd || '.'), CLAUDE_CONFIG_DIR: path.dirname(file) };
+  const fill = (text) => {
+    for (let i = 0; i < 3; i++) text = text.replace(/\$(?:\{(\w+)(?::?-([^{}]*))?\}|(\w+))/g, (m, a, or, b) => (Object.hasOwn(vars, a || b) ? vars[a || b] : or ?? m));
+    return text;
+  };
+  const tilde = (w) => w.replace(/^~(?=\/|$)/, () => home);
+  for (const m of command.matchAll(/(?:^|[;&\n(]|\bexport\s)\s*([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)(?=\s*(?:$|[;&\n]))/g)) {
+    vars[m[1]] = tilde(fill(m[2].replace(/^(["'])([\s\S]*)\1$/, '$2')));
+  }
+  const line = fill(command);
+  const fold = (p) => (process.platform === 'linux' ? p : p.toLowerCase());
+  const target = fold(real(file));
+  // Written out in full, also with a space in it.
+  const spaced = fold(line.replace(/\\ /g, ' '));
+  for (const p of [fold(file), target]) {
+    for (let i = spaced.indexOf(p); i >= 0; i = spaced.indexOf(p, i + 1)) if (!/^[.-]*\w/.test(spaced.slice(i + p.length))) return true;
+  }
+  const bases = [path.resolve(cwd || '.')];
+  for (const { argv } of commands(line)) {
+    const to = /^(?:cd|pushd)$/.test(argv[0]) ? argv.slice(1).find((w) => !w.startsWith('-')) || home : argv[argv.indexOf('-C', 1) + 1 || argv.length];
+    if (to) bases.push(path.resolve(bases[bases.length - 1], tilde(to)));
+  }
+  for (const w of line.split(/[\s"'`<>|;&()=,{}[\]]+/)) {
+    const p = tilde(w.replace(/^@/, '').replace(/[.:!?]+$/, ''));
+    if (/(?:^|\/)settings\.json$/i.test(p) && bases.some((b) => fold(real(path.resolve(b, p))) === target)) return true;
+  }
+  return fold(real(path.join(home, '.claude', 'settings.json'))) === target && /(?:homedir|\bhome|(?<!\$\{?)\bHOME)\W{1,12}\.claude\W{1,8}settings\.json(?![.-]*\w)/.test(command);
+}
+
+// Why a shell command may not run, or null. A script that never names the file isn't seen here.
 function shellChanges(command, cwd, file) {
-  if (!/settings\.json|configure|--config/.test(command)) return false;
-  const list = commands(command);
-  for (const c of list) {
+  if (!/settings\.json|configure|--config/i.test(command)) return null;
+  for (const c of commands(command)) {
     const a = c.argv, rest = a.slice(1).join(' ');
     // `claude plugin configure sutarta@…`, also by path or through a variable; `install … --config`.
     const isClaude = path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '');
-    if (isClaude && /\bplugins?\b/.test(rest) && (/\bconfigure\b/.test(rest) || /--config\b/.test(rest)) && /sutarta|[$`]/i.test(rest)) return true;
+    if (isClaude && /\bplugins?\b/.test(rest) && (/\bconfigure\b/.test(rest) || /--config\b/.test(rest)) && /sutarta|[$`]/i.test(rest)) return DENY;
   }
-  if (!/settings\.json/.test(command)) return false;
-  const reads = !/>|\btee\b/.test(command.replace(/2>\s*(?:\/dev\/null|&1)/g, '')) && list.every((c) => READERS.has(path.basename(c.argv[0] || '')) || c.argv[0] === 'cd');
-  if (reads) return false;
-  if (NAMES.test(command)) return true;
-  // A prepared file put over the settings: what it says about sutarta must be what is there now.
-  const now = ours(read(file));
-  const abs = (w) => real(path.resolve(cwd || '.', w.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, os.homedir())));
-  const named = list.flatMap((c) => c.argv.slice(1)).filter((w) => w && !w.startsWith('-')).map(abs);
-  if (!named.includes(real(file))) return false;
-  return named.some((f) => { if (f === real(file)) return false; const t = read(f); return t != null && NAMES.test(t) && ours(t) !== now; });
+  if (!/settings\.json/i.test(command) || plainlyReads(command)) return null;
+  if (NAMES.test(command)) return DENY; // whichever settings.json it is: its path may not resolve here
+  return namesFile(command, cwd, file) ? DENY_FILE : null;
 }
 
 // Why this call may not run (it would change the setting some other way than sutarta shared use), or null.
 export function guardSetting(call, { cwd, env, transcriptPath }) {
   const file = settingsFile(env, transcriptPath);
-  if (call.kind === 'shell') return shellChanges(String(call.command || ''), cwd, file) ? DENY : null;
+  if (call.kind === 'shell') return shellChanges(String(call.command || ''), cwd, file);
   if (call.kind !== 'write' || !call.file || path.basename(call.file) !== 'settings.json') return null;
   if (real(path.resolve(cwd || '.', call.file)) !== real(file)) return null;
   const before = call.edit ? ours(call.edit.before) : null, after = call.edit ? ours(call.edit.after) : null;

@@ -669,10 +669,13 @@ function changesSetting({ host, cwd }, call) {
 }
 // `sutarta shared use <location>` runs only for a location the person named, and written plainly (no
 // variable, pipe or inner shell), so what is checked here is what runs. The command checks it again.
-const USE_PLAIN = 'sutarta: run it on its own, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
+const USE_HOW = 'To share rules, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
+const USE_PLAIN = `sutarta: run it on its own. ${USE_HOW}`;
 function namesNoSpace({ host }, command) {
   if (!/sutarta|\bcli\.js\b/.test(command)) return null;
-  if (/\bSUTARTA_SHARED=/.test(command)) return { deny: USE_PLAIN }; // another space for one command
+  // Another space, or another conversation to take the person's words from, for one command.
+  const set = /\bSUTARTA_(SHARED|TRANSCRIPT)=/.exec(command);
+  if (set) return { deny: `sutarta: SUTARTA_${set[1]} isn't set by hand. Run the sutarta command on its own, without it. ${USE_HOW}` };
   const is = (w, re) => re.test(w || '') || /[$`]/.test(w || '');
   let found = false;
   for (const { argv } of commands(command)) {

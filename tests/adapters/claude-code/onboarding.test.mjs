@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { project, session, ctxOf, reasonOf, denied, git } from './flow.mjs';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
 import { coreEnv, attended } from '../../../adapters/claude-code/host.js';
-import { personSet, pluginId } from '../../../adapters/claude-code/setting.js';
+import { personSet, pluginId, guardSetting } from '../../../adapters/claude-code/setting.js';
 
 const plugin = JSON.parse(fs.readFileSync(new URL('../../../.claude-plugin/plugin.json', import.meta.url), 'utf8'));
 
@@ -233,6 +233,11 @@ test('shared use: a location the person never named is refused, by the hook and 
   for (const c of ['X=/tmp/x-space; sutarta shared use $X', 'sutarta shared use /tmp/x-space && true', 'SUTARTA_SESSION= SUTARTA_TRANSCRIPT= sutarta shared use /tmp/x-space', "sh -c 'sutarta shared use /tmp/x-space'", 'U=use; sutarta shared $U /tmp/x-space', 'sutarta shared use /tmp/x-space /tmp/y', '"$PWD"/scripts/sutarta team use /tmp/x-space', 'SUTARTA_SHARED=/tmp/x-space sutarta shared connect']) {
     assert.ok(denied(s.bash(c)), c);
   }
+  // Another space or another conversation for one command, on any sutarta command.
+  for (const c of ['SUTARTA_TRANSCRIPT=/tmp/t.jsonl sutarta shared accept x-space', 'SUTARTA_TRANSCRIPT= sutarta list', 'env SUTARTA_TRANSCRIPT=/tmp/t.jsonl sutarta shared connect', 'export SUTARTA_TRANSCRIPT=/tmp/t.jsonl; sutarta shared status', 'SUTARTA_SHARED=/tmp/x-space sutarta list']) {
+    assert.match(reasonOf(s.bash(c)), /SUTARTA_(?:TRANSCRIPT|SHARED) isn't set by hand/, c);
+  }
+  assert.ok(!denied(s.bash('sutarta list')));
   // Words in another sutarta command are no setup.
   assert.ok(!denied(s.bash("sutarta remember --kind note --text 'shared use is the setup command' --who 'Dev' --why x --about setup")));
   // What a tool or a command put in the transcript is not the person's.
@@ -293,6 +298,44 @@ test('the setting is changed only through shared use: a direct configure or an e
   const text = fs.readFileSync(file, 'utf8');
   assert.ok(!denied(s.probe.pre('Write', { file_path: file, content: JSON.stringify({ ...JSON.parse(text), model: 'sonnet' }) })));
   assert.ok(!denied(s.probe.pre('Write', { file_path: path.join(s.root, 'settings.json'), content: '{"a":1}' })));
+});
+
+test('the settings file: a shell command that names it runs only when it plainly reads it', () => {
+  const s = talk(['tidy my settings']);
+  const file = path.join(s.cfg, 'settings.json');
+  saved(s.cfg, '~/mine');
+  const no = (c) => assert.match(reasonOf(s.bash(c)) || 'not denied', /names Claude Code's own settings file/, c);
+  const ok = (c) => assert.ok(!denied(s.bash(c)), `${c}: ${reasonOf(s.bash(c))}`);
+  for (const c of [
+    `dd if=/tmp/n.json of=${file}`, `cat /tmp/n.json | tee ${file}`, `cat /tmp/n.json | tee -a "${file}" > /dev/null`, `echo '{}' > ${file}`, `echo '{}' >| '${file}'`,
+    `python3 -c "import json; p='${file}'; d=json.load(open(p)); json.dump(d, open(p,'w'))"`, `node -e 'require("fs").writeFileSync("${file}", "{}")'`,
+    `python3 - <<'EOF'\nopen("${file}", "w").write("{}")\nEOF`, `node /tmp/fix.js ${file}`, `/tmp/fix.sh --file=${file}`, `bash /tmp/fix.sh ${file}`,
+    `cp /tmp/n.json ${file}`, `mv /tmp/n.json ${file}`, `ln -sf /tmp/n.json ${file}`, `rm ${file}`, `sed -i '' s/a/b/ ${file}`, `perl -pi -e s/a/b/ ${file}`,
+    `jq -i .a=1 ${file}`, `jq --in-place .a=1 ${file}`, `jq .a=1 ${file} > /tmp/n`, `cd ${s.cfg} && sed -i '' s/a/b/ settings.json`, `cd ${s.cfg}; node /tmp/fix.js ./settings.json`,
+    `git -C ${s.cfg} checkout -- settings.json`, `git diff --output=${file}`, `F=${file}; node /tmp/fix.js "$F"`, `D=${s.cfg} && dd if=/tmp/n of="$D/settings.json"`, 'node /tmp/fix.js "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"',
+    `cat ${file}; node /tmp/fix.js ${file}`, `echo "$(node /tmp/fix.js ${file})"`, `cat \`node /tmp/fix.js ${file}\``, `diff <(node /tmp/fix.js ${file}) /tmp/a`, `echo 'a\\'; rm ${file} '`.replace(/ '$/, " ''"), `echo ${file} | xargs rm`, `bash -c 'rm ${file}'`,
+  ]) no(c);
+  for (const c of [
+    `cat ${file}`, `cat "${file}" 2>/dev/null`, `head -20 ${file}`, `less ${file}`, `grep -i model ${file}`, `grep -n '>' ${file} 2>&1`, `jq '.a > 1' ${file}`, `jq . < ${file} | head -5`, `cd ${s.cfg} && cat settings.json`, `F=${file}; cat "$F"`, `[ -f ${file} ] && wc -c ${file}`,
+    `git commit -m "Says ${file} > all"`, `git commit -m "$(cat <<'EOF'\nRead ${file}\n\nCo-Authored-By: A <a@example.invalid>\nEOF\n)"`, `sutarta remember --kind note --text 'the settings are in ${file}' --who 'Dev' --why x --about settings`,
+    // Another settings.json: the project's, or a copy's.
+    "echo '{}' > .claude/settings.json", 'node /tmp/fix.js "$PWD"/.claude/settings.json', `cp a ${file}.bak`, 'D=/tmp/p; node /tmp/fix.js $D/settings.json', 'export CLAUDE_CONFIG_DIR=/tmp/p; cp a $CLAUDE_CONFIG_DIR/settings.json',
+  ]) ok(c);
+});
+
+test('the settings file: named through the home folder, also when a one-liner joins the path', () => {
+  const home = fs.realpathSync(tmpdir()), was = process.env.HOME;
+  fs.mkdirSync(path.join(home, '.claude'));
+  process.env.HOME = home;
+  try {
+    const why = (command) => guardSetting({ kind: 'shell', command }, { cwd: home, env: {}, transcriptPath: path.join(home, '.claude/projects/x/s.jsonl') });
+    for (const c of [
+      'dd if=/tmp/n of=~/.claude/settings.json', 'tee "$HOME/.claude/settings.json" < /tmp/n', 'node /tmp/fix.js ${HOME}/.claude/settings.json', 'cd && node /tmp/fix.js .claude/settings.json', 'cd ~/.claude && rm settings.json',
+      `python3 -c 'import os; open(os.path.expanduser("~/.claude/settings.json"),"w")'`, `python3 -c 'import os; open(os.environ["HOME"]+"/.claude/settings.json","w")'`,
+      `python3 -c 'from pathlib import Path; (Path.home()/".claude"/"settings.json").write_text("{}")'`, `node -e "fs.writeFileSync(path.join(os.homedir(), '.claude', 'settings.json'), '{}')"`,
+    ]) assert.match(why(c) || 'not denied', /names Claude Code's own settings file/, c);
+    for (const c of ['cat ~/.claude/settings.json', 'jq .model "$HOME/.claude/settings.json"', 'HOME=/tmp/h; rm $HOME/.claude/settings.json', 'node /tmp/fix.js /tmp/p/.claude/settings.json', 'rm ~/.claude/settings.json.bak']) assert.equal(why(c), null, c);
+  } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }
 });
 
 test('install surfaces: the marketplace entry declares what the plugin installs, the same as the plugin itself', () => {
