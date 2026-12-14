@@ -27,6 +27,8 @@ import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, c
 import { chainOf, realish, repoChain, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
+import { pendingFor } from './pending.js';
+import { syncListing } from './listing.js';
 import { commands } from './shell.js';
 
 /** @import { Env, Host, ToolCall } from './host.js' */
@@ -53,7 +55,7 @@ import { commands } from './shell.js';
 /** A call, seen from one repo: file is relative to it, command the parts that reach it,
  * parts the ones that run in it, each with its own folder (a package). @typedef {{ s: Scope, cwd: string, file?: string, command?: string, parts?: import('./route.js').Part[] }} Route */
 /** A repo the session reaches, as the readable rooms name it. @typedef {{ name: string, room: ReadableRoom, about: string, self: boolean, via: string }} NamedRepo */
-/** A convention or decision waiting to be placed here; placedBy: who placed it elsewhere. @typedef {Memory & { placedBy: Placed|null }} Pending */
+/** @import { Pending } from './pending.js' */
 
 const P = 'sutarta: ';
 // A shell write that changes the project's code (a sed -i fix), not its setup (npm install writing a
@@ -74,6 +76,9 @@ const decideLine = (/** @type {string[]} */ parts, /** @type {Host} */ host) => 
 Save: record it now with the ${host.words.remember}; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts this task: it is a hold with that end. Skip: it only concerned this task, or it is already recorded as it stands. Save only what the person said or the failure showed, never a guess.
 Say which in one line: what you saved, or "Not saved: <why>".${host.lastOnly ? ' Then give your answer to the person again: only your last message is shown in this run.' : ''}`;
 const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place named a file and a line (${file}), but that edit was not made in this turn. Make it now, exactly as printed, or say in one line why not.`;
+// "Why can't I touch the footer?", "who locked package.json?"
+const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not allowed|mustn'?t|may not|won'?t let|block(?:s|ed|ing)?|lock(?:s|ed)|frozen|froze|on hold|off[- ]limits|protected|stop(?:s|ped|ping)? (?:me|us|you))\b|\b(?:which|what|any) rules?\b[^.?!\n]{0,40}\b(?:apply|applies|for|about|on|cover)\b/i;
+const WHY_PATH = `${P}for a question about a file or folder (why it can't be changed, which rules it has), run sutarta why <path>: it gives every rule there, with who, when and why. Answer from that.`;
 const SECRET_LINE = `${P}this message holds what looks like a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
 const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 
@@ -307,41 +312,7 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
   };
 }
 
-// --- conventions and decisions kept for this repo (said in another one) --------------------------------
-// Pending in a room for this repo, and not in this checkout's instruction files. The truth is this
-// checkout: one placed by someone else (on a branch not merged yet, say) is still given, without the
-// ask to place it. What this checkout placed or declined is kept on this machine ('pending-here'), so a
-// line reworded while placing isn't asked about again. Nothing is written here: no room write at a
-// session start.
-/** @param {Store} store @param {string} root @returns {Record<string, import('./store.js').HereMark>} */
-const hereOf = (store, root) => { try { return (store.getState('pending-here', /** @type {import('./store.js').PendingHere} */ ({})) || {})[root] || {}; } catch { return {}; } };
-/** @param {Store} store @param {string} root @param {Host} host @returns {Pending[]} */
-function pendingFor(store, root, host) {
-  /** @type {Pending[]} */
-  const out = [];
-  /** @type {string[]|null} */
-  let lines = null;
-  const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => normLine(l.text)));
-  const here = hereOf(store, root);
-  for (const r of store.rooms) {
-    /** @type {Memory[]} */
-    let list = [];
-    try { list = r.store.listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
-    for (const m of list) {
-      const pend = m.meta.pending;
-      if (!Array.isArray(pend) || !(pend.includes('*') || pend.some((n) => r.names.includes(n)))) continue;
-      if (here[m.meta.id]) continue;
-      const c = store.fromRoom(r, m, { scoped: false });
-      if (!c) continue;
-      const text = normLine(c.body.split('\n')[0]);
-      if (text && have().some((l) => l.includes(text))) continue;
-      const at = m.meta.placed && typeof m.meta.placed === 'object' ? m.meta.placed[r.name] : null;
-      const p = typeof at === 'string' ? { date: at } : at; // a bare date is allowed too
-      out.push({ ...c, placedBy: p && p.by !== 'sutarta' ? p : null });
-    }
-  }
-  return out;
-}
+// --- conventions and decisions kept for this repo (pending.js), as the session gives them ------------------
 /** @param {Memory} m */
 const homeOf = (m) => String(m.meta.repo || 'another repo').split('/').pop();
 /** @param {string} t */
@@ -521,6 +492,12 @@ function greeting(data, team, env = {}) {
   return `${P}first session with sutarta. Start your first reply with this one line, in the person's language, then go on as usual: "Sutarta is on: it remembers the rules you agree on and brings each one up where it applies. Just talk to me, and tell me to remember a rule any time.${space}"`;
 }
 
+// The rules index in the repo (listing.js), brought up to date. True when it was made just now: the person
+// is told once what the new file is.
+/** @param {Ctx} ctx */
+const listRules = (ctx) => syncListing(ctx.store, ctx.host) === 'new';
+const LISTED = (/** @type {Host} */ host) => `sutarta: the rules kept for this repo are now listed in ${host.indexFile}, so others can read and review them. Commit it like any file. It is rewritten only when a rule changes. (To have no such file, turn off "List the rules in the repo" in the plugin's options.)`;
+
 // A session starts (source: 'startup', 'resume', 'clear' or 'compact'). First the host gets what
 // the sutarta command needs (host.handOff): without it the command is not reachable and the plugin is
 // off for the session.
@@ -554,6 +531,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   try { refresh(store, project.root); } catch { /* holds are checked again on use */ }
   /** @type {Result} */
   const out = {};
+  if (listRules(ctx)) out.notice = LISTED(host);
   if (store.readOnly) out.notice = 'sutarta: this project\'s memory was written by a newer version of the plugin, so this version only reads it. Update the plugin to record new memories.';
   if (shared && shared.error && source === 'startup') out.notice = `sutarta: ${shared.error}`;
   if (shared && shared.hint && source === 'startup') out.notice = [out.notice, `sutarta: ${shared.hint}`].filter(Boolean).join('\n');
@@ -647,6 +625,7 @@ export function prompt(ctx, text) {
   }
   const notes = dueNotes(store, project.root, sid, prompt);
   if (notes) lines.push(notes);
+  if (CANT.test(prompt)) lines.push(WHY_PATH);
   if (touched) lines.push(touchLine(touched, host.words));
   else if (level !== 'none') lines.push(CUE_LINE(host.words));
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
@@ -835,7 +814,7 @@ function liftsBlock(ctx, command, session) {
 function afterNeeded(ctx, rs, session) {
   try {
     const t = turnOf(session, ctx.turnId);
-    const need = (t.fails || []).length > 0 || rs.some((r) => { const m = r.s.rules(); return m.moment.length > 0 || m.block.some((b) => b.meta.state !== 'active'); });
+    const need = (t.fails || []).length > 0 || !!t.failed || rs.some((r) => { const m = r.s.rules(); return m.moment.length > 0 || m.block.some((b) => b.meta.state !== 'active'); });
     if (need) setAfterFlag(ctx.host.dataRoot, ctx.sessionId, true);
   } catch { setAfterFlag(ctx.host.dataRoot, ctx.sessionId, true); }
 }
@@ -971,10 +950,12 @@ export function toolFailed(ctx, call) {
 export function turnEnd(ctx, { quiet = false } = {}) {
   const { host, store, project, sessionId: sid, turnId } = ctx;
   if (!sid) return null;
+  /** @type {string|null} */
   let swept = null;
   try { swept = sweep(ctx, 'sweep', { fresh: true }); } catch { /* best effort */ }
   const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
   if (store.readOnly) return said(null);
+  if (listRules(ctx)) swept = [swept, LISTED(host)].filter(Boolean).join('\n');
   if (turnId) {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; }); } catch { /* optional */ }

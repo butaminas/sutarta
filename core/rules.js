@@ -107,12 +107,22 @@ export function parseUntil(until, { root, now = new Date() }) {
 /** @param {string[]} globs */
 const pathspecs = (globs) => (globs || []).flatMap(expandBraces).map((g) => (/[*?[]/.test(g) ? `:(glob)${g}` : g));
 
+// A branch that had nothing of its own and then only took `into` in (git merge main: a fast-forward)
+// looks merged, but nothing was done on it yet. Its log tells, where this checkout has one.
+/** @param {string} root @param {string} branch @param {string} into @param {string} tip */
+function onlyCaughtUp(root, branch, into, tip) {
+  const main = git(root, ['rev-list', '--first-parent', '-n', '2000', into]);
+  if (!main || !main.split('\n').some((c) => c.startsWith(tip))) return false; // merged with a commit of its own
+  const log = git(root, ['reflog', 'show', '--format=%gs', `refs/heads/${branch}`, '--']);
+  return !!log && !log.split('\n').some((l) => /^(?:commit|cherry-pick|rebase|am\b)|Merge made/.test(l));
+}
+
 // Merged into `into` (one of its refs): the tip is in it; or every commit of the branch has an
 // equal one there (a rebase merge); or the branch changed the held paths and `into` now has them
 // exactly as the branch does (a squash merge).
 /** @param {string} root @param {BranchEnd} meta @param {string} tip @param {string} into */
 function landed(root, meta, tip, into) {
-  if (isAncestor(root, tip, into) && (meta.ahead !== false || !tip.startsWith(meta.branch_tip || ''))) return true;
+  if (isAncestor(root, tip, into) && (meta.ahead !== false || (!tip.startsWith(meta.branch_tip || '') && !onlyCaughtUp(root, meta.branch, into, tip)))) return true;
   const cherry = git(root, ['cherry', into, tip]);
   if (cherry && cherry.split('\n').every((l) => l.startsWith('-'))) return true;
   // Squash: `into` has every file the branch changed (since where it forked, now) exactly as the branch

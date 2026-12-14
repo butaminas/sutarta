@@ -8,7 +8,7 @@ import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, guardSetting, pluginId, MIN_VERSION } from './setting.js';
 import { heardWords, personTexts } from './transcript.js';
-import { scopedFor, scopedText } from './scoped.js';
+import { scopedFor, scopedText, scopedRules } from './scoped.js';
 
 /** @import { Env, Host } from '../../core/host.js' */
 
@@ -24,7 +24,8 @@ export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || n
 // core reads. "Share rules with your other repos?" (shared_space) is SUTARTA_SHARED. When
 // Claude Code exports no value, the person's settings are read (an option saved during this session);
 // a SUTARTA_SHARED from the environment comes last. "Remind Claude…" (stop_nudge, on unless set false)
-// turns SUTARTA_STOP_NUDGE off; that variable still works on its own.
+// turns SUTARTA_STOP_NUDGE off, "List the rules in the repo" (rules_index, the same) SUTARTA_INDEX; those
+// variables still work on their own.
 const OFF = /^(?:off|0|false|no)$/i;
 const filled = (/** @type {string|null|undefined} */ v) => (v && String(v).trim() ? v : null);
 /** @param {Env} env @param {string|null} [transcriptPath] @returns {Env} */
@@ -33,6 +34,7 @@ export function coreEnv(env, transcriptPath = null) {
   const shared = filled(env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE) || filled(personSet(env, transcriptPath)) || filled(env.SUTARTA_SHARED);
   if (shared) out.SUTARTA_SHARED = shared; else delete out.SUTARTA_SHARED;
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_STOP_NUDGE || '').trim())) out.SUTARTA_STOP_NUDGE = 'off';
+  if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_RULES_INDEX || '').trim())) out.SUTARTA_INDEX = 'off';
   return out;
 }
 
@@ -72,6 +74,9 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     dataRoot: data,
     env: coreEnv(env, transcriptPath),
     attended: attended(env),
+    indexFile: '.claude/sutarta/INDEX.md',
+    folderRules: scopedRules,
+    pluginDir: path.resolve(HERE, '../..'),
     lastOnly: !attended(env), // claude -p prints the last message only
     files,
     writeKind: (abs, root, afterText) => writeKind(abs, root, afterText, transcriptPath),
@@ -97,6 +102,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
         SUTARTA_SESSION: sessionId || null,
         SUTARTA_TRANSCRIPT: transcriptPath || null, // read by sutarta to check a reason was said; never written
         ...(team && team.error === undefined ? { SUTARTA_SHARED: team.url } : {}),
+        ...(OFF.test(String(coreEnv(env, transcriptPath).SUTARTA_INDEX || '')) ? { SUTARTA_INDEX: 'off' } : {}),
         SUTARTA_HOST: NAME,
         SUTARTA_PLUGIN_ID: pluginId(env),
       }, { pathPrepend: scripts });

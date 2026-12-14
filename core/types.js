@@ -18,6 +18,7 @@
  * @property {'active'|'ended'} status
  * @property {Kind} kind
  * @property {'me'|'team'} audience
+ * @property {boolean} [personal]     the person asked to keep it just for themselves (never listed in the repo)
  * @property {string} recorded_at      ISO time
  * @property {string} [recorded_by]
  * @property {string[]} [decided_by]   who said it

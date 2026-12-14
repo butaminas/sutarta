@@ -33,6 +33,12 @@
       "title": "Remind Claude to record rules at end of turn",
       "default": true,
       "description": "On: when a turn may hold a rule (something you said, a correction, a failed command that another one got round) and nothing was saved, Claude has to decide before it ends: save it, or skip it and say why. At most once per turn. Off: never asked."
+    },
+    "rules_index": {
+      "type": "boolean",
+      "title": "List the rules in the repo",
+      "default": true,
+      "description": "On: the holds, blocks and other rules kept for a repo are also listed in .claude/sutarta/INDEX.md, a generated file to commit, review and share. Off: no such file is written."
     }
   }
 }

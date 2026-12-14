@@ -80,6 +80,13 @@ export function writeChecked(file, text, envValues = []) {
   if (findSecrets(text, { envValues }).length) throw new SecretError('refused: the text looks like it holds a secret');
   atomicWrite(file, text);
 }
+// A script git runs (check.js): executable.
+/** @param {string} file @param {string} text */
+export function writeScript(file, text) {
+  if (findSecrets(text).length) throw new SecretError('refused: the script looks like it holds a secret');
+  atomicWrite(file, text);
+  fs.chmodSync(file, 0o755);
+}
 // One line appended to a trace file (SUTARTA_TRACE, for measuring the hooks): a line that would hold
 // a secret is written without its `input`.
 // known: fields that are ours and never secret (a transcript's path, a tool call's id: they look random),

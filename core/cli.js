@@ -22,7 +22,10 @@ import { markRoomAccepted, roomYes, removeDir, removeFile, moveDir, markHere } f
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { parse as parseMemory } from './frontmatter.js';
-import { reposUnder } from './repos.js';
+import { reposUnder, rootOf, realish } from './repos.js';
+import { syncListing, listedByOthers, unlist } from './listing.js';
+import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
+import { whyPath } from './why.js';
 
 /** @import { Host } from './host.js' */
 /** @import { Location, Memory, Meta, MetaDraft, Project, SessionState, Turn } from './types.js' */
@@ -53,6 +56,14 @@ function askedToShare(host) {
   try { heard = (host.lastHeard && host.lastHeard()) || heard; } catch { /* unreadable */ }
   return SHARE_WORDS.some((w) => heard.has(w)) || (heard.has('conne') && ['memor', 'share'].some((w) => heard.has(w)));
 }
+// The git hook: only when the person spoke of it themselves, or said yes to the offer.
+/** @param {Host} host */
+function askedForHook(host) {
+  try {
+    if (host.lastHeard && host.lastHeard()?.has('yes!')) return true;
+    return (host.texts ? host.texts() || [] : []).some((t) => /\bhooks?\b|\bpre-?commit\b|\b(?:before|on|at|stop|check|guard|block)\b[^.?!\n]{0,40}\bcommit(?:s|ting)?\b/i.test(t));
+  } catch { return false; }
+}
 import { TEMP } from './text.js';
 
 const HELP = (/** @type {string} */ title) => `${title}
@@ -70,6 +81,9 @@ const HELP = (/** @type {string} */ title) => `${title}
       Keeps a rule that ends or applies only at one moment. The plugin brings it up by itself.
   sutarta end <id> --why '…'        a kept rule no longer applies
   sutarta list [--all] [--kind k]    what is recorded (--all includes ended ones)
+  sutarta why <path>                 every rule about a file or folder: what it does there, who said it and why
+  sutarta check                      does what is staged break a hold or a block? Exit code 5 if it does
+  sutarta hook install|remove|status   the git hook that runs the check before each commit (only when the person asks for it)
   sutarta status                     where this project's memories are kept
   sutarta place … --repos <names>|all   a convention or decision for other repos: each places it at its next session
   sutarta place --from <id> [--decline '<their words>']   place (or, on the person's no, decline) one kept for this repo
@@ -81,7 +95,7 @@ const HELP = (/** @type {string} */ title) => `${title}
   sutarta shared show | accept <name> | remove <name>   what each holds; the person's yes to one; removing one (only on their words)
 `;
 
-const BOOLEAN = new Set(['all', 'as-is', 'json']);
+const BOOLEAN = new Set(['all', 'as-is', 'json', 'staged']);
 
 // After a change to the team clone: push it now, and say what happened.
 /** @param {Store} store @param {{ ended?: boolean }} [opts] */
@@ -514,6 +528,7 @@ const commands = {
       // In a shared space a kept rule is for everyone unless it is personal; elsewhere every memory is personal.
       if (opt.audience === 'team' && store.team && !store.team.accepted) throw new Refusal(2, `sutarta remember: ${store.team.url} lists this project, but the person hasn't said yes to it on this machine. Ask them; on their yes: sutarta shared accept ${roomLabel(store.team)}. Or record it with --audience me.`);
       meta.audience = store.team && store.team.accepted && opt.audience !== 'me' ? 'team' : 'me';
+      if (opt.audience === 'me') meta.personal = true;
     }
     const names = plan ? [...new Set(plan.parts.flatMap((p) => p.names))] : [];
     const rebased = (/** @type {string[]} */ globs, /** @type {string} */ flag) => {
@@ -613,7 +628,18 @@ const commands = {
     // A rule kept for other repos (said here, or in a repo this session reaches): found in any room.
     const away = !own && ID_RE.test(id) ? findInRooms(dataRoot, host.env, id) : null;
     const cur = away ? away.m : own;
-    if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
+    if (!cur) {
+      // A teammate's, known here only from the index in the repo: ending it takes it out of there.
+      const it = ID_RE.test(id) && host.indexFile ? listedByOthers(project.root, host, new Set()).find((m) => m.meta.id === id) : null;
+      if (!it) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
+      if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
+      const sid = process.env.SUTARTA_SESSION;
+      if (it.meta.kind === 'block' && sid && !(store.getSession(sid).turn || {}).unblock) throw new Refusal(4, 'sutarta end: only the person can lift a block, in their own message. Tell them what it stops and why; don\'t lift it for them.');
+      unlist(store, host, id);
+      out(`Took ${id} out of ${host.indexFile}: "${it.body.split('\n')[0]}". ${it.meta.decided_by?.join(' and ') || 'A teammate'} recorded it on another machine, where it is still kept: tell the person to let them know, or it is listed again the next time a rule changes there.`);
+      markTurn(store, { recorded: true });
+      return 0;
+    }
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
     // A block is the person's to lift: in a session, in their own message (the session's before-hook
@@ -800,6 +826,59 @@ const commands = {
     throw new Refusal(2, 'sutarta shared: use <location>, status, connect, show, accept <name> or remove <name>');
   },
 
+  why({ pos }) {
+    if (!pos[0]) throw new Refusal(2, 'sutarta why: name the file or folder, e.g. sutarta why src/billing/invoice.js');
+    const project = projectHere();
+    const { lines, shown } = whyPath(path.resolve(pos[0]), { host, own: project.root });
+    out(lines.length ? `Rules about ${shown}:\n${lines.join('\n')}` : `No rule sutarta knows is about ${shown}, or about the whole project.`);
+    return 0;
+  },
+
+  check() {
+    const root = rootOf(realish(process.cwd()));
+    if (!root) { err('sutarta check: not in a git repo.'); return 2; }
+    /** @type {Store|null} */
+    let store = null;
+    try { if (dataRoot) store = openStore(identify(root), { data: dataRoot, env: host.env, push: 'none', hostName: host.name }); } catch { /* the index alone */ }
+    const r = checkStaged({ root, store, host });
+    if (!r) { err('sutarta check: git could not list what is staged.'); return 2; }
+    for (const m of r.own) out(`sutarta check: "${m.body.split('\n')[0]}" doesn't stop you: it waits for the branch you are on (${m.meta.branch}).`);
+    if (!r.broken.length) { out(r.files.length ? 'sutarta check: nothing staged breaks a rule.' : 'sutarta check: nothing is staged.'); return 0; }
+    /** @type {Map<Memory, string[]>} */
+    const by = new Map();
+    for (const b of r.broken) by.set(b.rule, [...(by.get(b.rule) || []), b.file]);
+    err(`sutarta check: what is staged breaks ${by.size > 1 ? `${by.size} rules` : 'a rule'} of this repo.`);
+    for (const [m, files] of by) {
+      err(`\n  ${m.meta.kind === 'hold' ? 'On hold' : 'Never'}: "${m.body.split('\n')[0]}"\n  Who: ${attribution(m.meta)}\n  Why: ${m.meta.why || 'no reason was given'}${m.meta.kind === 'hold' ? `\n  Until: ${m.meta.until || 'someone lifts it'}` : ''}\n  Staged: ${files.slice(0, 10).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''}`);
+    }
+    err('\nTake it out of the commit with: git restore --staged <file>. If the rule no longer holds, have it lifted. Committing anyway is a person\'s decision: git commit --no-verify.');
+    return 5;
+  },
+
+  hook({ pos }) {
+    const what = pos[0] || 'status';
+    const root = rootOf(realish(process.cwd()));
+    if (!root) throw new Refusal(2, 'sutarta hook: not in a git repo.');
+    const s = hookState(root);
+    if (!s) throw new Refusal(2, 'sutarta hook: git could not say where this repo keeps its hooks.');
+    const plugin = host.pluginDir || '';
+    const at = path.relative(root, s.file).startsWith('..') ? s.file : path.relative(root, s.file);
+    if (what === 'status') { out(s.state === 'ours' ? `The check runs before each commit in this checkout (${at}).` : s.state === 'other' ? `There is a pre-commit hook that isn't sutarta's (${at}).` : 'No pre-commit hook in this checkout.'); return 0; }
+    if (what !== 'install' && what !== 'remove') throw new Refusal(2, 'sutarta hook: install, remove or status.');
+    if (process.env.SUTARTA_SESSION && !askedForHook(host)) throw new Refusal(4, `sutarta hook: it changes how git works in this repo, so it is only ${what === 'install' ? 'installed' : 'taken out'} when the person asks for it. Ask them.`);
+    if (what === 'remove') {
+      if (s.state !== 'ours') { out(s.state === 'none' ? 'There is no hook to take out.' : `${at} isn't sutarta's, so it was left alone.`); return 0; }
+      removeHook(root);
+      out(`Taken out: ${at}. Commits are no longer checked in this checkout.`);
+      return 0;
+    }
+    if (s.state === 'other') throw new Refusal(2, `sutarta hook: there is a pre-commit hook already (${at}), and it was left as it is. To run the check from it too, add this line to it (ask the person first):\n  ${hookLine(plugin)}`);
+    if (s.set) throw new Refusal(2, `sutarta hook: this repo keeps its hooks in a folder of its own (core.hooksPath = ${s.set}), which others may share. Nothing was written. To run the check there, add this line to its pre-commit (ask the person first):\n  ${hookLine(plugin)}`);
+    installHook(root, { plugin, data: dataRoot || null });
+    out(`Installed: ${at}. Before each commit in this checkout, what is staged is checked against the holds and blocks; a commit that breaks one is stopped, with the rule, who and why. git doesn't share hooks: a teammate installs it on their machine with\n  sh <plugin folder>/scripts/sutarta hook install\n(it needs Node 22 or newer and the plugin folder, not ${host.words.agent}). Skip it once: git commit --no-verify.`);
+    return 0;
+  },
+
   list({ opt }) {
     const project = projectHere();
     const store = open(project, { push: 'none' });
@@ -858,7 +937,16 @@ const FLAGS = {
   team: ['team', 'as', 'join', 'name'],
   shared: ['team', 'as', 'join', 'name'],
   list: ['all', 'kind', 'json'],
+  why: [], check: ['staged'], hook: [],
 };
+
+// After a command that can change a rule: the index in the repo follows (listing.js).
+const CHANGES = new Set(['place', 'remember', 'end', 'move', 'shared', 'team']);
+function relist() {
+  const r = syncListing(open(projectHere(), { push: 'none' }), host);
+  if (r === 'new') out(`The rules kept for this repo are now listed in ${host.indexFile}, so others can read and review them. It is generated: don't edit it. It goes with the next commit.`);
+  else if (r) out(`${host.indexFile} follows (generated; it goes with the next commit).`);
+}
 
 // host: the host object (core/host.js) the adapter built for this run.
 /** @param {string[]} argv @param {{ host: Host }} run */
@@ -874,11 +962,14 @@ export async function main(argv, { host: h }) {
   const unknown = Object.keys(opt).filter((k) => !(FLAGS[name] || []).includes(k));
   if (unknown.length) { err(`sutarta ${name}: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `--${k}`).join(', ')}: nothing was done. Run: sutarta help`); return 2; }
   if (name !== 'help') {
-    if (!h.dataRoot) { err(`sutarta: ${host.words.noData}`); return 1; }
-    dataRoot = h.dataRoot;
+    // The check and its hook also run for someone who has the plugin folder and nothing else.
+    if (!h.dataRoot && name !== 'check' && name !== 'hook') { err(`sutarta: ${host.words.noData}`); return 1; }
+    dataRoot = h.dataRoot || '';
   }
   try {
-    return cmd({ pos, opt });
+    const code = cmd({ pos, opt });
+    if (code === 0 && CHANGES.has(name)) relist();
+    return code;
   } catch (e) {
     if (e instanceof Refusal) { err(e.message); return e.code; }
     if (e instanceof SecretError) { err(`sutarta ${name}: the text holds what looks like a secret (a password, key, token or .env value). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. \"the staging DB password\"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.`); return 3; }

@@ -51,6 +51,10 @@ export function checkWrite({ host, call, cwd, root, data, envValues, turn, refus
     return { out: deny(P + 'this folder is the plugin\'s own store. Use sutarta (sutarta help) instead of editing it.') };
   }
 
+  if (host.indexFile && relPath(root, abs) === host.indexFile) {
+    return { out: deny(`${P}${host.indexFile} is written by sutarta from the rules it keeps, so an edit there would be lost and change no rule. Change the rule itself: sutarta remember …, or sutarta end <id> --why '…' (sutarta list shows the ids).`) };
+  }
+
   const edit = call.edit;
   const kind = host.writeKind(abs, root, edit ? edit.after : null);
   const r = kind === 'automem' ? null : relPath(root, abs);
@@ -187,7 +191,7 @@ export function checkBash({ host, command, envValues, data }) {
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
 // $, a backtick and a new line are refused anywhere, and so is a quote that never closes.
-const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared)\b/;
+const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook)\b/;
 /** @param {string} command */
 export function sutartaSafe(command) {
   const s = String(command);
@@ -208,5 +212,5 @@ export function sutartaSafe(command) {
 // The ones that wait for the person all the same: ending a rule, taking one out of a shared space or
 // saying yes to one. Read as words, so quotes around one of them change nothing.
 /** @param {string} command */
-export const asksFirst = (command) => /^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b)/.test(words(command).join(' '));
+export const asksFirst = (command) => /^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b|hook\s+(?:install|remove)\b)/.test(words(command).join(' '));
 

@@ -175,6 +175,20 @@ test('a branch hold ends when the branch lands in its target, however it lands',
   git(t.root, 'checkout', '-q', '--detach', 'new-footer'); assert.ok(held(t), 'detached');
   git(t.root, 'checkout', '-q', 'main'); fs.appendFileSync(path.join(t.root, 'README.md'), 'y\n'); git(t.root, 'commit', '-qam', 'unrelated on main'); assert.ok(held(t), 'unrelated commit on main');
 
+  // A branch with nothing on it yet that takes main in (a fast-forward) was not merged.
+  {
+    const root = project();
+    git(root, 'branch', 'new-footer');
+    const s = session(root);
+    s.prompt('Hands off the footer.');
+    s.sutarta('remember', '--kind', 'hold', '--text', "Don't touch the footer", '--who', 'me', '--why', 'none', '--until', 'the new-footer branch is merged', '--paths', 'ui/src/components/footer/**');
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'on main');
+    git(root, 'checkout', '-q', 'new-footer'); git(root, 'merge', '-q', 'main'); git(root, 'checkout', '-q', 'main');
+    assert.ok(held({ root, s }), 'only caught up with main');
+    git(root, 'checkout', '-q', 'new-footer'); git(root, 'commit', '-q', '--allow-empty', '-m', 'work'); git(root, 'checkout', '-q', 'main'); git(root, 'merge', '-q', 'new-footer');
+    assert.ok(!held({ root, s }), 'then worked on and merged by fast-forward');
+  }
+
   // Squash merge, then the branch deleted.
   t = setup();
   git(t.root, 'merge', '-q', '--squash', 'new-footer'); git(t.root, 'commit', '-qm', 'squashed');
