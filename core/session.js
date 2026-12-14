@@ -20,7 +20,7 @@ import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
-import { checkWrite, checkBash, SUTARTA_SAFE } from './guards.js';
+import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
@@ -50,7 +50,8 @@ import { commands } from './shell.js';
  * @property {ReachedRepo[]} [_near]
  */
 /** One repo a call reaches. own: the session's; repo: the name it is known by when it isn't. @typedef {{ root: string, project: Project, store: Store, own: boolean, repo: string|null, rules: () => Rules, setRules: (r: Rules) => void }} Scope */
-/** A call, seen from one repo: file is relative to it, command the parts that reach it. @typedef {{ s: Scope, cwd: string, file?: string, command?: string }} Route */
+/** A call, seen from one repo: file is relative to it, command the parts that reach it,
+ * parts the ones that run in it, each with its own folder (a package). @typedef {{ s: Scope, cwd: string, file?: string, command?: string, parts?: import('./route.js').Part[] }} Route */
 /** A repo the session reaches, as the readable rooms name it. @typedef {{ name: string, room: ReadableRoom, about: string, self: boolean, via: string }} NamedRepo */
 /** A convention or decision waiting to be placed here; placedBy: who placed it elsewhere. @typedef {Memory & { placedBy: Placed|null }} Pending */
 
@@ -185,16 +186,18 @@ function endTravelled(store, host) {
 /** @param {Ctx} ctx @param {string} command @returns {(Route & { command: string })[]} */
 export function shellRoutes(ctx, command) {
   const cwd = ctx.cwd || ctx.project.root;
-  /** @type {Map<string, { cwd: string, texts: string[]|null }>} */
+  /** @type {Map<string, { cwd: string, texts: string[]|null, parts?: import('./route.js').Part[] }>} */
   const map = new Map();
   for (const r of rootsOf(ctx, realish(cwd))) map.set(r, { cwd, texts: null });
   /** @type {import('./route.js').Part[]} */
   let parts = [];
   try { parts = partsOf(command, cwd, 0, { data: ctx.host.dataRoot }); } catch { /* the line as typed still counts */ }
   for (const p of parts) {
-    for (const r of rootsOf(ctx, realish(p.dir))) {
+    const roots = rootsOf(ctx, realish(p.dir));
+    for (const r of roots) {
       const e = map.get(r) || { cwd: p.dir, texts: [] };
       map.set(r, e);
+      if (r === roots[0]) (e.parts || (e.parts = [])).push(p);
       if (e.texts && !e.texts.includes(p.text)) e.texts.push(p.text);
     }
   }
@@ -204,7 +207,7 @@ export function shellRoutes(ctx, command) {
     const sc = scopeOf(ctx, r);
     if (keys.has(sc.project.key)) continue;
     keys.add(sc.project.key);
-    out.push({ s: sc, cwd: e.cwd, command: e.texts ? e.texts.join(' && ') : command });
+    out.push({ s: sc, cwd: e.cwd, command: e.texts ? e.texts.join(' && ') : command, parts: e.parts });
   }
   return out;
 }
@@ -689,13 +692,13 @@ export function beforeTool(ctx, call) {
     if (lift) return lift;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
-    if (SUTARTA_SAFE.test(command) && !/^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b)/.test(command) && !connectsGit(command, host)) {
+    if (sutartaSafe(command) && !asksFirst(command) && !connectsGit(command, host)) {
       return { allow: 'sutarta: recording command' };
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
-    /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string }) => T|null) => T|null} */
-    const each = (fn) => { for (const r of rs) { try { const x = fn({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
+    /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string, parts?: import('./route.js').Part[] }) => T|null) => T|null} */
+    const each = (fn) => { for (const r of rs) { try { const x = fn({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, parts: r.parts, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
     const bl = each((a) => checkBlock({ ...a, session, turnKey }));
     if (bl) {
       remember(bl.keys);
@@ -788,7 +791,7 @@ function namesNoSpace({ host }, command) {
   }
   if (!found) return null;
   const { argv } = commands(command)[0];
-  if (!SUTARTA_SAFE.test(command) || argv.length !== 4) return { deny: USE_PLAIN };
+  if (!sutartaSafe(command) || argv.length !== 4) return { deny: USE_PLAIN };
   const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot });
   return r.no ? { deny: `sutarta: ${r.no}` } : null;
 }
@@ -915,7 +918,7 @@ export function afterTool(ctx, call) {
   if (shell || call.file) { try { rs = shell ? shellRoutes(ctx, c) : fileRoutes(ctx, call.file || ''); } catch { rs = []; } }
   if (!rs.length && rules) rs = [{ s: scopeOf(ctx, project.root), cwd: ctx.cwd, command: c, file: call.file }];
   for (const r of rs) {
-    try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
+    try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, parts: r.parts, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
   }
   store.updateSession(sid, (cur) => {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;

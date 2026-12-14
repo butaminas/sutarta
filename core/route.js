@@ -25,10 +25,11 @@ import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
 /** One room's part of a memory: the repos it is for there, and this repo's name (or key). @typedef {{ room: ReadableRoom, names: string[], home: string|null }} PlanPart */
 /** left: the repos no readable room lists. @typedef {{ parts: PlanPart[], left: string[], error?: undefined }} Plan */
 /** tie: the person has to say which room. @typedef {{ error: string, rooms: string[], tie?: boolean }} NoPlan */
-/** A piece of a command line and the folder it runs in. @typedef {{ dir: string, text: string }} Part */
+/** A piece of a command line and the folder it runs in. every: in every package there. @typedef {{ dir: string, text: string, every?: boolean }} Part */
 import { transportFor } from './transports/index.js';
 import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
-import { splitCommands, simple } from './shell.js';
+import { splitCommands, simple, expand, scriptName } from './shell.js';
+import { canonical, covers, spellings } from './rules.js';
 import { Store, roomYes, messageOf } from './store.js';
 import { parse } from './frontmatter.js';
 import { walkScope } from './walk.js';
@@ -99,7 +100,7 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
   const frames = [{ id: 0, dir: { at: cwd, unknown: false }, prev: null, pile: [] }];
   const everywhere = (/** @type {string} */ from, /** @type {string} */ text) => {
     const roots = new Set();
-    for (const f of nearby(from, opts.data || null, 50)) if (!roots.has(f.root)) { roots.add(f.root); out.push({ dir: f.root, text }); }
+    for (const f of nearby(from, opts.data || null, 50)) if (!roots.has(f.root)) { roots.add(f.root); out.push({ dir: f.root, text, every: true }); }
   };
   for (const seg of segments(line)) {
     const open = [0, ...seg.open];
@@ -221,6 +222,46 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
     }
   }
   return out;
+}
+// A block's command, reached from another folder of its own repo: npm --prefix packages/x run reset,
+// pnpm --filter @acme/x reset, cd packages && node x/scripts/reset.js. A block that names no package
+// covers the command in every package, as `cd packages/x && …` always did; one that names a package
+// (npm --prefix packages/x run reset) covers it there, however the call gets there. → the run it hits.
+// Whether a block's command names a folder of its own repo (a package): then only partsBlocked can tell.
+/** @param {string} run @param {string} root */
+export function namesPackage(run, root) {
+  const top = realish(root), parts = partsOf(run, top);
+  return parts.length > 0 && parts.every((p) => { const d = realish(p.dir); return !p.every && d !== top && chainOf(d)[0] === top; });
+}
+/** @param {Part[]} parts @param {string[]} runs @param {string} root */
+export function partsBlocked(parts, runs, root) {
+  if (!parts.length) return null;
+  const top = realish(root);
+  // The same command as it is written from the repo's root.
+  const fromRoot = (/** @type {string[]} */ argv, /** @type {string} */ dir) => argv.map((x, i) => {
+    if (!i || /^-/.test(x)) return x;
+    const abs = path.resolve(dir, x);
+    return abs.startsWith(top + path.sep) && fs.existsSync(abs) ? path.relative(top, abs) : x;
+  });
+  const have = parts.map((p) => {
+    const dir = realish(p.dir);
+    const argvs = expand(p.text, dir).map((c) => canonical(c.argv));
+    return { dir, every: !!p.every, argvs, rooted: dir === top ? argvs : argvs.map((a) => canonical(fromRoot(a, dir))) };
+  });
+  for (const r of runs) {
+    for (const w of partsOf(r, top)) {
+      const dir = realish(w.dir), named = dir !== top && !w.every;
+      for (const want of spellings(w.text, dir)) {
+        if (!want.length) continue;
+        const rooted = named ? canonical(fromRoot(want, dir)) : want;
+        for (const h of have) {
+          if ((!named || h.every || h.dir === dir) && h.argvs.some((a) => covers(a, want))) return r;
+          if (!scriptName(want) && h.rooted.some((a) => covers(a, rooted))) return r;
+        }
+      }
+    }
+  }
+  return null;
 }
 /** @param {string} p */
 function realOr(p) { try { return fs.realpathSync(p); } catch { return realish(p); } }

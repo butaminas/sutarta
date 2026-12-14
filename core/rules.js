@@ -573,7 +573,7 @@ export function taskMatches(prompt, task, also = '') {
 // single command (npm run reset → node scripts/reset.mjs). A script that chains several commands
 // is matched by its name only, so a block never catches the harmless steps inside it.
 /** @param {string} run @param {string} root */
-function spellings(run, root) {
+export function spellings(run, root) {
   const top = commands(run);
   if (top.length !== 1) return top.map((c) => canonical(c.argv));
   const out = [canonical(top[0].argv)];
@@ -590,7 +590,7 @@ function spellings(run, root) {
 /** @param {string[]} argv */
 export const tooBroad = (argv) => argv.length < 2 && !String(argv[0] || '').includes('/');
 /** @param {string[]} have @param {string[]} want */
-function covers(have, want) {
+export function covers(have, want) {
   const hs = scriptName(have), ws = scriptName(want);
   if (ws) return hs === ws;
   if (tooBroad(want)) return false;

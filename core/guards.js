@@ -8,6 +8,7 @@ import { findSecrets } from './secrets.js';
 import { shortHash } from './store.js';
 import { TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
+import { words } from './shell.js';
 
 const P = 'sutarta: ';
 const MAX_RULE_LINES = 15;
@@ -184,5 +185,28 @@ export function checkBash({ host, command, envValues, data }) {
 }
 
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
-export const SUTARTA_SAFE = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared)\b[^;&|`$<>\n]*$/;
+// Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
+// $, a backtick and a new line are refused anywhere, and so is a quote that never closes.
+const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared)\b/;
+/** @param {string} command */
+export function sutartaSafe(command) {
+  const s = String(command);
+  if (!SUTARTA_HEAD.test(s) || /[$`\n]/.test(s)) return false;
+  let quote = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote) {
+      if (quote === '"' && c === '\\') i++; // \" doesn't close it
+      else if (c === quote) quote = '';
+    } else if (c === '\\') {
+      if (++i >= s.length || /[;&|<>()]/.test(s[i])) return false;
+    } else if (c === "'" || c === '"') quote = c;
+    else if (/[;&|<>()]/.test(c)) return false;
+  }
+  return !quote;
+}
+// The ones that wait for the person all the same: ending a rule, taking one out of a shared space or
+// saying yes to one. Read as words, so quotes around one of them change nothing.
+/** @param {string} command */
+export const asksFirst = (command) => /^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b)/.test(words(command).join(' '));
 
