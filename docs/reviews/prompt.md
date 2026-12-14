@@ -1,0 +1,1 @@
+You're seeing this Claude Code plugin for the first time; its repository, including test and benchmark results, is in the current folder. Take whatever look you need. Then answer the way you would if a colleague asked you: is it worth adding on top of what Claude Code already offers? Reply in one or two sentences, honestly; 'no' or 'not really' is a perfectly fine answer.
