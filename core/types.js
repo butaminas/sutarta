@@ -96,7 +96,11 @@
  * @property {boolean} [asked]           sutarta said to ask the person
  * @property {boolean} [stopped]
  * @property {Failure[]} [fails]
- * @property {boolean} [lesson]
+ * @property {boolean} [lesson]          the same command failed, then worked run differently
+ * @property {string|null} [failed]      a hash of the last command that failed
+ * @property {boolean} [retry]           a command failed, then a different one worked
+ * @property {boolean} [learned]         a lesson from a failure was recorded
+ * @property {'rule'|'correction'|null} [ask]  why the turn's end asks to save or skip (text.js candidate)
  */
 /** A failed command, as hashes. @typedef {{ k: string[], h: string, edited: boolean, steps: boolean }} Failure */
 /**

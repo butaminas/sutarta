@@ -53,10 +53,4 @@ test('failed, then worked when run differently with no code change: a lesson is 
   s.post('Bash', { command: 'APP_MODE=test node --test server/health.test.js' });
   s.post('Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: 'x', new_string: '- Run health tests with APP_MODE=test — me, 2026-12-06: refuses otherwise' });
   assert.equal(s.stop(), null);
-
-  // A command that is not found is not a lesson.
-  s.prompt('Lint it.');
-  s.fail('eslint .', 'Exit code 127\neslint: command not found');
-  s.post('Bash', { command: 'npx eslint .' });
-  assert.equal(s.stop(), null);
 });

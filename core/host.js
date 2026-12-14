@@ -39,6 +39,7 @@
  *                                    setting some other way
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)
+ * @property {boolean} [lastOnly]     only the agent's last message reaches whoever started the run (headless)
  * @property {(info: HandOff) => void} handOff at session start, give the sutarta command what it needs to run
  *                                    in the agent's shell
  * @property {HostScoped} [scoped]    optional: folder rules the shell would otherwise miss

@@ -65,6 +65,44 @@ export function cue(prompt) {
   return level;
 }
 
+// A likely candidate: a message in which something may be meant to last. Much wider than cue(): a hit
+// decides nothing, it only means that the agent is asked, once, to save or to skip. So a miss here costs
+// more than a false hit (one short "skip").
+const LASTING = [
+  /\b(?:always|never|ever again|agreed|agreement|decided|decision|settled|until|till|unless|whenever|every ?time|each time|any ?more|no longer|permanently|by default)\b/i,
+  /\b(?:do(?:n[’']?t| not)|must(?:n[’']?t)?|should(?:n[’']?t)?|shall|have to|has to|supposed to|ought to|can(?:[’']?t|not) (?:have|be|go|use)|avoid|forbidden|not allowed|off[- ]limits|hands off)\b/i,
+  /\b(?:from|as of) (?:now|here|today|tomorrow|this (?:point|week|month)|next \w+)\b|\bgoing forward\b|\bin (?:the )?future\b|\bnext time\b|\bfor now\b|\bfor the time being\b|\bremember\b|\bkeep in mind\b/i,
+  // A time ("today only", "this week", "by friday"): holds for a while are said like this.
+  /\b(?:(?:this|next) (?:week|month|sprint|release|quarter)|(?:by|on|before|after|til) (?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|tomorrow|tonight|(?:only|just|for) today|today only|freeze|frozen)\b/i,
+  // How a team speaks of its ways, and a reason given with it.
+  /\b(?:rules?|policy|policies|conventions?|standards?|guidelines?|house style|our (?:way|style|habit)|the way we)\b/i,
+  /\bwe(?:[’']re| are|[’']ve| have|[’']ll| will)? (?:use|using|do|don|keep|keeping|prefer|want|stick|stuck|moved|moving|switch|switched|switching|drop|dropped|dropping|stop|stopped|run|put|write|call|name|only|all|usually|no)\b/i,
+  /\bstop (?:\w+ing)\b|\b(?:leave|keep) (?:\S+ ){1,6}?(?:alone|as (?:it|they|is)|out of|away)\b|\b(?:stay|keep) (?:out|away|off)\b/i,
+];
+// A sentence that only asks. "Could you leave the header alone until Friday?" asks for something: it counts.
+const ONLY_ASKS = /^\s*(?:(?:and|so|but|ok|okay|hey|hi|also)[,\s]+)*(?:why|how|what|when|where|which|who|is|are|was|were|do|does|did|has|have|should|am)\b[^?]*\?\s*$/i;
+
+// The person correcting the agent (only meaningful after something was done).
+const CORRECTS = [
+  /^\s*(?:no|nope|nah|wrong|stop|wait|hold on|hmm+|ugh|argh|hey|again|oops|not (?:that|this|like|there|what|quite))\b/i,
+  /\b(?:that|this|it)(?:[’']s| is| was)(?: \w+)? (?:wrong|not (?:right|what|how|it|where|the)|incorrect|broken|backwards)\b|\bnot what (?:i|we)\b|\b(?:isn|wasn)[’']?t (?:right|what|how)\b/i,
+  /\bi (?:said|meant|told|asked|wanted|didn[’']?t (?:ask|say|mean|want))\b|\b(?:like|as) i (?:said|mentioned|told)\b/i,
+  /\byou (?:(?:just|also|still|again|already) )?(?:missed|forgot|skipped|ignored|broke|removed|deleted|changed|put|used|added|left|touched|shouldn|should(?:n[’']?t)? have|didn|did not|weren|were (?:not |supposed))\b|\bwhy (?:did|are|do|would|have) you\b/i,
+  /\b(?:undo|revert|roll (?:it|that|this) back|(?:put|change|move|bring) (?:it|that|this|them|those) back|take (?:it|that|this|them|those) out)\b/i,
+  /\b(?:instead|rather|actually|should(?:n[’']?t)? (?:be|have been)|belongs?)\b/i,
+];
+
+/**
+ * May this message hold something for later sessions? after: something was done earlier in the session
+ * (there is something to correct).
+ * @param {string} prompt @param {{ after?: boolean }} [opts] @returns {'rule'|'correction'|null}
+ */
+export function candidate(prompt, { after = false } = {}) {
+  if (after && CORRECTS.some((re) => sentences(prompt).some((s) => re.test(s)))) return 'correction';
+  if (cue(prompt) !== 'none') return 'rule';
+  return sentences(prompt).some((s) => !ASKS.test(s) && !ONLY_ASKS.test(s) && LASTING.some((re) => re.test(s))) ? 'rule' : null;
+}
+
 // The non-question sentences of a prompt (for matching against recorded lines).
 /** @param {string} prompt */
 export function statements(prompt) { return sentences(prompt).filter((s) => !isQuestion(s)); }

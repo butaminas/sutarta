@@ -41,6 +41,21 @@ export function removalLine(root, list, command, output) {
   return `${P}the output says this command was removed or replaced, and ${where} still recommends it. Tell the person, use what replaced it, and correct that line in place (no second line; add no \`— name, date\` ending to a line that has none: a person wrote it).`;
 }
 
+// Commands that only look: one that works after a failure says nothing about the way round it.
+const LOOKS = new Set(['ls', 'cat', 'grep', 'rg', 'find', 'head', 'tail', 'which', 'type', 'command', 'test', '[', 'diff', 'echo', 'printf', 'stat', 'file', 'wc', 'sutarta', 'pwd', 'sed', 'awk', 'jq', 'sort', 'uniq', 'cut', 'tr', 'date', 'whoami', 'env', 'printenv', 'less', 'tree', 'du', 'df', 'ps', 'lsof', 'man', 'cd', 'sleep', 'true', 'set', 'clear', 'kill', 'pkill']);
+const GIT_LOOKS = /^(?:status|log|diff|show|branch|rev-parse|ls-files|blame|remote|stash|config)$/;
+// What a line does, as a hash: its commands without the ones that only look, so the same command piped
+// into another filter is the same. null: it only looks.
+/** @param {string} line @returns {string|null} */
+function deeds(line) {
+  const did = commands(String(line).replace(/\d?>&\d/g, ' ')).filter((c) => {
+    const base = path.basename(c.argv[0] || '');
+    if (!base || LOOKS.has(base)) return redirects(c.argv);
+    return !(base === 'git' && GIT_LOOKS.test(c.argv.slice(1).find((x) => !x.startsWith('-')) || ''));
+  });
+  return did.length ? shortHash(did.map((c) => c.text).join('\n'), 10) : null;
+}
+
 const READERS = new Set(['ls', 'cat', 'grep', 'rg', 'find', 'head', 'tail', 'which', 'type', 'command', 'test', '[', 'diff', 'git', 'echo', 'printf', 'stat', 'file', 'wc', 'curl', 'sutarta', 'pwd', 'sed', 'awk', 'jq', 'sort', 'uniq', 'cut', 'tr', 'date', 'whoami', 'env', 'printenv', 'less', 'tree', 'du', 'df', 'ps', 'lsof', 'open', 'man']);
 // Shell steps that set up nothing a later run depends on in a way worth a lesson.
 const SETUP = new Set(['cd', 'pushd', 'popd', 'export', 'source', '.', 'sleep', 'mkdir', 'true', 'set', 'clear']);
@@ -111,6 +126,9 @@ const lineHash = (line) => shortHash(String(line).replace(/\s+/g, ' ').trim(), 1
 /** @param {Turn} turn @param {string} command @param {string|undefined} error @param {boolean} interrupted */
 export function noteFailure(turn, command, error, interrupted) {
   const code = exitCode(error);
+  // For the question at the end of the turn (save or skip), any failure counts that another command can
+  // get round, also a program that isn't there (127); a stop or a kill doesn't.
+  if (!interrupted && code !== null && code !== 130 && code !== 137 && code !== 143) turn.failed = deeds(command) || turn.failed;
   // No exit code (a timeout, a stop), interrupted, not found, not runnable, killed: not a lesson.
   if (interrupted || code === null || code === 127 || code === 126 || code === 130 || code === 137 || code === 143) return;
   const keys = commandKeys(command);
@@ -120,6 +138,7 @@ export function noteFailure(turn, command, error, interrupted) {
 
 /** @param {Turn} turn */
 export function noteEdit(turn) {
+  turn.failed = null; // fixed in the code: the repo holds that itself
   for (const f of turn.fails || []) f.edited = true;
 }
 
@@ -128,6 +147,9 @@ export function noteEdit(turn) {
 // run of the same command is not a lesson either.
 /** @param {Turn} turn @param {string} command */
 export function noteSuccess(turn, command) {
+  const did = turn.failed ? deeds(command) : null;
+  if (did && did !== turn.failed) turn.retry = true;
+  if (did) turn.failed = null;
   if (!turn.fails || !turn.fails.length) return;
   const keys = commandKeys(command);
   if (!keys.length) {
@@ -144,7 +166,9 @@ export function noteSuccess(turn, command) {
 
 // A failure the exit code doesn't show: the command was piped into a filter (… | tail), so the shell
 // reports the filter's success, but the output carries a test runner's or a crash's failure summary.
-const PIPED = /\|\s*(?:tail|head|grep|egrep|rg|less|more|cat|tee|sed|awk|cut|sort|uniq|wc)\b/;
+const PIPED = /\|\s*(?:tail|head|grep|egrep|rg|less|more|cat|tee|sed|awk|cut|sort|uniq|wc)\b|(?:;|\|\|)\s*(?:echo|printf|true|:)(?:\s|$)/;
+// cmd; echo "exit: $?": the code is in the output.
+const CODE_SAID = /\$\?/, CODE_OUT = /^\W*(?:[\w ]*(?:exit|code|status|rc)\b[\w ]*\W{1,3})?[1-9]\d{0,2}\W*$/im;
 const FAILED = [
   /^\s*(?:#|ℹ)\s*fail\s+[1-9]/m,                         // node --test
   /\bTests?:\s+(?:\d+ \w+, )*[1-9]\d* failed\b/,          // jest, vitest
@@ -160,9 +184,13 @@ const FAILED = [
 ];
 /** @param {string} command @param {string} output */
 export function maskedFailure(command, output) {
-  return PIPED.test(String(command)) && FAILED.some((re) => re.test(String(output || '')));
+  const out = String(output || '');
+  return PIPED.test(String(command)) && (FAILED.some((re) => re.test(out)) || (CODE_SAID.test(command) && CODE_OUT.test(out)));
 }
 
-// words: host.words (how the agent records something).
-/** @param {import('./host.js').HostWords} words */
-export const lessonLine = (words) => `${P}a command failed in this turn and then worked once it was run differently (a step first, a variable set), with no code changed in between. If that is how this project works, record it as a lesson with the ${words.remember}, with --failed '<the command that failed>': the step, and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the reason and without any value from the output, so the next session doesn't hit the same failure. If it was a one-off, say so in one line.`;
+// words: host.words (how the agent records something). sure: the same command worked once run
+// differently; otherwise only a different command worked, and the agent has to look at it harder.
+/** @param {import('./host.js').HostWords} words @param {boolean} [sure] */
+export const lessonLine = (words, sure = true) => `${sure
+  ? 'a command failed in this turn and then worked once it was run differently (a step first, a variable set), with no code changed in between. If that is how this project works'
+  : 'a command failed in this turn and a different one worked. If the next session would run into the same failure, because of how this project works'}, record it as a lesson with the ${words.remember}, with --failed '<the command that failed>': the step, and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the reason and without any value from the output. If it was a typing mistake or a one-off, or the way round is now part of the project, skip it.`;

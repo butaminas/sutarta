@@ -18,7 +18,7 @@ import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parse
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
-import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
+import { cue, candidate, statements, touches, WHY, PROV, normLine } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
@@ -63,7 +63,16 @@ const codeEdit = (/** @type {string} */ p) => p !== '.' && !p.startsWith(':') &&
 const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing.`;
 const touchLine = (/** @type {{ file: string, line: number }} */ f, /** @type {Host['words']} */ w) => `${P}part of this message is on the same topic as a line recorded earlier (${f.file}, line ${f.line}). If it changes that line, replace the line in place with the ${w.remember}; don't add a second one. If it says the same, change nothing.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
-const STOP_LINE = (/** @type {Host['words']} */ w) => `${P}the last message read like something meant to outlast this task (a decision, convention, hold, deadline or correction), and nothing was recorded in this turn. If it should last, record it now with the ${w.remember}; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts this task: record it as a hold with that end. If it is already recorded as it stands, or it only concerned this task, say so in one line.`;
+// The end of a turn with a likely candidate: the agent is sent back once, to decide. It judges; the
+// hook only makes sure that the question is asked. parts: what there is to decide on.
+const RULE_PART = {
+  strong: 'the last message read like something meant to outlast this task (a decision, convention, hold, deadline or correction), and nothing was recorded.',
+  rule: 'nothing was recorded in this turn. Does any part of the last message still hold after this task: a decision, a convention, something to leave alone, a deadline, a way of working, also when said in passing?',
+  correction: 'the person corrected something, and nothing was recorded. Would the same mistake be possible in another session (how things are done here, where something belongs, what must not be touched)? A correction of this one piece of work only is not a rule.',
+};
+const decideLine = (/** @type {string[]} */ parts, /** @type {Host} */ host) => `${P}before this turn ends, decide: save or skip. ${parts.map((x) => x[0].toUpperCase() + x.slice(1)).join(' Also: ')}
+Save: record it now with the ${host.words.remember}; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts this task: it is a hold with that end. Skip: it only concerned this task, or it is already recorded as it stands. Save only what the person said or the failure showed, never a guess.
+Say which in one line: what you saved, or "Not saved: <why>".${host.lastOnly ? ' Then give your answer to the person again: only your last message is shown in this run.' : ''}`;
 const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place named a file and a line (${file}), but that edit was not made in this turn. Make it now, exactly as printed, or say in one line why not.`;
 const SECRET_LINE = `${P}this message holds what looks like a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
 const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
@@ -609,7 +618,10 @@ export function prompt(ctx, text) {
       // shared space) carries the remark: it still has to be recorded.
       if (level !== 'strong' && prev.asked && prev.cue === 'strong' && !prev.recorded && !prev.carried && prompt.length < 300) { level = 'strong'; carried = true; }
       cur.prev = { cue: prev.cue || 'none', recorded: !!prev.recorded };
-      cur.turn = { p: shortHash(turnId), cue: level, carried, recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
+      // Stopped halfway by the person, then a new message: most likely a correction.
+      const halted = !!prev.p && !prev.stopped;
+      const ask = carried ? 'rule' : halted ? 'correction' : candidate(prompt, { after: !!prev.p });
+      cur.turn = { p: shortHash(turnId), cue: level, ask, carried, recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
     });
   }
   const lines = [];
@@ -883,26 +895,27 @@ export function afterTool(ctx, call) {
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
   // which makes a second copy in the agent's own memory a drift.
-  let recorded = false, inProject = false, edited = false, masked = false;
+  let recorded = false, inProject = false, edited = false, masked = false, learned = false;
   /** @type {string|null} */
   let context = null;
   const c = String(call.command || '');
   if (call.kind === 'write' && call.notebook) edited = true;
   else if (call.kind === 'write' && call.file) {
     const abs = path.resolve(ctx.cwd || project.root, call.file);
-    if (host.isAgentMemory(abs)) recorded = true;
+    if (host.isAgentMemory(abs)) { recorded = true; learned = true; } // what it is about can't be told
     else {
       const r = relPath(project.root, abs);
       if (r && ['always', 'scoped', 'knowledge'].includes(host.files.kind(r, null)) && !/(^|\/)settings(\.local)?\.json$/.test(r)) {
         // Recorded only when it adds a rule with who and when (what sutarta place prints). Correcting a
         // stale line is upkeep: a remark in the same turn still has to be recorded.
-        if (String(call.text || '').split('\n').some((l) => PROV.test(l))) recorded = true;
+        if (String(call.text || '').split('\n').some((l) => PROV.test(l))) { recorded = true; learned = /\blearned when\b/.test(call.text || '') || !turnOf(store.getSession(sid), ctx.turnId).ask; }
         inProject = true;
         placedHere(ctx, call);
       }
       else edited = true;
     }
   } else if (shell) {
+    if (host.writesKnowledge.test(c) || /\bsutarta\s+remember\b.*--(?:failed\b|kind[= ]+['"]?lesson)/s.test(c)) learned = true;
     if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; }
     else { try { if (bashWrites(c, { root: project.root, cwd: ctx.cwd }).some(codeEdit)) edited = true; } catch { /* not parsed */ } } // sed -i fixes count as edits
     const output = String(call.output || '');
@@ -924,9 +937,10 @@ export function afterTool(ctx, call) {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;
     if (turn && recorded) turn.recorded = true;
     if (turn && inProject) turn.recorded_project = true;
+    if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
-    if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length) setAfterFlag(host.dataRoot, sid, true); }
+    if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length || turn.failed) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
   });
@@ -945,7 +959,7 @@ export function toolFailed(ctx, call) {
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // The flag only when a failure was noted (a lesson can follow); a grep with no match notes nothing.
   let noted = false;
-  if (p) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0; } });
+  if (p) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
   if (noted) setAfterFlag(host.dataRoot, sid, true);
   const context = removalLine(project.root, host.files.list, c, String(call.error || ''));
   return context ? contextOut(context) : null;
@@ -971,11 +985,18 @@ export function turnEnd(ctx, { quiet = false } = {}) {
   const back = { text: '' }; // what sends it back
   store.updateSession(sid, (cur) => {
     const t = cur.turn;
-    // asked: sutarta refused and said to ask the person (which repos, which shared space): the turn
+    // t.asked: sutarta refused and said to ask the person (which repos, which shared space): the turn
     // ends with that question, and their answer carries the remark to the next turn.
-    if (!t || t.p !== p || t.recorded || t.blocked || t.asked) return;
-    if (t.cue === 'strong') back.text = t.placed ? stopPlaced(t.placed) : STOP_LINE(host.words);
-    else if (t.lesson) back.text = lessonLine(host.words);
+    if (!t || t.p !== p || t.blocked || t.asked) return;
+    if (t.placed && !t.recorded) back.text = stopPlaced(t.placed);
+    else {
+      /** @type {string[]} */
+      const parts = [];
+      // Something was kept: the message has had its answer. A failure still needs its own.
+      if (t.ask && !t.recorded) parts.push(RULE_PART[t.cue === 'strong' ? 'strong' : t.ask]);
+      if ((t.lesson || t.retry) && !t.learned) parts.push(lessonLine(host.words, !!t.lesson));
+      if (parts.length) back.text = decideLine(parts, host);
+    }
     if (back.text) t.blocked = true;
   });
   return said(back.text ? { block: back.text } : null);

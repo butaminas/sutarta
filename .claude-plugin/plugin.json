@@ -32,7 +32,7 @@
       "type": "boolean",
       "title": "Remind Claude to record rules at end of turn",
       "default": true,
-      "description": "On: when you said something meant to last and Claude ends the turn without recording it, Claude is sent back once to record it. Off: never."
+      "description": "On: when a turn may hold a rule (something you said, a correction, a failed command that another one got round) and nothing was saved, Claude has to decide before it ends: save it, or skip it and say why. At most once per turn. Off: never asked."
     }
   }
 }

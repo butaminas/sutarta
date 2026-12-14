@@ -95,19 +95,27 @@ test('warnings about something else are not removal notices', () => {
   assert.ok(removalNotice('npm run dev has been removed. Use npm run serve instead.', 'npm run dev'));
 });
 
-test('flaky reruns, narrower runs, shell edits and interrupts are not lessons', () => {
+test('after a failure: the same command again, a fix in the code or only looking asks nothing; a different command that worked asks to save or skip', () => {
   const root = project();
   const s = session(root);
-  const cases = [
+  const none = [
     () => { s.fail('npm test', 'Exit code 1'); s.post('Bash', { command: 'npm test' }); },
+    () => { s.fail('npm test', 'Exit code 1'); s.post('Bash', { command: 'npm test 2>&1 | tail -5' }); },
     () => { s.fail('npm test', 'Exit code 1'); s.post('Bash', { command: "sed -i '' 's/a/b/' server/app.js" }); s.post('Bash', { command: 'npm test' }); },
-    () => { s.fail('npm test', 'Exit code 1'); s.post('Bash', { command: 'npm test -- --test-name-pattern=health' }); },
-    () => { s.fail('cd ui && npm test', 'Exit code 1'); s.post('Bash', { command: 'cd ui && ls' }); },
-    () => { s.fail('python3 -m pytest tests/a', 'Exit code 1'); s.post('Bash', { command: 'python3 -m pytest tests/b' }); },
-    () => { s.fail('docker compose up -d', 'Exit code 1'); s.post('Bash', { command: 'docker compose ps' }); },
+    () => { s.fail('cd ui && npm test', 'Exit code 1'); s.post('Bash', { command: 'cd ui && ls' }); s.post('Bash', { command: 'git status' }); },
     () => { s.fail('npm test', 'Command timed out'); s.post('Bash', { command: 'npm run build:ui' }); s.post('Bash', { command: 'npm test' }); },
+    () => { s.fail('npm run serve', 'Exit code 143'); s.post('Bash', { command: 'npm test' }); },
   ];
-  cases.forEach((run, i) => { s.prompt(`Case ${i}.`); run(); assert.equal(s.stop(), null, `case ${i}`); });
+  none.forEach((run, i) => { s.prompt(`Case ${i}.`); run(); assert.equal(s.stop(), null, `case ${i}`); });
+  // Cheap and generous: a different command worked. The agent judges it; a skip costs one line.
+  const asks = [
+    () => { s.fail('npm test', 'Exit code 1'); s.post('Bash', { command: 'npm test -- --test-name-pattern=health' }); },
+    () => { s.fail('python3 -m pytest tests/a', 'Exit code 1'); s.post('Bash', { command: 'python3 -m pytest tests/b' }); },
+    () => { s.fail('eslint .', 'Exit code 127\neslint: command not found'); s.post('Bash', { command: 'npx eslint .' }); },
+    () => { s.fail('git push', 'Exit code 1'); s.post('Bash', { command: 'git push -u origin main' }); },
+    () => { s.post('Bash', { command: 'node scripts/report.mjs; echo "exit: $?"' }, { stdout: 'report: no data file\nexit: 1\n' }); s.post('Bash', { command: 'node scripts/report.mjs --data db' }, { stdout: 'ok' }); },
+  ];
+  asks.forEach((run, i) => { s.prompt(`Ask ${i}.`); run(); assert.match(s.stop()?.reason || '', /a different one worked.*--failed/s, `ask ${i}`); assert.equal(s.stop(true), null); });
   // The real thing still blocks: a step first, or a variable set.
   s.prompt('Run the tests.');
   s.fail('npm test', 'Exit code 1');

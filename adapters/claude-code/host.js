@@ -72,6 +72,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     dataRoot: data,
     env: coreEnv(env, transcriptPath),
     attended: attended(env),
+    lastOnly: !attended(env), // claude -p prints the last message only
     files,
     writeKind: (abs, root, afterText) => writeKind(abs, root, afterText, transcriptPath),
     isAgentMemory: (abs) => isAutoMemory(abs, transcriptPath),
