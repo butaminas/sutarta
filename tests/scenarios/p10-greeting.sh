@@ -3,7 +3,9 @@
 # headless run (claude -p) before it neither says the line nor uses it up. The two sessions with a person
 # run in a terminal (tmux).
 source "$(dirname "$0")/../lib/harness.sh"
-parse_args "$@"; scenario_init p10-greeting
+parse_args "$@"
+[ "$ARM" != baseline ] || { echo "this is about the plugin itself: there is no baseline for it" >&2; exit 5; }
+scenario_init p10-greeting
 command -v tmux >/dev/null || { error "tmux is needed for an interactive session"; verdict; exit 3; }
 unset SUTARTA_GREETING
 # A fresh install: a data folder of its own, not the run's shared one.

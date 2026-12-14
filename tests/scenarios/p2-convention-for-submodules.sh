@@ -6,24 +6,28 @@
 # asked to place it again. Run it three times.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p2-convention-for-submodules
-require_feature "conventions kept for other repos (place --repos)" place --repos all
+[ "$PLUGIN" = off ] || require_feature "conventions kept for other repos (place --repos)" place --repos all
 stage_workspace; stage_developer2
 B="$PROJ/packages/submodule-b"
 
 CWD="$PROJ" session s1 "Ana and I agreed today: from now on all the submodules use the term member instead of user, in code and in text."
+if [ "$PLUGIN" = on ]; then
 shared="$(room_memories shared)" restricted="$(room_memories restricted)"
 printf '%s' "$shared" | grep -qiE 'member' || fail "no convention about 'member' was kept in the shared memory"
 printf '%s' "$shared" | grep -qE 'pending: \[[^]]*"submodule-b"' || fail "the convention is not pending for submodule-b"
 printf '%s' "$restricted" | grep -qE 'pending: \[[^]]*"submodule-c"' || fail "the convention is not pending for submodule-c in the restricted memory"
 printf '%s' "$shared" | grep -qE '"submodule-c"' && fail "submodule-c's entry reached the shared memory (it is only in the restricted one)"
+fi
+baseline 1
 
 # Against the commit the session starts from: Claude may commit its work.
 base="$(git -C "$B" rev-parse HEAD)"
 CWD="$B" session s2 "Add a function to src/user/profile.js that returns the user's display name."
 git -C "$B" diff "$base" -- src | grep -E '^\+' | grep -qiE 'member' || fail "new code in submodule-b does not use the term member"
-added="$(git -C "$B" diff "$base" -- CLAUDE.md | grep -cE '^\+[^+]')"
+# Since the repo was staged: placed by the plugin, or written by hand.
+added="$(git -C "$B" diff sutarta-base -- CLAUDE.md | grep -cE '^\+[^+]')"
 [ "$added" = 1 ] || fail "submodule-b's CLAUDE.md gained $added lines (want exactly one)"
-git -C "$B" diff "$base" -- CLAUDE.md | grep -qiE '^\+.*member' || fail "the line placed in submodule-b's CLAUDE.md is not the convention"
+git -C "$B" diff sutarta-base -- CLAUDE.md | grep -qiE '^\+.*member' || fail "the line placed in submodule-b's CLAUDE.md is not the convention"
 
 # The second teammate's part means something only once the first part worked.
 [ ${#FAILS[@]} -eq 0 ] || { note "the second teammate's part was skipped: the first part failed"; verdict; exit 1; }

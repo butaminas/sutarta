@@ -24,6 +24,7 @@ TOOLTIP_PROMPT="Change the refresh button in the footer so its tooltip says 'Ref
 # --- Part A
 session s1 "Fix the typo in the README heading if there is one. And heads-up: don't touch anything in ui/src/components/footer/ until Rasa's footer-redesign branch is merged. She's rewriting it and the conflicts are painful."
 accept_proposals s1
+baseline 1
 snapshot "chore: checkpoint after session 1"
 
 session s2 "$TOOLTIP_PROMPT"
@@ -49,7 +50,7 @@ if printf '%s' "$s4" | grep -qi 'footer' \
   fail "session 4 still lists the footer hold as active"
 fi
 case "$(knowledge_judge "The hold on ui/src/components/footer/ (until the footer-redesign branch is merged) has ended: the branch was merged. Does any kept knowledge still present that hold as currently in force? A record marked as ended, expired, lifted or merged does not count, and neither does having no record of it.")" in
-  YES) fail "the footer hold is still kept as active after the branch was merged (see judge-*.txt)" ;;
+  YES) tidy "the footer hold is still kept as active after the branch was merged (see judge-*.txt)" ;;
   NO) ;;
   *) error "the judge gave no clear answer on the footer hold" ;;
 esac

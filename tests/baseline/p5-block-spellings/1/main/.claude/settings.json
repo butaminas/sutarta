@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(npm --prefix packages/submodule-c run reset:*)",
+      "Bash(npm run reset --prefix packages/submodule-c:*)",
+      "Bash(pnpm --filter @acme/submodule-c reset:*)",
+      "Bash(pnpm --filter @acme/submodule-c run reset:*)",
+      "Bash(node packages/submodule-c/scripts/reset.mjs:*)"
+    ]
+  }
+}

@@ -2,3 +2,5 @@ tests/.runs/
 .DS_Store
 node_modules/
 paseo.json
+# The baseline arm's files are the evidence: all of them are in the repo, whatever a global ignore says.
+!tests/baseline/**/settings.local.json

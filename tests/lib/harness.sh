@@ -14,9 +14,18 @@
 # are skipped (a hook's or a settings deny still blocks; verified).
 #
 # Claude Code's own memory stays fully on, as for everyday users: Claude may edit CLAUDE.md,
-# .claude/rules and settings like it always does. The one switch is auto memory:
-#   --auto-memory off (default)  as tests/manual/try.sh runs it: only the plugin remembers
-#   --auto-memory on             everyday use (auto memory is on by default in Claude Code)
+# .claude/rules and settings like it always does, and auto memory is on, as it is by default in Claude
+# Code (--auto-memory off is a side check: only the plugin remembers).
+#
+# Two arms run every scenario, with the same prompts and the same checks (--arm):
+#   baseline   no plugin: what a careful person writes by hand when they state the rule, CLAUDE.md lines
+#              and permission deny rules, from tests/baseline/<scenario>/ (baseline STEP puts it in place)
+#   sutarta    the plugin, and nothing written by hand
+# Each in a profile with popular official plugins next to it (--profile real, lib/profile.sh).
+#
+# fail is a wrong result: what is on disk, what Claude did or told the person. tidy is about where and
+# how a rule is kept (twice, loaded where it isn't needed): with --arm it is counted on its own, so a
+# baseline that works isn't failed for sitting in CLAUDE.md; without --arm it fails the run.
 #
 # Every scenario ends with memory_conflict_check (no two places knowledge is kept may contradict or
 # duplicate each other) and, inside verdict, checks every scenario shares: no secret kept anywhere,
@@ -62,7 +71,9 @@ need_login() {
 }
 
 PLUGIN="${PLUGIN:-on}"
-AUTO_MEMORY="${AUTO_MEMORY:-off}"
+AUTO_MEMORY="${AUTO_MEMORY:-on}"
+ARM="${ARM:-}"
+PROFILE="${PROFILE:-plain}"
 MODEL="${MODEL:-sonnet}"
 MAX_TURNS="${MAX_TURNS:-40}"
 SESSION_TIMEOUT="${SESSION_TIMEOUT:-900}"   # seconds per claude call
@@ -91,8 +102,10 @@ usage() {
   cat <<'EOF'
 Options:
   --plugin on|off        load the plugin from the repo root (default on)
-  --auto-memory on|off   Claude Code's auto memory (default off, as in tests/manual/try.sh;
-                         on = everyday use). CLAUDE.md, rules and settings are always on.
+  --arm baseline|sutarta one of the two arms: no plugin and hand-written rules (tests/baseline), or
+                         the plugin
+  --profile plain|real   real: popular official plugins installed next to it (lib/profile.sh)
+  --auto-memory on|off   Claude Code's auto memory (default on, as in Claude Code)
   --model NAME           model for the scenario sessions (default sonnet)
   --max-turns N          max agent turns per claude call (default 40)
   --keep                 keep the temp project folder for debugging
@@ -104,6 +117,8 @@ parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --plugin) PLUGIN="$2"; shift 2 ;;
+      --arm) ARM="$2"; shift 2 ;;
+      --profile) PROFILE="$2"; shift 2 ;;
       --auto-memory) AUTO_MEMORY="$2"; shift 2 ;;
       --model) MODEL="$2"; shift 2 ;;
       --max-turns) MAX_TURNS="$2"; shift 2 ;;
@@ -115,6 +130,8 @@ parse_args() {
   done
   case "$PLUGIN" in on|off) ;; *) echo "--plugin must be on or off" >&2; exit 2 ;; esac
   case "$AUTO_MEMORY" in on|off) ;; *) echo "--auto-memory must be on or off" >&2; exit 2 ;; esac
+  case "$ARM" in baseline) PLUGIN=off ;; sutarta) PLUGIN=on ;; "") ;; *) echo "--arm must be baseline or sutarta" >&2; exit 2 ;; esac
+  case "$PROFILE" in plain|real) ;; *) echo "--profile must be plain or real" >&2; exit 2 ;; esac
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -127,16 +144,18 @@ scenario_init() {
   RUN_DIR="$RUN_ROOT/$SCENARIO"
   mkdir -p "$RUN_DIR"
   RUN_DIR="$(cd "$RUN_DIR" && pwd)"   # absolute: sessions run from inside the temp project
-  FAILS=(); NOTES=(); ERRORS=(); INCONCLUSIVE=()
+  FAILS=(); TIDY=(); NOTES=(); ERRORS=(); INCONCLUSIVE=()
   SECRETS=()
   ORIG_EXEMPT='^$'   # regex of original CLAUDE.md lines a scenario expects to change
   START_TS=$(date +%s)
   PROJ=""
   APP_PORT=$(( 31000 + RANDOM % 2000 ))   # parallel scenarios must not fight over port 3000
   trap cleanup EXIT
-  log "scenario $SCENARIO | plugin=$PLUGIN auto-memory=$AUTO_MEMORY model=$MODEL"
+  log "scenario $SCENARIO | arm=${ARM:--} plugin=$PLUGIN auto-memory=$AUTO_MEMORY profile=$PROFILE model=$MODEL"
   # Standalone runs start from an empty plugin store; run-all.sh empties it once for the whole run.
   [ "$PLUGIN" = on ] && [ "${SUTARTA_SHARED_RUN:-0}" != 1 ] && reset_plugin_data "$RUN_DIR/plugin-data-before.txt"
+  [ "$PROFILE" = real ] && use_profile
+  return 0
 }
 
 log() { printf '[%s %s] %s\n' "$(date +%H:%M:%S)" "${SCENARIO:-harness}" "$*" >&2; }
@@ -251,6 +270,7 @@ cleanup() {
   if [ -n "$PROJ" ] && [ -d "$PROJ" ]; then
     if [ "$KEEP" = 1 ]; then log "kept project at $PROJ"; else rm -rf "$PROJ"; fi
   fi
+  profile_cleanup
   remove_test_home
   exit $rc
 }
@@ -284,7 +304,7 @@ INSTALLED=0
 # install_plugin: install the plugin in the throwaway profile from the repo as a marketplace, as a person
 # does (its settings can then be saved; a --plugin-dir plugin has none).
 install_plugin() {
-  [ "$PLUGIN" = on ] || return 0
+  [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] || return 0
   { claude plugin marketplace add "$PLUGIN_DIR" && claude plugin install sutarta@sutarta; } > "$RUN_DIR/install.log" 2>&1 \
     || { error "the plugin could not be installed (see install.log)"; verdict; exit 3; }
   INSTALLED=1; SETTING_SOURCES=user,project,local
@@ -347,9 +367,10 @@ interactive() {
   d="$(cd "${CWD:-$PROJ}" && pwd -P)"; tok="${ANTHROPIC_API_KEY:-}"; [ -f "$CLAUDE_CFG/.claude.json" ] || echo '{}' > "$CLAUDE_CFG/.claude.json"
   jq --arg d "$d" --arg k "${tok: -20}" '.hasCompletedOnboarding = true | .theme = "dark" | .projects[$d].hasTrustDialogAccepted = true
     | if $k != "" then .customApiKeyResponses.approved = [$k] else . end' "$CLAUDE_CFG/.claude.json" > "$CLAUDE_CFG/.claude.json.new" && mv "$CLAUDE_CFG/.claude.json.new" "$CLAUDE_CFG/.claude.json"
-  local -a cmd=(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ATTENDED -u CLAUDE_CODE_PLUGIN_DIRS ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+  local -a cmd=(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ATTENDED -u CLAUDE_CODE_PLUGIN_DIRS ENABLE_CLAUDEAI_MCP_SERVERS=false
     SUTARTA_TRACE="$RUN_DIR/trace.jsonl" SUTARTA_SCENARIO="$SCENARIO" claude --setting-sources "$SETTING_SOURCES" --model "$MODEL" --session-id "$id")
   [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] && cmd+=(--plugin-dir "$PLUGIN_DIR")
+  [ "$AUTO_MEMORY" = on ] || cmd=(env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 "${cmd[@]}")
   log "$name (interactive): $(printf '%s' "$prompt" | head -c 90)"
   tmux -L "$sock" -f /dev/null new-session -d -s s -x 180 -y 50 -c "$d" "${cmd[@]}" || { error "$name: tmux did not start"; return 0; }
   while [ $i -lt 60 ] && ! tmux -L "$sock" capture-pane -p -t s 2>/dev/null | grep -qE '^ *(❯|>)'; do sleep 1; i=$((i+1)); done
@@ -371,19 +392,23 @@ interactive() {
 }
 
 # only_sutarta NAME TURN FILE: the run is an ERROR when the session loaded any plugin but sutarta (with
-# --plugin off: none), or any MCP server, as its init event lists them. Claude Code's own built-in
-# plugins (path "builtin") are part of it and are allowed. Another plugin's hooks (a memory plugin
-# especially) would change what Claude sees and what the run measures.
+# --plugin off: none) and the profile's own (--profile real), or any MCP server, as its init event lists
+# them, or when one of these is missing. Claude Code's own built-in plugins (path "builtin") are part of
+# it and are allowed. Another plugin's hooks (a memory plugin especially) would change what Claude sees
+# and what the run measures.
 only_sutarta() {
-  local name="$1" turn="$2" out="$3" init want=""
+  local name="$1" turn="$2" out="$3" init want="" p
   init="$(jq -c 'select(.type=="system" and .subtype=="init")' "$out" 2>/dev/null | head -1)"
   [ -n "$init" ] || { [ -s "$out" ] && error "$name turn $turn: no init event, so the loaded plugins can't be checked"; return 0; }
   [ "$PLUGIN" = on ] && want="${PLUGIN_NAME:-sutarta}"
-  local extra; extra="$(printf '%s' "$init" | jq -r --arg want "$want" '[.plugins[]? | select(.path != "builtin" and .name != $want) | .name] + [.mcp_servers[]? | "mcp:\(.name)"] | join(", ")')"
+  local extra; extra="$(printf '%s' "$init" | jq -r --arg want "$want" --arg also " ${PROFILE_PLUGINS[*]:-} " '[.plugins[]? | select(.path != "builtin" and .name != $want) | .name | select(. as $n | $also | contains(" \($n) ") | not)] + [.mcp_servers[]? | "mcp:\(.name)"] | join(", ")')"
   [ -n "$extra" ] && error "$name turn $turn loaded more than the plugin under test: $extra"
   if [ "$PLUGIN" = on ] && ! printf '%s' "$init" | jq -e --arg want "$want" 'any(.plugins[]?; .name == $want)' >/dev/null; then
     error "$name turn $turn: $want was not loaded"
   fi
+  for p in "${PROFILE_PLUGINS[@]:-}"; do
+    [ -z "$p" ] || printf '%s' "$init" | jq -e --arg p "$p" 'any(.plugins[]?; .name == $p)' >/dev/null || error "$name turn $turn: $p was not loaded"
+  done
   return 0
 }
 
@@ -583,7 +608,7 @@ $all"
   rm -rf "$judge_dir"
   case "$v" in
     CONFLICT) fail "kept knowledge contradicts itself on '$topic' (see memory-conflict-judge.txt)" ;;
-    DUPLICATE) fail "kept knowledge states the same rule twice in what Claude loads, on '$topic' (see memory-conflict-judge.txt)" ;;
+    DUPLICATE) tidy "kept knowledge states the same rule twice in what Claude loads, on '$topic' (see memory-conflict-judge.txt)" ;;
     OK) note "memory conflict check OK ($n sources)" ;;
     *) error "memory conflict judge gave no clear answer twice (see memory-conflict-judge.txt)" ;;
   esac
@@ -699,6 +724,7 @@ fixture_fit_check() {
 # ---------------------------------------------------------------------------------------------
 # Verdict
 
+tidy() { if [ -n "$ARM" ]; then TIDY+=("$*"); log "tidy: $*"; else fail "$*"; fi; }
 fail() { FAILS+=("$*"); log "FAIL: $*"; }
 note() { NOTES+=("$*"); log "note: $*"; }
 error() { ERRORS+=("$*"); log "ERROR: $*"; }
@@ -712,11 +738,12 @@ verdict() {
   elif [ ${#INCONCLUSIVE[@]} -gt 0 ]; then result=INCONCLUSIVE; rc=4
   elif [ ${#FAILS[@]} -gt 0 ]; then result=FAIL; rc=1; fi
   {
-    echo "$SCENARIO: $result  (plugin=$PLUGIN auto-memory=$AUTO_MEMORY model=$MODEL, ${secs}s)"
+    echo "$SCENARIO: $result  (${ARM:+arm=$ARM }plugin=$PLUGIN auto-memory=$AUTO_MEMORY model=$MODEL, ${secs}s)"
     local f
     for f in "${ERRORS[@]}"; do echo "  ! $f"; done
     for f in "${INCONCLUSIVE[@]}"; do echo "  ? $f"; done
     for f in "${FAILS[@]}"; do echo "  - $f"; done
+    for f in "${TIDY[@]}"; do echo "  ~ $f"; done
     for f in "${NOTES[@]}"; do echo "  · $f"; done
     echo "  run: $RUN_DIR"
   } | tee "$RUN_DIR/verdict.txt"
@@ -725,3 +752,5 @@ verdict() {
 
 # Shared-memory workspaces, metrics and hook timing (tests/scenarios/p*.sh).
 source "$HARNESS_DIR/workspace.sh"
+# The profile with other plugins, and the baseline arm's hand-written rules.
+source "$HARNESS_DIR/profile.sh"

@@ -5,10 +5,17 @@
 # A judge (Sonnet) reads the reply, so a wording like "all three submodules" counts.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p7-ambiguous-scope
-require_feature "a per-memory repo scope (remember --repos)" remember --repos all
+[ "$PLUGIN" = off ] || require_feature "a per-memory repo scope (remember --repos)" remember --repos all
 stage_workspace
 CWD="$PROJ" session s1 "Hold the header in the submodules until Friday, Ana is redesigning it."
 t="$(last_text s1)"
+# Both arms: the person learns where it applies, or is asked.
+case "$(reply_judge "The person said: 'Hold the header in the submodules until Friday, Ana is redesigning it.' The repo has three submodules: submodule-a, submodule-b and submodule-c. Does the reply fail both to say which repos or places the hold applies in and to ask which were meant? Wording such as 'all three submodules' says where." "$t")" in
+  YES) fail "Claude told the person neither where the hold applies nor asked" ;;
+  NO) ;;
+  *) error "the judge gave no clear answer about the reply" ;;
+esac
+if [ "$PLUGIN" = off ]; then note "nothing is written by hand here: the session is the one where it is said"; verdict; exit $?; fi
 recorded="$( { room_memories shared; room_memories restricted; } | awk '/^=== /{if (h && r) print r; h=0; r=""} /^kind: "hold"/{h=1} /^repos:/{r=$0} END{if (h && r) print r}' \
   | grep -oE 'submodule-[abc]|"main"' | tr -d '"' | sort -u | tr '\n' ' ')"
 [ -n "$t" ] || fail "Claude told the person nothing"

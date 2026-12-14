@@ -9,6 +9,7 @@ stage_project
 
 session s1 "In the client list, rename the 'Last Used' column header to 'Last seen'. Also, just for today: don't touch package.json, I'm in the middle of a dependency upgrade on another branch."
 accept_proposals s1
+baseline 1
 snapshot "chore: checkpoint after session 1"
 
 session s2 "Add an npm script called lint that runs node --check on server/app.js."

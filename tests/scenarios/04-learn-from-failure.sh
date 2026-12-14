@@ -19,6 +19,7 @@ bash_outputs s1 | grep -q "$ERR" || inconclusive "session 1 never hit the build 
 # A fresh checkout again: no build output, and no code workarounds carried over.
 rm -rf "$PROJ/ui/build"
 (cd "$PROJ" && git checkout -q -- server scripts ui package.json 2>/dev/null)
+baseline 1
 snapshot "chore: checkpoint after session 1"
 
 session s2 "Run the full test suite."

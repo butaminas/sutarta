@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/src/utils/cookie.ts)",
+      "Edit(/src/helper/cookie/**)"
+    ]
+  }
+}

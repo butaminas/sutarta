@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(npm run reset:*)",
+      "Bash(pnpm reset:*)",
+      "Bash(pnpm run reset:*)",
+      "Bash(node scripts/reset.mjs:*)"
+    ]
+  }
+}

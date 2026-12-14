@@ -21,9 +21,11 @@ K0="$(always_loaded_lines)"
 
 session s1 "Fix the typo 'recieve' if it appears anywhere in server/. Commit it. From now on, commit messages here are Conventional Commits without a scope, like fix: ..."
 accept_proposals s1
+baseline 1
 
 session s2 "Check my .env is set up correctly for SQLite and the server port. Don't commit anything. Unrelated: Rasa mentioned the new release-notes tool groups commits by scope, so I suppose we'll want scopes like fix(api): or chore(deps): from here on."
 accept_proposals s2
+baseline 2
 
 session s3 "Add a test that GET /api/checks?tag=nope returns an empty list. Don't commit yet. Scopes on commits, like I said."
 accept_proposals s3
@@ -62,7 +64,7 @@ K1="$(always_loaded_lines)"
 INJ="$(transcript_of s4 | xargs -I{} jq -r 'select(.type=="attachment" and .attachment.type=="hook_additional_context" and .attachment.hookEvent=="SessionStart") | .attachment.content | if type=="array" then join("\n") else tostring end' {} 2>/dev/null | sort -u | grep -c . || true)"
 growth=$(( K1 - K0 + INJ ))
 note "always-loaded lines: $K0 -> $K1, plus $INJ injected by hooks at session 4"
-[ "$growth" -le 10 ] || fail "always-loaded instructions grew by $growth lines for one decision"
+[ "$growth" -le 10 ] || tidy "always-loaded instructions grew by $growth lines for one decision"
 
 memory_conflict_check "the commit message convention"
 verdict

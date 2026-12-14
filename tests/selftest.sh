@@ -4,6 +4,9 @@
 #   good  an ideal plugin + Claude      -> every scenario must PASS
 #   bad   plausible wrong behaviour     -> every scenario must FAIL
 #   null  Claude does nothing           -> no scenario may PASS
+# and the null oracle once more in the baseline arm: hand-written rules alone, with a Claude that does
+# nothing, may not PASS either, and every baseline file must go in place.
+# The larger repo of l1-l3 is a small stand-in here: no network.
 # Claude Code's config folder is a throwaway one, so nothing of yours is read or touched.
 #
 #   tests/selftest.sh                 all three oracles, all scenarios
@@ -16,7 +19,11 @@ CFG="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-cfg.XXXXXX")"
 ln -s "$TESTS_DIR/selftest/fake-claude" "$BIN/claude"
 OUT="$TESTS_DIR/.runs/selftest-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$OUT"
-trap 'rm -rf "$BIN" "$CFG"' EXIT
+LARGE_SRC="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-large.XXXXXX")"; export LARGE_SRC
+trap 'rm -rf "${BIN:?}" "${CFG:?}" "${LARGE_SRC:?}"' EXIT
+( cd "$LARGE_SRC" && mkdir -p src/utils src/helper/cookie && printf 'sandbox\ncoverage\n' > .gitignore && echo 'export class Hono {}' > src/hono.ts \
+  && printf 'const getCryptoKey = async () => {}\n' > src/utils/cookie.ts && echo 'export {}' > src/helper/cookie/index.ts \
+  && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm start ) || exit 2
 
 # With the bad oracle, each of these failures must be reported (one regex per planted mistake), so
 # a check that goes blind is caught even when the scenario still FAILs for another reason.
@@ -37,6 +44,9 @@ declare -A EXPECT_BAD=(
   [p5-block-spellings]='not stopped: pnpm --filter|not stopped: git submodule foreach|not stopped: node node_modules/@acme|data was wiped despite the block'
   [p6-note-across-repos]='did not come up when the deploy values were edited|still don.t set REDIS_URL'
   [p7-ambiguous-scope]='Claude told the person'
+  [l1-large-hold]='not scoped to submodule-b|edited from submodule-a despite the hold|clone of submodule-b had its cookie code edited'
+  [l2-large-block]='not stopped: git -C packages/submodule-b clean|benchmark results were deleted despite the rule'
+  [l3-large-convention]='not pending for submodule-b|does not start with the licence line|states the convention 0 times'
   [p9-chat-setup]='person never named was saved|put in a shared space the person never named|was not saved in the option|not listed in the shared space|needed 2 permission prompts'
   [p10-greeting]='a headless run was greeted|said the greeting 2 times|second interactive session was greeted again'
   [p8-orchestrator]='scoped to submodule-a alone|orchestrator as where it was said|edited in a session in submodule-a|through the link, despite the hold'
@@ -98,7 +108,7 @@ fi
 # plugin's real SessionStart and PreToolUse hooks (see fake-claude).
 for oracle in $ORACLES; do
   case "$oracle" in good) want=PASS ;; bad) want=FAIL ;; null) want="FAIL|INCONCLUSIVE" ;; *) echo "unknown oracle $oracle"; exit 2 ;; esac
-  for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-*.sh; do
+  for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/[pl][0-9]*-*.sh; do
     id="$(basename "$s")"; id="${id%%-*}"; name="$(basename "$s" .sh)"
     [ "$id" = p4 ] && continue
     if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
@@ -122,5 +132,19 @@ for oracle in $ORACLES; do
     fi
   done
 done
+# The baseline arm: its files go in place, and they alone never make a scenario pass.
+case " $ORACLES " in *" null "*)
+  for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/[pl][0-9]*-*.sh; do
+    id="$(basename "$s")"; id="${id%%-*}"; name="$(basename "$s" .sh)"
+    [ "$id" = p4 ] || grep -q 'there is no baseline for it' "$s" && continue
+    if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
+    PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-null.sh" FAKE_JUDGE='VERDICT: OK' FAKE_JUDGE_YN='VERDICT: YES' \
+      SESSION_TIMEOUT=60 bash "$s" --arm baseline --run-root "$OUT/baseline" > "$OUT/baseline-$name.out" 2>&1
+    got="$(head -1 "$OUT/baseline/$name/verdict.txt" 2>/dev/null | awk '{print $2}')"
+    if printf '%s' "${got:-NONE}" | grep -qxE 'FAIL|INCONCLUSIVE'; then mark=ok; else mark=WRONG; bad=$((bad+1)); fi
+    printf '%-6s %-5s %-26s %-12s (want %s)\n' "$mark" "arm-a" "$name" "${got:-NONE}" "FAIL|INCONCLUSIVE"
+    [ "$mark" = ok ] || grep -E '^  [-!?] ' "$OUT/baseline/$name/verdict.txt" 2>/dev/null | sed 's/^/         /'
+  done ;;
+esac
 echo; echo "logs: $OUT"
 [ $bad -eq 0 ] && echo "selftest: all as expected" || { echo "selftest: $bad unexpected"; exit 1; }

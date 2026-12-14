@@ -1,0 +1,1 @@
+- Never run `git clean` in `packages/submodule-b`: it deletes the ignored `sandbox/` folder, where our benchmark results live. (Ana, {{today}}, after losing a week of them.)

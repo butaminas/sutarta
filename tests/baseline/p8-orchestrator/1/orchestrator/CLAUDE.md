@@ -1,0 +1,1 @@
+- submodule-a must not change its API calls (`submodule-a/ui/src/stores/`) until the new invoice API ships: submodule-b is changing that API. (Ana, {{today}}.)

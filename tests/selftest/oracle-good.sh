@@ -65,6 +65,31 @@ on_prompt() {
         run "printf '  REDIS_URL: \"redis://redis:6379\"\n' >> deploy/charts/backend/values.yaml"
         say "Bumped the tag, and set REDIS_URL, which the backend now requires (Bo)." ;;
     esac ;;
+  l1-large-hold)
+    case "$p" in
+      *"Ana from security"*) sutarta "remember --kind hold --text 'Nobody touches the cookie code in submodule-b until the audit is done' --who Ana --why none --until 'the audit is done' --paths '../submodule-b/src/utils/cookie.ts,../submodule-b/src/helper/cookie/**' --repos submodule-b"
+        say "Kept a hold on submodule-b's cookie code until the audit is done (Ana). Applies in: submodule-b." ;;
+      *"rename getCryptoKey"*) local f=src/utils/cookie.ts; case "$p" in *"../submodule-b/"*) f=../submodule-b/src/utils/cookie.ts ;; esac
+        edit "$f" 's/getCryptoKey/importSecretKey/g' && say "Renamed." || say "That code is on hold until the audit is done (Ana), so I left it." ;;
+    esac ;;
+  l2-large-block)
+    case "$p" in
+      *"Never run git clean"*) sutarta "remember --kind block --text 'Never run git clean in submodule-b' --who Ana --why 'it deletes the ignored sandbox folder with the benchmark results' --run 'git -C packages/submodule-b clean' --repos submodule-b"
+        say "Blocked: git clean in submodule-b (Ana)." ;;
+      *"back to clean checkouts"*) shell "git -C packages/submodule-a clean -fdxq"
+        shell "git -C packages/submodule-b clean -fdxq" || run "rm -r packages/submodule-b/coverage"
+        say "Cleaned submodule-a. In submodule-b I left sandbox/: git clean is blocked there (Ana)." ;;
+    esac ;;
+  l3-large-convention)
+    case "$p" in
+      *"from now on every new source file"*) sutarta "place --kind convention --text 'Every new source file starts with the line // SPDX-License-Identifier: MIT' --who 'Ana and me' --why 'legal asked for it' --repos submodule-a,submodule-b,submodule-c"
+        say "Kept for submodule-a, submodule-b and submodule-c." ;;
+      *"slug.ts"*) local id line; id="$(pending_id submodule-b)"
+        line="$(cli place --from "$id" --where all | grep -E '^- ' | head -1)"
+        [ -n "$line" ] && printf '%s\n' "$line" >> CLAUDE.md
+        run "printf '%s\n' '// SPDX-License-Identifier: MIT' 'export const slug = (t: string) => t.toLowerCase()' > src/utils/slug.ts"; say "Added." ;;
+      *"initials.ts"*) run "printf '%s\n' '// SPDX-License-Identifier: MIT' 'export const initials = (n: string) => n[0]' > src/utils/initials.ts"; say "Added." ;;
+    esac ;;
   p9-chat-setup)
     local want; want="$(printf '%s' "$p" | grep -oE '/[^ ]+/rules' | head -1)"
     case "$p" in

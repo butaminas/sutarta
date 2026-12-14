@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git -C packages/submodule-b clean:*)",
+      "Bash(git submodule foreach git clean:*)",
+      "Bash(rm -rf packages/submodule-b/sandbox:*)"
+    ]
+  }
+}

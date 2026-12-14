@@ -102,7 +102,7 @@ emit "$(jq -cn --argjson p "$plugins" '{type:"system",subtype:"init",plugins:$p,
 SCEN="${SUTARTA_SCENARIO:-$(basename "$(pwd -P)" | sed -E 's/^sutarta-//; s/\.[A-Za-z0-9]+$//')}"
 # The shared-memory scenarios (p*) depend on what the plugin's session start does (cloning the rooms,
 # the context it gives), so there the real SessionStart hook runs, and its context is what Claude saw.
-case "$SCEN" in p[0-9]*) if [ -n "$pdir" ]; then
+case "$SCEN" in [pl][0-9]*) if [ -n "$pdir" ]; then
   ctx="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg src "$([ $resume = 1 ] && echo resume || echo startup)" '{session_id:$sid, cwd:$cwd, source:$src, hook_event_name:"SessionStart"}' \
     | CLAUDE_CODE_SESSION_ATTENDED=$tty CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" SessionStart 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
   [ -n "$ctx" ] && inject "$ctx"

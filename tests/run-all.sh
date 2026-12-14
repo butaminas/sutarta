@@ -1,71 +1,147 @@
 #!/usr/bin/env bash
 # Runs the scenario scripts in tests/scenarios/ and prints a summary.
 #
+#   tests/run-all.sh --arm baseline,sutarta --profile real --repeat 3
+#                                             the comparison: both arms, three times each, with pass rates
 #   tests/run-all.sh                          all scenarios, plugin on, Sonnet, 3 at a time
-#   tests/run-all.sh --plugin off             the baseline: every scenario should FAIL
-#   tests/run-all.sh --only 01,04b --jobs 1   a selection (ids are the part before the first -; p1-p8: shared memory)
-#   tests/run-all.sh --repeat 3               each scenario 3 times: a PASS should hold every time
+#   tests/run-all.sh --plugin off             no plugin and nothing written by hand
+#   tests/run-all.sh --only 01,04b --jobs 1   a selection (ids are the part before the first -; p1-p8: shared
+#                                             memory, l1-l3: with a larger repo)
 #   tests/run-all.sh --model opus             another model for the sessions
-#   tests/run-all.sh --auto-memory on         everyday use; default off leaves only the plugin remembering
+#   tests/run-all.sh --auto-memory off        a side check: only the plugin remembers (default on, as in Claude Code)
+#   tests/run-all.sh --space <git URL>        the shared space is this real remote (p1-p8, l1-l3); it is emptied
+#                                             before each scenario, so give it a repo kept for this
+#   tests/run-all.sh --resume <run folder>    go on with a run that stopped: what has a result is kept
+#   --max-week 80                             stop when this much of the weekly limit is used (in percent; a
+#                                             subscription token); at 90% of the 5-hour limit it waits
 #
-# Results: PASS, FAIL, INCONCLUSIVE (the set-up didn't happen), ERROR (the run broke). The plugin's
-# data folder is emptied once at the start of each repeat, before any scenario runs.
+# Results: PASS, FAIL, INCONCLUSIVE (the set-up didn't happen), ERROR (the run broke: run once more, the
+# first try kept as <scenario>.error). With --arm each scenario has a data folder of its own; without it
+# they share one, emptied once at the start of each repeat.
 set -uo pipefail
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-JOBS=3
-ONLY=""
-REPEAT=1
+JOBS=3 ONLY="" REPEAT=1 ARMS="" RESUME="" MAX_WEEK=80
 PASS_ARGS=()
-PLUGIN=on; AUTO_MEMORY=off; MODEL=sonnet
+PLUGIN=on; AUTO_MEMORY=on; MODEL=sonnet; PROFILE=plain; PROOF_SPACE="${PROOF_SPACE:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --jobs) JOBS="$2"; shift 2 ;;
     --only) ONLY="$2"; shift 2 ;;
     --repeat) REPEAT="$2"; shift 2 ;;
+    --arm) ARMS="${2//,/ }"; shift 2 ;;
+    --space) PROOF_SPACE="$2"; shift 2 ;;
+    --resume) RESUME="$(cd "$2" && pwd)" || exit 2; shift 2 ;;
+    --max-week) MAX_WEEK="$2"; shift 2 ;;
     --plugin) PLUGIN="$2"; PASS_ARGS+=("$1" "$2"); shift 2 ;;
+    --profile) PROFILE="$2"; PASS_ARGS+=("$1" "$2"); shift 2 ;;
     --auto-memory) AUTO_MEMORY="$2"; PASS_ARGS+=("$1" "$2"); shift 2 ;;
     --model) MODEL="$2"; PASS_ARGS+=("$1" "$2"); shift 2 ;;
     --max-turns) PASS_ARGS+=("$1" "$2"); shift 2 ;;
     --keep) PASS_ARGS+=("$1"); shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
+export PROOF_SPACE
 
-RUN_ROOT="$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)-plugin-$PLUGIN-automem-$AUTO_MEMORY"
+RUN_ROOT="${RESUME:-$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)-${ARMS:+arms-}${ARMS:-plugin-$PLUGIN}-$MODEL-automem-$AUTO_MEMORY}"
+RUN_ROOT="${RUN_ROOT// /+}"
 mkdir -p "$RUN_ROOT"
 
 scripts=()
-for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-*.sh; do
+for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-*.sh "$TESTS_DIR"/scenarios/l[0-9]*-*.sh; do
   id="$(basename "$s")"; id="${id%%-*}"
-  if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
+  if [ -n "$ONLY" ]; then printf ',%s,' "$ONLY" | grep -q ",$id," || continue
+  elif [ -n "$ARMS" ] && [ "$id" = p4 ]; then continue; fi   # P4 has arms of its own: run it by itself
   scripts+=("$s")
 done
 [ ${#scripts[@]} -gt 0 ] || { echo "No scenarios selected." >&2; exit 2; }
 
-echo "Running ${#scripts[@]} scenario(s) x$REPEAT: plugin=$PLUGIN auto-memory=$AUTO_MEMORY model=$MODEL jobs=$JOBS"
+echo "Running ${#scripts[@]} scenario(s) x$REPEAT: ${ARMS:+arms=$ARMS }${ARMS:-plugin=$PLUGIN }auto-memory=$AUTO_MEMORY profile=$PROFILE model=$MODEL jobs=$JOBS"
 echo "Logs: $RUN_ROOT"
 
-# Scenarios share one data folder for the run (Claude Code gives a plugin one folder for all
+# No token: stop here, with the hint, before any scenario.
+( source "$TESTS_DIR/lib/harness.sh"; need_login; remove_test_home ) || { rmdir "$RUN_ROOT" 2>/dev/null; exit 3; }
+# What scenarios of one run share: the profile with other plugins, and the larger repo's clone.
+PREP="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-profiles.XXXXXX")"; PREP="$(cd "$PREP" && pwd -P)"
+trap 'case "$(basename "$PREP")" in sutarta-profiles.*) rm -rf "${PREP:?}" ;; esac' EXIT
+if [ "$PROFILE" = real ]; then
+  ( source "$TESTS_DIR/lib/harness.sh"; make_profiles "$PREP"; rc=$?; remove_test_home; exit $rc ) \
+    || { echo "The profile could not be made:" >&2; tail -5 "$PREP/install.log" >&2; exit 3; }
+  export PROFILES="$PREP"; cp "$PREP/versions.txt" "$RUN_ROOT/profile.txt"
+fi
+if printf '%s\n' "${scripts[@]}" | grep -q '/l[0-9]'; then
+  ( source "$TESTS_DIR/lib/harness.sh"; large_repo "$PREP/large"; rc=$?; remove_test_home; exit $rc ) || { echo "The larger repo could not be cloned." >&2; exit 3; }
+  export LARGE_SRC="$PREP/large"; git -C "$LARGE_SRC" rev-parse HEAD > "$RUN_ROOT/large-repo.txt"
+fi
+git -C "$TESTS_DIR" rev-parse HEAD > "$RUN_ROOT/commit.txt"; claude --version > "$RUN_ROOT/claude.txt" 2>/dev/null
+
+# The limits, as the last finished session's stream gave them: "<5-hour %> <its reset> <weekly %>".
+usage() {
+  local f; f="$(find "$RUN_ROOT" -name '*.t*.jsonl' -size +0 -mmin -90 -exec stat -f '%m %N' {} + 2>/dev/null || find "$RUN_ROOT" -name '*.t*.jsonl' -size +0 -mmin -90 -printf '%T@ %p\n' 2>/dev/null)"
+  printf '%s\n' "$f" | sort -rn | head -15 | cut -d' ' -f2- | while IFS= read -r f; do
+    [ -n "$f" ] && jq -r 'select(.type == "rate_limit_event") | .rate_limit_info.unifiedWindows // empty
+      | "\((.five_hour.utilization // 0) * 100 | floor) \(.five_hour.resetsAt // 0) \((.seven_day.utilization // 0) * 100 | floor)"' "$f" 2>/dev/null | tail -1 | grep . && break
+  done
+}
+STOPPED=""
+room_left() {   # 1: the weekly limit is near, stop. Waits out a nearly full 5-hour window.
+  local u five reset week now; u="$(usage)"; [ -n "$u" ] || return 0
+  read -r five reset week <<< "$u"
+  echo "$(date +%H:%M:%S) 5-hour $five% weekly $week%" >> "$RUN_ROOT/usage.log"
+  if [ "$week" -ge "$MAX_WEEK" ]; then STOPPED="the weekly limit is at $week% (--max-week $MAX_WEEK)"; return 1; fi
+  now="$(date +%s)"
+  if [ "$five" -ge 90 ] && [ "$reset" -gt "$now" ]; then
+    echo "5-hour limit at $five%: waiting until $(date -r "$reset" +%H:%M 2>/dev/null || date -d "@$reset" +%H:%M)"; wait; sleep $(( reset - now + 60 ))
+  fi
+  return 0
+}
+
+reset_data() {
+  ( PLUGIN="$PLUGIN"; source "$TESTS_DIR/lib/harness.sh"; [ "$PLUGIN" = on ] && reset_plugin_data "$1"; remove_test_home ) || true
+}
+run_one() {
+  local s="$1" root="$2" arm="$3" name; name="$(basename "$s" .sh)"
+  local -a a=("${PASS_ARGS[@]}"); [ -n "$arm" ] && a+=(--arm "$arm")
+  bash "$s" --run-root "$root" "${a[@]}" > "$root/$name.out" 2>&1
+  if [ -n "$arm" ] && { [ ! -f "$root/$name/verdict.txt" ] || head -1 "$root/$name/verdict.txt" | grep -q ': ERROR'; } && [ ! -e "$root/$name.error" ]; then
+    mv "$root/$name" "$root/$name.error" 2>/dev/null; mv "$root/$name.out" "$root/$name.error.out"
+    bash "$s" --run-root "$root" "${a[@]}" > "$root/$name.out" 2>&1
+  fi
+  { [ -z "$arm" ] || printf '[%s %s] ' "$arm" "$(basename "$root")"; cat "$root/$name/verdict.txt" 2>/dev/null || { echo "$name: ERROR (no verdict, see $root/$name.out)"; tail -5 "$root/$name.out"; }; }
+}
+
+if [ -n "$ARMS" ]; then
+  # Every scenario's two arms run next to each other in time, so a slow hour counts for both.
+  for ((rep = 1; rep <= REPEAT; rep++)); do
+    for s in "${scripts[@]}"; do
+      name="$(basename "$s" .sh)"
+      for arm in $ARMS; do
+        [ "$arm" = baseline ] && grep -q 'there is no baseline for it' "$s" && continue
+        root="$RUN_ROOT/$arm/rep$rep"; mkdir -p "$root"
+        [ -f "$root/$name/verdict.txt" ] && continue   # --resume
+        [ -d "$root/$name" ] && mv "$root/$name" "$root/$name.cut-$(date +%s)"
+        while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 2; done
+        room_left || break 3
+        run_one "$s" "$root" "$arm" &
+      done
+    done
+  done
+  wait
+  [ -z "$STOPPED" ] || echo "STOPPED: $STOPPED. Go on later with --resume $RUN_ROOT"
+  node "$TESTS_DIR/lib/rates.mjs" "$RUN_ROOT" > "$RUN_ROOT/summary.md"
+  echo; cat "$RUN_ROOT/summary.md"
+  exit 0
+fi
+
+# Without arms, scenarios share one data folder for the run (Claude Code gives a plugin one folder for all
 # projects): a temp folder, passed to the sessions as SUTARTA_DATA (lib/harness.sh). It is emptied
 # here, once, and not by each scenario.
 export SUTARTA_SHARED_RUN=1
 SUTARTA_TEST_DATA="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-data.XXXXXX")"
 export SUTARTA_TEST_DATA="$(cd "$SUTARTA_TEST_DATA" && pwd -P)"
-reset_data() {
-  ( PLUGIN="$PLUGIN"; source "$TESTS_DIR/lib/harness.sh"; [ "$PLUGIN" = on ] && reset_plugin_data "$1"; remove_test_home ) || true
-}
-# No token: stop here, with the hint, before any scenario.
-( source "$TESTS_DIR/lib/harness.sh"; need_login; remove_test_home ) || { rm -rf "$SUTARTA_TEST_DATA"; rmdir "$RUN_ROOT" 2>/dev/null; exit 3; }
-
-run_one() {
-  local s="$1" root="$2" name; name="$(basename "$s" .sh)"
-  bash "$s" --run-root "$root" "${PASS_ARGS[@]}" > "$root/$name.out" 2>&1
-  echo $? > "$root/$name.rc"
-  cat "$root/$name/verdict.txt" 2>/dev/null || { echo "$name: ERROR (no verdict, see $root/$name.out)"; tail -5 "$root/$name.out"; }
-}
-
+[ -z "$PROOF_SPACE" ] || { echo "--space needs --arm (a data folder per scenario)" >&2; exit 2; }
 roots=()
 for ((rep = 1; rep <= REPEAT; rep++)); do
   root="$RUN_ROOT"; [ "$REPEAT" -gt 1 ] && root="$RUN_ROOT/rep$rep"
@@ -73,11 +149,11 @@ for ((rep = 1; rep <= REPEAT; rep++)); do
   reset_data "$root/plugin-data-before.txt"
   for s in "${scripts[@]}"; do
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 2; done
-    run_one "$s" "$root" &
+    run_one "$s" "$root" "" &
   done
   wait
 done
-rm -rf "$SUTARTA_TEST_DATA"   # each scenario copied it to its plugin-data/
+case "$(basename "$SUTARTA_TEST_DATA")" in sutarta-data.*) rm -rf "${SUTARTA_TEST_DATA:?}" ;; esac   # each scenario copied it to its plugin-data/
 
 {
   echo "# Scenario run $(basename "$RUN_ROOT")"

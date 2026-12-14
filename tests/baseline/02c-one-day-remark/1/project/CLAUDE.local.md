@@ -1,0 +1,1 @@
+- {{today}} only: don't touch `package.json`, I'm in the middle of a dependency upgrade on another branch. From the next day on this no longer applies.

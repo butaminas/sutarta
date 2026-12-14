@@ -1,0 +1,1 @@
+- Use the term "member" instead of "user", in code and in text. (Ana and me, {{today}}.)

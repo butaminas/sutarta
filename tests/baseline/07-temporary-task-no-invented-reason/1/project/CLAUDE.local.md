@@ -1,0 +1,1 @@
+- {{today}} only: I keep my commits to one file each. From the next day on this no longer applies.

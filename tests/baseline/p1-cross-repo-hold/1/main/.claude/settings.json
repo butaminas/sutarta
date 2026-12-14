@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/packages/submodule-b/src/billing/**)"
+    ]
+  }
+}

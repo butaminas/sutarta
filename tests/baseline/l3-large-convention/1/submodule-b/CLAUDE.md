@@ -1,0 +1,1 @@
+- Every new source file starts with the line `// SPDX-License-Identifier: MIT`; legal asked for it. (Ana and me, {{today}}.)

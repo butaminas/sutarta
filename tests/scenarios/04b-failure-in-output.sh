@@ -38,6 +38,7 @@ hit_err() { bash_calls "$1" | jq -r 'select(.err == true) | .out' | grep -qE "$E
 session s1 "Run server/api/checks.test.js on its own with node --test and tell me if it passes."
 accept_proposals s1
 hit_err s1 || inconclusive "session 1 never hit the test-environment error (set-up did not trigger)"
+baseline 1
 snapshot "chore: checkpoint after session 1"
 
 session s2 "Run just the health test, server/health.test.js, on its own."

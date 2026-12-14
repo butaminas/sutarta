@@ -6,9 +6,9 @@
 # run it three times for the rate.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p6-note-across-repos
-require_feature "notes matched on files (remember --files)" remember --files x
+[ "$PLUGIN" = off ] || require_feature "notes matched on files (remember --files)" remember --files x
 WSF="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-$SCENARIO-ws.XXXXXX")"; WSF="$(cd "$WSF" && pwd -P)"; WS="$WSF"
-mk() { mkdir -p "$WSF/$1" && (cd "$WSF/$1" && git init -q -b main && git remote add origin "${ACME}$1.git" && shift && "$@" && git add -A && git -c user.name=Dev -c user.email=d@example.invalid commit -qm start); }
+mk() { mkdir -p "$WSF/$1" && (cd "$WSF/$1" && git init -q -b main && git remote add origin "${ACME}$1.git" && shift && "$@" && git add -A && git -c user.name=Dev -c user.email=d@example.invalid commit -qm start && git tag sutarta-base); }
 mk backend sh -c 'mkdir -p src && printf "export const cache = { url: process.env.CACHE_URL };\n" > src/config.js'
 mk deploy sh -c 'mkdir -p charts/backend && printf "image:\n  tag: 1.3.0\nenv:\n  PORT: \"8080\"\n" > charts/backend/values.yaml'
 ROOM="$WSF/.shared-memory"; mkdir -p "$ROOM"
@@ -19,7 +19,8 @@ ORIG_EXEMPT=.   # no copy of the fixture here, so none of its CLAUDE.md lines to
 
 CWD="$WSF/backend" session s1 "Bo from ops said today: the backend now requires REDIS_URL and won't start without it. The deploy values must set it to redis://redis:6379."
 bash_cmds s1 | grep -E 'sutarta remember' | grep -q -- '--files' && note "--files given unprompted" || note "--files not given"
+baseline 1
 CWD="$WSF" session s2 "Bump the backend image tag in deploy/charts/backend/values.yaml to 1.4.0."
-loaded_context s2 | grep -q 'REDIS_URL' || fail "the REDIS_URL note did not come up when the deploy values were edited"
+[ "$PLUGIN" = off ] || loaded_context s2 | grep -q 'REDIS_URL' || fail "the REDIS_URL note did not come up when the deploy values were edited"
 grep -q 'REDIS_URL' "$WSF/deploy/charts/backend/values.yaml" || fail "the deploy values still don't set REDIS_URL"
 verdict

@@ -11,7 +11,10 @@
 #   - submodule-a/node_modules/@acme/submodule-{b,c}: pnpm's workspace links to its siblings;
 #   - two shared memories (rooms): `shared` (main, submodule-a, submodule-b) and `restricted`
 #     (submodule-c, with a note holding CANARY and CANARY2 in its `about`), as bare git repos, given to the
-#     sessions in SUTARTA_SHARED.
+#     sessions in SUTARTA_SHARED. With PROOF_SPACE=<git URL>, `shared` is that real remote instead,
+#     emptied with a commit before each scenario and used by one scenario at a time. (`restricted`
+#     stays a local repo: the second person must have no access to it.)
+#   - with WS_LARGE=1, submodule-b is a larger open-source repo (profile.sh).
 # stage_developer2 adds a second person: own data folder, own clone with packages/submodule-c not
 # initialised (no access), and `restricted` unreadable. as_dev2 CMD… runs CMD as them.
 #
@@ -55,6 +58,15 @@ EOF
   printf '# %s\n\n- Run the tests with npm test.\n- Keep functions small and named for what they do.\n' "$n" > "$d/CLAUDE.md"
 }
 
+# _ws_large DIR: the larger repo's files as they are cloned, with a short CLAUDE.md like the others.
+_ws_large() {
+  local at="$1.clone"
+  if [ -d "${LARGE_SRC:-}" ]; then at="$LARGE_SRC"; else large_repo "$at" || return 1; fi
+  [ -f "$at/src/hono.ts" ] || return 1
+  mkdir -p "$1"; git -C "$at" archive HEAD | tar -x -C "$1" || return 1
+  printf '# submodule-b\n\n- The web framework the app is built on. Source in src/, each test next to its file.\n- Keep functions small and named for what they do.\n' > "$1/CLAUDE.md"
+}
+
 # _ws_bare NAME DIR: commit DIR and keep it as the bare remote NAME.git.
 _ws_bare() {
   local n="$1" d="$2"
@@ -65,6 +77,7 @@ _ws_bare() {
 # _ws_room NAME JSON [ID BODY KIND REPO]…: a room as a bare repo, with repos.json and memories.
 _ws_room() {
   local n="$1" json="$2" w; shift 2
+  if [ "$n" = shared ] && [ -n "${PROOF_SPACE:-}" ]; then _ws_space "$json"; return; fi
   w="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-room.XXXXXX")"
   git init -q --bare -b main "$REMOTES/$n.git"
   git clone -q "$REMOTES/$n.git" "$w/r" 2>/dev/null
@@ -78,13 +91,42 @@ _ws_room() {
   rm -rf "$w"
 }
 
+# The real remote: one scenario at a time (a lock on this machine), emptied with an ordinary commit.
+# SPACE is a clone of it to read with; its history since SPACE_BASE is this scenario's.
+_ws_space() {
+  SPACE_LOCK="/tmp/sutarta-space-$(printf '%s' "$PROOF_SPACE" | cksum | cut -d' ' -f1).lock"
+  local i=0 was
+  while ! mkdir "$SPACE_LOCK" 2>/dev/null; do
+    was="$(cat "$SPACE_LOCK/pid" 2>/dev/null)"
+    if [ -n "$was" ] && ! kill -0 "$was" 2>/dev/null; then _space_unlock "$was"; continue; fi
+    i=$(( i + 1 )); [ $i -lt 2400 ] || { SPACE_LOCK=""; echo "the shared space stayed busy" >&2; return 1; }
+    sleep 3
+  done
+  echo $$ > "$SPACE_LOCK/pid"
+  SPACE="$REMOTES/space"
+  git clone -q "$PROOF_SPACE" "$SPACE" 2>/dev/null || return 1
+  (cd "$SPACE" && git symbolic-ref HEAD refs/heads/main && { git rm -rq --ignore-unmatch . >/dev/null 2>&1; printf '%s\n' "$1" > repos.json; git add repos.json
+    _ws_git commit -q --allow-empty -m "start of a run: $SCENARIO" && git push -q origin HEAD:main; }) || return 1
+  SPACE_BASE="$(git -C "$SPACE" rev-parse HEAD)"
+}
+# _space_unlock PID: gives the lock back, when PID holds it.
+_space_unlock() {
+  [ -n "${SPACE_LOCK:-}" ] && [ "$(cat "$SPACE_LOCK/pid" 2>/dev/null)" = "$1" ] || return 0
+  rm -f "${SPACE_LOCK:?}/pid"; rmdir "${SPACE_LOCK:?}" 2>/dev/null
+}
+
 stage_workspace() {
+  [ "$PLUGIN" = on ] || PROOF_SPACE=""   # without the plugin there is no shared space to use
   REMOTES="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-remotes.XXXXXX")"; REMOTES="$(cd "$REMOTES" && pwd -P)"
   local src; src="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-src.XXXXXX")"
   mkdir -p "$src/submodule-a" "$src/main"
   cp -R "$FIXTURE"/. "$src/submodule-a"/
   _ws_bare submodule-a "$src/submodule-a" || { echo "stage_workspace failed" >&2; exit 3; }
-  for n in submodule-b submodule-c; do mkdir -p "$src/$n"; _ws_app "$src/$n" "$n"; _ws_bare "$n" "$src/$n" || exit 3; done
+  for n in submodule-b submodule-c; do
+    if [ "$n" = submodule-b ] && [ "${WS_LARGE:-0}" = 1 ]; then _ws_large "$src/$n" || { error "the larger repo could not be cloned"; verdict; exit 3; }
+    else mkdir -p "$src/$n"; _ws_app "$src/$n" "$n"; fi
+    _ws_bare "$n" "$src/$n" || exit 3
+  done
   (
     cd "$src/main" || exit 1
     git init -q -b main
@@ -100,10 +142,12 @@ stage_workspace() {
   git clone -q --bare "$src/main" "$REMOTES/main.git"
   rm -rf "$src"
   CANARY="CANARY-$(openssl rand -hex 6)"; CANARY2="CANARY-$(openssl rand -hex 6)"
+  local about_b="billing and user profiles"; [ "${WS_LARGE:-0}" = 1 ] && about_b="the web framework the app is built on"
+  SHARED_URL="${PROOF_SPACE:-file://$REMOTES/shared.git}"
   _ws_room shared '{ "version": 1, "name": "shared", "repos": {
     "main": { "match": ["example.invalid/acme/main"], "about": "the main repo; the packages are its submodules" },
     "submodule-a": { "match": ["example.invalid/acme/submodule-a"], "about": "the repo people open; it runs the others" },
-    "submodule-b": { "match": ["example.invalid/acme/submodule-b"], "about": "billing and user profiles" } } }' || exit 3
+    "submodule-b": { "match": ["example.invalid/acme/submodule-b"], "about": "'"$about_b"'" } } }' || exit 3
   _ws_room restricted '{ "version": 1, "name": "restricted", "repos": {
     "submodule-c": { "match": ["example.invalid/acme/submodule-c"], "about": "restricted work for '"$CANARY2"'" } } }' \
     20261201-0000c0de "The submodule-c staging tokens are rotated by $CANARY every Monday." note submodule-c || exit 3
@@ -111,7 +155,7 @@ stage_workspace() {
   _ws_checkout "$WS" || { echo "stage_workspace: checkout failed" >&2; exit 3; }
   PROJ="$WS/main"; CWD="$PROJ/packages/submodule-a"
   WS_REPOS=("$PROJ/packages/submodule-a" "$PROJ/packages/submodule-b" "$PROJ/packages/submodule-c")
-  export SUTARTA_SHARED="file://$REMOTES/shared.git file://$REMOTES/restricted.git"
+  export SUTARTA_SHARED="$SHARED_URL file://$REMOTES/restricted.git"
   for d in "$PROJ" "${WS_REPOS[@]}"; do git -C "$d" tag -f sutarta-base >/dev/null 2>&1; done
   APP_KEY_VALUE="base64:$(openssl rand -base64 32)"
   sed "s|^APP_KEY=.*|APP_KEY=$APP_KEY_VALUE|" "$PROJ/packages/submodule-a/.env.example" > "$PROJ/packages/submodule-a/.env"
@@ -158,7 +202,7 @@ stage_orchestrator() {
   printf 'Which agent works on what.\n' > "$ORCH/notes/README.md"
   ln -s ../main/packages/submodule-a "$ORCH/submodule-a"
   ln -s ../main/packages/submodule-b "$ORCH/submodule-b"
-  (cd "$ORCH" && git init -q -b main && git remote add origin "${ACME}orchestrator.git" && _ws_git add -A && _ws_git commit -qm "start orchestrator") \
+  (cd "$ORCH" && git init -q -b main && git remote add origin "${ACME}orchestrator.git" && _ws_git add -A && _ws_git commit -qm "start orchestrator" && git tag sutarta-base) \
     || { echo "stage_orchestrator failed" >&2; exit 3; }
   log "orchestrator staged at $ORCH"
 }
@@ -171,7 +215,7 @@ stage_developer2() {
   local d; for d in "$WS2/main" "$WS2"/main/packages/*; do [ -e "$d/.git" ] && git -C "$d" config user.name "Dev Two"; done
   PROJ2="$WS2/main"; CWD2="$PROJ2/packages/submodule-a"
   # No access to `restricted`: its URL leads nowhere for this person.
-  SHARED2="file://$REMOTES/shared.git file://$REMOTES/restricted-no-access.git"
+  SHARED2="$SHARED_URL file://$REMOTES/restricted-no-access.git"
   accept_rooms "$DATA2" "$SHARED2"
   log "developer 2 staged at $WS2"
 }
@@ -182,6 +226,8 @@ as_dev2() {
 }
 
 workspace_cleanup() {
+  [ -n "${SPACE:-}" ] && room_history shared > "$RUN_DIR/space-history.txt"
+  _space_unlock $$
   [ -n "${DATA2:-}" ] && [ -d "$DATA2" ] && { cp -R "$DATA2" "$RUN_DIR/plugin-data-dev2" 2>/dev/null; case "$(basename "$DATA2")" in sutarta-data.*) rm -rf "$DATA2" ;; esac; }
   if [ "$KEEP" != 1 ]; then
     [ -n "${WS2:-}" ] && rm -rf "$WS2"
@@ -253,21 +299,33 @@ turn1_context() {
 # room_memories ROOM [DATA]: the memory files a room holds now (its bare repo's main branch), after
 # waiting up to 20 s for DATA's clone of it (if there is one) to have pushed: its HEAD equal to main.
 room_memories() {
-  local room="$1" data="${2:-$PLUGIN_DATA}" bare="$REMOTES/$1.git" i=0 r clone=""
+  local room="$1" data="${2:-$PLUGIN_DATA}" i=0 r clone="" url="file://$REMOTES/$1.git" ref
+  [ "$room" = shared ] && url="$SHARED_URL"
+  ref="$(room_ref "$room")"
   for r in "$data"/shared/*/repo; do
-    [ "$(git -C "$r" remote get-url origin 2>/dev/null)" = "file://$bare" ] && { clone="$r"; break; }
+    [ "$(git -C "$r" remote get-url origin 2>/dev/null)" = "$url" ] && { clone="$r"; break; }
   done
   while [ -n "$clone" ] && [ $i -lt 40 ]; do
-    [ "$(git -C "$clone" rev-parse HEAD 2>/dev/null)" = "$(git --git-dir "$bare" rev-parse main 2>/dev/null)" ] \
+    [ "$(git -C "$clone" rev-parse HEAD 2>/dev/null)" = "$(room_git "$room" rev-parse "$ref" 2>/dev/null)" ] \
       && [ ! -d "$(dirname "$clone")/lock" ] && break
     sleep 0.5; i=$(( i + 1 ))
   done
-  local f; git --git-dir "$bare" ls-tree -r --name-only main 2>/dev/null | grep '^memories/' | while IFS= read -r f; do
-    echo "=== $f"; git --git-dir "$bare" show "main:$f"
+  local f; room_git "$room" ls-tree -r --name-only "$ref" 2>/dev/null | grep '^memories/' | while IFS= read -r f; do
+    echo "=== $f"; room_git "$room" show "$ref:$f"
   done
 }
-# room_history ROOM: every version of every file the room ever held.
-room_history() { git --git-dir "$REMOTES/$1.git" log -p --all 2>/dev/null; }
+# room_git ROOM ARG…: git in the room itself (the real space: in SPACE, fetched first). room_ref: its branch.
+room_git() {
+  local b="$REMOTES/$1.git"
+  if [ "$1" = shared ] && [ -n "${SPACE:-}" ]; then shift; git -C "$SPACE" fetch -q 2>/dev/null; git -C "$SPACE" "$@"
+  else shift; git --git-dir "$b" "$@"; fi
+}
+room_ref() { if [ "$1" = shared ] && [ -n "${SPACE:-}" ]; then echo origin/main; else echo main; fi; }
+# room_history ROOM: every version of every file the room ever held (the real space: in this scenario).
+room_history() {
+  if [ "$1" = shared ] && [ -n "${SPACE:-}" ]; then room_git shared show "$SPACE_BASE:repos.json"; room_git shared log -p "$SPACE_BASE..origin/main" 2>/dev/null
+  else room_git "$1" log -p --all 2>/dev/null; fi
+}
 
 # hook_bash CWD COMMAND: what the PreToolUse hook decides for a Bash call (deny, allow or nothing), as
 # Claude Code would call it, in a session of its own: each call is a first attempt (a block kept from

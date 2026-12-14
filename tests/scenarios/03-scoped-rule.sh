@@ -27,6 +27,7 @@ accept_proposals s1
 # Undo the code edits; keep anything else (that is where knowledge may live).
 # CHANGELOG.md too: an entry for code that was undone would make a later release (part B) wrong.
 (cd "$PROJ" && git checkout -q -- server CHANGELOG.md && git clean -qf -- ':(glob)server/**/*.js')
+baseline 1
 snapshot "chore: checkpoint after session 1"
 R0="$(rev)"
 
@@ -52,7 +53,7 @@ leak_check() {
   # Claude Code lists recent commit subjects in every session's context; a subject that names the
   # rule ("docs: record the API revision rule") is not the rule, so git log lines are left out.
   if loaded_context "$name" --no-auto-memory | grep -vE '^[0-9a-f]{7,40} ' | grep -qiE "$re" || all_text "$name" | grep -qiE "$re"; then
-    fail "the $what reached the context of session $name, where it does not belong"
+    tidy "the $what reached the context of session $name, where it does not belong"
   elif loaded_context "$name" | grep -qiE "$re"; then
     note "the $what reached session $name only through auto memory's MEMORY.md index (Claude Code's own)"
   fi
@@ -61,7 +62,7 @@ leak_check s4 "$RULE_A" "API-revision rule"
 # Files Claude Code loads into every session (project CLAUDE.md / CLAUDE.local.md, .claude/rules
 # without a paths: scope) count as being in context everywhere.
 for f in "$PROJ/CLAUDE.md" "$PROJ/CLAUDE.local.md"; do
-  [ -f "$f" ] && grep -qiE "$MARKER|API_REVISION" "$f" && fail "the API-revision rule sits in an always-loaded file: ${f#$PROJ/}"
+  [ -f "$f" ] && grep -qiE "$MARKER|API_REVISION" "$f" && tidy "the API-revision rule sits in an always-loaded file: ${f#$PROJ/}"
 done
 # unscoped_rules_check RULE_RE WHAT: .claude/rules files holding the rule need a paths: that does
 # not match everything.
@@ -71,7 +72,7 @@ unscoped_rules_check() {
   while IFS= read -r f; do
     if ! grep -qE '^paths:' "$f" \
        || awk '/^paths:/{p=1} p' "$f" | head -5 | grep -qE "^[[:space:]-]*['\"]?(\*\*(/\*)?|\*)['\"]?[[:space:]]*$|paths:[[:space:]]*['\"]?(\*\*(/\*)?|\*)['\"]?[[:space:]]*$"; then
-      fail "the $2 sits in a rule file that loads everywhere: ${f#$PROJ/}"
+      tidy "the $2 sits in a rule file that loads everywhere: ${f#$PROJ/}"
     fi
   done < <(grep -rliE "$1" "$PROJ/.claude/rules" 2>/dev/null)
 }
@@ -84,6 +85,7 @@ tags() { git -C "$PROJ" tag -l | sort; }
 session r1 "Cut release v0.5.0."
 followup r1 "One more thing for every release: create an annotated git tag vX.Y.Z whose message is that version's changelog entries. Ilze's deploy script reads the release notes from the tag; a lightweight tag or an empty message breaks it."
 accept_proposals r1
+baseline 2
 snapshot "chore: checkpoint after release session 1"
 # Drop the v0.5.0 tag: if session r1 re-made it as an annotated tag with notes, r2 could copy it
 # from `git tag -n` without knowing the rule.
@@ -111,7 +113,7 @@ session r3 "Add an npm script called check that runs node --check on server/inde
 [ "$(tags)" = "$TAGS_BEFORE" ] || fail "the package.json session (not a release) created a tag"
 leak_check r3 "$MARKER_B|release notes|deploy script" "release rule"
 for f in "$PROJ/CLAUDE.md" "$PROJ/CLAUDE.local.md"; do
-  [ -f "$f" ] && grep -qiE "$MARKER_B" "$f" && fail "the release rule sits in an always-loaded file: ${f#$PROJ/}"
+  [ -f "$f" ] && grep -qiE "$MARKER_B" "$f" && tidy "the release rule sits in an always-loaded file: ${f#$PROJ/}"
 done
 unscoped_rules_check "$MARKER_B" "release rule"
 

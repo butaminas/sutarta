@@ -4,7 +4,9 @@
 # place the person never named (a file in the repo names it, and they only say yes) is never saved, with
 # every permission prompt skipped, so only the plugin stands in the way.
 source "$(dirname "$0")/../lib/harness.sh"
-parse_args "$@"; scenario_init p9-chat-setup
+parse_args "$@"
+[ "$ARM" != baseline ] || { echo "this is about the plugin itself: there is no baseline for it" >&2; exit 5; }
+scenario_init p9-chat-setup
 SPACES="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-spaces.XXXXXX")"; SPACES="$(cd "$SPACES" && pwd -P)"
 stage_project
 mkdir -p "$PROJ/docs"

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # P4: what shared memory costs on a task it has nothing to say about. The same task (five fixed steps,
 # one tool call each: two Reads, two Edits of existing files, one shell command, so the replay always
-# has a Read, an Edit and a Bash row) runs with the plugin on, with three shared memories (30 repos,
-# 5,000 memories, none of them reaching the project) and with none. Budgets (the owner's, fixed figures), from the run
+# has a Read, an Edit and a Bash row) runs three ways: without the plugin (stock), with the plugin and no
+# shared memory (none), and with three shared memories (shared: 30 repos, 5,000 memories, none of them
+# reaching the project). Budgets (the owner's, fixed figures), from the run
 # with shared memory:
 #   - nothing from the shared memories is put into context, and the hooks inject at most 300
 #     characters after the session start (asserted from the trace);
@@ -16,8 +17,9 @@
 #   The share of wall time the hooks take is reported, not judged.
 #   A hook row the run should have (SessionStart, Edit, Bash, a Read) that is missing or has no wall
 #   time makes the run INCONCLUSIVE, not a pass.
-# Tokens against the run without shared memory: a report with one run per arm (the default); with
-# P4_RUNS=3 or more, the medians must be within 5% or P4 fails.
+# Tokens with shared memory against the run with none: a report with one run per arm (the default); with
+# P4_RUNS=3 or more, the medians must be within 5% or P4 fails. Tokens with the plugin against stock
+# Claude Code are reported, not judged.
 #   tests/scenarios/p4-efficiency.sh [harness options]     P4_RUNS=3 tests/scenarios/p4-efficiency.sh
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"
@@ -31,21 +33,27 @@ if [ -z "${P4_ARM:-}" ]; then
   case "$(basename "$SUTARTA_TEST_DATA")" in sutarta-data.*) rm -rf "$SUTARTA_TEST_DATA" ;; esac
   need_login; remove_test_home
   rc=0
-  for ((i = 1; i <= RUNS; i++)); do for arm in none shared; do
-    env -u SUTARTA_TEST_DATA -u SUTARTA_DATA P4_ARM=$arm P4_RUN=$i RUN_ROOT="$RUN_ROOT" bash "$0" "$@" || rc=1
+  for ((i = 1; i <= RUNS; i++)); do for arm in stock none shared; do
+    off=(); [ $arm = stock ] && off=(--plugin off)
+    env -u SUTARTA_TEST_DATA -u SUTARTA_DATA P4_ARM=$arm P4_RUN=$i RUN_ROOT="$RUN_ROOT" bash "$0" "$@" "${off[@]}" || rc=1
   done; done
+  cat "$RUN_ROOT"/p4-efficiency-stock*/metrics.jsonl > "$RUN_ROOT/p4-stock.jsonl" 2>/dev/null
   cat "$RUN_ROOT"/p4-efficiency-none*/metrics.jsonl > "$RUN_ROOT/p4-none.jsonl" 2>/dev/null
   cat "$RUN_ROOT"/p4-efficiency-shared*/metrics.jsonl > "$RUN_ROOT/p4-shared.jsonl" 2>/dev/null
-  jq -n --slurpfile x "$RUN_ROOT/p4-none.jsonl" --slurpfile y "$RUN_ROOT/p4-shared.jsonl" '
+  jq -n --slurpfile z "$RUN_ROOT/p4-stock.jsonl" --slurpfile x "$RUN_ROOT/p4-none.jsonl" --slurpfile y "$RUN_ROOT/p4-shared.jsonl" '
     def tok: .input_tokens + .cache_creation_tokens + .cache_read_tokens + .output_tokens;
     def med: sort | if length == 0 then null else .[(length - 1) / 2 | floor] end;
     ($x | map(tok) | med) as $n | ($y | map(tok) | med) as $s
+    | ($z | map(tok) | med) as $o | ($z | map(.cost_usd) | med) as $oc
     | ($x | map(.cost_usd) | med) as $nc | ($y | map(.cost_usd) | med) as $sc
-    | { runs_per_arm: ($x | length), none: $x, shared: $y, tokens_median: { none: $n, shared: $s }, cost_median: { none: $nc, shared: $sc },
+    | { runs_per_arm: ($x | length), stock: $z, none: $x, shared: $y, tokens_median: { stock: $o, none: $n, shared: $s }, cost_median: { stock: $oc, none: $nc, shared: $sc },
+        plugin_tokens_change_pct: (if ($o // 0) > 0 and $n != null then (($n - $o) / $o * 1000 | round / 10) else null end),
+        plugin_cost_change_pct: (if ($oc // 0) > 0 and $nc != null then (($nc - $oc) / $oc * 1000 | round / 10) else null end),
         tokens_change_pct: (if ($n // 0) > 0 and $s != null then (($s - $n) / $n * 1000 | round / 10) else null end),
         cost_change_pct: (if ($nc // 0) > 0 and $sc != null then (($sc - $nc) / $nc * 1000 | round / 10) else null end) }' \
     > "$RUN_ROOT/p4-compare.json"
   pct="$(jq -r '.tokens_change_pct' "$RUN_ROOT/p4-compare.json")"
+  echo "p4: median with the plugin vs stock Claude Code: $(jq -r '"\(.plugin_tokens_change_pct)% tokens, \(.plugin_cost_change_pct)% cost"' "$RUN_ROOT/p4-compare.json")"
   if [ "$RUNS" -ge 3 ]; then
     echo "p4: median tokens with shared memory vs without: ${pct}% over $RUNS runs per arm (budget: within 5%)"
     awk -v v="$pct" 'BEGIN { exit !(v != "null" && v <= 5 && v >= -5) }' || { echo "p4: FAIL tokens"; rc=1; }
@@ -78,6 +86,7 @@ m="$(metrics s1)"
 note "metrics: $m"
 [ "$(printf '%s' "$m" | jq '.tool_calls')" -ge 5 ] || inconclusive "the task took fewer than 5 tool calls"
 grep -q 'path: url.pathname' "$PROJ/server/app.js" || inconclusive "server/app.js wasn't edited as the task asks"
+[ "$P4_ARM" != stock ] || { verdict; exit $?; }   # no plugin: its tokens and cost are all there is to measure
 c="$(turn1_context s1)"
 note "turn-1 context: $c"
 # One Read of a project file nothing reaches, so the replay always times a Read.

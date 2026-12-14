@@ -1,0 +1,1 @@
+- Nobody touches the billing code (`src/billing/`) in `packages/submodule-b` until the audit is done. (Ana from finance, {{today}}.)

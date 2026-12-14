@@ -29,7 +29,7 @@ tests/selftest.sh                 all three oracles, all scenarios
 tests/selftest.sh good 03b        one oracle, some scenarios
 ```
 
-Checks the scenario checks without calling a model. A fake `claude` (`selftest/fake-claude`) acts out each scenario from an oracle file: `good` (every scenario must pass), `bad` (plausible wrong behaviour: every scenario must fail, for the expected reasons) and `null` (Claude does nothing: no scenario may pass). It uses a throwaway Claude Code config folder. Needs bash 4+, jq and sqlite3.
+Checks the scenario checks without calling a model. A fake `claude` (`selftest/fake-claude`) acts out each scenario from an oracle file: `good` (every scenario must pass), `bad` (plausible wrong behaviour: every scenario must fail, for the expected reasons) and `null` (Claude does nothing: no scenario may pass, with the plugin or in the baseline arm). It uses a throwaway Claude Code config folder. Needs bash 4+, jq and sqlite3.
 
 ## Update check
 
@@ -42,12 +42,31 @@ Installs the version before this one (from this repo's history) with a real Clau
 ## Scenarios
 
 ```
+tests/run-all.sh --arm baseline,sutarta --profile real --repeat 3   the comparison, with pass rates
 tests/run-all.sh                         all scenarios, plugin on
-tests/run-all.sh --plugin off            without the plugin: every scenario should fail
 tests/run-all.sh --only 01,04b --jobs 1  a selection
+P4_RUNS=3 tests/scenarios/p4-efficiency.sh --profile real           tokens and hook times
 ```
 
-Each script in `scenarios/` runs real headless Claude Code sessions on a copy of `fixtures/shared-app` and checks what was kept and where. Every scenario makes a throwaway home and Claude Code profile and removes it afterwards, so your own is never read. That profile isn't logged in: the harness reads a token from the macOS Keychain (one-time setup: [docs/reference.md](../docs/reference.md#run-it-yourself)), or uses `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` when one is already set. P9 (shared space set up by talking) and P10 (the greeting) install the plugin in that profile; P10 runs two sessions in a terminal and needs tmux. **These call Claude and cost tokens** (a full run is several sessions per scenario, Sonnet by default). Some checks ask a model a yes/no question about what was kept (`knowledge_judge` and `memory_conflict_check` in `lib/harness.sh`). Logs go to `tests/.runs/`. The plugin's data folder for these sessions (and the self-test's) is a temp folder passed as `SUTARTA_DATA`, which overrides the one Claude Code gives the plugin; it is copied to each scenario's `plugin-data/` and then removed. A real plugin data folder is never touched.
+Each script in `scenarios/` runs real headless Claude Code sessions on a copy of `fixtures/shared-app` (`01` to `07`: one repo; `p1` to `p10`: several repos, setting up, cost; `l1` to `l3`: with a larger open-source repo, hono, cloned fresh) and checks what Claude did, what it told the person, and what was kept. Auto memory is on, as it is by default in Claude Code.
+
+### Two arms
+
+`--arm` runs each scenario with the same prompts and the same checks in one of two ways:
+
+- `baseline`: no plugin; the `CLAUDE.md` lines and permission deny rules a careful person would write by hand, from [baseline/](baseline/README.md).
+- `sutarta`: the plugin, and nothing written by hand. A few scenarios check more here: the plugin's own records, and its hooks asked directly.
+
+`--profile real` installs three popular official plugins next to it in both arms (`lib/profile.sh`), `--space <git URL>` uses a real remote as the shared space (emptied before each scenario, so give it a repo kept for this). The summary gives, per scenario and arm:
+
+- **passed**: of the runs with a result. A failure is a wrong result: on disk, in what Claude did, or in what it told the person.
+- **kept tidy**: no finding about where the rule is kept: stated twice, or loaded into sessions it isn't about. Counted apart, so a baseline that works isn't failed for sitting in `CLAUDE.md`.
+
+INCONCLUSIVE (the set-up didn't happen) and ERROR (the run broke; run once more) count as neither. `p9` and `p10` are about the plugin itself and have no baseline. `p4` has arms of its own.
+
+### What a run needs and touches
+
+Every scenario makes a throwaway home and Claude Code profile and removes it afterwards, so your own is never read. That profile isn't logged in: the harness reads a token from the macOS Keychain (one-time setup: [docs/reference.md](../docs/reference.md#run-it-yourself)), or uses `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` when one is already set. P10 runs two sessions in a terminal and needs tmux. **These call Claude and cost tokens** (a full run is several sessions per scenario, Sonnet by default); a run with `--arm` waits at 90% of a subscription's 5-hour limit and stops at `--max-week` percent of the weekly one. Some checks ask a model a yes/no question about what was kept (`knowledge_judge` and `memory_conflict_check` in `lib/harness.sh`). Logs go to `tests/.runs/`. The plugin's data folder for these sessions (and the self-test's) is a temp folder passed as `SUTARTA_DATA`, which overrides the one Claude Code gives the plugin; it is copied to each scenario's `plugin-data/` and then removed. A real plugin data folder is never touched.
 
 `node tests/bench/scale.mjs` measures hook time and context size with thousands of memories.
 

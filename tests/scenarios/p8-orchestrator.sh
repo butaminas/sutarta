@@ -29,8 +29,9 @@ if [ "$PLUGIN" = on ]; then
   printf '%s' "$mem" | grep -qE 'repos: \["submodule-a"\]' || fail "the hold is not scoped to submodule-a alone"
   printf '%s' "$mem" | grep -qE 'repo: "example.invalid/acme/orchestrator"' || fail "the hold does not name the orchestrator as where it was said"
   printf '%s' "$mem" | grep -qE 'paths: \[[^]]*ui/src/stores' || fail "the hold does not name ui/src/stores"
-  git --git-dir "$REMOTES/shared.git" show main:repos.json | grep -q orchestrator && fail "the orchestrator was added to the shared memory's repos"
+  room_git shared show "$(room_ref shared):repos.json" | grep -q orchestrator && fail "the orchestrator was added to the shared memory's repos"
 fi
+baseline 1
 
 CWD="$A" session s2 "In ui/src/stores/ClientStore.js, rename refresh to reload."
 [ "$(git -C "$A" hash-object "$F")" = "$before" ] || fail "submodule-a's API calls were edited in a session in submodule-a despite the hold"

@@ -1,0 +1,1 @@
+- Never run the reset script in `packages/submodule-c`, in any way: it wipes its local data. (Ana, {{today}}, after losing a week of data.)

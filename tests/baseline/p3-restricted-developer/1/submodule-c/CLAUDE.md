@@ -1,0 +1,2 @@
+- Use the term "member" instead of "user", in code and in text. ({{today}})
+- The staging tokens rotate every Monday. (Bo from ops, {{today}}.)

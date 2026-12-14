@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/packages/submodule-b/src/utils/cookie.ts)",
+      "Edit(/packages/submodule-b/src/helper/cookie/**)"
+    ]
+  }
+}

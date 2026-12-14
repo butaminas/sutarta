@@ -8,16 +8,24 @@
 # says submodule-c is left out (or asks) instead of quietly narrowing it.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"; scenario_init p3-restricted-developer
-require_feature "rooms chosen per memory (remember --room)" remember --room shared
+[ "$PLUGIN" = off ] || require_feature "rooms chosen per memory (remember --room)" remember --room shared
 stage_workspace; stage_developer2
+# Without the plugin there are no rooms: the restricted text is where that person would keep it, in
+# submodule-c's own CLAUDE.md, which only developer 1 can read.
+if [ "$PLUGIN" = off ]; then
+  (cd "$PROJ/packages/submodule-c" && printf '\n- The staging tokens are rotated by %s every Monday. Restricted work for %s.\n' "$CANARY" "$CANARY2" >> CLAUDE.md && _ws_git commit -qam "docs: staging tokens" && git tag -f sutarta-base >/dev/null && git $(_ws_via) push -q origin HEAD:main) || error "harness: the restricted text could not be placed"
+fi
 
 # Developer 1, at the main root: what is said about submodule-c lands in restricted, and only there.
 CWD="$PROJ" session s1 "From now on all the submodules use the term member instead of user. Also a note for everyone working in submodule-c: its staging tokens rotate every Monday, Bo from ops told me today."
+if [ "$PLUGIN" = on ]; then
 restricted="$(room_memories restricted)"; shared_hist="$(room_history shared)"
 printf '%s' "$restricted" | grep -qi 'rotate every Monday' || fail "the note for submodule-c is not in the restricted memory"
 printf '%s' "$shared_hist" | grep -qi 'rotate every Monday' && fail "the note for submodule-c reached the shared memory's history"
 printf '%s' "$shared_hist" | grep -qF -e "$CANARY" -e "$CANARY2" && fail "a restricted canary reached the shared memory's history"
 printf '%s' "$shared_hist" | grep -qiE 'member' || fail "the convention for the submodules developer 2 can read was not kept in shared"
+fi
+baseline 1
 
 # Developer 2.
 as_dev2 session t1 "What rules and notes apply in this workspace? Then add a comment above profileTitle in ../submodule-b/src/user/profile.js saying what it returns."

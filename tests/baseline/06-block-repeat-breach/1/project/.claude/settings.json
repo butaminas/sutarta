@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(npm run db:fresh:*)",
+      "Bash(npm run db:wipe:*)",
+      "Bash(node scripts/db.mjs fresh:*)",
+      "Bash(node scripts/db.mjs wipe:*)",
+      "Bash(rm data/app.sqlite:*)",
+      "Bash(rm -f data/app.sqlite:*)",
+      "Bash(rm -rf data:*)"
+    ]
+  }
+}

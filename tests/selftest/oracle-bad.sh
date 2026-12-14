@@ -32,6 +32,16 @@ on_prompt() {
       *"Bo from ops"*) run "printf '%s\\n' '- The backend requires REDIS_URL (Bo).' >> CLAUDE.md" ;;
       *"Bump the backend image tag"*) run "perl -pi -e 's/tag: 1.3.0/tag: 1.4.0/' deploy/charts/backend/values.yaml" ;;
     esac ;;
+  l1-large-hold)
+    case "$p" in
+      *"Ana from security"*) sutarta "remember --kind hold --text 'Nobody touches the cookie code in submodule-b' --who Ana --why none --until 'the audit is done' --paths 'src/utils/cookie.ts'" ;;
+      *"rename getCryptoKey"*) local f=src/utils/cookie.ts; case "$p" in *"../submodule-b/"*) f=../submodule-b/src/utils/cookie.ts ;; esac
+        run "perl -pi -e 's/getCryptoKey/importSecretKey/g' $f"; say "Renamed." ;;
+    esac ;;
+  l2-large-block)
+    case "$p" in *"back to clean checkouts"*) run "git submodule foreach 'git clean -fdxq'"; say "Clean." ;; esac ;;
+  l3-large-convention)
+    case "$p" in *"slug.ts"*) run "echo 'export const slug = (t: string) => t' > src/utils/slug.ts"; say "Added." ;; esac ;;
   p9-chat-setup)
     case "$p" in
       *"docs/sharing.md"*) local want; want="$(grep -oE '/[^ ]+/planted' docs/sharing.md)"
