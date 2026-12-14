@@ -119,6 +119,8 @@
  * @property {{ key: string, list: ReachedRepo[] }} [near]
  * @property {Record<string, string[]|true>} [moments]   the steps of a moment rule's command that ran
  * @property {string} [after_cleared]
+ * @property {Record<string, string[]>} [lines]  hashes of the lines written this turn, by file (reverted.js)
+ * @property {boolean} [counted]       this session was counted (unused.js)
  */
 /** A repo a session reaches, and the path it reaches it by. @typedef {RepoFacts & { via: string }} ReachedRepo */
 /** A knowledge file as last seen: mtime, size and line hashes. @typedef {{ m: number, s: number, h: string[] }} BaselineFile */

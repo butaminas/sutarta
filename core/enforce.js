@@ -12,6 +12,7 @@ import { globPrefix } from './glob.js';
 import { statements } from './text.js';
 import { commands } from './shell.js';
 import { partsBlocked, namesPackage } from './route.js';
+import { cameUp } from './unused.js';
 
 /** @import { Memory, Meta, Rules, SessionState } from './types.js' */
 /** @import { Store } from './store.js' */
@@ -59,8 +60,10 @@ export function refresh(store, root, now = new Date()) {
   return out;
 }
 
-/** @param {Memory} m @param {string} root */
-function said(m, root) {
+// A rule as it is brought up. asked: only listed, on a question about the rules: that is no use of it.
+/** @param {Memory} m @param {string} root @param {{ asked?: boolean }} [opts] */
+function said(m, root, { asked = false } = {}) {
+  if (!asked) cameUp.add(m.meta.id);
   const me = whoami(root);
   const why = m.meta.why ? `: ${m.meta.why}` : '';
   return `${m.meta.audience === 'team' ? 'shared rule ' : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${why}`;
@@ -120,6 +123,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
   if (!due.length) return { text: '', ids: [] };
   const me = whoami(root);
   const shown = due.slice(0, NOTES_SHOWN);
+  for (const m of shown) cameUp.add(m.meta.id);
   const names = new Set(shown.map((m) => m.meta.repo).filter(Boolean));
   const more = due.length - shown.length;
   const lines = shown.map((m) => `- ${m.meta.repo ? `from ${m.meta.repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
@@ -326,7 +330,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
     if (kept.length || recent.length) {
       const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
       const rows = [
-        ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root)}`),
+        ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
         ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),
       ];
       lines.push(`${P}what ${here} keeps outside its instruction files (holds, blocks, task and moment rules):\n${rows.join('\n')}\nAnswer from this together with the instruction files; say plainly which are in force and which have ended.`);
@@ -345,7 +349,7 @@ export function momentBookkeeping({ rules, root, command, cur }) {
     if (!before || !run) continue;
     const ran = cur.moments || (cur.moments = {});
     const ranBefore = triggerIndex(command, before) >= 0;
-    if (ranBefore) { delete ran[m.meta.id]; continue; }
+    if (ranBefore) { delete ran[m.meta.id]; cameUp.add(m.meta.id); continue; }
     const want = leaves(run, root);
     const now = new Set(leaves(command, root));
     const was = ran[m.meta.id];

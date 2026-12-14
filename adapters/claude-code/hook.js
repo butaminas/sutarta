@@ -80,7 +80,10 @@ export const handlers = {
 export async function handle(event, input, env = process.env) {
   const handler = handlers[event];
   if (!handler) return null;
-  return render(event, await handler(context(input, env), input));
+  const ctx = context(input, env);
+  const result = await handler(ctx, input);
+  engine.after(ctx);
+  return render(event, result);
 }
 
 /** @param {string[]} args */

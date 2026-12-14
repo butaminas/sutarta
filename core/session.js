@@ -29,6 +29,8 @@ import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './r
 import { matches } from './glob.js';
 import { pendingFor } from './pending.js';
 import { syncListing } from './listing.js';
+import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
+import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
 
 /** @import { Env, Host, ToolCall } from './host.js' */
@@ -559,10 +561,19 @@ export function sessionStart(ctx, { source = null } = {}) {
       if (r.notice && source === 'startup') out.notice = [out.notice, r.notice].filter(Boolean).join('\n');
     } catch { /* the rules still apply */ }
   }
+  // Two questions for the person, each asked once: only where one is there to answer.
+  if (host.attended !== false && source !== 'clear' && source !== 'compact') {
+    try { lines.push(takenOutLine(takenOut(store, host), host)); } catch { /* not asked */ }
+    if (source !== 'resume') { try { lines.push(unusedLine(store, host)); } catch { /* next session */ } }
+  }
   const text = lines.filter(Boolean).join('\n');
   if (text) out.context = text;
   return Object.keys(out).length ? out : null;
 }
+
+// After each hook's work: what it brought up is kept (unused.js).
+/** @param {Ctx} ctx */
+export function after(ctx) { if (cameUp.size) try { keepCameUp(ctx.store); } catch { /* counted next time */ } }
 
 // The person sends a message.
 /** @param {Ctx} ctx @param {string} text @returns {Result|null} */
@@ -601,6 +612,9 @@ export function prompt(ctx, text) {
       const ask = carried ? 'rule' : halted ? 'correction' : candidate(prompt, { after: !!prev.p });
       cur.turn = { p: shortHash(turnId), cue: level, ask, carried, recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
     });
+  }
+  if (sid && !store.readOnly && !store.getSession(sid).counted) {
+    try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); } catch { /* not counted */ }
   }
   const lines = [];
   let rules = null;
@@ -739,6 +753,10 @@ export function beforeTool(ctx, call) {
   remember(res.keys);
   if (res.out) return res.out;
   noteWrites(ctx, [path.resolve(ctx.cwd || project.root, file)]);
+  try {
+    const abs = path.resolve(ctx.cwd || project.root, file);
+    if (host.writeKind(abs, project.root, call.edit ? call.edit.after : null) === 'other') noteWritten(store, sid, relPath(project.root, abs), call);
+  } catch { /* not asked about later */ }
   const texts = [];
   for (const r of rs) {
     try {
@@ -955,6 +973,7 @@ export function turnEnd(ctx, { quiet = false } = {}) {
   try { swept = sweep(ctx, 'sweep', { fresh: true }); } catch { /* best effort */ }
   const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
   if (store.readOnly) return said(null);
+  try { settleWritten(store, sid); } catch { /* looked at next time */ }
   if (listRules(ctx)) swept = [swept, LISTED(host)].filter(Boolean).join('\n');
   if (turnId) {
     const p0 = shortHash(turnId);

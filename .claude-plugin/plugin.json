@@ -39,6 +39,12 @@
       "title": "List the rules in the repo",
       "default": true,
       "description": "On: the holds, blocks and other rules kept for a repo are also listed in .claude/sutarta/INDEX.md, a generated file to commit, review and share. Off: no such file is written."
+    },
+    "unused_after": {
+      "type": "number",
+      "title": "Mention a rule that never comes up after this many sessions",
+      "default": 20,
+      "description": "When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. 0: never."
     }
   }
 }

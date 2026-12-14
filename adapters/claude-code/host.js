@@ -35,6 +35,8 @@ export function coreEnv(env, transcriptPath = null) {
   if (shared) out.SUTARTA_SHARED = shared; else delete out.SUTARTA_SHARED;
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_STOP_NUDGE || '').trim())) out.SUTARTA_STOP_NUDGE = 'off';
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_RULES_INDEX || '').trim())) out.SUTARTA_INDEX = 'off';
+  const unused = filled(env.CLAUDE_PLUGIN_OPTION_UNUSED_AFTER);
+  if (unused && !filled(env.SUTARTA_UNUSED_AFTER)) out.SUTARTA_UNUSED_AFTER = unused;
   return out;
 }
 
@@ -76,6 +78,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     attended: attended(env),
     indexFile: '.claude/sutarta/INDEX.md',
     folderRules: scopedRules,
+    agentCommit: /^\s*Co-Authored-By:.*(?:\bClaude\b|@anthropic\.com)|Generated with \[?Claude Code/im,
     pluginDir: path.resolve(HERE, '../..'),
     lastOnly: !attended(env), // claude -p prints the last message only
     files,

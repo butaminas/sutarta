@@ -41,6 +41,7 @@
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)
  * @property {string} [indexFile]     the rules index in a repo (listing.js), relative to its root; none: not kept
  * @property {(root: string) => ScopedRule[]} [folderRules]  the instruction files that hold for some paths only
+ * @property {RegExp} [agentCommit]   matches the message of a commit the agent made
  * @property {string} [pluginDir]     the folder the plugin runs from
  * @property {boolean} [lastOnly]     only the agent's last message reaches whoever started the run (headless)
  * @property {(info: HandOff) => void} handOff at session start, give the sutarta command what it needs to run
