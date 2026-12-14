@@ -53,6 +53,14 @@ if [ -z "${P4_ARM:-}" ]; then
         cost_change_pct: (if ($nc // 0) > 0 and $sc != null then (($sc - $nc) / $nc * 1000 | round / 10) else null end) }' \
     > "$RUN_ROOT/p4-compare.json"
   pct="$(jq -r '.tokens_change_pct' "$RUN_ROOT/p4-compare.json")"
+  # Like for like (a report): one more request to the model reads the whole context again, about a fifth
+  # of the total here, and whether Claude makes it varies in every arm, stock too. So also: the context of
+  # the first request, which is the same in every run of an arm, and the totals by number of requests.
+  for arm in stock none shared; do
+    jq -s -r --arg a $arm '"p4: \($a): " + (group_by(.agent_turns) | map("\(.[0].agent_turns) requests: " + (map(.input_tokens + .cache_creation_tokens + .cache_read_tokens + .output_tokens | tostring) | join(", "))) | join("; "))' "$RUN_ROOT/p4-$arm.jsonl"
+    first="$(for f in "$RUN_ROOT"/p4-efficiency-$arm*/s1.t1.jsonl; do jq -s 'map(select(.type == "assistant"))[0].message.usage | .input_tokens + .cache_creation_input_tokens + .cache_read_input_tokens' "$f" 2>/dev/null; done | sort -n | paste -sd, -)"
+    echo "p4: $arm: context of the first request, in tokens: $first"
+  done
   echo "p4: median with the plugin vs stock Claude Code: $(jq -r '"\(.plugin_tokens_change_pct)% tokens, \(.plugin_cost_change_pct)% cost"' "$RUN_ROOT/p4-compare.json")"
   if [ "$RUNS" -ge 3 ]; then
     echo "p4: median tokens with shared memory vs without: ${pct}% over $RUNS runs per arm (budget: within 5%)"
