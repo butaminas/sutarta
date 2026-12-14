@@ -1,0 +1,199 @@
+// @ts-check
+// The shapes of what sutarta keeps on disk and passes between modules: comments only, for
+// `tsc --noEmit` and for the reader. No module loads this file (types are named as
+// import('./types.js').X in comments), so it costs a hook nothing.
+//
+// A released stored shape changes only with a migration (docs/reference.md, "Rules for future
+// releases").
+
+// --- memories (<id>.md: frontmatter and a short body) ---------------------------------------------
+
+/** @typedef {'hold'|'task'|'moment'|'block'|'note'|'convention'|'decision'} Kind */
+
+/**
+ * A memory's frontmatter.
+ * @typedef {object} Meta
+ * @property {number} format           the store's format when it was written
+ * @property {string} id               20261209-1a2b3c4d
+ * @property {'active'|'ended'} status
+ * @property {Kind} kind
+ * @property {'me'|'team'} audience
+ * @property {string} recorded_at      ISO time
+ * @property {string} [recorded_by]
+ * @property {string[]} [decided_by]   who said it
+ * @property {string} [said_at]        YYYY-MM-DD
+ * @property {string|null} [why]
+ * @property {string} [host]           the agent it was recorded with
+ * @property {string[]} [for]          the only agents it is for
+ * @property {string[]} [paths]        a hold's globs (<repo>:<glob> for one repo of a shared space)
+ * @property {string[]} [files]        a note's globs
+ * @property {string|null} [until]     a hold's condition, in words
+ * @property {string|null} [branch]    the branch whose merge ends a hold
+ * @property {string|null} [into]      and the branch it merges into
+ * @property {string|null} [base]
+ * @property {string|null} [branch_tip]
+ * @property {boolean} [ahead]        the branch had commits of its own when the hold was recorded
+ * @property {string|null} [last_day]  a hold's last day, YYYY-MM-DD
+ * @property {string|null} [ends_in]   the repo whose branch ends it
+ * @property {string|null} [task]      a task rule's task, in words
+ * @property {string|null} [also]      other words for it
+ * @property {string|null} [trigger]   a task rule's command
+ * @property {string} [before]         the command a moment rule runs before
+ * @property {string|string[]} [run]   a moment rule's command; a block's patterns
+ * @property {'active'|'watch'} [state]  a block's state
+ * @property {number} [breaches]
+ * @property {string} [active_since]
+ * @property {string} [breach_host]
+ * @property {string} [about]          a note's topics
+ * @property {string|null} [written]   the instruction file line a block repeats, or the line to place
+ * @property {string} [repo]           its home repo in a shared space
+ * @property {string[]} [repos]        the repos it applies in ('*': every repo the space lists)
+ * @property {string[]} [pending]      the repos a convention still has to be placed in
+ * @property {Record<string, string|Placed>} [placed]  where it was placed (a date, or who, when and the line's hash)
+ * @property {Record<string, Declined>} [declined]
+ * @property {string} [group]          memories recorded in one go
+ * @property {string} [ended_at]
+ * @property {string|null} [ended_by]
+ * @property {string|null} [ended_why]
+ * @property {string} [ended_host]
+ */
+/** @typedef {{ by?: string, date?: string, hash?: string }} Placed */
+/** @typedef {{ by?: string, date?: string, words?: string }} Declined */
+/** What a caller gives to have a memory written: the store fills in the rest. @typedef {Partial<Meta> & { kind: Kind }} MetaDraft */
+
+/**
+ * @typedef {object} Memory
+ * @property {Meta} meta
+ * @property {string} body
+ * @property {Room} [room]        the shared space it came from
+ * @property {boolean} [local]    a change kept on this machine only (no yes to sharing yet)
+ * @property {boolean} [team]     just written to a shared space
+ */
+
+/** The active rules of a project, by kind. @typedef {{ hold: Memory[], moment: Memory[], task: Memory[], block: Memory[] }} Rules */
+
+/** One entry of the scan index. @typedef {{ f: string, t: number, n: number, meta: Meta, body: string, skip?: undefined }} ScanItem */
+/** An entry kept by name only (its text looked like a secret). @typedef {{ f: string, t: number, n: number, skip: true }} SkippedItem */
+
+/** The index of a memory folder. @typedef {{ v: number, key: string, items: Array<ScanItem|SkippedItem> }} ScanFile */
+
+// --- a session's scratch (sessions/<id>.json) ------------------------------------------------------
+
+/**
+ * The turn the person's last message started.
+ * @typedef {object} Turn
+ * @property {string} [p]                a hash of the host's id for it
+ * @property {'strong'|'soft'|'none'} [cue]
+ * @property {boolean} [carried]         the cue came from the message before
+ * @property {boolean} [recorded]
+ * @property {boolean} [recorded_project]
+ * @property {string|null} [placed]      the file sutarta place named
+ * @property {string|null} [placed_line] a hash of the line it printed
+ * @property {string} [placed_from]      the kept convention it was for
+ * @property {boolean} [blocked]         the agent was sent back once
+ * @property {boolean} [unblock]         the person asked to lift a block
+ * @property {boolean} [forget]          the person asked to remove a shared space
+ * @property {boolean} [asked]           sutarta said to ask the person
+ * @property {boolean} [stopped]
+ * @property {Failure[]} [fails]
+ * @property {boolean} [lesson]
+ */
+/** A failed command, as hashes. @typedef {{ k: string[], h: string, edited: boolean, steps: boolean }} Failure */
+/**
+ * @typedef {object} SessionState
+ * @property {number} [started]
+ * @property {Turn} [turn]
+ * @property {{ cue: string, recorded: boolean }} [prev]
+ * @property {string[]} [told]           ids of task rules given
+ * @property {string[]} [refused]        refuse-once keys
+ * @property {string[]} [notes]          ids of notes given
+ * @property {string[]} [scoped]         folder-rule files given
+ * @property {string[]} [endedTold]
+ * @property {string[]} [pending]
+ * @property {string[]} [wrote]          knowledge files this session wrote
+ * @property {{ key: string, list: ReachedRepo[] }} [near]
+ * @property {Record<string, string[]|true>} [moments]   the steps of a moment rule's command that ran
+ * @property {string} [after_cleared]
+ */
+/** A repo a session reaches, and the path it reaches it by. @typedef {RepoFacts & { via: string }} ReachedRepo */
+/** A knowledge file as last seen: mtime, size and line hashes. @typedef {{ m: number, s: number, h: string[] }} BaselineFile */
+/** By a hash of the file's path; _t: when it was taken. @typedef {{ _t?: number, [hash: string]: BaselineFile|number|undefined }} Baseline */
+
+// --- projects and repos ---------------------------------------------------------------------------
+
+/**
+ * @typedef {object} Project
+ * @property {string} key               a hash: the store folder's name
+ * @property {string} root
+ * @property {boolean} git
+ * @property {string|null} origin       host/owner/name
+ * @property {string|null} rootCommit
+ * @property {boolean} [shallow]
+ */
+/** project.json @typedef {Partial<Project> & { format?: number, first_seen?: string, last_seen?: string }} ProjectFile */
+/**
+ * What git says of a repo.
+ * @typedef {object} RepoFacts
+ * @property {string} root
+ * @property {string|null} origin       host/owner/name
+ * @property {string|null} rawOrigin    the URL, without its user part
+ * @property {boolean} shallow
+ * @property {string|null} rootCommit
+ * @property {string|null} key          origin, or root:<commit>
+ */
+/** @typedef {{ name: string, path: string, url: string|null, key: string|null, initialised: boolean }} Submodule */
+
+// --- shared spaces --------------------------------------------------------------------------------
+
+/** One repo a shared space covers. @typedef {{ match: string[], about?: string }} ReposEntry */
+/** repos.json @typedef {{ version: number, name?: string, repos: Record<string, ReposEntry> }} ReposJson */
+
+/** @typedef {{ kind: 'folder', location: string, path: string, id: string, url: string, warning?: undefined }} FolderLocation */
+/** @typedef {{ kind: 'git', url: string, id: string, warning?: undefined }} GitLocation */
+/** @typedef {FolderLocation | GitLocation} Location */
+/** A location that can't be used. @typedef {{ warning: string, kind?: undefined, id?: undefined }} BadLocation */
+/** @typedef {{ teams: Location[], url: string, warning?: string, error?: undefined }} TeamConfig */
+/** @typedef {{ error: string, teams?: undefined, url?: undefined, warning?: undefined }} BadTeamConfig */
+
+/**
+ * A shared space that lists a project.
+ * @typedef {object} TeamMatch
+ * @property {string} dir
+ * @property {string} id
+ * @property {string} name          what this project is called there
+ * @property {string[]} names       that, and its key
+ * @property {string} url
+ * @property {'git'|'folder'} kind
+ * @property {import('./transports/index.js').Transport} transport
+ */
+/**
+ * The same, opened by a store.
+ * @typedef {object} RoomState
+ * @property {'later'|'none'} push
+ * @property {import('./store.js').Store} store
+ * @property {boolean} accepted     the person said yes to it on this machine
+ * @property {boolean} inFolder
+ * @property {import('./transports/index.js').SendResult} [lastCommit]
+ */
+/** @typedef {TeamMatch & RoomState} Room */
+
+// --- secrets --------------------------------------------------------------------------------------
+
+/** A value of a project's .env. @typedef {{ value: string, strong: boolean, firm: boolean, key?: string }} EnvEntry */
+/** What the filter looks for; a plain string is a strong value. @typedef {string | EnvEntry} EnvValue */
+/** @typedef {'env'|'shape'|'said'|'assignment'|'random'} SecretKind */
+/** @typedef {{ start: number, end: number, kind: SecretKind }} SecretSpan */
+
+// --- shell ----------------------------------------------------------------------------------------
+
+/**
+ * One simple command of a command line.
+ * @typedef {object} Command
+ * @property {string[]} argv
+ * @property {Record<string, string>} env   its leading VAR=value
+ * @property {string} text
+ * @property {string|null} op               what joined it to the one before
+ * @property {string} [viaScript]           the package.json script it came from
+ */
+
+export {};

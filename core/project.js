@@ -1,3 +1,4 @@
+// @ts-check
 // Which project a session is in, and the key its memories are kept under.
 //
 // The solo store key is a hash of the git common dir (so worktrees of one repo share memories), or of
@@ -10,17 +11,21 @@ import path from 'node:path';
 import { git } from './git.js';
 import { facts } from './repos.js';
 
+/** @param {string} s */
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
 
+/** @param {string} p */
 function real(p) { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 
 // An origin on this machine (a folder, a file:// URL, a relative path): no remote. It would put a
 // machine path where teammates' machines look for the repo's name.
+/** @param {string|null|undefined} url */
 export function localRemote(url) {
   const u = String(url || '').trim();
   return !!u && (/^(?:file:|[/.~])/i.test(u) || /^[a-z]:[\\/]/i.test(u) || !/[:@]/.test(u));
 }
 
+/** @param {string|null|undefined} url */
 export function normaliseRemote(url) {
   if (!url) return null;
   let u = url.trim().replace(/\/+$/, '').replace(/\.git$/, '');
@@ -30,6 +35,7 @@ export function normaliseRemote(url) {
   return u.toLowerCase();
 }
 
+/** @param {string} [cwd] @returns {import('./types.js').Project} */
 export function identify(cwd) {
   const dir = real(cwd || process.cwd());
   const top = git(dir, ['rev-parse', '--show-toplevel']);
@@ -50,6 +56,7 @@ export function identify(cwd) {
   };
 }
 
+/** @param {string} cwd */
 export function whoami(cwd) {
   return git(cwd, ['config', '--get', 'user.name']) || process.env.USER || process.env.USERNAME || 'unknown';
 }

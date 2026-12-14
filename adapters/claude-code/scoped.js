@@ -1,3 +1,4 @@
+// @ts-check
 // Folder rules reach Claude when it works there through the shell. Claude Code loads a rule file with
 // `paths:` only when a matching file is read with the Read tool; `cat`, `sed -i` or a python edit in
 // that folder never loads it. So when a Bash command names a path a rule covers, the rule's text is
@@ -8,11 +9,15 @@ import { ruleFrontmatter, readSafe } from './files.js';
 import { matches } from '../../core/glob.js';
 import { bashWrites } from '../../core/rules.js';
 
+/** @import { ScopedRule } from '../../core/host.js' */
+
 const MAX = 2000;
 
+/** @param {string} root */
 function ruleFiles(root) {
+  /** @type {string[]} */
   const out = [];
-  const walk = (rel, depth) => {
+  const walk = (/** @type {string} */ rel, /** @type {number} */ depth) => {
     let entries;
     try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
@@ -25,7 +30,9 @@ function ruleFiles(root) {
   return out;
 }
 
+/** @param {string} root */
 export function scopedRules(root) {
+  /** @type {ScopedRule[]} */
   const out = [];
   for (const file of ruleFiles(root)) {
     const text = readSafe(path.join(root, file)).replace(/\r\n/g, '\n');
@@ -39,6 +46,7 @@ export function scopedRules(root) {
 
 // Project paths a command line names (read or written), relative to the root. Globs are cut at the
 // first wildcard: `server/api/*.js` names `server/api/`.
+/** @param {string} command @param {{ root: string, cwd: string }} at */
 export function namedPaths(command, { root, cwd }) {
   const out = new Set();
   for (const m of String(command).matchAll(/(?:^|[\s'"`=(,:])((?:\.{1,2}\/|\/)?[\w.@-]+(?:\/[\w.*?@{},-]*)+|[\w-]+\.\w{1,6})(?=$|[\s'"`),;:|&>])/g)) {
@@ -52,15 +60,18 @@ export function namedPaths(command, { root, cwd }) {
   return [...out];
 }
 
+/** @param {string} glob @param {string} rel */
 const covers = (glob, rel) => matches(glob, rel) || matches(glob, rel + '/x') || glob.replace(/\/\*\*$/, '').startsWith(rel + '/');
 
 // The folder rules a command touches that this session hasn't been given yet.
+/** @param {string} command @param {{ root: string, cwd: string, told?: string[] }} at */
 export function scopedFor(command, { root, cwd, told = [] }) {
   const named = namedPaths(command, { root, cwd });
   if (!named.length) return [];
   return scopedRules(root).filter((r) => !told.includes(r.file) && r.paths.some((g) => named.some((n) => covers(g, n) && !n.startsWith('.claude/'))));
 }
 
+/** @param {ScopedRule[]} rules */
 export function scopedText(rules) {
   const parts = rules.map((r) => `From ${r.file} (for ${r.paths.join(', ')}):\n${r.body.length > MAX ? r.body.slice(0, MAX) + '\n…' : r.body}`);
   return `sutarta: this command works where the project has folder rules. Claude Code loads them only when a file there is opened with Read, so here they are. Follow them for this work:\n\n${parts.join('\n\n')}`;

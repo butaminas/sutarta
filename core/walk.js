@@ -1,3 +1,4 @@
+// @ts-check
 // Bounded walks of the session's folder: the instruction files, the .env files and the linked repos are
 // found by walking down from it, on every hook that starts Node. A session can start anywhere, so:
 //   - in the home folder, at /, or in a folder that isn't inside a git work tree, only the folder itself
@@ -10,12 +11,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+/** @import { Dirent } from 'node:fs' */
+
 export const MAX_DIRS = 5000;
 
+/** @param {string} p */
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
 // Is a folder inside a git work tree? A .git in the home folder itself doesn't count (a dotfiles repo
 // would make every folder under ~ look like one).
+/** @param {string} root @param {string|null} home */
 function inGitTree(root, home) {
   for (let d = root; ; d = path.dirname(d)) {
     if (d === home) return false;
@@ -25,6 +30,7 @@ function inGitTree(root, home) {
 }
 
 // 'tree' (walk down, bounded) or 'self' (the folder itself only).
+/** @param {string|null|undefined} root @param {string} [home] @returns {'tree'|'self'} */
 export function walkScope(root, home = os.homedir()) {
   if (!root) return 'self';
   const r = real(root), h = home ? real(home) : null;
@@ -35,12 +41,17 @@ export function walkScope(root, home = os.homedir()) {
 // Walk a folder down to maxDepth (0: the folder itself), reading at most maxDirs folders, never into
 // another device. enter(entry, rel) says whether to go into a folder; file(entry, rel) sees the rest.
 // → { visited, capped }.
+/**
+ * @param {string} root
+ * @param {{ maxDepth?: number, maxDirs?: number, enter?: (entry: Dirent, rel: string) => boolean, file?: (entry: Dirent, rel: string) => boolean|void }} [opts]
+ */
 export function walkTree(root, { maxDepth = 4, maxDirs = MAX_DIRS, enter = () => true, file = () => {} } = {}) {
   let dev = null, visited = 0, capped = false, stop = false;
   try { dev = fs.statSync(root).dev; } catch { return { visited, capped }; }
+  /** @type {Array<[string, number]>} */
   const queue = [['', 0]]; // breadth first: a cap leaves out the deepest folders, not a whole side
-  while (queue.length && !stop) {
-    const [dir, depth] = queue.shift();
+  for (let next = queue.shift(); next && !stop; next = queue.shift()) {
+    const [dir, depth] = next;
     if (visited >= maxDirs) { capped = true; break; }
     const abs = dir ? path.join(root, dir) : root;
     if (dir) { try { if (fs.statSync(abs).dev !== dev) continue; } catch { continue; } }
@@ -58,10 +69,13 @@ export function walkTree(root, { maxDepth = 4, maxDirs = MAX_DIRS, enter = () =>
 
 // --- the per-session cache ----------------------------------------------------------------------------
 
+/** @typedef {Record<string, { mtime: string, list: string[] }>} WalkLists */
+/** @type {{ file: string, save: (file: string, lists: WalkLists) => void, lists: WalkLists, fresh?: boolean }|null} */
 let session = null; // { file, save, lists }
 
 // Set by the engine for each hook (and by the command, with its session): lists found from here on are
 // kept for the session. null: no cache (every call walks).
+/** @param {{ data?: string|null, sid?: string|null, save?: ((file: string, lists: WalkLists) => void)|null }|null} [opts] */
 export function walkSession(opts) {
   const { data = null, sid = null, save = null } = opts || {};
   if (!data || !sid || !save || !/^[A-Za-z0-9_-]{1,80}$/.test(sid)) { session = null; return; }
@@ -73,16 +87,20 @@ export function walkSession(opts) {
 }
 
 // Run fn with every list walked again (and kept) when fresh is true.
+/** @template T @param {boolean} fresh @param {() => T} fn @returns {T} */
 export function freshWalks(fresh, fn) {
   if (!fresh || !session) return fn();
-  session.fresh = true;
-  try { return fn(); } finally { session.fresh = false; }
+  const s = session;
+  s.fresh = true;
+  try { return fn(); } finally { s.fresh = false; }
 }
 
+/** @param {string} root */
 const mtimeOf = (root) => { try { return fs.statSync(root).mtimeMs; } catch { return null; } };
 
 // The list `kind` for root, from the session's cache while root's mtime (and those of `also`, folders
 // under it where a new file matters at once) are unchanged, else compute().
+/** @param {string} kind @param {string} root @param {() => string[]} compute @param {string[]} [also] */
 export function cachedList(kind, root, compute, also = []) {
   if (!session) return compute();
   const k = `${kind}:${root}`;

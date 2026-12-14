@@ -1,10 +1,15 @@
+// @ts-check
 // A small glob matcher (no dependencies; the built-in glob helpers print warnings on Node 22).
 // Supports **, *, ?, [abc], {a,b}. Paths are relative, with forward slashes.
 
+/** A glob as a RegExp; ok: it compiled. @typedef {RegExp & { ok: boolean }} GlobRegExp */
+/** @type {Map<string, GlobRegExp>} */
 const cache = new Map();
 
+/** @param {string} glob @returns {GlobRegExp} */
 export function globToRegExp(glob) {
-  if (cache.has(glob)) return cache.get(glob);
+  const hit = cache.get(glob);
+  if (hit) return hit;
   let re = '', i = 0, depth = 0;
   let g = glob.replace(/^\.\//, '');
   let tail = '';
@@ -35,21 +40,24 @@ export function globToRegExp(glob) {
   // A pattern naming a folder ("server/api" or "server/api/") covers everything under it.
   let rx;
   try { rx = new RegExp('^' + re + (tail || (/[*?\]]$/.test(g) ? '' : '(?:/.*)?')) + '$'); } catch { rx = /(?!)/; } // a glob that can't compile matches nothing
-  rx.ok = rx.source !== '(?!)';
-  cache.set(glob, rx);
-  return rx;
+  const out = Object.assign(rx, { ok: rx.source !== '(?!)' });
+  cache.set(glob, out);
+  return out;
 }
 
+/** @param {string} glob @param {string} relPath */
 export function matches(glob, relPath) {
   const p = String(relPath).replace(/\\/g, '/').replace(/^\.\//, '');
   return globToRegExp(glob.replace(/\/+$/, '')).test(p);
 }
 
+/** @param {string[]|null|undefined} globs @param {string} relPath */
 export function matchesAny(globs, relPath) {
   return (globs || []).some((g) => matches(g, relPath));
 }
 
 // Split a comma-separated list of globs, keeping commas inside {a,b} together.
+/** @param {string} text */
 export function splitGlobs(text) {
   const out = []; let cur = '', depth = 0;
   for (const c of String(text)) {
@@ -63,9 +71,11 @@ export function splitGlobs(text) {
 }
 
 // A glob I can read as the person meant it: braces and brackets balanced, and it compiles.
+/** @param {string} g */
 export const validGlob = (g) => (g.match(/{/g) || []).length === (g.match(/}/g) || []).length && (g.match(/\[/g) || []).length === (g.match(/]/g) || []).length && globToRegExp(g.replace(/\/+$/, '')).ok;
 
 // {a,b} expanded into plain globs (nested braces too), for git pathspecs and prefix tests.
+/** @param {string} glob @returns {string[]} */
 export function expandBraces(glob) {
   const m = String(glob).match(/^(.*?)\{([^{}]*)\}(.*)$/);
   if (!m) return [glob];
@@ -73,11 +83,13 @@ export function expandBraces(glob) {
 }
 
 // The fixed folder a glob starts with: docs/legal/** → docs/legal, src/{a,b}/x → src, **/*.md → ''.
+/** @param {string|undefined} glob */
 export function globPrefix(glob) {
   const parts = String(glob || '').replace(/^\.?\/+/, '').split('/');
   const out = [];
   for (const p of parts.slice(0, -1)) { if (/[*?[\]{}!]/.test(p)) break; out.push(p); }
   // The last part is a folder only when the glob is the folder itself (a held folder written as "docs/legal").
-  if (out.length === parts.length - 1 && !/[*?[\]{}!]/.test(parts.at(-1)) && !/\.[^/]+$/.test(parts.at(-1))) out.push(parts.at(-1));
+  const last = parts[parts.length - 1];
+  if (out.length === parts.length - 1 && !/[*?[\]{}!]/.test(last) && !/\.[^/]+$/.test(last)) out.push(last);
   return out.join('/');
 }

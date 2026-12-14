@@ -1,3 +1,4 @@
+// @ts-check
 // The plugin's own setting in Claude Code: the "Share rules with your other repos?" option, kept in
 // the person's user settings under pluginConfigs["<plugin>@<marketplace>"]. Which id that is, what the
 // person saved there, saving a location they named (sutarta shared use), and the guard that keeps
@@ -7,7 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commands } from '../../core/shell.js';
+import { codeOf } from '../../core/store.js';
 import { configDir } from './knowledge.js';
+
+/** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
+/** @import { Command } from '../../core/types.js' */
 
 const MAX = 1 << 20;
 export const MIN_VERSION = '2.1.285'; // the first Claude Code with `claude plugin configure`
@@ -16,28 +21,32 @@ export const MIN_VERSION = '2.1.285'; // the first Claude Code with `claude plug
 // which Claude Code names for every install; else from the install folder (…/plugins/cache/<marketplace>/
 // <plugin>/<version>; a marketplace in a local folder runs from that folder instead). The command gets
 // it from the session start (SUTARTA_PLUGIN_ID).
+/** @param {Env} env */
 export function pluginId(env) {
   const data = String(env.CLAUDE_PLUGIN_DATA || '').replace(/[\\/]+$/, '');
   const m = /[\\/]plugins[\\/]data[\\/]sutarta-([A-Za-z0-9._-]+)$/.exec(data);
   if (m) return `sutarta@${m[1]}`;
   const c = /[\\/]plugins[\\/]cache[\\/]([^\\/]+)[\\/]sutarta[\\/][^\\/]+[\\/]?$/.exec(String(env.CLAUDE_PLUGIN_ROOT || ''));
   if (c) return `sutarta@${c[1]}`;
-  if (!env.CLAUDE_PLUGIN_ROOT && /^sutarta@[A-Za-z0-9._-]+$/.test(env.SUTARTA_PLUGIN_ID || '')) return env.SUTARTA_PLUGIN_ID;
+  const given = env.SUTARTA_PLUGIN_ID || '';
+  if (!env.CLAUDE_PLUGIN_ROOT && /^sutarta@[A-Za-z0-9._-]+$/.test(given)) return given;
   return 'sutarta@sutarta';
 }
 
+/** @param {Env} env @param {string|null} transcriptPath */
 const settingsFile = (env, transcriptPath) => path.join(configDir(transcriptPath, env), 'settings.json');
 
 // The locations the person saved for this plugin, from this marketplace: '' when none, null when the
 // settings can't be read (then nothing is concluded from them). Only user settings: Claude Code never
 // reads pluginConfigs from a project's, and managed ones are an admin's.
+/** @param {Env} env @param {string|null} transcriptPath @returns {string|null} */
 export function personSet(env, transcriptPath) {
   let text;
   try {
     const file = settingsFile(env, transcriptPath);
     if (fs.statSync(file).size > MAX) return null;
     text = fs.readFileSync(file, 'utf8');
-  } catch (e) { return e.code === 'ENOENT' ? '' : null; }
+  } catch (e) { return codeOf(e) === 'ENOENT' ? '' : null; }
   try {
     const all = JSON.parse(text).pluginConfigs;
     const id = pluginId(env);
@@ -48,9 +57,10 @@ export function personSet(env, transcriptPath) {
 
 // Save the option (the whole value) with Claude Code's own command. { ok } | { unsupported } (no such
 // command here: older than MIN_VERSION, or no claude on PATH) | { error }, never with the value in it.
+/** @param {string} value @param {Env} env @param {string|null} transcriptPath @returns {SaveResult} */
 export function saveShared(value, env, transcriptPath) {
   const r = spawnSync('claude', ['plugin', 'configure', pluginId(env), '--values-stdin'], { input: JSON.stringify({ shared_space: value }), encoding: 'utf8', timeout: 60000, env });
-  if (r.error) return r.error.code === 'ENOENT' ? { unsupported: true } : { error: 'claude plugin configure did not finish' };
+  if (r.error) return codeOf(r.error) === 'ENOENT' ? { unsupported: true } : { error: 'claude plugin configure did not finish' };
   const said = `${r.stderr || ''}\n${r.stdout || ''}`;
   if (r.status !== 0 && /unknown (?:command|option)/i.test(said)) return { unsupported: true };
   if (personSet(env, transcriptPath) === value) return { ok: true };
@@ -63,8 +73,9 @@ export function saveShared(value, env, transcriptPath) {
 const DENY = 'sutarta: where this person\'s repos share rules is theirs to choose, so this setting isn\'t changed directly. When they have named a folder or git URL in their own message: sutarta shared use <it>. To take one out, they clear it in /config.';
 const DENY_FILE = 'sutarta: this names Claude Code\'s own settings file, which holds a choice that is the person\'s, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.';
 const NAMES = /pluginConfigs|sutarta@|shared_space/;
-const real = (p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
+const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 // What the settings text says about sutarta, for comparing (null: not readable as settings).
+/** @param {string} text */
 function ours(text) {
   if (!String(text || '').trim()) return '{}';
   try {
@@ -77,6 +88,7 @@ function ours(text) {
 const READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'less', 'more', 'wc', 'ls', 'stat', 'file', 'diff', 'cmp', 'echo', 'printf', 'test', '[', 'cd', 'pwd', 'true', 'export', 'for']);
 // Git commands that leave the files alone: a path there is read, or is words in a message.
 const GIT = new Set(['log', 'diff', 'show', 'status', 'blame', 'grep', 'add', 'commit', 'tag']);
+/** @param {Command} command */
 function readsOnly({ argv }) {
   const name = path.basename(argv[0] || ''), rest = argv.slice(1);
   if (name === 'jq') return !rest.some((w) => /^(?:-[A-Za-z]*i|--in-?place)/.test(w));
@@ -91,6 +103,7 @@ function readsOnly({ argv }) {
   return name === 'sutarta' || READERS.has(name);
 }
 // Is the whole line plainly read-only? Text in quotes runs nothing, unless it holds a $(…).
+/** @param {string} command */
 function plainlyReads(command) {
   const bare = command
     .replace(/\$\(cat <<-?\s*(['"])(\w+)\1\n[\s\S]*?\n\s*\2\s*\)/g, 'Q') // a message passed as a quoted heredoc
@@ -104,19 +117,21 @@ function plainlyReads(command) {
 }
 // Does the line name this settings file: by its path, from the folder it goes to, through ~, $HOME or
 // a variable set in the same line, or joined from the home folder in a one-liner?
+/** @param {string} command @param {string} cwd @param {string} file */
 function namesFile(command, cwd, file) {
   const home = os.homedir();
+  /** @type {Record<string, string>} */
   const vars = { HOME: home, PWD: path.resolve(cwd || '.'), CLAUDE_CONFIG_DIR: path.dirname(file) };
-  const fill = (text) => {
+  const fill = (/** @type {string} */ text) => {
     for (let i = 0; i < 3; i++) text = text.replace(/\$(?:\{(\w+)(?::?-([^{}]*))?\}|(\w+))/g, (m, a, or, b) => (Object.hasOwn(vars, a || b) ? vars[a || b] : or ?? m));
     return text;
   };
-  const tilde = (w) => w.replace(/^~(?=\/|$)/, () => home);
+  const tilde = (/** @type {string} */ w) => w.replace(/^~(?=\/|$)/, () => home);
   for (const m of command.matchAll(/(?:^|[;&\n(]|\bexport\s)\s*([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)(?=\s*(?:$|[;&\n]))/g)) {
     vars[m[1]] = tilde(fill(m[2].replace(/^(["'])([\s\S]*)\1$/, '$2')));
   }
   const line = fill(command);
-  const fold = (p) => (process.platform === 'linux' ? p : p.toLowerCase());
+  const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
   const target = fold(real(file));
   // Written out in full, also with a space in it.
   const spaced = fold(line.replace(/\\ /g, ' '));
@@ -136,6 +151,7 @@ function namesFile(command, cwd, file) {
 }
 
 // Why a shell command may not run, or null. A script that never names the file isn't seen here.
+/** @param {string} command @param {string} cwd @param {string} file */
 function shellChanges(command, cwd, file) {
   if (!/settings\.json|configure|--config/i.test(command)) return null;
   for (const c of commands(command)) {
@@ -150,6 +166,7 @@ function shellChanges(command, cwd, file) {
 }
 
 // Why this call may not run (it would change the setting some other way than sutarta shared use), or null.
+/** @param {ToolCall} call @param {{ cwd: string, env: Env, transcriptPath: string|null }} at @returns {string|null} */
 export function guardSetting(call, { cwd, env, transcriptPath }) {
   const file = settingsFile(env, transcriptPath);
   if (call.kind === 'shell') return shellChanges(String(call.command || ''), cwd, file);

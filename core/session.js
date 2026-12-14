@@ -1,3 +1,4 @@
+// @ts-check
 // The session engine: what the plugin does at each moment of an agent session, whatever the host.
 // An adapter turns its host's events into these calls (one Node start per event) and turns the
 // results into what its host reads:
@@ -14,7 +15,7 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories } from './store.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { cue, statements, touches, WHY, PROV, normLine } from './text.js';
@@ -28,19 +29,45 @@ import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './r
 import { matches } from './glob.js';
 import { commands } from './shell.js';
 
+/** @import { Env, Host, ToolCall } from './host.js' */
+/** @import { BadTeamConfig, Memory, Placed, Project, ReachedRepo, Rules, SessionState, TeamConfig, Turn } from './types.js' */
+/** @import { Store } from './store.js' */
+/** @import { Result } from './enforce.js' */
+/** @import { ReadableRoom } from './route.js' */
+/**
+ * The state of one event (context() makes it). cwd: where the agent works; dir: the project folder;
+ * the session and the turn: the host's ids for them, or null. Project and store open on first use.
+ * @typedef {object} Ctx
+ * @property {Host} host
+ * @property {string} cwd
+ * @property {string} dir
+ * @property {string|null} sessionId
+ * @property {string|null} turnId
+ * @property {Project} project
+ * @property {Store} store
+ * @property {(p: Project, s: Store) => void} [adopt]
+ * @property {Map<string, Scope>} [_scopes]
+ * @property {ReachedRepo[]} [_near]
+ */
+/** One repo a call reaches. own: the session's; repo: the name it is known by when it isn't. @typedef {{ root: string, project: Project, store: Store, own: boolean, repo: string|null, rules: () => Rules, setRules: (r: Rules) => void }} Scope */
+/** A call, seen from one repo: file is relative to it, command the parts that reach it. @typedef {{ s: Scope, cwd: string, file?: string, command?: string }} Route */
+/** A repo the session reaches, as the readable rooms name it. @typedef {{ name: string, room: ReadableRoom, about: string, self: boolean, via: string }} NamedRepo */
+/** A convention or decision waiting to be placed here; placedBy: who placed it elsewhere. @typedef {Memory & { placedBy: Placed|null }} Pending */
+
 const P = 'sutarta: ';
 // A shell write that changes the project's code (a sed -i fix), not its setup (npm install writing a
 // lock file, cp .env.example .env, a build output): only these rule a failure out as a lesson.
 const SETUP_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|composer\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|\.env(?:\.[\w.-]+)?|\.envrc)$|(?:^|\/)(?:node_modules|vendor|dist|build|\.venv|venv|target|data|tmp|\.cache)(?:\/|$)/;
-const codeEdit = (p) => p !== '.' && !p.startsWith(':') && !SETUP_FILE.test(p);
-const CUE_LINE = (w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing.`;
-const touchLine = (f, w) => `${P}part of this message is on the same topic as a line recorded earlier (${f.file}, line ${f.line}). If it changes that line, replace the line in place with the ${w.remember}; don't add a second one. If it says the same, change nothing.`;
+const codeEdit = (/** @type {string} */ p) => p !== '.' && !p.startsWith(':') && !SETUP_FILE.test(p);
+const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing.`;
+const touchLine = (/** @type {{ file: string, line: number }} */ f, /** @type {Host['words']} */ w) => `${P}part of this message is on the same topic as a line recorded earlier (${f.file}, line ${f.line}). If it changes that line, replace the line in place with the ${w.remember}; don't add a second one. If it says the same, change nothing.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
-const STOP_LINE = (w) => `${P}the last message read like something meant to outlast this task (a decision, convention, hold, deadline or correction), and nothing was recorded in this turn. If it should last, record it now with the ${w.remember}; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts this task: record it as a hold with that end. If it is already recorded as it stands, or it only concerned this task, say so in one line.`;
-const stopPlaced = (file) => `${P}sutarta place named a file and a line (${file}), but that edit was not made in this turn. Make it now, exactly as printed, or say in one line why not.`;
+const STOP_LINE = (/** @type {Host['words']} */ w) => `${P}the last message read like something meant to outlast this task (a decision, convention, hold, deadline or correction), and nothing was recorded in this turn. If it should last, record it now with the ${w.remember}; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts this task: record it as a hold with that end. If it is already recorded as it stands, or it only concerned this task, say so in one line.`;
+const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place named a file and a line (${file}), but that edit was not made in this turn. Make it now, exactly as printed, or say in one line why not.`;
 const SECRET_LINE = `${P}this message holds what looks like a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
 const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 
+/** @param {SessionState} session @param {string|null} turnId @returns {Turn} */
 const turnOf = (session, turnId) => {
   const t = session.turn || {};
   return turnId && t.p === shortHash(turnId) ? t : {};
@@ -49,12 +76,13 @@ const turnOf = (session, turnId) => {
 // Notes due for this prompt, file or command; marked as told for the session (in its own store,
 // scratch). file: the path touched, relative to the store's repo (a note's --files are matched on it);
 // text: what a write adds (its first 4 KB count as words of the subject too).
+/** @param {Store} store @param {string} root @param {string|null} sid @param {string} subject @param {{ scratch?: Store, file?: string|null, text?: string }} [opts] */
 function dueNotes(store, root, sid, subject, { scratch = store, file = null, text = '' } = {}) {
   try {
     if (!subject && !file) return '';
     const have = subjectWords(`${subject || ''} ${String(text || '').slice(0, 4096)}`);
     const names = new Set(store.rooms.flatMap((r) => r.names));
-    const named = (m) => filesHit(m.meta.files, file, names);
+    const named = (/** @type {Memory} */ m) => filesHit(m.meta.files, file, names);
     const notes = store.notes((m) => noteMatches(have, unhidden(m.meta.about)) || named(m));
     if (!notes.length) return '';
     const told = sid ? scratch.getSession(sid).notes || [] : [];
@@ -65,6 +93,7 @@ function dueNotes(store, root, sid, subject, { scratch = store, file = null, tex
 }
 // Does a path (relative to its repo) fall under one of a note's --files globs? `<repo>:glob` counts
 // only in that repo (names: this repo's names in its rooms).
+/** @param {string[]|undefined} globs @param {string|null} file @param {Set<string>} names */
 function filesHit(globs, file, names) {
   if (!file || !Array.isArray(globs)) return false;
   return globs.some((g) => {
@@ -79,29 +108,40 @@ function filesHit(globs, file, names) {
 // leads into that checkout's repo, never the orchestrator's), and to every repo around that one (a path
 // rule of a parent repo still covers it). A command runs where its parts run (route.js). Each reached
 // repo's rules are checked with paths relative to it; the session's scratch stays in its own store.
+/** @returns {Rules} */
 const EMPTY = () => ({ hold: [], moment: [], task: [], block: [] });
+/** @param {string} root @param {string} real */
 const within = (root, real) => { const r = path.relative(root, real); return r.startsWith('..') || path.isAbsolute(r) ? null : r.split(path.sep).join('/'); };
+/** @param {Ctx} ctx @param {string} root @returns {Scope} */
 export function scopeOf(ctx, root) {
-  ctx._scopes = ctx._scopes || new Map();
-  if (ctx._scopes.has(root)) return ctx._scopes.get(root);
-  let sc;
-  if (root === ctx.project.root) sc = { root, project: ctx.project, store: ctx.store, own: true };
+  const scopes = ctx._scopes || (ctx._scopes = new Map());
+  const kept = scopes.get(root);
+  if (kept) return kept;
+  /** @type {Pick<Scope, 'root'|'project'|'store'|'own'>} */
+  let at;
+  if (root === ctx.project.root) at = { root, project: ctx.project, store: ctx.store, own: true };
   else {
     const data = ctx.host.dataRoot;
     let project = data ? readIdentity(data, root) : null;
-    if (!project) { project = identify(root); try { writeIdentity(data, root, project); } catch { /* the cache is optional */ } }
-    sc = { root: project.root, project, store: openStore(project, { data, env: ctx.host.env, hostName: ctx.host.name }), own: false };
+    if (!project) { project = identify(root); try { if (data) writeIdentity(data, root, project); } catch { /* the cache is optional */ } }
+    at = { root: project.root, project, store: openStore(project, { data, env: ctx.host.env, hostName: ctx.host.name }), own: false };
   }
   // The name the person and the rooms know it by (for the texts), when it isn't the session's repo.
-  sc.repo = sc.own ? null : (sc.store.team?.name || path.basename(sc.root));
+  const repo = at.own ? null : (at.store.team?.name || path.basename(at.root));
+  /** @type {Rules|null} */
   let rules = null;
-  sc.rules = () => { if (!rules) { try { rules = refresh(sc.store, sc.root); } catch { rules = EMPTY(); } } return rules; };
-  sc.setRules = (r) => { rules = r; };
-  ctx._scopes.set(root, sc);
+  /** @type {Scope} */
+  const sc = {
+    ...at, repo,
+    rules: () => { if (!rules) { try { rules = refresh(at.store, at.root); } catch { rules = EMPTY(); } } return rules; },
+    setRules: (r) => { rules = r; },
+  };
+  scopes.set(root, sc);
   return sc;
 }
 // Roots that hold a real path: its chain, and the session's folder when the path is under it (a
 // folder that is no repo, or a file in no repo).
+/** @param {Ctx} ctx @param {string} real */
 function rootsOf(ctx, real) {
   const roots = chainOf(real);
   const own = ctx.project.root;
@@ -110,6 +150,7 @@ function rootsOf(ctx, real) {
 }
 const MAX_SCOPES = 8;
 // [{ s, cwd, file }] for a file read or written.
+/** @param {Ctx} ctx @param {string} file @returns {(Route & { file: string })[]} */
 export function fileRoutes(ctx, file) {
   const real = realish(path.resolve(ctx.cwd || ctx.project.root, String(file)));
   const out = [], keys = new Set();
@@ -126,13 +167,14 @@ export function fileRoutes(ctx, file) {
 // A rule split over rooms ends as a whole. `end` ends the parts the machine it runs on can write; a
 // part it couldn't (a room that person doesn't read) is ended here, at the next session start of a
 // machine that reads both.
+/** @param {Store} store @param {Host} host */
 function endTravelled(store, host) {
-  if (store.readOnly) return;
+  if (store.readOnly || !host.dataRoot) return;
   const split = store.list({ kind: ['hold', 'task', 'moment', 'block'] }).filter((m) => m.room && m.meta.group);
   if (!split.length) return;
   const ended = endedGroups(host.dataRoot, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
   for (const m of split) {
-    const e = ended.get(m.meta.group);
+    const e = ended.get(m.meta.group || '');
     if (!e || e.m.meta.id === m.meta.id) continue;
     const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
     try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
@@ -140,16 +182,19 @@ function endTravelled(store, host) {
 }
 // [{ s, cwd, command }] for a shell command: the repos around the folder it runs in get the line as
 // typed; a repo only a part of it reaches (cd x &&, --prefix, -C, a path into it) gets those parts.
+/** @param {Ctx} ctx @param {string} command @returns {(Route & { command: string })[]} */
 export function shellRoutes(ctx, command) {
   const cwd = ctx.cwd || ctx.project.root;
+  /** @type {Map<string, { cwd: string, texts: string[]|null }>} */
   const map = new Map();
   for (const r of rootsOf(ctx, realish(cwd))) map.set(r, { cwd, texts: null });
+  /** @type {import('./route.js').Part[]} */
   let parts = [];
   try { parts = partsOf(command, cwd, 0, { data: ctx.host.dataRoot }); } catch { /* the line as typed still counts */ }
   for (const p of parts) {
     for (const r of rootsOf(ctx, realish(p.dir))) {
-      if (!map.has(r)) map.set(r, { cwd: p.dir, texts: [] });
-      const e = map.get(r);
+      const e = map.get(r) || { cwd: p.dir, texts: [] };
+      map.set(r, e);
       if (e.texts && !e.texts.includes(p.text)) e.texts.push(p.text);
     }
   }
@@ -164,36 +209,43 @@ export function shellRoutes(ctx, command) {
   return out;
 }
 // The routes, or the session's own repo as before when they can't be worked out.
+/**
+ * @template {Route} T
+ * @param {Ctx} ctx @param {() => T[]} fn @param {Omit<T, 's'>} fallback @returns {(T | Omit<T, 's'> & { s: Scope })[]}
+ */
 function routesOr(ctx, fn, fallback) {
   try { const r = fn(); if (r.length) return r; } catch { /* below */ }
   return [{ s: scopeOf(ctx, ctx.project.root), ...fallback }];
 }
 // What a note is matched on in a repo: its name there and the path.
+/** @param {Route} r */
 const subjectIn = (r) => `${r.s.repo || ''} ${r.file || ''}`.trim();
 
 // `sutarta team connect` to a git repo (or one that can't be told yet): not approved silently.
+/** @param {string} command @param {Host} host */
 function connectsGit(command, host) {
   if (!/^\s*sutarta\s+(?:team|shared)\s+connect\b/.test(command)) return false;
   try {
     const cfg = teamConfig(host.env, { dataRoot: host.dataRoot });
-    if (!cfg || cfg.error) return false; // refused by the command itself
+    if (!cfg || cfg.error !== undefined) return false; // refused by the command itself
     const want = /--team[=\s]+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(command);
     const pick = pickTeam(cfg, want ? want[1] ?? want[2] ?? want[3] : null);
     return !(pick.team && pick.team.kind === 'folder');
   } catch { return true; }
 }
+/** @param {string} root @param {string} cwd @param {string|undefined} file */
 const relSubject = (root, cwd, file) => { if (!file) return ''; const abs = path.resolve(cwd || root, String(file)); return relPath(root, abs) || path.basename(abs); };
 
-// The state of one event: the host, where the agent works (cwd; dir, the project folder), the
-// session and the turn (the host's ids for them, or null). Project and store open on first use.
 // --- the sweep ---------------------------------------------------------------------------------------
 // The files it checks: the host's, with the person's own profile files this session wrote (kept in the
 // session as `wrote`). → what it removed, as a notice (never silent), or null.
 // fresh: walk again whatever the session kept (the turn's end: a file a route nothing named created).
+/** @param {Ctx} ctx @param {'sweep'|'baseline'} mode @param {{ fresh?: boolean }} [opts] */
 function sweep(ctx, mode, { fresh = false } = {}) {
   const { host, store, project, sessionId: sid } = ctx;
+  /** @type {string[]} */
   let wrote = [];
-  try { wrote = store.getSession(sid).wrote || []; } catch { /* none */ }
+  try { if (sid) wrote = store.getSession(sid).wrote || []; } catch { /* none */ }
   const removed = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
   const home = os.homedir();
   return sweptNotice(removed, (f) => relPath(project.root, f) || (home && f.startsWith(home + path.sep) ? '~' + f.slice(home.length) : f));
@@ -201,15 +253,17 @@ function sweep(ctx, mode, { fresh = false } = {}) {
 // A write this call makes to a file the sweep checks (an edit, or a path its shell command names): what
 // the file holds now is the person's (the baseline), and it is swept from here on in this session (the
 // person's own profile only then; a new file in the project although the walk is kept for the session).
+/** @param {Ctx} ctx @param {string[]} files */
 function noteWrites(ctx, files) {
-  const { host, store, project, sessionId: sid } = ctx;
-  if (!sid || store.readOnly || !host.isSwept) return;
-  const mine = [...new Set(files.filter((f) => f && host.isSwept(f, project.root)))];
+  const { host: { isSwept }, store, project, sessionId: sid } = ctx;
+  if (!sid || store.readOnly || !isSwept) return;
+  const mine = [...new Set(files.filter((f) => f && isSwept(f, project.root)))];
   if (!mine.length) return;
   try { syncKnowledge(store, sid, mine, 'baseline'); } catch { /* not swept */ return; }
   try { store.updateSession(sid, (cur) => { cur.wrote = [...new Set([...(cur.wrote || []), ...mine])].slice(-100); }); } catch { /* not swept */ }
 }
 // The paths a shell command names, as absolute paths (~ and $HOME expanded).
+/** @param {string} command @param {string} cwd */
 function pathsIn(command, cwd) {
   const home = os.homedir();
   return String(command).split(/[\s'"<>|;&()=]+/).filter((t) => /[/~]/.test(t))
@@ -217,8 +271,12 @@ function pathsIn(command, cwd) {
     .map((t) => path.resolve(cwd || '.', t));
 }
 
+/** @param {Host} host @param {{ cwd: string, dir?: string, sessionId?: string|null, turnId?: string|null }} at @returns {Ctx} */
 export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null }) {
-  let project, store;
+  /** @type {Project|undefined} */
+  let project;
+  /** @type {Store|undefined} */
+  let store;
   walkSession({ data: host.dataRoot, sid: sessionId, save: saveWalks });
   return {
     host, cwd, dir, sessionId, turnId,
@@ -243,13 +301,18 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
 // ask to place it. What this checkout placed or declined is kept on this machine ('pending-here'), so a
 // line reworded while placing isn't asked about again. Nothing is written here: no room write at a
 // session start.
-const hereOf = (store, root) => { try { return (store.getState('pending-here', {}) || {})[root] || {}; } catch { return {}; } };
+/** @param {Store} store @param {string} root @returns {Record<string, import('./store.js').HereMark>} */
+const hereOf = (store, root) => { try { return (store.getState('pending-here', /** @type {import('./store.js').PendingHere} */ ({})) || {})[root] || {}; } catch { return {}; } };
+/** @param {Store} store @param {string} root @param {Host} host @returns {Pending[]} */
 function pendingFor(store, root, host) {
+  /** @type {Pending[]} */
   const out = [];
+  /** @type {string[]|null} */
   let lines = null;
   const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => normLine(l.text)));
   const here = hereOf(store, root);
   for (const r of store.rooms) {
+    /** @type {Memory[]} */
     let list = [];
     try { list = r.store.listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
     for (const m of list) {
@@ -260,17 +323,21 @@ function pendingFor(store, root, host) {
       if (!c) continue;
       const text = normLine(c.body.split('\n')[0]);
       if (text && have().some((l) => l.includes(text))) continue;
-      const p = m.meta.placed && typeof m.meta.placed === 'object' ? m.meta.placed[r.name] : null;
-      c.placedBy = p && !p.declined && p.by !== 'sutarta' ? p : null;
-      out.push(c);
+      const at = m.meta.placed && typeof m.meta.placed === 'object' ? m.meta.placed[r.name] : null;
+      const p = typeof at === 'string' ? { date: at } : at; // a bare date is allowed too
+      out.push({ ...c, placedBy: p && p.by !== 'sutarta' ? p : null });
     }
   }
   return out;
 }
+/** @param {Memory} m */
 const homeOf = (m) => String(m.meta.repo || 'another repo').split('/').pop();
+/** @param {string} t */
 const cut = (t, n = 120) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-const pendingItem = (c) => `- ${c.meta.kind} ${c.meta.id} from ${homeOf(c)} (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}): "${cut(c.body.split('\n')[0])}"${c.placedBy ? ` (placed by ${c.placedBy.by} on ${c.placedBy.date}; it arrives with their change: don't place it again)` : ''}`;
+/** @param {Pending} c */
+const pendingItem = (c) => `- ${c.meta.kind} ${c.meta.id} from ${homeOf(c)} (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}): "${cut(c.body.split('\n')[0])}"${c.placedBy ? ` (placed${c.placedBy.by ? ` by ${c.placedBy.by}` : ''} on ${c.placedBy.date}; it arrives with their change: don't place it again)` : ''}`;
 // At a session start in the repo: one short line each, and one how-to.
+/** @param {Pending[]} list @param {number} extra */
 function pendingLines(list, extra) {
   const ask = list.some((c) => !c.placedBy);
   return [`${P}not yet in this repo's instruction files (kept in a shared space); follow in this work:`, ...list.map(pendingItem),
@@ -278,51 +345,64 @@ function pendingLines(list, extra) {
     ...(ask ? ['Already decided: don\'t ask. After this task, in this turn, place each: sutarta place --from <id> --where <folder>|all, make the edit it prints, tell the person (if no: --decline \'<their words>\').'] : [])];
 }
 // When a call reaches another repo: what it has pending, for this work there.
+/** @param {Memory} c @param {string|null} repo */
 const pendingThere = (c, repo) => `${P}${repo} has a ${c.meta.kind} from ${homeOf(c)} not yet in its instruction files: "${cut(c.body.split('\n')[0])}" (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}). Follow it in this work on ${repo}; it is placed in a session there.`;
 // Declines of what was said in this repo, from the repos it was for: once each.
 // Every shared space this machine reads, not only those listing this repo: what was said here for a
 // restricted repo is kept where that repo is listed.
+/** @param {Store} store @param {Project} project @param {Host} host @returns {{ k: string, text: string }[]} */
 function declinesFor(store, project, host) {
-  const key = repoKey(project);
-  if (!key) return [];
+  const key = repoKey(project), data = host.dataRoot;
+  if (!key || !data) return [];
+  /** @type {string[]} */
   let seen = [];
-  try { seen = store.getState('declines-seen', {}).ids || []; } catch { /* none */ }
+  try { seen = store.getState('declines-seen', /** @type {DeclinesSeen} */ ({})).ids || []; } catch { /* none */ }
   const out = [];
-  for (const room of rooms(host.dataRoot, host.env)) {
+  for (const room of rooms(data, host.env)) {
+    /** @type {Memory[]} */
     let list = [];
     // The stores this session already opened (they keep their scan); a fresh one only for a shared
     // memory that doesn't list this repo.
     const have = store.rooms.find((r) => r.id === room.id)?.store;
-    try { list = (have || roomStore(room, { data: host.dataRoot, project, envValues: store.envValues, hostName: host.name })).listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
+    try { list = (have || roomStore(room, { data, project, envValues: store.envValues, hostName: host.name })).listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
+    // The repo it was said in: by its name where the space lists it, else by its key.
+    const ours = [repoMatch(room.dir, key)?.name, key];
     for (const m of list) {
-      if (m.meta.repo !== key || !m.meta.declined || typeof m.meta.declined !== 'object') continue;
+      if (!ours.includes(m.meta.repo) || !m.meta.declined || typeof m.meta.declined !== 'object') continue;
       for (const [repo, d] of Object.entries(m.meta.declined)) {
         const k = `${m.meta.id}:${repo}`;
-        if (seen.includes(k)) continue;
+        if (seen.includes(k) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
         out.push({ k, text: `${P}${repo} declined the ${m.meta.kind} said here, "${cut(m.body.split('\n')[0], 120)}": ${d.by}, ${d.date}: "${cut(String(d.words || ''), 120)}". Tell the person.` });
       }
     }
   }
   return out;
 }
+/** The declines already told. @typedef {{ ids?: string[] }} DeclinesSeen */
 const PENDING_SHOWN = 3;
 
 // --- the repos a session reaches, as its start line and prompts give them -------------------------------
 // Worked out once per session and kept in its session file while the root folder and its
 // .gitmodules are unchanged (a large monorepo root makes the walk slow on every prompt).
+/** @param {Ctx} ctx @returns {ReachedRepo[]} */
 function reachable(ctx) {
   if (ctx._near) return ctx._near;
   const root = ctx.project.root;
-  const mt = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+  const mt = (/** @type {string} */ f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
   const key = `${root}|${mt(root)}|${mt(path.join(root, '.gitmodules'))}`;
   let cached = null;
   if (ctx.sessionId) { try { cached = ctx.store.getSession(ctx.sessionId).near; } catch { /* none */ } }
   if (cached && cached.key === key && Array.isArray(cached.list)) return (ctx._near = cached.list);
-  try { ctx._near = nearby(root, ctx.host.dataRoot); } catch { ctx._near = []; }
-  if (ctx.sessionId && !ctx.store.readOnly) { try { ctx.store.updateSession(ctx.sessionId, (cur) => { cur.near = { key, list: ctx._near }; }); } catch { /* worked out again next time */ } }
-  return ctx._near;
+  /** @type {ReachedRepo[]} */
+  let list = [];
+  try { list = nearby(root, ctx.host.dataRoot); } catch { /* none */ }
+  ctx._near = list;
+  if (ctx.sessionId && !ctx.store.readOnly) { try { ctx.store.updateSession(ctx.sessionId, (cur) => { cur.near = { key, list }; }); } catch { /* worked out again next time */ } }
+  return list;
 }
+/** @param {Ctx} ctx @param {Store} store */
 function hotExtra(ctx, store) {
+  /** @type {string[]} */
   const extra = [];
   for (const n of reachable(ctx)) {
     if (n.root === ctx.project.root) continue;
@@ -334,19 +414,24 @@ function hotExtra(ctx, store) {
       else if (l === sc.root || l.startsWith(sc.root + '/')) extra.push(n.via + l.slice(sc.root.length));
     }
   }
-  const before = store.getState('hot-extra', []);
+  const before = store.getState('hot-extra', /** @type {string[]} */ ([]));
   if (JSON.stringify(before) !== JSON.stringify(extra) && !store.readOnly) store.setState('hot-extra', extra);
 }
 // The repos this session reaches, as the readable rooms name them: [{ name, room, about, self, via }].
 // A repo's about comes from the narrowest room that lists it (a wider room's text about a restricted
 // repo is not shown).
+/** @param {Ctx} ctx @returns {{ all: ReadableRoom[], named: NamedRepo[], unread: string[] }} */
 function reachNames(ctx) {
   const all = rooms(ctx.host.dataRoot, ctx.host.env);
   if (!all.length) return { all, named: [], unread: [] };
-  const named = [], unread = new Set();
+  /** @type {NamedRepo[]} */
+  const named = [];
+  /** @type {Set<string>} */
+  const unread = new Set();
   for (const n of reachable(ctx)) {
-    if (!n.key) continue;
-    const hits = all.map((r) => ({ r, m: repoMatch(r.dir, n.key) })).filter((x) => x.m).sort((x, y) => Object.keys(x.r.repos).length - Object.keys(y.r.repos).length);
+    const { key } = n;
+    if (!key) continue;
+    const hits = all.flatMap((r) => { const m = repoMatch(r.dir, key); return m ? [{ r, m }] : []; }).sort((x, y) => Object.keys(x.r.repos).length - Object.keys(y.r.repos).length);
     if (!hits.length) { if (n.root !== ctx.project.root) unread.add(path.basename(n.via || n.root)); continue; }
     const { r, m } = hits[0];
     named.push({ name: m.name, room: r, about: (r.repos[m.name] || {}).about || '', self: n.root === ctx.project.root, via: n.via });
@@ -356,14 +441,17 @@ function reachNames(ctx) {
   for (const x of named) unread.delete(x.name);
   return { all, named, unread: [...unread].slice(0, 12) };
 }
+/** @param {NamedRepo[]} named */
 const byRoom = (named) => {
+  /** @type {Map<string, string[]>} */
   const g = new Map();
-  for (const x of named) { if (!g.has(x.room.name)) g.set(x.room.name, []); g.get(x.room.name).push(x.self ? `${x.name} (this repo)` : x.name); }
+  for (const x of named) g.set(x.room.name, [...(g.get(x.room.name) || []), x.self ? `${x.name} (this repo)` : x.name]);
   return [...g].map(([room, names]) => `${room}: ${names.join(', ')}`).join('; ');
 };
-const RECORD_FOR = (w) => `For them: --repos <names> with the ${w.remember} (a rule, a note) or sutarta place (a convention); if the person's words could mean different repos, ask which.`;
+const RECORD_FOR = (/** @type {Host['words']} */ w) => `For them: --repos <names> with the ${w.remember} (a rule, a note) or sutarta place (a convention); if the person's words could mean different repos, ask which.`;
 // The start line: where what is recorded here goes, the repos the session reaches, and how to record
 // for them. One line, small: the repos' descriptions come with a message that is meant to last.
+/** @param {Ctx} ctx @param {Store} store @returns {{ line?: string, notice?: string|null }} */
 function reachLines(ctx, store) {
   const { named, unread } = reachNames(ctx);
   const none = unread.length ? ` In no shared space you can read: ${unread.join(', ')} (if the person means them too, name them in --repos; sutarta says what was left out).` : '';
@@ -379,7 +467,7 @@ function reachLines(ctx, store) {
     const line = `${P}${roomName} lists this project, so its rules apply here, but the person hasn't said yes to it on this machine: nothing recorded goes there yet, it stays here. If they ask to share: sutarta shared accept ${roomName}.${reach}`;
     let notice = null;
     try {
-      const seen = store.getState('team-seen', {});
+      const seen = store.getState('team-seen', /** @type {{ id?: string }} */ ({}));
       if (seen.id !== t.id) { store.setState('team-seen', { id: t.id }); notice = `sutarta: the shared space ${roomName} (${t.url}) lists this project, so its rules apply here. What you record stays on this machine until you say yes to it (ask ${w.agent} to share memory with ${roomName}).`; }
     } catch { /* shown next time */ }
     return { line, notice };
@@ -389,6 +477,7 @@ function reachLines(ctx, store) {
 }
 // On a message meant to last: the repos' descriptions, so the person's words ("the backend", "all the
 // submodules") can be mapped to names. At most 12.
+/** @param {Ctx} ctx */
 function reachAbout(ctx) {
   try {
     const { named, unread } = reachNames(ctx);
@@ -401,26 +490,29 @@ function reachAbout(ctx) {
 // the dialog or by naming it to the agent. Taken out of the setting, the yes goes too. One that
 // reaches the hooks only some other way (an environment variable, which a cloned repo's settings can
 // set) still waits for their yes in chat. Settings that can't be read change nothing.
+/** @param {Host} host */
 function followSetting(host) {
   const value = host.personSet ? host.personSet() : null;
-  if (value == null) return;
-  settingYeses(host.dataRoot, ((parseLocations(value, { dataRoot: host.dataRoot }) || {}).locations || []).filter((l) => l.kind === 'git').map((l) => l.id));
+  if (value == null || !host.dataRoot) return;
+  settingYeses(host.dataRoot, ((parseLocations(value, { dataRoot: host.dataRoot }) || {}).locations || []).flatMap((l) => (l.kind === 'git' ? [l.id] : [])));
 }
 // The first session after install, with nothing recorded yet: one line the agent says, once. Only
 // when a person is there to read it (host.attended); until then it waits. One stat on every later
 // start. SUTARTA_GREETING=off: never.
+/** @param {string} data @param {TeamConfig|BadTeamConfig|null} team @param {Env} [env] */
 function greeting(data, team, env = {}) {
   if (greeted(data)) return '';
   const fresh = !holdsMemories(data) && !/^(?:off|0|false|no)$/i.test(String(env.SUTARTA_GREETING || ''));
   markGreeted(data);
   if (!fresh) return '';
-  const space = team && !team.error ? ` Your shared space is set: ${team.url}.` : '';
+  const space = team && team.error === undefined ? ` Your shared space is set: ${team.url}.` : '';
   return `${P}first session with sutarta. Start your first reply with this one line, in the person's language, then go on as usual: "Sutarta is on: it remembers the rules you agree on and brings each one up where it applies. Just talk to me, and tell me to remember a rule any time.${space}"`;
 }
 
 // A session starts (source: 'startup', 'resume', 'clear' or 'compact'). First the host gets what
 // the sutarta command needs (host.handOff): without it the command is not reachable and the plugin is
 // off for the session.
+/** @param {Ctx} ctx @param {{ source?: string|null }} [event] @returns {Result|null} */
 export function sessionStart(ctx, { source = null } = {}) {
   const { host, dir, sessionId } = ctx;
   const data = host.dataRoot;
@@ -430,8 +522,9 @@ export function sessionStart(ctx, { source = null } = {}) {
   host.handOff({ project, team, sessionId });
   try { followSetting(host); } catch { /* asked instead */ }
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
+  /** @type {{ error?: string, hint?: string|null }|null} */
   let shared = null;
-  if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared space unavailable (${e.message}).` }; } }
+  if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared space unavailable (${messageOf(e)}).` }; } }
   const store = openStore(project, { data, env: host.env, hostName: host.name });
   store.alias = dir;
   // Once per session: check every memory file, so one edited by hand is picked up.
@@ -447,6 +540,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (ctx.adopt) { try { hotExtra(ctx, store); } catch { /* reads still go through Node where a rule is */ } }
   try { endTravelled(store, host); } catch { /* next session */ }
   try { refresh(store, project.root); } catch { /* holds are checked again on use */ }
+  /** @type {Result} */
   const out = {};
   if (store.readOnly) out.notice = 'sutarta: this project\'s memory was written by a newer version of the plugin, so this version only reads it. Update the plugin to record new memories.';
   if (shared && shared.error && source === 'startup') out.notice = `sutarta: ${shared.error}`;
@@ -455,7 +549,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   // only if it keeps growing.
   if (source === 'startup' && !store.readOnly && host.sizeNotice) {
     try {
-      const last = store.getState('size-notice', {});
+      const last = store.getState('size-notice', /** @type {import('./host.js').SizeState} */ ({}));
       const n = host.sizeNotice(project.root, last);
       if (JSON.stringify(n.state || {}) !== JSON.stringify(last)) store.setState('size-notice', n.state || {});
       if (n.text) out.notice = [out.notice, n.text].filter(Boolean).join('\n');
@@ -467,7 +561,7 @@ export function sessionStart(ctx, { source = null } = {}) {
     try { const all = pendingFor(store, project.root, host); if (all.length) lines.push(...pendingLines(all.slice(0, PENDING_SHOWN), all.length - PENDING_SHOWN)); } catch { /* next session */ }
     try {
       const ds = declinesFor(store, project, host);
-      if (ds.length) { lines.push(...ds.slice(0, 2).map((d) => d.text)); if (!store.readOnly) store.updateState('declines-seen', (cur) => ({ ids: [...new Set([...((cur && cur.ids) || []), ...ds.slice(0, 2).map((d) => d.k)])] })); }
+      if (ds.length) { lines.push(...ds.slice(0, 2).map((d) => d.text)); if (!store.readOnly) store.updateState('declines-seen', (cur) => ({ ids: [...new Set([...(cur.ids || []), ...ds.slice(0, 2).map((d) => d.k)])] }), /** @type {DeclinesSeen} */ ({})); }
     } catch { /* next session */ }
     try {
       const r = reachLines(ctx, store);
@@ -481,12 +575,14 @@ export function sessionStart(ctx, { source = null } = {}) {
 }
 
 // The person sends a message.
+/** @param {Ctx} ctx @param {string} text @returns {Result|null} */
 export function prompt(ctx, text) {
   const { host, store, project, sessionId: sid, turnId } = ctx;
   const prompt = String(text || '');
   let level = cue(prompt);
   const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
-  let touched = null;
+  /** @type {(typeof plugin)[number]|undefined} */
+  let touched;
   for (const sentence of statements(prompt)) {
     touched = plugin.find((l) => touches(sentence, l.text));
     if (touched) break;
@@ -541,6 +637,7 @@ export function prompt(ctx, text) {
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
+  /** @type {Result} */
   const out = lines.length ? contextOut(lines.join('\n')) : {};
   if (swept) out.notice = swept;
   return Object.keys(out).length ? out : null;
@@ -548,10 +645,12 @@ export function prompt(ctx, text) {
 
 // Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context. The checks run
 // in every repo the call reaches (fileRoutes, shellRoutes).
+/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function beforeTool(ctx, call) {
   const { host, sessionId: sid } = ctx;
   const data = host.dataRoot || null;
   const { store, project } = ctx;
+  /** @type {SessionState} */
   const session = sid ? store.getSession(sid) : {};
   // A new turn: the after-hook flag of the last one is cleared at its first call (not at the prompt,
   // so a call that began before the prompt still gets its after-hook).
@@ -559,7 +658,7 @@ export function beforeTool(ctx, call) {
   if (sid && tk && session.after_cleared !== tk && !store.readOnly) {
     try { setAfterFlag(data, sid, false); store.updateSession(sid, (cur) => { cur.after_cleared = tk; }); session.after_cleared = tk; } catch { /* the flag only costs a Node start */ }
   }
-  const remember = (keys) => {
+  const remember = (/** @type {string[]|undefined} */ keys) => {
     if (keys && sid && !store.readOnly) {
       try { store.updateSession(sid, (cur) => { cur.refused = [...(cur.refused || []), ...keys].slice(-200); }); } catch { /* still deny */ }
     }
@@ -571,8 +670,9 @@ export function beforeTool(ctx, call) {
   const root = project.root;
   const turnKey = turnOf(session, ctx.turnId).p || 'none';
   const opts = { scratch: store };
+  const file = call.file || '';
   if (call.kind === 'read') {
-    const rs = routesOr(ctx, () => fileRoutes(ctx, call.file), { cwd: ctx.cwd, file: call.file });
+    const rs = routesOr(ctx, () => fileRoutes(ctx, file), { cwd: ctx.cwd, file });
     for (const r of rs) {
       try { const h = checkHoldRead({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo }); if (h) return h; } catch { /* the next repo */ }
     }
@@ -594,19 +694,21 @@ export function beforeTool(ctx, call) {
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
-    const each = (fn) => { for (const r of rs) { try { const x = fn(r, { rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
-    const bl = each((r, a) => checkBlock({ ...a, session, turnKey }));
+    /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string }) => T|null) => T|null} */
+    const each = (fn) => { for (const r of rs) { try { const x = fn({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
+    const bl = each((a) => checkBlock({ ...a, session, turnKey }));
     if (bl) {
       remember(bl.keys);
       // A refusal stops the whole line: say so, so the parts no rule is about are still done.
       const more = commands(command).filter((c) => !/^(?:cd|pushd|popd)$/.test(c.argv[0])).length > 1;
       return bl.out && bl.out.deny && more ? { ...bl.out, deny: `${bl.out.deny} Nothing in this command ran; run its other parts on their own.` } : bl.out;
     }
-    const held = each((r, a) => checkHoldBash(a));
+    const held = each((a) => checkHoldBash(a));
     if (held) return held;
-    const rule = each((r, a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
+    const rule = each((a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
     if (rule) { remember(rule.keys); return rule.out; }
     noteWrites(ctx, pathsIn(command, ctx.cwd));
+    /** @type {string[]} */
     const texts = [];
     if (host.scoped) {
       try {
@@ -624,7 +726,7 @@ export function beforeTool(ctx, call) {
   if (call.kind !== 'write') return null;
   const own = changesSetting(ctx, call);
   if (own) return own;
-  const rs = routesOr(ctx, () => fileRoutes(ctx, call.file), { cwd: ctx.cwd, file: call.file });
+  const rs = routesOr(ctx, () => fileRoutes(ctx, file), { cwd: ctx.cwd, file });
   afterNeeded(ctx, rs, session);
   // A kept rule that can't be read must never switch off the checks below it.
   for (const r of rs) {
@@ -642,7 +744,7 @@ export function beforeTool(ctx, call) {
   });
   remember(res.keys);
   if (res.out) return res.out;
-  noteWrites(ctx, [path.resolve(ctx.cwd || project.root, call.file || '')]);
+  noteWrites(ctx, [path.resolve(ctx.cwd || project.root, file)]);
   const texts = [];
   for (const r of rs) {
     try {
@@ -663,6 +765,7 @@ export function beforeTool(ctx, call) {
 }
 // Where the person's repos share rules is theirs to choose. The setting is changed only through
 // `sutarta shared use`, never directly (the host knows its own settings and commands).
+/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 function changesSetting({ host, cwd }, call) {
   const why = host.guardSetting ? host.guardSetting(call, cwd) : null;
   return why ? { deny: why } : null;
@@ -671,12 +774,13 @@ function changesSetting({ host, cwd }, call) {
 // variable, pipe or inner shell), so what is checked here is what runs. The command checks it again.
 const USE_HOW = 'To share rules, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
 const USE_PLAIN = `sutarta: run it on its own. ${USE_HOW}`;
+/** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function namesNoSpace({ host }, command) {
   if (!/sutarta|\bcli\.js\b/.test(command)) return null;
   // Another space, or another conversation to take the person's words from, for one command.
   const set = /\bSUTARTA_(SHARED|TRANSCRIPT)=/.exec(command);
   if (set) return { deny: `sutarta: SUTARTA_${set[1]} isn't set by hand. Run the sutarta command on its own, without it. ${USE_HOW}` };
-  const is = (w, re) => re.test(w || '') || /[$`]/.test(w || '');
+  const is = (/** @type {string|undefined} */ w, /** @type {RegExp} */ re) => re.test(w || '') || /[$`]/.test(w || '');
   let found = false;
   for (const { argv } of commands(command)) {
     const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|cli\.js)$/.test(w));
@@ -691,6 +795,7 @@ function namesNoSpace({ host }, command) {
 // `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
 // here, before the command runs, so it holds however the command is spelled around it (an emptied
 // SUTARTA_SESSION, a subshell). Lifting a block is the person's.
+/** @param {Ctx} ctx @param {string} command @param {SessionState} session @returns {Result|null} */
 function liftsBlock(ctx, command, session) {
   if (!/\bsutarta\b[^\n]*\b(?:end|move)\b/.test(command) || turnOf(session, ctx.turnId).unblock) return null;
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
@@ -711,6 +816,7 @@ function liftsBlock(ctx, command, session) {
 
 // The hook after this call needs Node when the call reaches a watched block or a moment rule, or a
 // failure was noted this turn (a success or an edit then counts for a lesson).
+/** @param {Ctx} ctx @param {Route[]} rs @param {SessionState} session */
 function afterNeeded(ctx, rs, session) {
   try {
     const t = turnOf(session, ctx.turnId);
@@ -720,8 +826,10 @@ function afterNeeded(ctx, rs, session) {
 }
 // A convention or decision kept for a repo this call reaches (a submodule edited or run from its
 // parent): once per session each.
+/** @param {Ctx} ctx @param {Route[]} rs @param {SessionState} session */
 function pendingReached(ctx, rs, session) {
   const { store, host, sessionId: sid } = ctx;
+  /** @type {string[]} */
   const texts = [];
   for (const r of rs) {
     if (r.s.own || !r.s.store.rooms.length) continue;
@@ -739,23 +847,28 @@ function pendingReached(ctx, rs, session) {
 
 // The edit `sutarta place --from <id>` printed has landed in an instruction file: placed in this
 // checkout (kept here, so rewording it later doesn't bring the ask back), and in the room for this repo.
+/** @param {Ctx} ctx @param {ToolCall} call */
 function placedHere(ctx, call) {
   const { store, project, sessionId: sid } = ctx;
-  let t = null;
+  if (!sid) return;
+  /** @type {Turn} */
+  let t;
   try { t = turnOf(store.getSession(sid), ctx.turnId); } catch { return; }
-  if (!t || !t.placed_from || !t.placed_line) return;
-  if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === t.placed_line)) return;
-  try { markHere(store, project.root, t.placed_from, { placed: true }); } catch { /* asked again */ }
+  const { placed_from: id, placed_line: line } = t;
+  if (!id || !line) return;
+  if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
+  try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ }
   for (const r of store.rooms) {
-    if (!r.accepted || !r.store.hasOwn(t.placed_from)) continue;
+    if (!r.accepted || !r.store.hasOwn(id)) continue;
     try {
-      r.store.update(t.placed_from, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: whoami(project.root), date: new Date().toISOString().slice(0, 10) } } }));
-      store.teamChanged(`placed ${t.placed_from} in ${r.name}`, r);
+      r.store.update(id, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: whoami(project.root), date: new Date().toISOString().slice(0, 10) } } }));
+      store.teamChanged(`placed ${id} in ${r.name}`, r);
     } catch { /* this checkout knows */ }
   }
 }
 
 // After a tool call worked.
+/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function afterTool(ctx, call) {
   const { host, store, project, sessionId: sid } = ctx;
   if (!sid) return null;
@@ -767,7 +880,9 @@ export function afterTool(ctx, call) {
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
   // which makes a second copy in the agent's own memory a drift.
-  let recorded = false, inProject = false, edited = false, masked = false, context = null;
+  let recorded = false, inProject = false, edited = false, masked = false;
+  /** @type {string|null} */
+  let context = null;
   const c = String(call.command || '');
   if (call.kind === 'write' && call.notebook) edited = true;
   else if (call.kind === 'write' && call.file) {
@@ -795,8 +910,9 @@ export function afterTool(ctx, call) {
   try { rules = refresh(store, project.root); } catch { /* none */ }
   if (rules) scopeOf(ctx, project.root).setRules(rules);
   // In every repo the call reached: a watched block it broke becomes active there.
+  /** @type {Route[]} */
   let rs = [];
-  if (shell || call.file) { try { rs = shell ? shellRoutes(ctx, c) : fileRoutes(ctx, call.file); } catch { rs = []; } }
+  if (shell || call.file) { try { rs = shell ? shellRoutes(ctx, c) : fileRoutes(ctx, call.file || ''); } catch { rs = []; } }
   if (!rs.length && rules) rs = [{ s: scopeOf(ctx, project.root), cwd: ctx.cwd, command: c, file: call.file }];
   for (const r of rs) {
     try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
@@ -809,14 +925,16 @@ export function afterTool(ctx, call) {
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
     if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
-    if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command, cur }); }
+    if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
   });
+  /** @type {Result} */
   const out = context ? contextOut(context) : {};
   if (swept) out.notice = swept;
   return Object.keys(out).length ? out : null;
 }
 
 // After a tool call failed. Only shell commands count.
+/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function toolFailed(ctx, call) {
   const { host, store, project, sessionId: sid } = ctx;
   if (!sid || store.readOnly || call.kind !== 'shell') return null;
@@ -832,12 +950,13 @@ export function toolFailed(ctx, call) {
 
 // The agent ends its turn. { block } sends it back with the text. quiet: the host says not to
 // (already sent back once, or a planning mode).
+/** @param {Ctx} ctx @param {{ quiet?: boolean }} [opts] @returns {Result|null} */
 export function turnEnd(ctx, { quiet = false } = {}) {
   const { host, store, project, sessionId: sid, turnId } = ctx;
   if (!sid) return null;
   let swept = null;
   try { swept = sweep(ctx, 'sweep', { fresh: true }); } catch { /* best effort */ }
-  const said = (r) => (swept ? { ...(r || {}), notice: swept } : r);
+  const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
   if (store.readOnly) return said(null);
   if (turnId) {
     const p0 = shortHash(turnId);
@@ -846,15 +965,15 @@ export function turnEnd(ctx, { quiet = false } = {}) {
   // SUTARTA_STOP_NUDGE=off: never sent back (headless runs, agents other tools start).
   if (quiet || !turnId || /^(?:off|0|false|no)$/i.test(String((host.env || {}).SUTARTA_STOP_NUDGE || ''))) return said(null);
   const p = shortHash(turnId);
-  let block = null;
+  const back = { text: '' }; // what sends it back
   store.updateSession(sid, (cur) => {
     const t = cur.turn;
     // asked: sutarta refused and said to ask the person (which repos, which shared space): the turn
     // ends with that question, and their answer carries the remark to the next turn.
     if (!t || t.p !== p || t.recorded || t.blocked || t.asked) return;
-    if (t.cue === 'strong') block = t.placed ? stopPlaced(t.placed) : STOP_LINE(host.words);
-    else if (t.lesson) block = lessonLine(host.words);
-    if (block) t.blocked = true;
+    if (t.cue === 'strong') back.text = t.placed ? stopPlaced(t.placed) : STOP_LINE(host.words);
+    else if (t.lesson) back.text = lessonLine(host.words);
+    if (back.text) t.blocked = true;
   });
-  return said(block ? { block } : null);
+  return said(back.text ? { block: back.text } : null);
 }

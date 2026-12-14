@@ -1,8 +1,10 @@
+// @ts-check
 // Memory files: a frontmatter block of `key: <JSON value>` lines, then a short plain-text body.
 // Every line is valid YAML too, but it is read with JSON.parse, so there is no YAML parser to get wrong.
 
 const KEY = /^[a-z][a-z0-9_]*$/;
 
+/** @param {object} meta @param {string} [body] */
 export function serialize(meta, body = '') {
   const lines = ['---'];
   for (const [key, value] of Object.entries(meta)) {
@@ -15,11 +17,13 @@ export function serialize(meta, body = '') {
   return lines.join('\n') + '\n' + (text ? text + '\n' : '');
 }
 
+/** @param {string} text @returns {{ meta: import('./types.js').Meta, body: string }} */
 export function parse(text) {
   const src = String(text).replace(/\r\n/g, '\n');
   if (!src.startsWith('---\n')) throw new Error('no frontmatter');
   const end = src.indexOf('\n---', 3);
   if (end < 0) throw new Error('unterminated frontmatter');
+  /** @type {Record<string, unknown>} */
   const meta = {};
   for (const line of src.slice(4, end).split('\n')) {
     if (!line.trim()) continue;
@@ -31,5 +35,5 @@ export function parse(text) {
   }
   const after = src.slice(end + 4);
   const body = after.replace(/^[^\n]*\n?/, '').trim();
-  return { meta, body };
+  return { meta: /** @type {import('./types.js').Meta} */ (meta), body }; // as the file says: team.js checks a teammate's
 }

@@ -1,14 +1,23 @@
+// @ts-check
 // Just enough shell parsing to tell what a shell command runs: split into simple commands, strip
 // leading VAR=value assignments and wrappers, and resolve package-manager scripts to their bodies.
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** @import { Command } from './types.js' */
+
 // Split a command line into simple commands, keeping the operator that joined each to the previous.
+/** @param {string} line */
 export function splitCommands(line) {
+  /** @type {{ text: string, op: string|null }[]} */
   const out = [];
-  let cur = '', quote = null, op = null;
+  let cur = '';
+  /** @type {string|null} */
+  let quote = null;
+  /** @type {string|null} */
+  let op = null;
   const s = String(line);
-  const push = (nextOp) => { if (cur.trim()) out.push({ text: cur.trim(), op }); cur = ''; op = nextOp; };
+  const push = (/** @type {string|null} */ nextOp) => { if (cur.trim()) out.push({ text: cur.trim(), op }); cur = ''; op = nextOp; };
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (quote) { cur += c; if (c === quote && s[i - 1] !== '\\') quote = null; continue; }
@@ -29,9 +38,12 @@ export function splitCommands(line) {
 }
 
 // Shell words, with quotes removed.
+/** @param {string} text @returns {string[]} */
 export function words(text) {
   const out = [];
-  let cur = '', quote = null, has = false;
+  let cur = '', has = false;
+  /** @type {string|null} */
+  let quote = null;
   const s = String(text);
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
@@ -51,8 +63,10 @@ const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'ni
 const KEYWORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '{', '!', 'time']);
 const ENDS = new Set(['done', 'fi', '}', 'esac', 'then', 'do', 'else']);
 
+/** @param {string} text */
 export function simple(text) {
   let argv = words(text);
+  /** @type {Record<string, string>} */
   const env = {};
   for (;;) {
     while (argv.length && KEYWORDS.has(argv[0])) argv = argv.slice(1);
@@ -68,6 +82,7 @@ export function simple(text) {
 }
 
 // Every simple command a line runs, including the inside of `sh -c "..."` / `bash -c '...'`.
+/** @param {string} line @param {number} [depth] @returns {Command[]} */
 export function commands(line, depth = 0) {
   const out = [];
   for (const seg of splitCommands(line)) {
@@ -87,9 +102,11 @@ const PMS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const PM_BUILTINS = new Set(['install', 'i', 'ci', 'add', 'remove', 'rm', 'uninstall', 'update', 'up', 'exec', 'x', 'dlx', 'init', 'create', 'publish', 'pack', 'link', 'audit', 'outdated', 'list', 'ls', 'why', 'config', 'set', 'get', 'pkg', 'version', 'view', 'info', 'login', 'logout', 'cache', 'help', 'prune', 'dedupe', 'rebuild', 'fund', 'doctor', 'whoami', 'search', 'outdated']);
 
 // The package.json script a command runs, or null: `npm run x`, `npm test`, `yarn x`, `pnpm x`.
+/** @param {string[]} argv */
 export function scriptName(argv) {
   if (!argv.length || !PMS.has(path.basename(argv[0]))) return null;
-  const rest = argv.slice(1).filter((a, i, all) => !(a.startsWith('-') && i < all.indexOf(all.find((x) => !x.startsWith('-')))));
+  const lead = argv.slice(1).findIndex((x) => !x.startsWith('-')); // the options before the first word
+  const rest = argv.slice(1).filter((a, i) => !(a.startsWith('-') && i < lead));
   const first = rest.find((a) => !a.startsWith('-'));
   if (!first) return null;
   if (first === 'run' || first === 'run-script') {
@@ -101,12 +118,14 @@ export function scriptName(argv) {
   return null;
 }
 
+/** @param {string} root @returns {Record<string, unknown>} */
 export function packageScripts(root) {
   try { return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts || {}; } catch { return {}; }
 }
 
 // The commands a line runs, with package scripts expanded to their bodies (one level per script,
 // up to a few levels), each tagged with the script it came from.
+/** @param {string} line @param {string|null} [root] @param {number} [depth] @returns {Command[]} */
 export function expand(line, root, depth = 0) {
   const scripts = root ? packageScripts(root) : {};
   const out = [];
@@ -121,6 +140,7 @@ export function expand(line, root, depth = 0) {
 }
 
 // A normalised form for comparing two runs of "the same" command: no assignments, single spaces.
+/** @param {string} line */
 export function normalise(line) {
   return commands(line).map((c) => c.argv.join(' ')).join(' && ');
 }

@@ -1,3 +1,4 @@
+// @ts-check
 // The safety net behind the write guards: after the agent changes a knowledge file by any route (its
 // edit tool, a shell redirect, `python -c`, `git stash pop`), the lines it added are swept for
 // secrets. Which files count as knowledge is the host's (host.knowledgeFiles).
@@ -12,8 +13,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sweepLines, lineHash, shortHash } from './store.js';
 
+/** What a sweep took out of a file (lines: 1-based). @typedef {{ file: string, lines: number[] }} Swept */
+
 const MAX_BYTES = 512 * 1024;
 
+/** @param {string} file @param {string} text */
 function entry(file, text) {
   const st = fs.statSync(file);
   return { m: st.mtimeMs, s: st.size, h: [...new Set(text.split('\n').filter((l) => l.trim()).map(lineHash))] };
@@ -22,6 +26,7 @@ function entry(file, text) {
 // mode 'baseline': take what is there as the person's. mode 'sweep': redact lines added since.
 // Only files whose mtime or size changed since the baseline are read. Returns what was removed:
 // [{ file, lines }] (line numbers, 1-based).
+/** @param {import('./store.js').Store} store @param {string|null} sessionId @param {string[]} files @param {'baseline'|'sweep'} mode */
 export function syncKnowledge(store, sessionId, files, mode) {
   if (!sessionId) return [];
   const base = store.getBaseline(sessionId);
@@ -29,18 +34,19 @@ export function syncKnowledge(store, sessionId, files, mode) {
   // tells the agent's lines from the person's, so take a baseline rather than sweep.
   if (!base._t) mode = 'baseline';
   let changed = !base._t;
+  /** @type {Swept[]} */
   const removed = [];
-  if (!base._t) base._t = Date.now();
+  const taken = base._t || (base._t = Date.now());
   for (const file of files) {
     let st;
     try { st = fs.statSync(file); } catch { continue; }
     if (!st.isFile() || st.size > MAX_BYTES) continue;
     const k = shortHash(file, 16);
-    const b = base[k];
+    const b = /** @type {import('./types.js').BaselineFile|undefined} */ (base[k]); // never _t: k is a hash
     if (b && b.m === st.mtimeMs && b.s === st.size) continue;
     let text;
     // A file the baseline missed that is older than the baseline is the person's, not new.
-    if (mode === 'sweep' && (b || st.mtimeMs > base._t)) {
+    if (mode === 'sweep' && (b || st.mtimeMs > taken)) {
       const r = sweepLines(file, store.guardValues, b ? new Set(b.h) : null);
       if (!r) continue;
       if (r.removed) removed.push({ file, lines: r.lines });
@@ -55,6 +61,7 @@ export function syncKnowledge(store, sessionId, files, mode) {
 }
 
 // What a sweep removed, said in the hook's output: never silent. abs → how to show a path.
+/** @param {Swept[]} removed @param {(file: string) => string} [show] */
 export function sweptNotice(removed, show = (f) => f) {
   if (!removed || !removed.length) return null;
   const where = removed.map((r) => `${show(r.file)} (line${r.lines.length > 1 ? 's' : ''} ${r.lines.join(', ')})`).join('; ');

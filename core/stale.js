@@ -1,3 +1,4 @@
+// @ts-check
 // Finds instruction lines that no longer match the code: a path that was moved or deleted, or a
 // package script that was removed or now only prints a "removed" notice. Runs at session start.
 import fs from 'node:fs';
@@ -6,15 +7,24 @@ import { git } from './git.js';
 import { readSafe } from './lines.js';
 import { commands, scriptName } from './shell.js';
 
+/** @import { ListFiles } from './learn.js' */
+/** @import { FileLine } from './lines.js' */
+/** What a line refers to. @typedef {{ type: 'path'|'file', ref: string } | { type: 'script', ref: string, explicit: boolean, text: string }} Reference */
+/** Where a deleted path went (to: null when nowhere). @typedef {{ to: string|null, commit: string, probable?: boolean }} Move */
+/** A line that no longer matches the code. @typedef {FileLine & { kind: 'script-missing'|'script-removed'|'moved'|'deleted', ref: string, to?: string|null, commit?: string, probable?: boolean, ids?: { from: string, to: string|null }[] }} Finding */
+
 const PATHISH = /(?:^|[\s(`'"])((?:\.{1,2}\/)?[\w@.+-]+(?:\/[\w@.+-]+)+\/?)(?=$|[\s)`'",;:!?]|\.(?:\s|$))/g;
 const FILEISH = /(?:^|[\s(`'"])([\w@+-]+\.(?:js|mjs|cjs|ts|tsx|jsx|vue|py|php|go|rb|rs|java|kt|json|ya?ml|toml|md|sql|sh|css|scss|html))(?=$|[\s)`'",;:!?]|\.(?:\s|$))/g;
 const ALREADY_SAYS = /\b(no longer|removed|gone|deleted|replaced|instead of|used to)\b/i;
 const REMOVED_WORDS = /\b(removed|deprecated|no longer (exists|available|supported|used)|has moved|was moved|use .{1,60} instead)\b/i;
 
+/** @param {string} p */
 function looksLikePlaceholder(p) { return /[*<>{}$]|NNN|xxx|\.\.\.|^https?:|:\/\//i.test(p); }
 
 // References on one line: paths, and package scripts named as commands.
+/** @param {string} line */
 export function references(line) {
+  /** @type {Reference[]} */
   const refs = [];
   for (const m of line.matchAll(PATHISH)) {
     m[1] = m[1].replace(/[.,:;!?]+$/, '');
@@ -36,6 +46,7 @@ export function references(line) {
 // `pnpm run x`, `npm test`). `pnpm tsc` may run a binary; `pnpm -r build`, `pnpm --filter ui build`
 // and `yarn workspace ui dev` run in other packages: not checked against this one.
 const OTHER_PACKAGE = new Set(['-r', '--recursive', '--filter', '-F', '-w', '--workspace', '--workspaces', '-ws', '--prefix', '-C', '--dir', '--cwd', 'workspace', 'workspaces']);
+/** @param {string[]} argv */
 function scriptRef(argv) {
   const name = scriptName(argv);
   if (!name) return null;
@@ -46,6 +57,7 @@ function scriptRef(argv) {
 }
 
 // The scripts of the package an instruction file belongs to: the nearest package.json at or above it.
+/** @param {string} root @param {string} file @param {Map<string, Record<string, unknown>|null>} cache */
 function scriptsFor(root, file, cache) {
   let dir = path.dirname(file);
   for (;;) {
@@ -58,6 +70,7 @@ function scriptsFor(root, file, cache) {
 }
 
 // A script that only prints something (no real work) and says it was removed or replaced.
+/** @param {unknown} body */
 export function isRemovedScript(body) {
   if (typeof body !== 'string' || !REMOVED_WORDS.test(body)) return false;
   const cmds = commands(body);
@@ -68,12 +81,14 @@ export function isRemovedScript(body) {
   });
 }
 
+/** @param {string} root @param {string} base @param {string} rel */
 function exists(root, base, rel) {
   const clean = rel.replace(/\/$/, '');
   return [path.join(root, clean), path.join(root, base, clean)].some((p) => fs.existsSync(p));
 }
 
 // Where a deleted path went: the commit that removed it, and the rename git saw there.
+/** @param {string} root @param {string} rel @returns {Move|null} */
 export function findMove(root, rel) {
   const clean = rel.replace(/^\.\//, '').replace(/\/$/, '');
   const sha = git(root, ['log', '-1', '--format=%H', '--no-renames', '--diff-filter=D', '--', clean], { timeout: 2000 });
@@ -87,15 +102,17 @@ export function findMove(root, rel) {
     if (st === 'A' && from) added.push(from);
   }
   // Rewritten while moved (git sees a delete and an add): one added file of the same kind, under the same top folder (or with the same name), is the move.
-  const top = (x) => x.split('/')[0];
+  const top = (/** @type {string} */ x) => x.split('/')[0];
   const same = added.filter((a) => path.extname(a) === path.extname(clean) && (path.basename(a) === path.basename(clean) || top(a) === top(clean)));
   if (same.length === 1 && fs.existsSync(path.join(root, same[0]))) return { to: same[0], commit: sha.slice(0, 7), probable: true };
   return { to: null, commit: sha.slice(0, 7) };
 }
 
+/** @param {string} text */
 const exportedNames = (text) => new Set([...String(text).matchAll(/\b(?:function\*?|class|const|let|var|def|func|fn)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
 
 // For identifiers named on the line (`formatWhen()`), what they are called in the moved file.
+/** @param {string} root @param {string} line @param {Move} move @param {string} oldRel */
 function renamedIdentifiers(root, line, move, oldRel) {
   const ids = [...line.matchAll(/`([A-Za-z_$][\w$]*)(?:\(\))?`/g)].map((m) => m[1]);
   if (!ids.length || !move.to) return [];
@@ -103,6 +120,7 @@ function renamedIdentifiers(root, line, move, oldRel) {
   const before = git(root, ['show', `${move.commit}^:${oldRel}`], { timeout: 2000 }) || '';
   const oldNames = exportedNames(before), newNames = exportedNames(now);
   const added = [...newNames].filter((n) => !oldNames.has(n));
+  /** @type {{ from: string, to: string|null }[]} */
   const out = [];
   for (const id of ids) {
     if (now.includes(id)) continue;
@@ -114,7 +132,9 @@ function renamedIdentifiers(root, line, move, oldRel) {
 
 // Scan every instruction file. Returns [{file, line, text, kind, ref, to, note}].
 // list: the host's instruction files (host.files.list).
+/** @param {string} root @param {ListFiles} list @param {{ maxRefs?: number, budgetMs?: number }} [opts] */
 export function scan(root, list, { maxRefs = 200, budgetMs = 3000 } = {}) {
+  /** @type {Finding[]} */
   const findings = [];
   const stopAt = Date.now() + budgetMs; // git history lookups stop here: a slow scan must not eat the session start
   const pkgCache = new Map();
@@ -151,6 +171,7 @@ export function scan(root, list, { maxRefs = 200, budgetMs = 3000 } = {}) {
 
 // One factual line per finding. Every line says "removed", "moved" or "deleted", so it never reads
 // as a recommendation of the old thing.
+/** @param {Finding} f */
 export function describe(f) {
   const where = `${f.file} line ${f.line}`;
   if (f.kind === 'script-removed') return `${where}: \`${f.ref}\` was removed — the script now only prints a notice saying so.`;
@@ -171,6 +192,7 @@ const NOTICE = /\b(has been removed|was removed|is removed|no longer (exists|ava
 // manager warnings (`(node:123) DeprecationWarning`, `npm warn deprecated`) are about something else,
 // and the notice must name the command: its script, or its program and first argument.
 const NOISE = /^\s*(?:npm (?:warn|WARN|notice)|\(node:\d+\)|\[?DEP\d+|DeprecationWarning|warning |WARN |\s*[✔✖✓✗#]|ok \d|not ok \d)/;
+/** @param {string} output @param {string} [commandLine] */
 export function removalNotice(output, commandLine = '') {
   const names = new Set();
   for (const c of commands(commandLine)) {
@@ -179,7 +201,7 @@ export function removalNotice(output, commandLine = '') {
     const base = path.basename(c.argv[0] || '');
     if (!n && base) { names.add(base); if (c.argv[1] && !c.argv[1].startsWith('-')) names.add(c.argv[1]); }
   }
-  const named = (line) => [...names].some((n) => new RegExp(`(^|[\\s\`'":])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[\\s\`'":,.])`).test(line));
+  const named = (/** @type {string} */ line) => [...names].some((n) => new RegExp(`(^|[\\s\`'":])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[\\s\`'":,.])`).test(line));
   for (const line of String(output || '').split('\n').slice(0, 40)) {
     if (line.length >= 300 || NOISE.test(line) || !NOTICE.test(line)) continue;
     if (!commandLine || named(line)) return line.trim();
@@ -188,12 +210,14 @@ export function removalNotice(output, commandLine = '') {
 }
 
 // Instruction lines that tell the agent to run this command (by script name or the same words).
+/** @param {string} root @param {ListFiles} list @param {string} commandLine */
 export function linesRecommending(root, list, commandLine) {
   const want = new Set();
   for (const c of commands(commandLine)) {
     const name = scriptName(c.argv);
     want.add(name ? 'script:' + name : 'cmd:' + c.argv.slice(0, 3).join(' '));
   }
+  /** @type {FileLine[]} */
   const hits = [];
   for (const file of list(root)) {
     readSafe(path.join(root, file)).split('\n').forEach((text, i) => {

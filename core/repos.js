@@ -1,3 +1,4 @@
+// @ts-check
 // Which repo a file belongs to, and what that repo is called across machines.
 //
 // A file belongs to the nearest folder above it that has a .git (a folder, or a file as in a worktree
@@ -17,9 +18,13 @@ import { git } from './git.js';
 import { normaliseRemote, localRemote } from './project.js';
 import { shortHash, writeChecked } from './store.js';
 
+/** @import { RepoFacts, ReposEntry, Submodule } from './types.js' */
+
 // The real path of p, also when p (or the end of it) doesn't exist yet: a file about to be written.
+/** @param {string} p */
 export function realish(p) {
   let cur = path.resolve(p);
+  /** @type {string[]} */
   const rest = [];
   for (;;) {
     try { return path.join(fs.realpathSync(cur), ...rest.reverse()); } catch { /* not there yet */ }
@@ -34,6 +39,7 @@ export function realish(p) {
 // leads to a git folder with a HEAD: an empty or broken .git (an interrupted clone, a .git file with
 // no gitdir line) is not one, or the repo around it would be read there, with paths relative to the
 // wrong folder.
+/** @param {string} p */
 export function chainOf(p) {
   const out = [];
   let dir = realish(p);
@@ -45,7 +51,9 @@ export function chainOf(p) {
     dir = up;
   }
 }
+/** @param {string} p */
 export const rootOf = (p) => chainOf(p)[0] || null;
+/** @param {string} dir */
 function isRoot(dir) {
   try { fs.statSync(path.join(dir, '.git')); } catch { return false; }
   const d = gitDirs(dir);
@@ -55,6 +63,7 @@ function isRoot(dir) {
 // The repos that hold p, nearest first, each once: [{ root, key, ...facts }]. A repo met twice (a
 // worktree inside its own checkout) keeps its nearest root. Roots with no key (no origin, no
 // history) are kept, by root.
+/** @param {string} p @param {string|null} [data] @returns {RepoFacts[]} */
 export function repoChain(p, data = null) {
   const seen = new Set(), out = [];
   for (const root of chainOf(p)) {
@@ -68,6 +77,7 @@ export function repoChain(p, data = null) {
 
 // The repo's git folders, from the files alone: { gitdir, common }. A worktree's and a submodule's
 // .git is a file naming its git folder; a worktree's git folder names the common one.
+/** @param {string} root */
 export function gitDirs(root) {
   const dotgit = path.join(root, '.git');
   let gitdir = dotgit;
@@ -85,6 +95,7 @@ export function gitDirs(root) {
 
 // What git says of the repo: its origin (raw, after insteadOf), whether it is shallow, its key.
 // root: a git root (from chainOf).
+/** @param {string} root @returns {RepoFacts} */
 export function facts(root) {
   const d = gitDirs(root);
   const raw = git(root, ['remote', 'get-url', 'origin']);
@@ -94,20 +105,23 @@ export function facts(root) {
   return { root, origin, rawOrigin: raw ? withoutUser(raw) : null, shallow, rootCommit, key: origin || (rootCommit ? `root:${rootCommit}` : null) };
 }
 // The first commit along the first-parent line (merging an unrelated history doesn't change it).
+/** @param {string} root */
 export function firstCommit(root) {
   const roots = git(root, ['rev-list', '--first-parent', '--max-parents=0', 'HEAD']);
-  return roots ? roots.split('\n').pop().slice(0, 12) : null;
+  return roots ? roots.slice(roots.lastIndexOf('\n') + 1).slice(0, 12) : null;
 }
 // An origin with its user part taken out (https://user:token@host/x → https://host/x), so it can be
 // kept on disk. scp-style git@host:x keeps its user: that is no credential.
+/** @param {string} url */
 export const withoutUser = (url) => String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1');
 
 // facts(), cached per root under <data>/cache and read again when the repo's git config (where the
 // origin lives) changes. Without a data folder, not cached.
+/** @param {string} root @param {string|null} [data] @returns {RepoFacts} */
 export function identityOf(root, data = null) {
   const d = gitDirs(root);
   let stamp = null;
-  try { const s = fs.statSync(path.join(d.common, 'config')); stamp = `${s.mtimeMs}:${s.size}`; } catch { /* no config, or no git folder */ }
+  try { if (d) { const s = fs.statSync(path.join(d.common, 'config')); stamp = `${s.mtimeMs}:${s.size}`; } } catch { /* no config */ }
   const file = data ? path.join(data, 'cache', `root-${shortHash(root, 16)}.json`) : null;
   if (file && stamp) {
     try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (c.root === root && c.stamp === stamp) return c.facts; } catch { /* none yet */ }
@@ -120,6 +134,7 @@ export function identityOf(root, data = null) {
 }
 
 // A URL in .gitmodules relative to the parent's origin (../submodule-b.git), made whole.
+/** @param {string} url @param {string|null} parentRaw */
 export function resolveSubmoduleUrl(url, parentRaw) {
   if (!/^\.\.?\//.test(url)) return url;
   if (!parentRaw) return null;
@@ -143,26 +158,31 @@ export function resolveSubmoduleUrl(url, parentRaw) {
 // initialised one's key is its own origin (what it really is); an empty one's comes from .gitmodules,
 // resolved against the parent's origin. .gitmodules is read with one git call and cached (with data)
 // on its mtime and size.
+/** @param {string} root @param {string|null} [data] @returns {Submodule[]} */
 export function submodules(root, data = null) {
   const gm = path.join(root, '.gitmodules');
   let stamp = null;
   try { const s = fs.statSync(gm); stamp = `${s.mtimeMs}:${s.size}`; } catch { return []; }
   const file = data ? path.join(data, 'cache', `modules-${shortHash(root, 16)}.json`) : null;
+  /** What .gitmodules says. @typedef {{ name: string, path: string, url: string }} Declared */
+  /** @type {Declared[]|null} */
   let entries = null;
   if (file) { try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (c.root === root && c.stamp === stamp) entries = c.entries; } catch { /* none yet */ } }
   if (!entries) {
     const out = git(root, ['config', '-f', '.gitmodules', '--get-regexp', '^submodule\\..*\\.(path|url)$']);
+    /** @type {Map<string, { name: string, path?: string, url?: string }>} */
     const by = new Map();
     for (const line of (out || '').split('\n')) {
       const m = /^submodule\.(.+)\.(path|url) (.*)$/.exec(line);
       if (!m) continue;
       const e = by.get(m[1]) || { name: m[1] };
-      e[m[2]] = m[3];
+      if (m[2] === 'path') e.path = m[3]; else e.url = m[3];
       by.set(m[1], e);
     }
-    entries = [...by.values()].filter((e) => e.path && e.url);
+    entries = [...by.values()].flatMap(({ name, path: at, url }) => (at && url ? [{ name, path: at, url }] : []));
     if (file) { try { writeChecked(file, JSON.stringify({ root, stamp, entries }) + '\n'); } catch { /* not cached */ } }
   }
+  /** @type {string|null|undefined} */
   let parent;
   return entries.map((e) => {
     const at = path.join(root, e.path);
@@ -175,9 +195,11 @@ export function submodules(root, data = null) {
 }
 
 // The git repos in a folder that isn't one, up to two levels down (a workspace of checkouts).
+/** @param {string} dir @param {number} [depth] */
 export function reposUnder(dir, depth = 2) {
+  /** @type {string[]} */
   const out = [];
-  const walk = (d, left) => {
+  const walk = (/** @type {string} */ d, /** @type {number} */ left) => {
     let entries;
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
@@ -196,6 +218,7 @@ export function reposUnder(dir, depth = 2) {
 // older version wrote that no longer matches: a folder on some machine with this repo's name, or this
 // repo's first commit (root:<commit>, written before it had a remote). Never a match by itself: the
 // person says whether it is the same repo. [{ name, entry }]. rootCommit: this repo's first commit.
+/** @param {Record<string, ReposEntry>|undefined} repos @param {string|null} key @param {{ rootCommit?: string|null }} [opts] */
 export function nearMisses(repos, key, { rootCommit = null } = {}) {
   if (!key) return [];
   const last = key.startsWith('root:') ? null : key.split('/').pop();

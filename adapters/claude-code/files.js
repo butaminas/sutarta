@@ -1,3 +1,4 @@
+// @ts-check
 // Claude Code's instruction files, the host profile core reads through host.files: which files
 // Claude Code loads (CLAUDE.md, AGENTS.md, .claude/rules), which kind a path is, where a project-wide
 // rule goes, and how a rule is scoped to one folder (a .claude/rules file with a paths: filter).
@@ -5,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readSafe } from '../../core/lines.js';
 import { walkTree, walkScope, cachedList } from '../../core/walk.js';
+
+/** @import { FileKind, HostFiles, SizeState } from '../../core/host.js' */
 
 export { readSafe };
 
@@ -14,8 +17,10 @@ const NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md']);
 // Relative paths of instruction files: CLAUDE.md files (any depth up to 4), .claude/CLAUDE.md and
 // everything under .claude/rules/. Bounded and kept for the session (core/walk.js): outside a git work
 // tree, in the home folder or at /, only the folder's own.
+/** @param {string} root @param {{ maxDepth?: number, maxFiles?: number }} [opts] @returns {string[]} */
 export function instructionFiles(root, { maxDepth = 4, maxFiles = 200 } = {}) {
   return cachedList(`instr-${maxDepth}-${maxFiles}`, root, () => {
+    /** @type {string[]} */
     const out = [];
     walkTree(root, {
       maxDepth: walkScope(root) === 'tree' ? maxDepth : 0,
@@ -23,6 +28,7 @@ export function instructionFiles(root, { maxDepth = 4, maxFiles = 200 } = {}) {
       file: (e, rel) => { if (NAMES.has(e.name)) out.push(rel); return out.length < maxFiles; },
     });
     if (fs.existsSync(path.join(root, '.claude/CLAUDE.md'))) out.push('.claude/CLAUDE.md');
+    /** @type {(string|Buffer)[]} */
     let files = [];
     try { files = fs.readdirSync(path.join(root, '.claude/rules'), { recursive: true }); } catch { /* none */ }
     for (const f of files.slice(0, maxFiles)) if (String(f).endsWith('.md')) out.push(`.claude/rules/${String(f).replace(/\\/g, '/')}`);
@@ -31,12 +37,14 @@ export function instructionFiles(root, { maxDepth = 4, maxFiles = 200 } = {}) {
 }
 
 // Is this path (relative to the project root) an instruction file Claude Code loads?
+/** @param {string} rel */
 export function isInstructionPath(rel) {
   const p = rel.replace(/\\/g, '/');
   return NAMES.has(path.basename(p)) || p.startsWith('.claude/rules/') && p.endsWith('.md') || p === '.claude/CLAUDE.md';
 }
 
 // Is it always loaded (no paths: scope)? Nested CLAUDE.md files load only for their folder.
+/** @param {string} root @param {string} rel */
 export function isAlwaysLoaded(root, rel) {
   const p = rel.replace(/\\/g, '/');
   if (p === 'CLAUDE.md' || p === 'CLAUDE.local.md' || p === '.claude/CLAUDE.md' || p === 'AGENTS.md') return true;
@@ -45,9 +53,11 @@ export function isAlwaysLoaded(root, rel) {
 }
 
 // The `paths:` list of a rule file, if any (YAML list or inline array).
+/** @param {string} text @returns {{ paths?: string[] }} */
 export function ruleFrontmatter(text) {
   const m = String(text).replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---/);
   if (!m) return {};
+  /** @type {{ paths?: string[] }} */
   const out = {};
   const lines = m[1].split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -58,8 +68,9 @@ export function ruleFrontmatter(text) {
       out.paths = kv[2].replace(/^\[|\]$/g, '').split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
     } else if (kv[2].trim()) out.paths = [kv[2].trim().replace(/^['"]|['"]$/g, '')];
     else {
-      out.paths = [];
-      while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) out.paths.push(lines[++i].replace(/^\s*-\s+/, '').trim().replace(/^['"]|['"]$/g, ''));
+      /** @type {string[]} */
+      const paths = out.paths = [];
+      while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) paths.push(lines[++i].replace(/^\s*-\s+/, '').trim().replace(/^['"]|['"]$/g, ''));
     }
   }
   return out;
@@ -68,10 +79,12 @@ export function ruleFrontmatter(text) {
 // The always-loaded project file and its length. Claude Code's docs: "target under 200 lines per
 // CLAUDE.md file. Longer files consume more context and reduce adherence."
 export const LONG_LINES = 200;
+/** @param {string} root */
 export function mainFile(root) {
   if (fs.existsSync(path.join(root, 'CLAUDE.md')) || !fs.existsSync(path.join(root, '.claude/CLAUDE.md'))) return 'CLAUDE.md';
   return '.claude/CLAUDE.md';
 }
+/** @param {string} root */
 export function mainFileLines(root) {
   const file = mainFile(root);
   const text = readSafe(path.join(root, file));
@@ -80,10 +93,11 @@ export function mainFileLines(root) {
 
 // Said to the person once when the file is long, and again only after it grows by GROW more lines.
 const GROW = 50;
+/** @param {string} root @param {SizeState} last @returns {{ text: string|null, state: SizeState }} */
 export function sizeNotice(root, last) {
   const { file, lines } = mainFileLines(root);
-  if (lines <= LONG_LINES) return { text: null, state: last && last.lines > LONG_LINES ? {} : last };
-  if (last && last.lines && lines < last.lines + GROW) return { text: null, state: last };
+  if (lines <= LONG_LINES) return { text: null, state: last.lines && last.lines > LONG_LINES ? {} : last };
+  if (last.lines && lines < last.lines + GROW) return { text: null, state: last };
   return {
     text: `sutarta: ${file} is ${lines} lines; Claude Code's docs suggest under ${LONG_LINES}, because longer files are followed less closely. For new rules, Claude now prefers editing a line already there, or a folder rule in .claude/rules/, over adding one. To shrink it, ask Claude to move folder-only sections into .claude/rules/. (Shown once; again only if it grows by ${GROW} more lines.)`,
     state: { lines },
@@ -97,10 +111,11 @@ export function sizeNotice(root, last) {
 //   env       .env files and .claude/settings.local.json: Claude must be able to fix them
 //   other     everything else in the project
 const FOLD = process.platform === 'darwin' || process.platform === 'win32'; // case-insensitive file systems
+/** @param {string} relPath @param {string|null} [afterText] @returns {FileKind} */
 export function classify(relPath, afterText = null) {
   const p = FOLD ? relPath.toLowerCase() : relPath;
-  const is = (name) => p === (FOLD ? name.toLowerCase() : name);
-  const re = (src) => new RegExp(src, FOLD ? 'i' : '');
+  const is = (/** @type {string} */ name) => p === (FOLD ? name.toLowerCase() : name);
+  const re = (/** @type {string} */ src) => new RegExp(src, FOLD ? 'i' : '');
   if (/(^|\/)\.env(\.[^/]+)?$/i.test(p)) return 'env';
   if (is('CLAUDE.md') || is('CLAUDE.local.md') || is('AGENTS.md') || is('.claude/CLAUDE.md')) return 'always';
   if (re('^\\.claude/rules/.+\\.md$').test(p)) return ruleFrontmatter(afterText ?? '').paths ? 'scoped' : 'always';
@@ -116,8 +131,10 @@ export function classify(relPath, afterText = null) {
 
 // The rule file for a folder or glob: an existing .claude/rules file whose paths: equal it, or a
 // new one named after the folder.
+/** @param {string} root @param {string} glob */
 export function ruleFileFor(root, glob) {
   const dir = path.join(root, '.claude/rules');
+  /** @type {string[]} */
   let files = [];
   try { files = fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.md')); } catch { /* none yet */ }
   for (const f of files.sort()) {
@@ -131,9 +148,11 @@ export function ruleFileFor(root, glob) {
 }
 
 // The text of a new folder-rule file holding one line.
+/** @param {string} glob @param {string} line */
 export const folderBody = (glob, line) => `---\npaths:\n  - "${glob}"\n---\n\n${line}\n`;
 
 // host.files for Claude Code.
+/** @type {HostFiles} */
 export const files = {
   list: instructionFiles,
   kind: classify,

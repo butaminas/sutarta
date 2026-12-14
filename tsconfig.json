@@ -1,0 +1,16 @@
+{
+  // The type check of the plain JavaScript (types are in JSDoc comments): pnpm typecheck. Nothing is
+  // built from this. Full strict. skipLibCheck: the .d.ts files of @types/node are not ours to check.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "node20",
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["core", "adapters"]
+}

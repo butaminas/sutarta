@@ -1,3 +1,4 @@
+// @ts-check
 // Plain-text heuristics, no model: does a message carry something meant to last (a cue), are two rule
 // lines on the same topic, and does a line belong somewhere other than an always-loaded file?
 //
@@ -39,17 +40,21 @@ export const SOFT = [
   /\bnote that\b|\bkeep in mind\b|\bbear in mind\b/i,
 ];
 
+/** @param {string} prompt */
 export function sentences(prompt) {
   return String(prompt).split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
 }
 
 // A question, also one without its "?": "Explain why we never use axios." asks; it records nothing.
 const ASKS = /^\s*(?:why|how come|who (?:decided|said|agreed)|what(?:'s| is| was| did| do| does| are)\b|(?:do|did|does|have|are|is) (?:we|you|they|i)\b|(?:can|could|would) you (?:explain|tell|remind|show|check)|explain (?:why|how|what)|tell me (?:why|what|how|who)|remind me\b|show me\b)/i;
+/** @param {string} s */
 const isQuestion = (s) => /\?\s*$/.test(s) || ASKS.test(s);
 
 // 'strong' | 'soft' | 'none'. Questions record nothing; a bare "don't" (a task instruction) matches
 // nothing; a prohibition only counts with a limit ("until", "for today") or as a soft cue.
+/** @param {string} prompt @returns {'strong'|'soft'|'none'} */
 export function cue(prompt) {
+  /** @type {'soft'|'none'} */
   let level = 'none';
   for (const s of sentences(prompt)) {
     if (isQuestion(s)) continue;
@@ -61,6 +66,7 @@ export function cue(prompt) {
 }
 
 // The non-question sentences of a prompt (for matching against recorded lines).
+/** @param {string} prompt */
 export function statements(prompt) { return sentences(prompt).filter((s) => !isQuestion(s)); }
 
 // Does the prompt ask why something is done a certain way?
@@ -70,7 +76,9 @@ export const WHY = /^\s*(?:why\b|how come\b|who decided\b|what(?:'s| is) the rea
 
 export const STOP = new Set(('a an the and or but if then else of to in on at by for from with without into over under as is are was were be been being it its this that these those there here we you i they he she them our your my me us not no do does did done dont can could should would will shall may might must have has had having just only also very more most some any all each every one two so than too out up down off about like e g eg etc via per use uses used using make makes made add adds added new get gets when where what which who why how yes ok please thanks now here').split(' '));
 
+/** @type {Map<string, Set<string>>} */
 const TOKEN_MEMO = new Map(); // one hook compares the same lines many times; the sets are never changed
+/** @param {string} text @returns {Set<string>} */
 export function tokens(text) {
   const key = String(text);
   const hit = TOKEN_MEMO.get(key);
@@ -85,6 +93,7 @@ export function tokens(text) {
   return out;
 }
 
+/** @param {Set<string>} a @param {Set<string>} b */
 export function overlap(a, b) {
   let n = 0;
   for (const t of a) if (b.has(t)) n++;
@@ -93,18 +102,22 @@ export function overlap(a, b) {
 
 // A line the plugin wrote: "- <rule> — <who>, <YYYY-MM-DD>[: <why>]".
 export const PROV = / — ([^—]{2,80}?), (\d{4}-\d{2}-\d{2})(?:: (.+))?$/;
+/** @param {string} line */
 export const rulePart = (line) => String(line).replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(PROV, '').trim();
 
 // At least three shared words, covering most of the shorter line and half of the longer one (so a
 // short line like "run the tests with npm test" doesn't match every longer line about tests).
+/** @param {string} a @param {string} b */
 export function sameTopic(a, b) {
   const ta = tokens(rulePart(a)), tb = tokens(rulePart(b));
   const o = overlap(ta, tb);
   return o.shared >= 3 && o.ratio >= 0.6 && o.shared / Math.max(ta.size, tb.size) >= 0.5;
 }
+/** @param {string} a @param {string} b */
 export function topicScore(a, b) { return overlap(tokens(rulePart(a)), tokens(rulePart(b))); }
 
 // Does a sentence of the person's message touch a recorded line?
+/** @param {string} sentence @param {string} line */
 export function touches(sentence, line) {
   const o = overlap(tokens(sentence), tokens(rulePart(line)));
   return o.shared >= 2 && o.ratio >= 0.4;
@@ -118,6 +131,8 @@ const TEMP_WORDS = /\bfor (?:now|today|tonight|this (?:week|sprint|release|itera
 // footer/ until the branch is merged"). A bare "until" doesn't count: "No new axios calls until the
 // dependency audit; use fetch" is a convention with a reason, and refusing it would push a lasting
 // decision into a hold.
+/** What is asked of a pattern here (TEMP is two of them). @typedef {{ test: (s: string) => boolean, exec: (s: string) => RegExpExecArray|null }} Pattern */
+/** @type {Pattern} */
 export const TEMP = { test: (s) => TEMP_WORDS.test(s) || (HOLD_VERB.test(s) && /\b(?:until|till)\b/i.test(s)),
   exec: (s) => TEMP_WORDS.exec(s) || (HOLD_VERB.test(s) ? /\b(?:until|till)\b/i.exec(s) : null) };
 // One moment: "before every commit", "after a deploy".
@@ -127,6 +142,8 @@ export const MOMENT = /\b(?:before|after|prior to)\s+(?:(?:any|every|each|a|an|t
 export const TASK = /\b(?:for|on|with|in) (?:every|each|any) (?:release|deploy\w*|hotfix|migration|pull request|pr|merge|tag|version bump)\b|\b(?:when(?:ever)?|every time|each time) (?:(?:you|we|i|someone) )?(?:cut|releas|deploy|publish|ship|tag)\w*/i;
 
 // A line reduced to its words, for hashing (refuse-once keys, "is this the line sutarta place printed").
+/** @param {string} s */
 export const normLine = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** @param {Pattern} re @param {string} text */
 export function matched(re, text) { const m = re.exec(text); return m ? m[0] : null; }

@@ -1,3 +1,4 @@
+// @ts-check
 // Which repos a file or a command reaches, and where a memory for other repos is kept.
 //
 // Rules apply in the repo a file belongs to (repos.js), whatever repo the session was opened in: an edit
@@ -15,10 +16,20 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
+
+/** @import { EnvEntry, EnvValue, Memory, Project, ReachedRepo, RepoFacts, ReposEntry } from './types.js' */
+/** @import { Env } from './host.js' */
+/** @import { SendResult, Transport } from './transports/index.js' */
+/** A shared space this machine can read. @typedef {{ id: string, url: string, kind: 'git'|'folder', name: string, dir: string, transport: Transport, repos: Record<string, ReposEntry> }} ReadableRoom */
+/** What --repos names. @typedef {{ names: string[], self?: boolean, all?: boolean, error?: undefined }} ReposSpec */
+/** One room's part of a memory: the repos it is for there, and this repo's name (or key). @typedef {{ room: ReadableRoom, names: string[], home: string|null }} PlanPart */
+/** left: the repos no readable room lists. @typedef {{ parts: PlanPart[], left: string[], error?: undefined }} Plan */
+/** tie: the person has to say which room. @typedef {{ error: string, rooms: string[], tie?: boolean }} NoPlan */
+/** A piece of a command line and the folder it runs in. @typedef {{ dir: string, text: string }} Part */
 import { transportFor } from './transports/index.js';
 import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
 import { splitCommands, simple } from './shell.js';
-import { Store, roomYes } from './store.js';
+import { Store, roomYes, messageOf } from './store.js';
 import { parse } from './frontmatter.js';
 import { walkScope } from './walk.js';
 
@@ -26,16 +37,19 @@ import { walkScope } from './walk.js';
 
 // The shared spaces this machine can read: [{ id, url, kind, name, dir, transport, repos }]. name:
 // repos.json's "name", else the last part of its location.
+/** @param {string|null} data @param {Env} env @returns {ReadableRoom[]} */
 export function rooms(data, env) {
+  if (!data) return [];
   const cfg = teamConfig(env, { dataRoot: data });
-  if (!cfg || cfg.error) return [];
+  if (!cfg || cfg.error !== undefined) return [];
+  /** @type {ReadableRoom[]} */
   const out = [];
   for (const t of cfg.teams) {
     try {
       const transport = transportFor(t, data);
       if (!transport.ready()) continue;
       const m = manifest(transport.dir);
-      const fallback = String(t.url || t.location || t.id).replace(/\/+$/, '').split(/[/:]/).pop().replace(/\.git$/, '').toLowerCase();
+      const fallback = (t.url.replace(/\/+$/, '').split(/[/:]/).pop() || '').replace(/\.git$/, '').toLowerCase();
       out.push({ id: t.id, url: t.url, kind: t.kind, name: m.name || fallback, dir: transport.dir, transport, repos: m.repos });
     } catch { /* one unreadable room never hides the others */ }
   }
@@ -43,10 +57,12 @@ export function rooms(data, env) {
 }
 // Whether the person has said yes to keeping memories in this room on this machine (a folder never
 // leaves the machine: always).
+/** @param {string} data @param {ReadableRoom} room */
 export const roomAccepted = (data, room) => !room.transport.leavesMachine || roomYes(data, room.id);
 
 // --- what runs where --------------------------------------------------------------------------------
 
+/** @param {string} x */
 const q = (x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : `'${String(x).replace(/'/g, "'\\''")}'`);
 const PM = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 
@@ -56,15 +72,21 @@ const PM = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 // `bash -c '<cmd>'` runs <cmd> here. A command that runs in every workspace package (pnpm -r, npm
 // --workspaces, yarn workspaces foreach, turbo without a filter), or in a folder named by a variable,
 // a command substitution or a glob, is a part in every repo the folder reaches.
-const UNKNOWN = Symbol('anywhere');
+/** A folder, or somewhere unknown under one. @typedef {{ at: string, unknown: boolean }} Place */
+/** @param {string} x */
 const unknownDir = (x) => /[$`*?[]/.test(String(x));
 // opts.data: the data folder (its identity cache spares git a run per repo).
+/** @param {string[]} argv */
 export const shellC = (argv) => argv.findIndex((x, i) => i > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(x));
+/** @param {string} line @param {string} cwd @param {number} [depth] @param {{ data?: string|null }} [opts] @returns {Part[]} */
 export function partsOf(line, cwd, depth = 0, opts = {}) {
+  /** @type {Part[]} */
   const out = [];
   // A command substitution is not a subshell that moves anything: its command is a part where the
   // line starts, and the line keeps a placeholder (a folder named by one is unknown).
-  let rest = String(line), m;
+  let rest = String(line);
+  /** @type {RegExpExecArray|null} */
+  let m;
   const SUB = /\$\(([^()]*)\)|`([^`]*)`/;
   for (let n = 0; n < 8 && (m = SUB.exec(rest)); n++) {
     if (depth < 3) out.push(...partsOf(m[1] ?? m[2], cwd, depth + 1, opts));
@@ -73,8 +95,9 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
   line = rest;
   // One frame per open subshell: its folder, the one before it (cd -) and pushd's pile. Two subshells
   // next to each other, (cd a && x) && (cd b && y), are two: the second starts where the line was.
-  const frames = [{ id: 0, dir: cwd, prev: null, pile: [] }];
-  const everywhere = (from, text) => {
+  /** @type {{ id: number, dir: Place, prev: Place|null, pile: Place[] }[]} */
+  const frames = [{ id: 0, dir: { at: cwd, unknown: false }, prev: null, pile: [] }];
+  const everywhere = (/** @type {string} */ from, /** @type {string} */ text) => {
     const roots = new Set();
     for (const f of nearby(from, opts.data || null, 50)) if (!roots.has(f.root)) { roots.add(f.root); out.push({ dir: f.root, text }); }
   };
@@ -83,34 +106,33 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
     while (frames.length > open.length || frames[frames.length - 1].id !== open[frames.length - 1]) frames.pop();
     while (frames.length < open.length) { const o = frames[frames.length - 1]; frames.push({ ...o, id: open[frames.length], pile: [...o.pile] }); }
     const at = frames[frames.length - 1];
-    const go = (dir) => { at.prev = at.dir; at.dir = dir; };
-    let here = at.dir;
+    const go = (/** @type {Place|undefined} */ dir) => { if (dir) { at.prev = at.dir; at.dir = dir; } };
+    const where = at.dir, here = where.at;
     const { argv } = simple(seg.text);
     if (!argv.length) continue;
     if (argv[0] === 'cd' || argv[0] === 'pushd') {
       // A folder that can't be read stays unknown until an absolute one: `cd $X && cd src` is anywhere.
       const to = argv.slice(1).find((x) => x === '-' || !x.startsWith('-'));
       if (to === '-') { if (at.prev) go(at.prev); continue; }
-      if (argv[0] === 'pushd') { if (to) at.pile.push(here); else if (at.pile.length) { const d = at.pile.pop(); at.pile.push(here); go(d); } }
+      if (argv[0] === 'pushd') { if (to) at.pile.push(where); else if (at.pile.length) { const d = at.pile.pop(); at.pile.push(where); go(d); } }
       if (to) {
-        go(unknownDir(to) ? { [UNKNOWN]: here[UNKNOWN] || here }
-          : here[UNKNOWN] && !path.isAbsolute(to) ? here : path.resolve(here[UNKNOWN] || here, to));
+        go(unknownDir(to) ? { at: here, unknown: true }
+          : where.unknown && !path.isAbsolute(to) ? where : { at: path.resolve(here, to), unknown: false });
       }
       continue;
     }
-    if (argv[0] === 'popd') { if (at.pile.length) go(at.pile.pop()); continue; }
+    if (argv[0] === 'popd') { go(at.pile.pop()); continue; }
     // sh -c, bash -lc, zsh -ec …: the command string, routed like any other line.
     const ci = /^(ba|z|da|k)?sh$/.test(path.basename(argv[0])) ? shellC(argv) : -1;
     if (depth < 3 && ci > 0 && argv[ci + 1]) {
-      if (here[UNKNOWN]) { everywhere(here[UNKNOWN], argv[ci + 1]); continue; }
+      if (where.unknown) { everywhere(here, argv[ci + 1]); continue; }
       out.push(...partsOf(argv[ci + 1], here, depth + 1, opts));
       continue;
     }
-    let anywhere = here[UNKNOWN] || null;
-    if (anywhere) here = anywhere;
+    let anywhere = where.unknown ? here : null;
     let dir = here, a = [...argv];
-    const take = (i, n = 2) => { const v = a[i + 1]; a.splice(i, n); return v; };
-    const moveTo = (x) => { if (unknownDir(x)) anywhere = here; else dir = path.resolve(here, x); };
+    const take = (/** @type {number} */ i, n = 2) => { const v = a[i + 1]; a.splice(i, n); return v; };
+    const moveTo = (/** @type {string} */ x) => { if (unknownDir(x)) anywhere = here; else dir = path.resolve(here, x); };
     const before = a.length;
     if (PM.has(a[0])) {
       for (let i = 1; i < a.length; i++) {
@@ -140,8 +162,9 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
       // turbo [run] <task…>, lerna run <script>, nx run-many -t <target…> / nx affected -t … /
       // nx run <project>:<target>: each task's script in each package (a --filter, --scope or
       // --projects naming one package moves it there).
-      const valueOf = (re) => { const k = a.findIndex((x) => re.test(x)); return k < 0 ? null : (a[k].includes('=') ? a[k].split('=').slice(1).join('=') : a[k + 1]); };
+      const valueOf = (/** @type {RegExp} */ re) => { const k = a.findIndex((x) => re.test(x)); return k < 0 ? null : (a[k].includes('=') ? a[k].split('=').slice(1).join('=') : a[k + 1]); };
       const named = valueOf(/^--(?:filter|scope|projects?)(=|$)/);
+      /** @type {string[]} */
       let tasks = [];
       if (a[0] === 'nx') {
         const t = valueOf(/^(?:-t|--targets?)(=|$)/);
@@ -179,6 +202,7 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
     // to its file, an --option=path) is also a part there, with that path as it is written from that
     // repo's root.
     const home = chainOf(dir)[0] || null;
+    /** @type {Map<string, [string, string][]>} */
     const elsewhere = new Map();
     a.forEach((raw) => {
       const x = raw.replace(/^(?:\d*>>?|&>>?|<)|^--?[\w-]+=/, '');
@@ -186,8 +210,9 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
       const abs = path.resolve(dir, x);
       const r = chainOf(abs)[0];
       if (!r || r === home) return;
-      if (!elsewhere.has(r)) elsewhere.set(r, []);
-      elsewhere.get(r).push([x, path.relative(r, realOr(abs)) || '.']);
+      const subs = elsewhere.get(r) || [];
+      elsewhere.set(r, subs);
+      subs.push([x, path.relative(r, realOr(abs)) || '.']);
     });
     for (const [r, subs] of elsewhere) {
       let t = text;
@@ -197,11 +222,16 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
   }
   return out;
 }
+/** @param {string} p */
 function realOr(p) { try { return fs.realpathSync(p); } catch { return realish(p); } }
 
 // Simple commands with the subshells open around each, by number ("(cd x && y); (z)": y in [1], z in [2]).
+/** @param {string} line */
 function segments(line) {
-  const out = [], open = [];
+  /** @type {{ text: string, open: number[] }[]} */
+  const out = [];
+  /** @type {number[]} */
+  const open = [];
   let count = 0;
   for (const raw of String(line).split(/(?=\()|(?<=\))/)) {
     // Parentheses alone change the level; what is between them is split as usual.
@@ -217,6 +247,7 @@ function segments(line) {
 
 // The folder of the workspace package with this name (pnpm --filter @acme/x), looked for in the
 // packages of the workspace around `from`.
+/** @param {string} from @param {string} name */
 function packageDir(from, name) {
   name = String(name).replace(/^\.\//, '');
   if (name.startsWith('.') || name.startsWith('/')) return path.resolve(from, name);
@@ -239,9 +270,12 @@ function packageDir(from, name) {
 // initialised submodules of each, and the repos linked or checked out inside it (an orchestrator repo
 // with links to the checkouts it runs; a folder of checkouts). At most `max`, nearest first.
 // [{ root (real), key, via (the path the session reaches it by) }].
+/** @param {string} root @param {string|null} [data] @param {number} [max] @returns {ReachedRepo[]} */
 export function nearby(root, data = null, max = 12) {
-  const out = [], seen = new Set();
-  const add = (f, via) => {
+  /** @type {ReachedRepo[]} */
+  const out = [];
+  const seen = new Set();
+  const add = (/** @type {RepoFacts|undefined} */ f, /** @type {string|undefined} */ via = undefined) => {
     if (!f || !f.root || out.length >= max) return;
     const id = f.key || `path:${f.root}`;
     if (seen.has(id)) return;
@@ -256,16 +290,20 @@ export function nearby(root, data = null, max = 12) {
 // Repos inside a folder, two levels down: links to a checkout, and checkouts that are no submodule.
 // Never from the home folder or / (their children are Documents, cloud storage, network volumes); one
 // level when the folder isn't in a git work tree (a folder of checkouts); never onto another device.
+/** @param {string} root @param {number} [depth] @param {string} [home] */
 export function linkedRepos(root, depth = 2, home = os.homedir()) {
+  /** @type {string[]} */
   const out = [];
   if (!root) return out;
-  let real = root, dev = null;
+  let real = root;
+  /** @type {number|null} */
+  let dev = null;
   try { real = fs.realpathSync(root); dev = fs.statSync(real).dev; } catch { return out; }
   const h = (() => { try { return fs.realpathSync(home); } catch { return home; } })();
   if (real === h || path.dirname(real) === real) return out;
   if (walkScope(real, home) !== 'tree') depth = Math.min(depth, 1);
-  const sameDev = (p) => { try { return fs.statSync(p).dev === dev; } catch { return false; } };
-  const walk = (d, left) => {
+  const sameDev = (/** @type {string} */ p) => { try { return fs.statSync(p).dev === dev; } catch { return false; } };
+  const walk = (/** @type {string} */ d, /** @type {number} */ left) => {
     let entries;
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of entries.slice(0, 300)) {
@@ -285,6 +323,7 @@ export function linkedRepos(root, depth = 2, home = os.homedir()) {
 
 // What `--repos` names: 'this' (the repo the session is in), 'all' (every repo of the rooms that list
 // it), or names as the rooms list them. → { names, all } | { error }.
+/** @param {string} spec @returns {ReposSpec|{ error: string }} */
 export function parseRepos(spec) {
   const s = String(spec || '').trim();
   if (!s) return { error: "--repos needs this, all, or repo names as the shared space lists them (comma-separated)" };
@@ -299,59 +338,66 @@ export function parseRepos(spec) {
 // The plan for keeping one memory: { parts: [{ room, names, home }], left: [names], said } | { error, rooms }.
 // home: this repo as the room knows it (its name, or its key when the room doesn't list it).
 // pick: the person's earlier choice of room for this set of repos ({ "<names>": roomName }).
+/**
+ * @param {{ data: string|null, env: Env, project: Project, spec: ReposSpec, room?: string|string[]|null, pick?: Record<string, string> }} input
+ * @returns {Plan|NoPlan}
+ */
 export function planRooms({ data, env, project, spec, room = null, pick = {} }) {
   const all = rooms(data, env);
   // --room, once or more (or comma-separated): the rooms the person chose, one per tie.
-  const want = room ? [].concat(room).flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean) : [];
+  const want = room ? [room].flat().flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean) : [];
   room = want.length ? want.join(', ') : null;
   const key = repoKey(project);
-  const homeName = (r) => (key ? repoMatch(r.dir, key)?.name || null : null);
-  const mine = all.filter((r) => homeName(r));
+  const homeName = (/** @type {ReadableRoom} */ r) => (key ? repoMatch(r.dir, key)?.name || null : null);
+  const mine = all.flatMap((r) => { const name = homeName(r); return name ? [{ r, name }] : []; });
   let names = [...spec.names.filter((n) => n !== 'this')];
   if (spec.self) {
-    const n = mine.map(homeName);
-    if (!n.length) return { error: "this repo isn't listed in a shared space this machine reads, so a memory for it stays here: leave out --repos", rooms: all.map((r) => r.name) };
-    names.push(n[0]);
+    if (!mine.length) return { error: "this repo isn't listed in a shared space this machine reads, so a memory for it stays here: leave out --repos", rooms: all.map((r) => r.name) };
+    names.push(mine[0].name);
   }
   if (spec.all) {
     if (!mine.length) return { error: "--repos all means every repo of the shared space this repo is in, and no shared space this machine reads lists it", rooms: all.map((r) => r.name) };
-    const r = want.length ? mine.find((x) => want.includes(x.name)) : mine.length === 1 ? mine[0] : null;
-    if (!r) return { error: `--repos all: this repo is in ${mine.map((x) => x.name).join(' and ')}; say which with --room <name>, or name the repos`, rooms: mine.map((x) => x.name) };
-    return { parts: [{ room: r, names: ['*'], home: homeName(r) }], left: [] };
+    const one = want.length ? mine.find((x) => want.includes(x.r.name)) : mine.length === 1 ? mine[0] : null;
+    if (!one) return { error: `--repos all: this repo is in ${mine.map((x) => x.r.name).join(' and ')}; say which with --room <name>, or name the repos`, rooms: mine.map((x) => x.r.name) };
+    return { parts: [{ room: one.r, names: ['*'], home: one.name }], left: [] };
   }
   names = [...new Set(names)];
-  const listing = (n) => all.filter((r) => Object.hasOwn(r.repos, n));
+  const listing = (/** @type {string} */ n) => all.filter((r) => Object.hasOwn(r.repos, n));
   const left = names.filter((n) => !listing(n).length);
   names = names.filter((n) => listing(n).length);
   if (!names.length) return { error: `no shared space this machine reads lists ${left.join(', ')}. The repos they list: ${[...new Set(all.flatMap((r) => Object.keys(r.repos)))].slice(0, 30).join(', ') || 'none'}. Map the person's words to these names, or ask them which repos they meant; don't drop repos to get past this`, rooms: all.map((r) => r.name) };
-  const home = (r) => homeName(r) || key;
+  const home = (/** @type {ReadableRoom} */ r) => homeName(r) || key;
   // One room for all of them: the one asked for, the one picked before, the only one, or the one
   // whose repos are a strict subset of every other candidate's. In a split, the same per repo: --room
   // settles only the repos it lists, and a pick is remembered per repo (and per set).
   const covering = all.filter((r) => names.every((n) => Object.hasOwn(r.repos, n)));
   // The narrowest room comes before an earlier pick: a pick only settles a real tie.
+  /** @type {(cands: ReadableRoom[], label: string, k: string) => { r: ReadableRoom, error?: undefined } | NoPlan} */
   const choose = (cands, label, k) => {
     if (want.length) { const r = cands.find((x) => want.includes(x.name)); if (r) return { r }; }
     if (cands.length === 1) return { r: cands[0] };
     const sub = cands.filter((c) => cands.every((o) => o === c || (Object.keys(c.repos).every((n) => Object.hasOwn(o.repos, n)) && Object.keys(c.repos).length < Object.keys(o.repos).length)));
     if (sub.length === 1) return { r: sub[0] };
     const prev = pick[k];
-    if (prev && cands.some((x) => x.name === prev)) return { r: cands.find((x) => x.name === prev) };
+    const picked = prev ? cands.find((x) => x.name === prev) : null;
+    if (picked) return { r: picked };
     if (room) return { error: `--room ${room} doesn't list ${label}; the rooms that do: ${cands.map((x) => x.name).join(', ')} (give --room once for each tie)`, rooms: cands.map((x) => x.name), tie: true };
     return { error: `more than one shared space lists ${label}: ${cands.map((x) => x.name).join(', ')}. Ask the person which; then run this again with --room <name>`, rooms: cands.map((x) => x.name), tie: true };
   };
   if (covering.length && (!want.length || covering.some((r) => want.includes(r.name)))) {
     const c = choose(covering, names.join(', '), names.slice().sort().join(','));
-    if (c.error) return c;
+    if (c.error !== undefined) return c;
     return { parts: [{ room: c.r, names, home: home(c.r) }], left };
   }
   // Split: each repo in the room that lists it (the same tie rules, per repo).
+  /** @type {Map<string, PlanPart>} */
   const by = new Map();
   for (const n of names) {
     const c = choose(listing(n), n, n);
-    if (c.error) return c;
-    if (!by.has(c.r.id)) by.set(c.r.id, { room: c.r, names: [], home: home(c.r) });
-    by.get(c.r.id).names.push(n);
+    if (c.error !== undefined) return c;
+    const part = by.get(c.r.id) || { room: c.r, names: [], home: home(c.r) };
+    by.set(c.r.id, part);
+    part.names.push(n);
   }
   const unused = want.filter((w) => ![...by.values()].some((p) => p.room.name === w));
   if (unused.length) {
@@ -365,9 +411,10 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
 export const newGroup = () => crypto.randomBytes(4).toString('hex');
 
 // "Applies in: …" for the person: where a memory applies and where it is kept.
+/** @param {Plan} plan */
 export function appliesLine(plan) {
   // A room that doesn't list the repo it was said in gets that repo's key with the memory: said.
-  const said = (p) => (p.home && !Object.hasOwn(p.room.repos || {}, p.home) ? `, which will show it was said in ${String(p.home).split('/').pop()}` : '');
+  const said = (/** @type {PlanPart} */ p) => (p.home && !Object.hasOwn(p.room.repos || {}, p.home) ? `, which will show it was said in ${String(p.home).split('/').pop()}` : '');
   const where = plan.parts.map((p) => `${p.names.includes('*') ? `every repo ${p.room.name} lists` : p.names.join(', ')}${plan.parts.length > 1 || p.room ? ` (kept in ${p.room.name}${said(p)})` : ''}`);
   const left = plan.left.length ? ` Left out: ${plan.left.join(', ')} (no shared space you can read lists ${plan.left.length > 1 ? 'them' : 'it'}).` : '';
   return `Applies in: ${where.join('; ')}.${left}`;
@@ -376,15 +423,18 @@ export function appliesLine(plan) {
 // --- writing to a room --------------------------------------------------------------------------------
 
 // A store over a room's memories (for writing a memory for other repos there, or ending one).
+/** @param {{ id: string, dir: string, transport: Transport }} room @param {{ data: string, project: Project, envValues?: EnvEntry[], hostName?: string|null }} opts */
 export function roomStore(room, { data, project, envValues = [], hostName = null }) {
   const s = new Store({ data, project, envValues, guardValues: envValues, hostName, memDir: path.join(room.dir, 'memories'), lockDir: room.transport.lockPath, lockStaleMs: room.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache'), indexName: room.id });
   s.shared = true;
   return s;
 }
 // After a write to a room: committed, and (git) pushed now. → '' or why it isn't shared yet.
+/** @param {{ transport: Transport }} room @param {string} what @param {EnvValue[]} [envValues] */
 export function sendRoom(room, what, envValues = []) {
+  /** @type {SendResult} */
   let r;
-  try { r = room.transport.record(`sutarta: ${what}`, { envValues, wait: true }); } catch (e) { r = { error: e.message }; }
+  try { r = room.transport.record(`sutarta: ${what}`, { envValues, wait: true }); } catch (e) { r = { error: messageOf(e) }; }
   if (r.error) { try { room.transport.sendLater(); } catch { /* next session */ } return ` (not sent yet: ${r.error}; sent at the next session start)`; }
   if (!room.transport.leavesMachine) return '';
   const p = room.transport.send({ envValues });
@@ -395,7 +445,9 @@ export function sendRoom(room, what, envValues = []) {
 // (../submodule-b/src/**, packages/submodule-b/src/**, a link) becomes `<name>:<glob from its root>`;
 // one that stays in this repo is kept as written and applies in every repo in scope. → { globs } or
 // { error }. names: the repos in scope (or ['*']); nameOf(key): that repo's name in the rooms.
+/** @param {string[]} globs @param {{ root: string, names: string[], nameOf: (key: string|null) => string|null, data?: string|null }} opts @returns {{ globs: string[], error?: undefined } | { error: string }} */
 export function rebaseGlobs(globs, { root, names, nameOf, data = null }) {
+  /** @type {string[]} */
   const out = [];
   const here = realish(root);
   for (const g of globs) {
@@ -416,11 +468,14 @@ export function rebaseGlobs(globs, { root, names, nameOf, data = null }) {
 }
 // The globs one part of a split keeps: plain ones, and those for its own repos (a name in another
 // room never reaches this one).
+/** @param {string[]} globs @param {string[]} names */
 export const globsFor = (globs, names) => globs.filter((g) => { const m = /^([a-z0-9._-]{1,40}):/.exec(g); return !m || names.includes('*') || names.includes(m[1]); });
 
 // A block's command as typed from here, as the repo it runs in spells it (npm --prefix
 // packages/submodule-c run reset → npm run reset): a command for another repo is matched there.
+/** @param {string} cmd @param {string} root */
 export function runIn(cmd, root) {
+  /** @type {Part[]} */
   let parts = [];
   try { parts = partsOf(cmd, root); } catch { return cmd; }
   const here = realish(root);
@@ -429,6 +484,7 @@ export function runIn(cmd, root) {
 }
 
 // A memory by id in any room this machine reads: { room, m } or null.
+/** @param {string|null} data @param {Env} env @param {string} id @returns {{ room: ReadableRoom, m: Memory }|null} */
 export function findInRooms(data, env, id) {
   for (const r of rooms(data, env)) {
     try {
@@ -442,21 +498,27 @@ export function findInRooms(data, env, id) {
 // The split memories with an ended part, in every room this machine reads, from each room's index
 // (one pass, not a parse of every file per rule): Map group → { room, m }. opened: stores already
 // open for some rooms ([{ id, store }]), reused.
-export function endedGroups(data, env, { project, envValues = [], hostName = null, opened = [] } = {}) {
+/** @param {string} data @param {Env} env @param {{ project: Project, envValues?: EnvEntry[], hostName?: string|null, opened?: { id: string, store: Store }[] }} opts */
+export function endedGroups(data, env, { project, envValues = [], hostName = null, opened = [] }) {
+  /** @type {Map<string, { room: ReadableRoom, m: Memory }>} */
   const out = new Map();
   for (const r of rooms(data, env)) {
     const st = opened.find((o) => o.id === r.id)?.store || roomStore(r, { data, project, envValues, hostName });
+    /** @type {Memory[]} */
     let list = [];
     try { list = st.listOwn({ status: 'ended' }); } catch { continue; }
     for (const m of list) if (m.meta.group && !out.has(m.meta.group)) out.set(m.meta.group, { room: r, m });
   }
   return out;
 }
+/** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id */
 export function siblings(data, env, group, id) {
   if (!group) return [];
+  /** @type {{ room: ReadableRoom, m: Memory }[]} */
   const out = [];
   for (const r of rooms(data, env)) {
     const d = path.join(r.dir, 'memories');
+    /** @type {string[]} */
     let names = [];
     try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && f !== `${id}.md`); } catch { continue; }
     for (const f of names) {

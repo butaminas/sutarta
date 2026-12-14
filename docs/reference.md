@@ -321,9 +321,12 @@ Each run writes its sessions, trace, replay timings and verdict to `tests/.runs/
 ```
 node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
 tests/selftest.sh
+pnpm install && pnpm typecheck
 ```
 
-The unit tests (`tests/core/` for the core modules, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. `tests/update.sh` installs the version before this one in a throwaway profile with a real Claude Code, updates it to this checkout and checks that what was saved still works (no model). See [tests/README.md](../tests/README.md).
+The unit tests (`tests/core/` for the core modules, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. `tests/update.sh` installs the version before this one in a throwaway profile with a real Claude Code, updates it to this checkout and checks that what was saved still works and that no package manager is started (no model).
+
+The code is plain JavaScript with its types in comments: the shapes of what is stored are in `core/types.js`, the host's in `core/host.js`. `pnpm typecheck` runs `tsc --noEmit` on `core/` and `adapters/` with full `strict`, and builds nothing. TypeScript and `@types/node` are dev dependencies for that check only: the plugin runs with nothing installed, and so do the unit tests. See [tests/README.md](../tests/README.md).
 
 ## Rules for future releases
 

@@ -1,9 +1,11 @@
+// @ts-check
 'use strict';
 // Remembers which Node binary worked, so the next hook or sutarta run tries it first. This is the one
 // file outside store.js that writes to the data root ($SUTARTA_DATA, which the launchers set): it
 // runs before the ES modules load.
 var fs = require('fs');
 var path = require('path');
+/** @param {string} execPath */
 exports.remember = function (execPath) {
   var data = process.env.SUTARTA_DATA;
   if (!data) return;

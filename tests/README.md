@@ -14,6 +14,14 @@ Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` com
 
 `tests/node-matrix.sh` runs the same tests in Docker on Node 22.0, 22, 23, 24, 25 and 26.
 
+## Type check
+
+```
+pnpm install && pnpm typecheck
+```
+
+`tsc --noEmit` on `core/` and `adapters/` (`tsconfig.json`, full `strict`), from the types in the JSDoc comments. Nothing else here needs an install.
+
 ## Self-test
 
 ```

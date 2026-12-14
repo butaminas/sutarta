@@ -1,3 +1,4 @@
+// @ts-check
 // What the person actually said in this session, to check a recorded reason against: a reason they
 // never gave is worse than none ("why?" would get a guess back as their reason). The words come from
 // the host (host.heard: the person's messages this session, as text.js tokens), read in memory;
@@ -9,6 +10,7 @@ const FILLER = new Set('yet still anymore already again really actually because 
 
 // The words of a reason the person never said. Empty when it is theirs (or can't be checked).
 // heardFn: () => the person's words (a Set), or null when they can't be read; called only when needed.
+/** @param {string|null|undefined} why @param {(() => Set<string>|null)|null} [heardFn] @returns {string[]} */
 export function unsaidWords(why, heardFn) {
   if (!why || /^(?:none|-|n\/a|no reason)$/i.test(String(why).trim())) return [];
   const heard = heardFn ? heardFn() : null;
@@ -21,4 +23,5 @@ export function unsaidWords(why, heardFn) {
   return missing.length && missing.length / Math.max(1, words.length) >= 0.2 ? missing : [];
 }
 
+/** @param {string} cmd @param {string} why */
 export const unsaidRefusal = (cmd, why) => `${cmd}: the person didn't give this reason in this conversation ("${why}"). Record only a reason they actually said, in their words; if they gave none, use --why none. Don't infer one: a guess stored as their reason is worse than none.`;

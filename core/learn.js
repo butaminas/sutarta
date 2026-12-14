@@ -1,3 +1,4 @@
+// @ts-check
 // Learning from what happens in a session, with no model:
 //   - an instruction that no longer matches the code (a path moved, a script removed): said at start;
 //   - a command whose own output says it was removed, while an instruction still recommends it;
@@ -9,9 +10,14 @@ import { scan, describe, removalNotice, linesRecommending, isRemovedScript } fro
 import { commands, scriptName, packageScripts } from './shell.js';
 import { shortHash } from './store.js';
 
+/** @import { Turn } from './types.js' */
+/** The host's instruction files. @typedef {(root: string) => string[]} ListFiles */
+
 const P = 'sutarta: ';
 
+/** @param {string} root @param {ListFiles} list @param {number} [max] */
 export function staleLines(root, list, max = 5) {
+  /** @type {import('./stale.js').Finding[]} */
   let found = [];
   try { found = scan(root, list); } catch { return null; }
   if (!found.length) return null;
@@ -20,7 +26,9 @@ export function staleLines(root, list, max = 5) {
   return `${P}some project instructions no longer match the code${more}:\n${lines.map((l) => `- ${l}`).join('\n')}\nUse what the code has now. When a task touches one of these, correct that line in place (keep what it means, change what moved; keep its ending if it has one, and add none if it hasn't: a person wrote it) and tell the person.`;
 }
 
+/** @param {string} root @param {ListFiles} list @param {string} command @param {string} output */
 export function removalLine(root, list, command, output) {
+  /** @type {Record<string, unknown>} */
   let scripts = {};
   try { scripts = packageScripts(root); } catch { /* none */ }
   // The command's own notice, or a script that now only prints that it was removed.
@@ -39,6 +47,7 @@ const SETUP = new Set(['cd', 'pushd', 'popd', 'export', 'source', '.', 'sleep', 
 // Programs whose first argument isn't the command: key on one more word.
 const TWO = new Set(['npx', 'pnpx', 'bunx', 'go', 'cargo', 'docker', 'docker-compose', 'kubectl', 'dotnet', 'mix', 'bundle', 'poetry', 'uv']);
 
+/** @param {string[]} argv */
 function keyOf(argv) {
   const base = path.basename(argv[0] || '');
   const s = scriptName(argv);
@@ -51,6 +60,7 @@ function keyOf(argv) {
 // The commands of a line, as keys that survive small rewordings: a package script by name, else the
 // program and its first argument ("node --test", "go test", "php artisan", "python -m pytest").
 // Readers and setup steps (cd, export) are left out.
+/** @param {string} line */
 export function commandKeys(line) {
   const keys = new Set();
   for (const c of commands(line)) {
@@ -62,6 +72,7 @@ export function commandKeys(line) {
   return [...keys].map((k) => shortHash(k, 10));
 }
 
+/** @param {string|undefined} error */
 export function exitCode(error) {
   const m = String(error || '').match(/Exit code (\d+)/);
   return m ? Number(m[1]) : null;
@@ -70,6 +81,7 @@ export function exitCode(error) {
 // In the line, before the command that failed earlier: a real step (not cd, not a reader), or a
 // variable set on that command. That is "run differently".
 // echo '{}' > build/manifest.json: a reader whose output goes to a file is a step that writes it.
+/** @param {string[]} argv */
 function redirects(argv) {
   for (let i = 1; i < argv.length; i++) {
     const m = /^1?>>?(.*)$/.exec(argv[i]);
@@ -80,6 +92,7 @@ function redirects(argv) {
   return false;
 }
 
+/** @param {string} line @param {string[]} keys */
 function addedStep(line, keys) {
   for (const c of commands(line)) {
     const base = path.basename(c.argv[0] || '');
@@ -91,9 +104,11 @@ function addedStep(line, keys) {
   return false;
 }
 
+/** @param {string} line */
 const lineHash = (line) => shortHash(String(line).replace(/\s+/g, ' ').trim(), 10);
 
 // Session bookkeeping, inside updateSession. `turn` must be the current prompt's turn.
+/** @param {Turn} turn @param {string} command @param {string|undefined} error @param {boolean} interrupted */
 export function noteFailure(turn, command, error, interrupted) {
   const code = exitCode(error);
   // No exit code (a timeout, a stop), interrupted, not found, not runnable, killed: not a lesson.
@@ -103,6 +118,7 @@ export function noteFailure(turn, command, error, interrupted) {
   turn.fails = [...(turn.fails || []), { k: keys, h: lineHash(command), edited: false, steps: false }].slice(-5);
 }
 
+/** @param {Turn} turn */
 export function noteEdit(turn) {
   for (const f of turn.fails || []) f.edited = true;
 }
@@ -110,6 +126,7 @@ export function noteEdit(turn) {
 // A command that worked. Same command as a failure, and something was done differently: a step run
 // in between, a step or variable added in the line. The same line again is a flaky run; a narrower
 // run of the same command is not a lesson either.
+/** @param {Turn} turn @param {string} command */
 export function noteSuccess(turn, command) {
   if (!turn.fails || !turn.fails.length) return;
   const keys = commandKeys(command);
@@ -141,9 +158,11 @@ const FAILED = [
   /\b[1-9]\d* examples?, [1-9]\d* failures?\b/,            // rspec
   /^make(?:\[\d+\])?: \*\*\* /m,                             // make
 ];
+/** @param {string} command @param {string} output */
 export function maskedFailure(command, output) {
   return PIPED.test(String(command)) && FAILED.some((re) => re.test(String(output || '')));
 }
 
 // words: host.words (how the agent records something).
+/** @param {import('./host.js').HostWords} words */
 export const lessonLine = (words) => `${P}a command failed in this turn and then worked once it was run differently (a step first, a variable set), with no code changed in between. If that is how this project works, record it as a lesson with the ${words.remember}, with --failed '<the command that failed>': the step, and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the reason and without any value from the output, so the next session doesn't hit the same failure. If it was a one-off, say so in one line.`;

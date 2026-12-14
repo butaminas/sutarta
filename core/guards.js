@@ -1,3 +1,4 @@
+// @ts-check
 // Checks on what the agent is about to write into the project's instruction files, its own memory
 // or the plugin's own folder, before the write happens. Every check except the secret check asks once: the same edit,
 // made again, goes through. The texts name the file and the matched words, never a rule's content
@@ -11,11 +12,19 @@ import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOff
 const P = 'sutarta: ';
 const MAX_RULE_LINES = 15;
 
+/** @import { Host, HostFiles, ToolCall } from './host.js' */
+/** @import { EnvEntry, Turn } from './types.js' */
+/** @import { FileLine } from './lines.js' */
+/** What a check says: a refusal (null: none), and the refuse-once keys it used. @typedef {{ out: { deny: string }|null, keys?: string[] }} Check */
+
 // A refusal of the tool call, in core's own terms; the adapter turns it into what its host reads.
+/** @param {string} reason */
 export function deny(reason) { return { deny: reason }; }
 
 // Lines of the other instruction files, for the near-duplicate check.
+/** @param {string} root @param {HostFiles} files @param {string} except */
 function otherLines(root, files, except) {
+  /** @type {FileLine[]} */
   const out = [];
   for (const f of files.list(root)) {
     if (f === except) continue;
@@ -28,6 +37,10 @@ function otherLines(root, files, except) {
 
 // The checks for a write (a tool call of kind 'write', see host.js). Returns a deny or null. `turn` is
 // this prompt's state (or {}), `refused` the session's refuse-once keys; `remember(key...)` adds keys.
+/**
+ * @param {{ host: Host, call: ToolCall, cwd?: string, root: string, data: string|null, envValues: EnvEntry[], turn: Turn, refused: string[] }} input
+ * @returns {Check}
+ */
 export function checkWrite({ host, call, cwd, root, data, envValues, turn, refused }) {
   const file = call.file;
   if (!file) return { out: null };
@@ -52,18 +65,18 @@ export function checkWrite({ host, call, cwd, root, data, envValues, turn, refus
 
   // 1. Secret. Firm when the value has provenance (it is in .env, has a known key shape, or sits
   // under a secret name); refused once when it only looks random (a hash can be legitimate).
-  const onceKey = (what) => `x:${what}:${shortHash(label + '\0' + fresh, 12)}`;
-  const secretOnce = (what, why) => (refused.includes(onceKey(what)) ? null : { out: deny(why), keys: [onceKey(what)] });
+  const onceKey = (/** @type {string} */ what) => `x:${what}:${shortHash(label + '\0' + fresh, 12)}`;
+  const secretOnce = (/** @type {string} */ what, /** @type {string} */ why) => (refused.includes(onceKey(what)) ? null : { out: deny(why), keys: [onceKey(what)] });
   const ENV_LINE = `Read it from the environment instead (name the variable).`;
   if (kind === 'other') {
-    const firmEnv = envValues.filter((e) => typeof e === 'string' || e.firm);
+    const firmEnv = envValues.filter((e) => e.firm);
     if (findSecrets(fresh, { envValues: firmEnv, envOnly: true }).length) {
       return { out: deny(`${P}the new text holds a value from the project's .env file, so nothing was written to ${label}. ${ENV_LINE}`) };
     }
     if (findSecrets(fresh, { scope: 'code', kinds: ['shape'] }).length) {
       return { out: deny(`${P}the new text holds a key or token (a known key format), so nothing was written to ${label}. ${ENV_LINE}`) };
     }
-    const soft = envValues.filter((e) => typeof e !== 'string' && e.strong && !e.firm);
+    const soft = envValues.filter((e) => e.strong && !e.firm);
     if ((soft.length && findSecrets(fresh, { envValues: soft, envOnly: true }).length) || findSecrets(fresh, { scope: 'code', kinds: ['assignment'] }).length) {
       return secretOnce('code', `${P}the new text holds what looks like a secret (a value from .env, or a credential under a secret name), so nothing was written to ${label}. ${ENV_LINE} If it isn't a secret (a test fixture, a placeholder), make the same edit again and it will go through.`) || { out: null };
     }
@@ -78,7 +91,7 @@ export function checkWrite({ host, call, cwd, root, data, envValues, turn, refus
   if (kind === 'knowledge' || !edit || !added.length) return { out: null };
 
   const p = turn.p || 'none';
-  const once = (check, why) => {
+  const once = (/** @type {string} */ check, /** @type {string} */ why) => {
     const keys = [`t:${p}:${check}:${shortHash(label, 8)}`, ...added.map((l) => `x:${check}:${shortHash(norm(l))}`)];
     if (keys.some((k) => refused.includes(k))) return null;
     return { out: deny(why), keys };
@@ -100,8 +113,9 @@ export function checkWrite({ host, call, cwd, root, data, envValues, turn, refus
   if (added.length > MAX_RULE_LINES) return { out: null };
 
   // The wrong-home checks, each asked once; whatever trips is said in one refusal, not one per retry.
+  /** @type {{ why: string, keys: string[] }[]} */
   const found = [];
-  const ask = (check, why) => {
+  const ask = (/** @type {string} */ check, /** @type {string} */ why) => {
     const keys = [`t:${p}:${check}:${shortHash(label, 8)}`, ...added.map((l) => `x:${check}:${shortHash(norm(l))}`)];
     if (!keys.some((k) => refused.includes(k))) found.push({ why, keys });
   };
@@ -153,11 +167,11 @@ export function checkWrite({ host, call, cwd, root, data, envValues, turn, refus
     out: deny(`${P}nothing was written to ${label} yet. ${found.length === 1 ? '' : 'Before this goes in:\n'}${body}\nIf it is right as it is, make the same edit again and it will go through.`),
     keys: found.flatMap((f) => f.keys),
   };
-  return { out: null };
 }
 
 // A shell command that writes into the host's knowledge files (host.writesKnowledge): the command
 // text itself is what lands there, so a secret in it is refused before it runs.
+/** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null }} input */
 export function checkBash({ host, command, envValues, data }) {
   const c = String(command || '');
   if (data && c.includes(data) && /(?:>>?|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+-i|\btouch\b|\bmkdir\b)/.test(c)) {

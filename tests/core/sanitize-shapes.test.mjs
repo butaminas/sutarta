@@ -24,6 +24,15 @@ test('sanitize: scope fields are lists of names only', () => {
   assert.equal(ok({ ends_in: 'submodule-b' }).meta.ends_in, 'submodule-b');
 });
 
+test('sanitize: run is one command for a moment rule, a list for a block', () => {
+  const moment = { kind: 'moment', before: 'git commit' }, block = { kind: 'block' };
+  assert.equal(ok({ ...moment, run: 'npm run check' }).meta.run, 'npm run check');
+  assert.equal(ok({ ...moment, run: ['npm run check'] }), null);
+  assert.deepEqual(ok({ ...block, run: ['make reset'] }).meta.run, ['make reset']);
+  assert.equal(ok({ ...block, run: 'make reset' }), null);
+  assert.equal(ok({ ...block, run: [1] }), null);
+});
+
 test('sanitize: a malformed host or placed is dropped, the memory kept', () => {
   const m = ok({ host: 'Claude Code!', ended_host: ['x'], breach_host: 'codex', placed: ['submodule-b'] });
   assert.ok(m);

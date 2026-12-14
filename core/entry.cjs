@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // Entry point for hooks and the sutarta command. Written in plain CommonJS so that even an old Node can
 // parse it and report "too old" (exit 86); the callers then try another Node.
@@ -14,8 +15,8 @@ var target;
 if (mode === 'cli') target = path.join(__dirname, '../adapters/cli.js');
 else if (mode === 'sync') target = path.join(__dirname, 'transports', 'git.js');
 else {
-  var adapter = args.shift();
-  if (!/^[a-z0-9-]+$/.test(adapter || '')) process.exit(0);
+  var adapter = args.shift() || '';
+  if (!/^[a-z0-9-]+$/.test(adapter)) process.exit(0);
   target = path.join(__dirname, '../adapters', adapter, 'hook.js');
 }
 require('./node-path.cjs').remember(process.execPath);

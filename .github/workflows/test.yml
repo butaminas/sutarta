@@ -1,6 +1,8 @@
 # Unit tests of the plugin on the Node versions it supports (22, 24, 26) and the lowest 22 release.
 # Ubuntu only: macOS runners use private-repo minutes ten times faster. The full matrix, including the
 # end-of-life 23 and 25, runs locally with tests/node-matrix.sh.
+# The type check is a job of its own: it needs the dev dependencies, and the plugin and its tests must
+# keep running with nothing installed.
 name: unit tests
 on:
   push:
@@ -24,3 +26,16 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - run: node --version && node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit

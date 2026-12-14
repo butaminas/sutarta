@@ -1,8 +1,13 @@
 {
   "name": "sutarta",
   "private": true,
-  "description": "Plugin code for Claude Code. No dependencies: Node built-ins only.",
+  "description": "Plugin code for Claude Code. No dependencies: Node built-ins only (the dev ones are for the type check).",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22" },
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2"
+  }
 }

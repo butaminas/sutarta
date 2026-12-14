@@ -1,3 +1,4 @@
+// @ts-check
 // The rules the plugin keeps itself, because a line in an instruction file can't express them:
 //   hold    hands off some paths until a condition is met (a branch merged, a day over)
 //   moment  run a command before another one ("lint before every commit")
@@ -10,16 +11,22 @@ import { createHash } from 'node:crypto';
 import { matches, globToRegExp, expandBraces } from './glob.js';
 import { commands, expand, normalise, scriptName, words } from './shell.js';
 import { localDate } from './render.js';
-import { tokens, STOP } from './text.js';
+import { STOP } from './text.js';
+
+/** @import { Command, Memory, Meta } from './types.js' */
+/** The last answer for a hold's branch, by the memory's id: a hash of the tips, why it is over, the last tip. @typedef {Record<string, { k: string, r: string|null, t: string }>} BranchCache */
 
 // --- conditions ---------------------------------------------------------------------------------
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+/** @param {Date} d @param {number} n */
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 // Every branch name git knows here, local or on a remote, with the ref to read it from (local first).
+/** @param {string} root */
 function branchRefs(root) {
   const out = git(root, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes']);
+  /** @type {Map<string, string>} */
   const map = new Map();
   for (const r of (out || '').split('\n').filter(Boolean)) {
     if (r.endsWith('/HEAD')) continue;
@@ -31,6 +38,7 @@ function branchRefs(root) {
 }
 
 // The branch work lands in: origin's default, else main/master/trunk/develop, else the current one.
+/** @param {string} root @param {Map<string, string>} names */
 function defaultBranch(root, names) {
   const h = git(root, ['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD']);
   if (h && names.has(h.replace(/^origin\//, ''))) return h.replace(/^origin\//, '');
@@ -39,17 +47,24 @@ function defaultBranch(root, names) {
   return cur && cur !== 'HEAD' ? cur : null;
 }
 
+/** @param {string} x @param {number} n */
 const shortHash = (x, n) => createHash('sha256').update(String(x)).digest('hex').slice(0, n);
+/** @param {string} root @param {string} a @param {string} b */
 const isAncestor = (root, a, b) => git(root, ['merge-base', '--is-ancestor', a, b]) !== null;
+/** @param {string} x */
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+/** @param {string} d */
 const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
 
 // What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
-export function parseUntil(until, { root, now = new Date() } = {}) {
+/** When something ends, read from words. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'> & { invalid?: string }} End */
+/** @param {string} until @param {{ root: string, now?: Date }} opts @returns {End} */
+export function parseUntil(until, { root, now = new Date() }) {
   const u = String(until || '');
   // A day named alone (--until Friday, --until tomorrow) reads as "until" that day.
   let lower = u.toLowerCase();
   if (/^\s*(?:next\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|tomorrow)\b/.test(lower)) lower = `until ${lower.trim()}`;
+  /** @type {End} */
   const out = {};
   if (/\bmerg/i.test(u)) {
     const names = branchRefs(root);
@@ -59,8 +74,9 @@ export function parseUntil(until, { root, now = new Date() } = {}) {
     const named = said.filter((b) => b !== into).sort((a, b) => b.length - a.length)[0];
     if (named) {
       into = into || defaultBranch(root, names);
-      const tip = git(root, ['rev-parse', '--verify', '-q', names.get(named)]);
-      const intoTip = into && into !== named ? git(root, ['rev-parse', '--verify', '-q', names.get(into)]) : null;
+      const tipOf = (/** @type {string|null} */ b) => { const ref = b && names.get(b); return ref ? git(root, ['rev-parse', '--verify', '-q', ref]) : null; };
+      const tip = tipOf(named);
+      const intoTip = into !== named ? tipOf(into) : null;
       if (tip && intoTip) {
         out.branch = named;
         out.into = into;
@@ -88,13 +104,15 @@ export function parseUntil(until, { root, now = new Date() } = {}) {
   return out;
 }
 
+/** @param {string[]} globs */
 const pathspecs = (globs) => (globs || []).flatMap(expandBraces).map((g) => (/[*?[]/.test(g) ? `:(glob)${g}` : g));
 
 // Merged into `into` (one of its refs): the tip is in it; or every commit of the branch has an
 // equal one there (a rebase merge); or the branch changed the held paths and `into` now has them
 // exactly as the branch does (a squash merge).
+/** @param {string} root @param {BranchEnd} meta @param {string} tip @param {string} into */
 function landed(root, meta, tip, into) {
-  if (isAncestor(root, tip, into) && (meta.ahead !== false || !tip.startsWith(meta.branch_tip))) return true;
+  if (isAncestor(root, tip, into) && (meta.ahead !== false || !tip.startsWith(meta.branch_tip || ''))) return true;
   const cherry = git(root, ['cherry', into, tip]);
   if (cherry && cherry.split('\n').every((l) => l.startsWith('-'))) return true;
   // Squash: `into` has every file the branch changed (since where it forked, now) exactly as the branch
@@ -107,6 +125,8 @@ function landed(root, meta, tip, into) {
   return git(root, ['diff', '--quiet', into, tip, '--', ...files.map((f) => `:(literal)${f}`)]) !== null;
 }
 
+/** A hold's branch end. @typedef {Partial<Meta> & { branch: string }} BranchEnd */
+/** @param {BranchEnd} meta @param {string} root @param {BranchCache|null} cache @returns {string|null} */
 function branchMerged(meta, root, cache) {
   if (!meta.into) { // recorded before `into` was kept: compare with HEAD, never while on the branch itself
     const head = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
@@ -115,31 +135,34 @@ function branchMerged(meta, root, cache) {
   const into = meta.into || 'HEAD';
   const list = git(root, ['for-each-ref', '--format=%(refname) %(objectname)', `refs/heads/${meta.branch}`, `refs/remotes/*/${meta.branch}`, ...(meta.into ? [`refs/heads/${into}`, `refs/remotes/*/${into}`] : [])]);
   const rows = (list || '').split('\n').filter(Boolean).map((l) => l.split(' '));
-  const isOf = (r, n) => r === `refs/heads/${n}` || new RegExp(`^refs/remotes/[^/]+/${esc(n)}$`).test(r);
+  const isOf = (/** @type {string} */ r, /** @type {string} */ n) => r === `refs/heads/${n}` || new RegExp(`^refs/remotes/[^/]+/${esc(n)}$`).test(r);
   const tips = rows.filter(([r]) => isOf(r, meta.branch)).map(([, o]) => o);
-  const intos = meta.into ? rows.filter(([r]) => isOf(r, into)).map(([, o]) => o) : [git(root, ['rev-parse', 'HEAD'])].filter(Boolean);
+  const intos = meta.into ? rows.filter(([r]) => isOf(r, into)).map(([, o]) => o) : [git(root, ['rev-parse', 'HEAD']) || ''].filter(Boolean);
   if (!intos.length) return null;
   const key = shortHash(`${tips.join(',')}>${intos.join(',')}`, 16); // hashed: raw SHAs look like tokens to the secret filter
-  if (cache && cache[meta.id] && cache[meta.id].k === key) return cache[meta.id].r;
+  const last = cache && meta.id ? cache[meta.id] : null;
+  if (last && last.k === key) return last.r;
   let r = null;
   // The last tip seen (12 characters: a full SHA reads as a token to the secret filter), so a branch
   // that moved and was then deleted is judged by what it held last.
-  const tip = tips[0] || (cache && cache[meta.id] && cache[meta.id].t) || meta.branch_tip;
+  const tip = tips[0] || (last && last.t) || meta.branch_tip;
   if (tip && intos.some((i) => landed(root, meta, tip, i))) r = `the branch ${meta.branch} was merged${tips.length ? '' : ' (and deleted)'}`;
-  if (cache) cache[meta.id] = { k: key, r, t: String(tip).slice(0, 12) };
+  if (cache && meta.id) cache[meta.id] = { k: key, r, t: String(tip).slice(0, 12) };
   return r;
 }
 
 // Why a kept rule no longer applies, or null while it still does. `cache` (optional) keeps the last
 // answer per hold for the same branch tips, so an unchanged repo costs one git call.
-export function conditionMet(meta, { root, now = new Date(), cache = null } = {}) {
+/** @param {Partial<Meta>} meta @param {{ root: string, now?: Date, cache?: BranchCache|null }} opts */
+export function conditionMet(meta, { root, now = new Date(), cache = null }) {
   if (meta.last_day && localDate(now) > meta.last_day) return `the day it was for (${meta.last_day}) is over`;
-  if (meta.branch) return branchMerged(meta, root, cache);
+  if (meta.branch) return branchMerged({ ...meta, branch: meta.branch }, root, cache);
   return null;
 }
 
 // --- holds ----------------------------------------------------------------------------------------
 
+/** @param {Memory[]} holds @param {string|null} relPath */
 export function holdFor(holds, relPath) {
   if (!relPath) return null;
   return holds.find((h) => (h.meta.paths || []).some((g) => matches(g, relPath))) || null;
@@ -152,9 +175,10 @@ const EDITORS = new Set(['ed', 'ex', 'vi', 'vim', 'nvim', 'nano', 'emacs', 'pico
 // What an inline script does that writes a file (node -e, python -c, a heredoc fed to python).
 const WRITES_CODE = /\b(?:write\w*|append(?:File)\w*|unlink\w*|rmSync|rmdir\w*|rename\w*|copyFile\w*|truncate\w*|rmtree)\s*\(|\b(?:os|shutil)\.(?:replace|move|remove|rename|copy\w*)\s*\(|\.(?:unlink|rename|rmdir|touch|write_text|write_bytes)\s*\(|\bopen\s*\([^)]*,\s*['"][wax+]|\.write_(?:text|bytes)\b/;
 
+/** @param {string} root @param {string} cwd @param {string} p */
 function toRel(root, cwd, p) {
   const abs = path.resolve(cwd || root, p.replace(/^~(?=\/)/, process.env.HOME || '~'));
-  const inside = (x) => { const r = path.relative(root, x); return r.startsWith('..') || path.isAbsolute(r) ? null : r.split(path.sep).join('/'); };
+  const inside = (/** @type {string} */ x) => { const r = path.relative(root, x); return r.startsWith('..') || path.isAbsolute(r) ? null : r.split(path.sep).join('/'); };
   const r = inside(abs);
   if (r !== null) return r;
   // Reached through a symlink: resolve the nearest part that exists.
@@ -167,6 +191,7 @@ function toRel(root, cwd, p) {
 
 const GLOB = /[*?[{]/;
 // A shell glob in an argument, expanded on disk (as the shell would), relative to the root.
+/** @param {string} root @param {string} here @param {string} p @returns {string[]} */
 function expandGlob(root, here, p) {
   const rel = toRel(root, here, p.split(/[*?[{]/)[0].replace(/[^/]*$/, '') || '.');
   if (rel === null) return [];
@@ -174,8 +199,9 @@ function expandGlob(root, here, p) {
   const pattern = path.posix.join(full === null ? '' : full, p).replace(/^\.\//, '');
   let re;
   try { re = globToRegExp(pattern.startsWith('/') ? path.posix.relative(root, pattern) : pattern); } catch { return []; }
+  /** @type {string[]} */
   const out = [];
-  const walk = (dir, depth) => {
+  const walk = (/** @type {string} */ dir, /** @type {number} */ depth) => {
     let entries;
     try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
@@ -190,9 +216,11 @@ function expandGlob(root, here, p) {
 }
 
 // Redirect targets, read quote-aware: > "file", >> 'file', >| file, &> file (not 2>&1, not '>' in quotes).
+/** @param {string} text */
 function redirects(text) {
   const out = [];
   const s = String(text);
+  /** @type {string|null} */
   let quote = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
@@ -214,6 +242,7 @@ function redirects(text) {
 }
 
 // The files a patch changes, from its +++/--- lines; '.' when it can't be read.
+/** @param {string} file */
 function patchFilesAt(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return ['.']; }
@@ -223,14 +252,17 @@ function patchFilesAt(file) {
 }
 
 // Heredoc bodies taken out of a command line (so their lines aren't read as commands), returned apart.
+/** @param {string} line */
 function heredocs(line) {
+  /** @type {string[]} */
   const bodies = [];
   const text = String(line).replace(/(<<-?\s*(['"]?)([A-Za-z_]\w*)\2[^\n]*)\n([\s\S]*?)\n[ \t]*\3[ \t]*(?=\n|$)/g, (m, head, q, tag, body) => { bodies.push(body); return head; });
   return { text, bodies };
 }
 
-const unquoted = (t) => String(t).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '""');
+/** @param {string} code */
 const literals = (code) => [...String(code).matchAll(/(['"`])([^'"`\n\s]{1,200})\1/g)].map((m) => m[2]).filter((x) => /[/.]/.test(x) && !/^\.+$/.test(x) && !/^[a-z]+:\/\//i.test(x));
+/** @param {string[]} args @param {string[]} names */
 const optValue = (args, names) => { const i = args.findIndex((x) => names.includes(x)); return i >= 0 ? args[i + 1] : null; };
 
 // What a whole-tree git discard writes: only paths with uncommitted changes (DISCARD_ALL: ignored
@@ -239,18 +271,20 @@ export const DISCARD = ':discard', DISCARD_ALL = ':discard-all';
 
 // The project paths a shell command would change (best effort; reads are never counted). '.' means
 // "anything": a whole-tree git discard, a stash.
+/** @param {string} command @param {{ root: string, cwd?: string }} opts @returns {string[]} */
 export function bashWrites(command, { root, cwd }) {
   const out = new Set();
   let here = cwd || root;
+  /** @type {Record<string, string[]>} */
   const vars = {};
-  const patchFiles = (f) => (f ? patchFilesAt(path.resolve(here, f)) : ['.']);
-  const add = (p) => {
+  const patchFiles = (/** @type {string|null|undefined} */ f) => (f ? patchFilesAt(path.resolve(here, f)) : ['.']);
+  const add = (/** @type {string|null|undefined} */ p) => {
     if (!p || p.startsWith('-')) return;
     if (GLOB.test(p)) { for (const r of expandGlob(root, here, p)) out.add(r); return; }
     const r = toRel(root, here, p); if (r !== null) out.add(r || '.');
   };
-  const exists = (p) => { if (GLOB.test(p)) return expandGlob(root, here, p).length > 0; try { fs.statSync(path.resolve(here, p)); return true; } catch { return false; } };
-  const isDir = (p) => { try { return fs.statSync(path.resolve(here, p)).isDirectory(); } catch { return false; } };
+  const exists = (/** @type {string} */ p) => { if (GLOB.test(p)) return expandGlob(root, here, p).length > 0; try { fs.statSync(path.resolve(here, p)); return true; } catch { return false; } };
+  const isDir = (/** @type {string} */ p) => { try { return fs.statSync(path.resolve(here, p)).isDirectory(); } catch { return false; } };
   const { text, bodies } = heredocs(command);
   const cs = commands(text);
   cs.forEach((c, ci) => {
@@ -268,6 +302,7 @@ export function bashWrites(command, { root, cwd }) {
   });
   return [...out];
 
+  /** @param {Command} c @param {string[]} a */
   function step(c, a) {
     const cmd = path.basename(a[0] || '');
     if ((cmd === 'cd' || cmd === 'pushd') && a[1] && a[1] !== '-') { here = path.resolve(here, a[1].replace(/^~(?=\/|$)/, process.env.HOME || '~')); return; }
@@ -324,8 +359,8 @@ export function bashWrites(command, { root, cwd }) {
       const rest = g.slice(1);
       const dd = rest.indexOf('--');
       const paths = dd >= 0 ? rest.slice(dd + 1) : null;
-      const plain = (skip) => rest.filter((x, i) => !x.startsWith('-') && !skip.includes(rest[i - 1]));
-      const discard = (list) => list.forEach((x) => (x === '.' && toRel(root, here, '.') === '' ? out.add(DISCARD) : add(x)));
+      const plain = (/** @type {string[]} */ skip) => rest.filter((x, i) => !x.startsWith('-') && !skip.includes(rest[i - 1]));
+      const discard = (/** @type {string[]} */ list) => list.forEach((x) => (x === '.' && toRel(root, here, '.') === '' ? out.add(DISCARD) : add(x)));
       if (sub === 'checkout' || sub === 'restore') {
         if (rest.includes('--staged') && !rest.includes('--worktree') && !rest.includes('-W')) return; // the index only
         discard(paths || plain(['-b', '-B', '--orphan', '-s', '--source', '-c']).filter((x) => x === '.' || exists(x)));
@@ -380,6 +415,7 @@ const INTERPRETERS = new Set(['node', 'nodejs', 'python', 'python3', 'ruby', 'ph
 // The command a container runner runs, which is what a rule is about: `sail artisan x` and
 // `docker compose exec app php artisan x` both run `php artisan x`. [] when it runs nothing we can name.
 const VALUED = new Set(['-u', '--user', '-w', '--workdir', '-e', '--env', '--env-file', '--index', '-f', '--file', '-p', '--project-name']);
+/** @param {string[]} a */
 function container(a) {
   if (a[0] === 'sail') {
     if (a[1] === 'artisan' || a[1] === 'art') return ['php', 'artisan', ...a.slice(2)];
@@ -401,6 +437,7 @@ function container(a) {
 // argv of a command in a form two spellings of one command share: git's global options dropped
 // (git -C x commit → git commit), an interpreter's own options dropped (node --env-file=.env x.mjs
 // → node x.mjs), ./ dropped from paths, the program by its base name.
+/** @param {string[]} argv @returns {string[]} */
 export function canonical(argv) {
   const a = argv.map((x, i) => (i === 0 ? path.basename(x) : x.replace(/^\.\//, '')));
   const inside = container(a);
@@ -422,9 +459,11 @@ export function canonical(argv) {
   return out;
 }
 
+/** @param {string[]} argv @param {string[]} prefix */
 const startsWith = (argv, prefix) => prefix.length > 0 && prefix.every((w, i) => argv[i] === w);
 
 // The index of the first simple command in `line` that is the moment's trigger (e.g. git commit).
+/** @param {string} line @param {string} before */
 export function triggerIndex(line, before) {
   const want = canonical(commands(before)[0]?.argv || []);
   if (!want.length) return -1;
@@ -432,6 +471,7 @@ export function triggerIndex(line, before) {
 }
 
 // The simple commands a precondition comes down to (a script's body, expanded), as canonical text.
+/** @param {string} run @param {string} root */
 export function leaves(run, root) {
   const all = expand(run, root);
   const out = all.filter((c, i) => !(all[i + 1] && all[i + 1].viaScript && scriptName(c.argv) === all[i + 1].viaScript));
@@ -440,6 +480,7 @@ export function leaves(run, root) {
 
 // Does command `a` run `b`? Same words, or the same script body (npm run x vs node scripts/x.mjs).
 // Does command line `a` run all of `b`? Same words, or every simple command `b` comes down to.
+/** @param {string} a @param {string} b @param {string} root */
 export function runsCommand(a, b, root) {
   if (normalise(a) === normalise(b)) return true;
   const A = new Set(leaves(a, root));
@@ -449,6 +490,7 @@ export function runsCommand(a, b, root) {
 
 // Does the line run the precondition before the trigger (`npm run lint && git commit …`)?
 // Only `&&` counts: with `;` or `||` the trigger runs whether or not the precondition passed.
+/** @param {string} line @param {string} run @param {string} before @param {string} root */
 export function chainedBefore(line, run, before, root) {
   const cs = commands(heredocs(line).text);
   const at = triggerIndex(line, before);
@@ -461,6 +503,7 @@ export function chainedBefore(line, run, before, root) {
 
 // Does the person's prompt name the kind of task a task rule is for?
 // A word's stem, enough to match "shipping"/"ship", "merging"/"merge", "releases"/"released".
+/** @param {string} w */
 export function stem(w) {
   let x = w.toLowerCase();
   if (x.length > 4 && x.endsWith('ing')) x = x.slice(0, -3);
@@ -473,6 +516,7 @@ export function stem(w) {
 }
 
 const WORD_STOP = new Set([...STOP].filter((w) => !['new', 'add', 'make', 'get', 'use', 'up', 'out', 'down', 'off'].includes(w)));
+/** @param {string|null|undefined} text */
 export function taskWords(text) {
   return String(text).toLowerCase().replace(/[`'’]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !WORD_STOP.has(w) && !/^\d+$/.test(w)).map(stem);
 }
@@ -482,20 +526,26 @@ export function taskWords(text) {
 // A team note's topics (--about 'auth, login, user session'): the phrases that bring it up. A phrase
 // of only everyday words ("user", "server", "test") would come up in every session: left out.
 const BROAD = new Set(['user', 'users', 'server', 'servers', 'test', 'tests', 'testing', 'app', 'api', 'data', 'code', 'file', 'files', 'page', 'pages', 'config', 'change', 'fix', 'update', 'feature', 'project', 'repo', 'service', 'frontend', 'backend', 'front', 'back', 'end', 'ui', 'side', 'web', 'memory', 'process', 'processes', 'performance', 'cache', 'database', 'db', 'queue', 'job', 'jobs', 'error', 'errors', 'log', 'logs', 'request', 'requests', 'response', 'model', 'models', 'component', 'components', 'environment', 'env']);
+/** @type {Set<string>|null} */
 let broadStems = null;
+/** @type {Map<string, string[]>} */
 const topicCache = new Map();
+/** @param {string|undefined} about @returns {string[]} */
 export function noteTopics(about) {
   const key = String(about || '');
-  if (topicCache.has(key)) return topicCache.get(key);
-  broadStems = broadStems || new Set([...BROAD].flatMap((w) => taskWords(w)));
-  const out = key.split(',').map((p) => p.trim()).filter((p) => p && taskWords(p).some((w) => !broadStems.has(w)));
+  const hit = topicCache.get(key);
+  if (hit) return hit;
+  const broad = broadStems || (broadStems = new Set([...BROAD].flatMap((w) => taskWords(w))));
+  const out = key.split(',').map((p) => p.trim()).filter((p) => p && taskWords(p).some((w) => !broad.has(w)));
   if (topicCache.size < 5000) topicCache.set(key, out);
   return out;
 }
 // Does a prompt, a file path or a command touch one of a note's topics? Paths are split into words
 // first (resources/js/pages/auth/LoginForm.vue → auth, login, form).
 // subject: a string, or what subjectWords made of it (to split it once for many notes).
+/** @param {string} subject */
 export function subjectWords(subject) { return wordSet(String(subject || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2')); }
+/** @param {Set<string>|string|null|undefined} subject @param {string|undefined} about */
 export function noteMatches(subject, about) {
   const topics = noteTopics(about);
   if (!topics.length || !subject) return false;
@@ -503,12 +553,14 @@ export function noteMatches(subject, about) {
   return topics.some((t) => { const want = taskWords(t); return want.length && want.every((w) => have.has(w)); });
 }
 
+/** @param {string} text */
 function wordSet(text) {
   const words = String(text).toLowerCase().replace(/[`'’]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
   const have = new Set(words.map(stem));
   for (let i = 0; i + 1 < words.length; i++) have.add(stem(words[i] + words[i + 1]));
   return have;
 }
+/** @param {string} prompt @param {string|null|undefined} task @param {string|null} [also] */
 export function taskMatches(prompt, task, also = '') {
   const have = wordSet(prompt);
   const phrases = [task, ...String(also || '').split(',')].map(taskWords).filter((w) => w.length);
@@ -520,6 +572,7 @@ export function taskMatches(prompt, task, also = '') {
 // The spellings of one forbidden command: itself, and the body of its package script when that is a
 // single command (npm run reset → node scripts/reset.mjs). A script that chains several commands
 // is matched by its name only, so a block never catches the harmless steps inside it.
+/** @param {string} run @param {string} root */
 function spellings(run, root) {
   const top = commands(run);
   if (top.length !== 1) return top.map((c) => canonical(c.argv));
@@ -534,14 +587,16 @@ function spellings(run, root) {
 // yarn x, npm run-script x), or the same words in order with the options anywhere and in any order
 // (git push --force covers git push origin main --force; rm -rf covers rm -fr and rm -r -f).
 // A bare program (git, npm, rm) is never a pattern: it would stop every use of the tool.
+/** @param {string[]} argv */
 export const tooBroad = (argv) => argv.length < 2 && !String(argv[0] || '').includes('/');
+/** @param {string[]} have @param {string[]} want */
 function covers(have, want) {
   const hs = scriptName(have), ws = scriptName(want);
   if (ws) return hs === ws;
   if (tooBroad(want)) return false;
   if (have[0] !== want[0]) return false;
-  const flags = (argv) => new Set(argv.slice(1).filter((x) => /^-/.test(x)).flatMap((x) => (/^-[a-zA-Z]{2,}$/.test(x) ? [...x.slice(1)].map((ch) => '-' + ch) : [x.replace(/=.*$/, '')])));
-  const plain = (argv) => argv.slice(1).filter((x) => !/^-/.test(x));
+  const flags = (/** @type {string[]} */ argv) => new Set(argv.slice(1).filter((x) => /^-/.test(x)).flatMap((x) => (/^-[a-zA-Z]{2,}$/.test(x) ? [...x.slice(1)].map((ch) => '-' + ch) : [x.replace(/=.*$/, '')])));
+  const plain = (/** @type {string[]} */ argv) => argv.slice(1).filter((x) => !/^-/.test(x));
   const hw = plain(have), ww = plain(want);
   let i = 0;
   for (const w of ww) { while (i < hw.length && hw[i] !== w) i++; if (i++ >= hw.length) return false; }
@@ -549,6 +604,7 @@ function covers(have, want) {
   return [...flags(want)].every((f) => hf.has(f));
 }
 
+/** @param {string} line @param {string[]} runs @param {string} root */
 export function runsBlocked(line, runs, root) {
   const have = expand(line, root).map((c) => canonical(c.argv));
   for (const r of runs) {
@@ -562,6 +618,7 @@ export function runsBlocked(line, runs, root) {
 // Does a written path hit a protected one (the path itself, or a folder that holds it)?
 // The glob a written path falls under: the path itself, a folder that holds the glob, '.' (anything),
 // or a discard when a covered path has uncommitted changes.
+/** @param {string} written @param {string[]|undefined} globs @param {string} root */
 export function hitsPath(written, globs, root) {
   if (!globs || !globs.length) return null;
   if (written === '.') return globs[0];
@@ -569,6 +626,7 @@ export function hitsPath(written, globs, root) {
   return globs.find((g) => matches(g, written) || expandBraces(g).some((x) => x.replace(/\/\*\*$/, '').startsWith(written + '/'))) || null;
 }
 
+/** @param {string} root @param {string} glob @param {boolean} ignored */
 function dirty(root, glob, ignored) {
   const out = git(root, ['status', '--porcelain', '--untracked-files=all', ...(ignored ? ['--ignored'] : []), '--', ...pathspecs([glob])]);
   return out === null ? true : out.length > 0; // can't tell: assume it would

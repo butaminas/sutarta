@@ -1,3 +1,4 @@
+// @ts-check
 // Git calls with a hard time limit and no prompts. A hook must never wait on git.
 import { execFileSync } from 'node:child_process';
 
@@ -9,6 +10,7 @@ const ENV = {
 };
 
 // Returns trimmed stdout, or null on any failure (not a repo, timeout, missing git).
+/** @param {string} cwd @param {string[]} args @param {{ timeout?: number }} [opts] @returns {string|null} */
 export function git(cwd, args, { timeout = 3000 } = {}) {
   try {
     return execFileSync('git', args, {

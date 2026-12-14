@@ -1,17 +1,20 @@
+// @ts-check
 // How a memory is shown: who said it and when, in words, always with the absolute date.
 
 export function localDate(d = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
+  const p = (/** @type {number} */ n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/** @param {string} ymd */
 function dayNumber(ymd) {
   const [y, m, d] = ymd.split('-').map(Number);
   return Date.UTC(y, m - 1, d) / 86400000;
 }
 
+/** @param {string|undefined} ymd @param {Date} [now] */
 export function relativeDay(ymd, now = new Date()) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || '')) return ymd || '';
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '';
   const diff = dayNumber(localDate(now)) - dayNumber(ymd);
   if (diff === 0) return 'today';
   if (diff === 1) return 'yesterday';
@@ -21,6 +24,7 @@ export function relativeDay(ymd, now = new Date()) {
 }
 
 // "Ana, yesterday (2026-12-04)" / "you, today (2026-12-05)" / "Ana and Ben, 2026-11-20"
+/** @param {Partial<import('./types.js').Meta>} meta @param {{ now?: Date, me?: string|null }} [opts] */
 export function attribution(meta, { now = new Date(), me = null } = {}) {
   const names = (meta.decided_by && meta.decided_by.length ? meta.decided_by : [meta.recorded_by || 'someone'])
     .map((n) => (me && n === me ? 'you' : n));
@@ -35,10 +39,11 @@ export function attribution(meta, { now = new Date(), me = null } = {}) {
 }
 
 // Resolve "today", "yesterday", "N days ago", or an ISO date to YYYY-MM-DD (local time).
+/** @param {string|undefined} word @param {Date} [now] */
 export function resolveDay(word, now = new Date()) {
   const w = String(word || 'today').trim().toLowerCase();
   if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return w;
-  const back = (n) => { const d = new Date(now); d.setDate(d.getDate() - n); return localDate(d); };
+  const back = (/** @type {number} */ n) => { const d = new Date(now); d.setDate(d.getDate() - n); return localDate(d); };
   if (w === 'today' || w === 'now') return back(0);
   if (w === 'yesterday') return back(1);
   const m = w.match(/^(\d+)\s+days?\s+ago$/);

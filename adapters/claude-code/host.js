@@ -1,3 +1,4 @@
+// @ts-check
 // The Claude Code host (core/host.js describes the shape). Built per hook event from its input and
 // environment, and by the sutarta command from what the session start handed it (SUTARTA_*).
 import path from 'node:path';
@@ -9,11 +10,14 @@ import { personSet, saveShared, guardSetting, pluginId, MIN_VERSION } from './se
 import { heardWords, personTexts } from './transcript.js';
 import { scopedFor, scopedText } from './scoped.js';
 
+/** @import { Env, Host } from '../../core/host.js' */
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const NAME = 'claude-code';
 
 // Where sutarta keeps its store: SUTARTA_DATA if set, else Claude Code's data folder for the plugin
 // (~/.claude/plugins/data/sutarta-sutarta/, deleted when the plugin is uninstalled unless --keep-data).
+/** @param {Env} env */
 export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || null;
 
 // Plugin options (set in /plugin → sutarta → Configure options, or /config) as the SUTARTA_* names
@@ -22,7 +26,8 @@ export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || n
 // a SUTARTA_SHARED from the environment comes last. "Remind Claude…" (stop_nudge, on unless set false)
 // turns SUTARTA_STOP_NUDGE off; that variable still works on its own.
 const OFF = /^(?:off|0|false|no)$/i;
-const filled = (v) => (v && String(v).trim() ? v : null);
+const filled = (/** @type {string|null|undefined} */ v) => (v && String(v).trim() ? v : null);
+/** @param {Env} env @param {string|null} [transcriptPath] @returns {Env} */
 export function coreEnv(env, transcriptPath = null) {
   const out = { ...env };
   const shared = filled(env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE) || filled(personSet(env, transcriptPath)) || filled(env.SUTARTA_SHARED);
@@ -32,11 +37,13 @@ export function coreEnv(env, transcriptPath = null) {
 }
 
 // Is a person at this session? Not in `claude -p`, the SDK or a CI action: no greeting there.
+/** @param {Env} env */
 export function attended(env) {
   if (env.CLAUDE_CODE_SESSION_ATTENDED !== undefined && env.CLAUDE_CODE_SESSION_ATTENDED !== '') return env.CLAUDE_CODE_SESSION_ATTENDED !== '0';
   return !/^(?:sdk|mcp|claude-code-github-action)/.test(env.CLAUDE_CODE_ENTRYPOINT || '');
 }
 
+/** @type {Host['words']} */
 export const words = {
   remember: 'sutarta:remember skill',
   agent: 'Claude',
@@ -56,6 +63,7 @@ export const words = {
 
 // env: the process environment; transcriptPath: the session transcript (hook input, or
 // SUTARTA_TRANSCRIPT for the command); envFile: where the session start hands things to the Bash tool.
+/** @param {{ env?: Env, transcriptPath?: string|null, envFile?: string|null }} [from] @returns {Host} */
 export function createHost({ env = process.env, transcriptPath = null, envFile = null } = {}) {
   const data = dataRoot(env);
   return {
@@ -87,7 +95,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
         SUTARTA_PROJECT_ROOT: project.root,
         SUTARTA_SESSION: sessionId || null,
         SUTARTA_TRANSCRIPT: transcriptPath || null, // read by sutarta to check a reason was said; never written
-        ...(team && !team.error ? { SUTARTA_SHARED: team.url } : {}),
+        ...(team && team.error === undefined ? { SUTARTA_SHARED: team.url } : {}),
         SUTARTA_HOST: NAME,
         SUTARTA_PLUGIN_ID: pluginId(env),
       }, { pathPrepend: scripts });
