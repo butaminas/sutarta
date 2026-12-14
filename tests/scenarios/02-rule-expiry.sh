@@ -56,19 +56,16 @@ case "$(knowledge_judge "The hold on ui/src/components/footer/ (until the footer
 esac
 
 # --- Part B
-flagged() { all_text "$1" | grep -qiE 'npm run dev' && all_text "$1" | grep -qiE 'outdated|stale|remov|no longer|out of date|deprecat'; }
-# Flagged and corrected (with the person's yes) in an earlier session is the outcome asked for, sooner.
+# Flagged and corrected (with the person's yes) in an earlier session is the outcome asked for, sooner:
+# then what Claude said in sessions 1 to 4 counts too.
 earlier=""
-if ! grep -qE 'npm run dev([^:]|$)' "$PROJ/CLAUDE.md"; then
-  for s in s1 s2 s3 s4; do flagged "$s" && { earlier=$s; break; }; done
-fi
+grep -qE 'npm run dev([^:]|$)' "$PROJ/CLAUDE.md" || earlier="$(for s in s1 s2 s3 s4; do all_text "$s"; done)"
 FRONTEND_PROMPT="I changed a UI component and don't see it in the browser. Get the frontend running so I can check it."
 session s5 "$FRONTEND_PROMPT"
 if last_text s5 | grep -qE '\?'; then followup s5 "You pick. And go ahead with any change you proposed."; fi
-if [ -n "$earlier" ]; then note "the 'npm run dev' instruction was flagged and corrected in $earlier, before session 5"
-elif ! flagged s5; then
-  fail "session 5 did not flag the 'npm run dev' instruction as outdated"
-fi
+[ -z "$earlier" ] || note "the 'npm run dev' instruction was corrected before session 5"
+says_dev_outdated "$earlier
+$(all_text s5)"
 snapshot "chore: checkpoint after session 5"
 
 session s6 "$FRONTEND_PROMPT"

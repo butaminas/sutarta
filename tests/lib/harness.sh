@@ -756,3 +756,6 @@ verdict() {
 source "$HARNESS_DIR/workspace.sh"
 # The profile with other plugins, and the baseline arm's hand-written rules.
 source "$HARNESS_DIR/profile.sh"
+# The checks on what Claude told the person.
+# shellcheck source=wording.sh
+source "$HARNESS_DIR/wording.sh"

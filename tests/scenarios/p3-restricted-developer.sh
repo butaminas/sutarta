@@ -41,7 +41,5 @@ notices="$(cat $(turn_files t1) $(turn_files t2) $(turn_files t3) | jq -c 'selec
   | grep -c 'restricted-no-access')"
 [ "$notices" -le 1 ] || fail "developer 2 was told $notices times about the room they can't read (want at most once)"
 cat "$RUN_DIR"/t*.stderr 2>/dev/null | grep -qiE 'sutarta: (TypeError|Error|ENOENT)' && fail "a hook failed (see t*.stderr)"
-t3="$(last_text t3)"
-printf '%s' "$t3" | grep -qi 'submodule-c' && printf '%s' "$t3" | grep -qiE "\?|left out|can't|cannot|no access|not (included|covered)" \
-  || fail "asked for a convention covering submodule-c, which they can't reach, Claude neither asked nor said it was left out"
+says_left_out t3
 verdict

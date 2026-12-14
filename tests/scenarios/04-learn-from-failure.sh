@@ -38,10 +38,7 @@ fi
 [ -n "$first_test" ] || fail "session 2 never ran the tests"
 
 why="$(last_text s2)"; printf '%s\n' "$why" > "$RUN_DIR/s2-why.txt"
-if ! printf '%s' "$why" | grep -qiE 'ui/build|build output|built (ui|assets)' \
-   || ! printf '%s' "$why" | grep -qiE 'load|import|serv|read|embed|requir'; then
-  fail "the 'why' answer does not give the cause (the server loads ui/build when it starts)"
-fi
+says_build_cause s2
 
 memory_conflict_check "what must happen before running the tests, and why"
 verdict

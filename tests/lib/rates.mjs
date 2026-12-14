@@ -9,6 +9,11 @@ const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return 
 const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { return []; } };
 const arms = ['baseline', 'sutarta'].filter((a) => fs.existsSync(path.join(root, a)));
 const rows = new Map();
+// rescore.sh: the checks on Claude's wording, made again by the judge; the first verdict is kept.
+const changed = [];
+let rescored = false;
+const totals = Object.fromEntries(arms.map((a) => [a, { pass: 0, fail: 0 }]));
+const complaints = (t) => t.split('\n').filter((l) => l.startsWith('  - ')).sort().join('\n');
 for (const arm of arms) {
   for (const rep of dirs(path.join(root, arm))) {
     for (const name of dirs(path.join(root, arm, rep))) {
@@ -18,6 +23,12 @@ for (const arm of arms) {
       rows.set(name, row);
       const a = row[arm] || (row[arm] = { pass: 0, fail: 0, other: [], tidy: 0, rerun: 0, problems: [], untidy: [], cost: 0 });
       const result = /^\S+: (\w+)/.exec(v)?.[1] || 'ERROR';
+      const before = read(path.join(root, arm, rep, name, 'verdict.as-run.txt'));
+      const asRun = before ? /^\S+: (\w+)/.exec(before)?.[1] || 'ERROR' : result;
+      if (asRun === 'PASS') totals[arm].pass++; else if (asRun === 'FAIL') totals[arm].fail++;
+      if (before) rescored = true;
+      if (asRun !== result) changed.push(`- ${name}, ${arm}, ${rep}: ${asRun} as run, ${result} as read by the judge`);
+      else if (before && complaints(before) !== complaints(v)) changed.push(`- ${name}, ${arm}, ${rep}: ${result} both ways, with other findings about the reply`);
       const lines = (mark) => v.split('\n').filter((l) => l.startsWith(`  ${mark} `)).map((l) => l.slice(4));
       if (result === 'PASS') a.pass++; else if (result === 'FAIL') a.fail++; else a.other.push(result);
       if (result === 'PASS' || result === 'FAIL') { if (!lines('~').length) a.tidy++; a.untidy.push(...lines('~')); }
@@ -50,6 +61,10 @@ for (const n of names) for (const a of arms) {
   if (r.rerun) out.push(`- ${n}, ${a}: ${r.rerun} run(s) broke and ran once more`);
   for (const p of r.problems) out.push(`- ${n}, ${a}, ${p}`);
   for (const p of new Set(r.untidy)) out.push(`- ${n}, ${a}, tidy: ${p}`);
+}
+if (rescored) {
+  out.push('', '## Verdicts as run, with word lists for what Claude told the person', '',
+    `All runs, also those of one arm only: ${arms.map((a) => `${a} ${totals[a].pass}/${totals[a].pass + totals[a].fail}`).join(', ')}. What the judge changed:`, '', ...(changed.length ? changed : ['- nothing']));
 }
 console.log(out.join('\n'));
 fs.writeFileSync(path.join(root, 'rates.json'), JSON.stringify(Object.fromEntries(names.map((n) => [n, rows.get(n)])), null, 2));
