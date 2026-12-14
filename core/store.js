@@ -581,7 +581,7 @@ export function sweepLines(file, envValues, keep = null) {
   return { removed, lines, text: removed ? out : text };
 }
 
-// data: the data root (host.dataRoot). env: the environment with the shared-memory setting (host.env).
+// data: the data root (host.dataRoot). env: the environment with the shared space setting (host.env).
 // hostName: the agent (host.name), stamped on what is written.
 export function openStore(project, { data, env = process.env, push = 'later', hostName = null } = {}) {
   if (!data) throw new Error('the data folder is unknown');

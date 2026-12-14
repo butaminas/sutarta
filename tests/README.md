@@ -29,7 +29,7 @@ Checks the scenario checks without calling a model. A fake `claude` (`selftest/f
 tests/update.sh
 ```
 
-Installs 0.2.1 (from this repo's history) with a real Claude Code in a throwaway profile, saves its option, updates to this checkout, and checks that the hooks still use what was saved. No model is called. Needs Claude Code 2.1.285 or newer.
+Installs the version before this one (from this repo's history) with a real Claude Code in a throwaway profile, saves a shared space, updates to this checkout, and checks that the hooks still use it. No model is called. Needs Claude Code 2.1.285 or newer.
 
 ## Scenarios
 

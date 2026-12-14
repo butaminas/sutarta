@@ -17,17 +17,15 @@ export const NAME = 'claude-code';
 export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || null;
 
 // Plugin options (set in /plugin → sutarta → Configure options, or /config) as the SUTARTA_* names
-// core reads. "Share rules with your other repos?" (shared_space) is SUTARTA_SHARED; shared_memory is
-// its 0.2.1 name, read only while shared_space was never saved (saved empty, it means none). When
-// Claude Code exports neither, the person's settings are read (an option under its old name, or one
-// saved during this session); a SUTARTA_SHARED from the environment comes last. "Remind Claude…"
-// (stop_nudge, on unless set false) turns SUTARTA_STOP_NUDGE off; that variable still works on its own.
+// core reads. "Share rules with your other repos?" (shared_space) is SUTARTA_SHARED. When
+// Claude Code exports no value, the person's settings are read (an option saved during this session);
+// a SUTARTA_SHARED from the environment comes last. "Remind Claude…" (stop_nudge, on unless set false)
+// turns SUTARTA_STOP_NUDGE off; that variable still works on its own.
 const OFF = /^(?:off|0|false|no)$/i;
 const filled = (v) => (v && String(v).trim() ? v : null);
 export function coreEnv(env, transcriptPath = null) {
   const out = { ...env };
-  const option = env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE !== undefined ? env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE : env.CLAUDE_PLUGIN_OPTION_SHARED_MEMORY;
-  const shared = filled(option) || filled(personSet(env, transcriptPath)) || filled(env.SUTARTA_SHARED);
+  const shared = filled(env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE) || filled(personSet(env, transcriptPath)) || filled(env.SUTARTA_SHARED);
   if (shared) out.SUTARTA_SHARED = shared; else delete out.SUTARTA_SHARED;
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_STOP_NUDGE || '').trim())) out.SUTARTA_STOP_NUDGE = 'off';
   return out;

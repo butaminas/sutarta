@@ -25,7 +25,7 @@ Two options, in `/plugin` → **Installed** → **sutarta** → **Configure opti
 | **Share rules with your other repos?** (`shared_space`) | A shared space: a folder on this machine (`/…` or `~/…`), or a git URL, or several separated by spaces. Put a folder with a space in its name in double quotes. You can also name one to Claude, and it saves it. | empty: each repo keeps its own rules, on this machine |
 | **Remind Claude to record rules at end of turn** (`stop_nudge`) | Off: Claude is never sent back at the end of a turn to record something it was told but didn't record. | on |
 
-A change applies from the next session. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password). `shared_memory`, the option's name in 0.2.1, is still read until the new one is saved; to drop a value saved then, save the new option once and clear it.
+A change applies from the next session. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
 
 Environment variables, set in the environment Claude Code starts in:
 
@@ -323,4 +323,10 @@ node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
 tests/selftest.sh
 ```
 
-The unit tests (`tests/core/` for the core modules, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. `tests/update.sh` installs 0.2.1 in a throwaway profile with a real Claude Code, updates it to this checkout and checks that its settings still work (no model). See [tests/README.md](../tests/README.md).
+The unit tests (`tests/core/` for the core modules, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. `tests/update.sh` installs the version before this one in a throwaway profile with a real Claude Code, updates it to this checkout and checks that what was saved still works (no model). See [tests/README.md](../tests/README.md).
+
+## Rules for future releases
+
+- Never rename or remove a `userConfig` key once it is released. Add a new key instead, and migrate the old value automatically in code.
+- Stored data formats change only with an automatic migration and a test.
+- An update must never ask the person to redo setup.

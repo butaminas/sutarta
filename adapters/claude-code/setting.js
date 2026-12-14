@@ -30,8 +30,7 @@ const settingsFile = (env, transcriptPath) => path.join(configDir(transcriptPath
 
 // The locations the person saved for this plugin, from this marketplace: '' when none, null when the
 // settings can't be read (then nothing is concluded from them). Only user settings: Claude Code never
-// reads pluginConfigs from a project's, and managed ones are an admin's. shared_space, once saved
-// (also empty), replaces shared_memory, its name in 0.2.1.
+// reads pluginConfigs from a project's, and managed ones are an admin's.
 export function personSet(env, transcriptPath) {
   let text;
   try {
@@ -43,8 +42,7 @@ export function personSet(env, transcriptPath) {
     const all = JSON.parse(text).pluginConfigs;
     const id = pluginId(env);
     const o = (all && Object.hasOwn(all, id) && all[id] && all[id].options) || {};
-    const v = typeof o.shared_space === 'string' ? o.shared_space : o.shared_memory;
-    return typeof v === 'string' ? v.trim() : '';
+    return typeof o.shared_space === 'string' ? o.shared_space.trim() : '';
   } catch { return null; }
 }
 
@@ -64,7 +62,7 @@ export function saveShared(value, env, transcriptPath) {
 
 const DENY = 'sutarta: where this person\'s repos share rules is theirs to choose, so this setting isn\'t changed directly. When they have named a folder or git URL in their own message: sutarta shared use <it>. To take one out, they clear it in /config.';
 const DENY_FILE = 'sutarta: this names Claude Code\'s own settings file, which holds a choice that is the person\'s, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.';
-const NAMES = /pluginConfigs|sutarta@|shared_space|shared_memory/;
+const NAMES = /pluginConfigs|sutarta@|shared_space/;
 const real = (p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 // What the settings text says about sutarta, for comparing (null: not readable as settings).
 function ours(text) {

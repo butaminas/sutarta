@@ -13,9 +13,8 @@ import { personSet, pluginId, guardSetting } from '../../../adapters/claude-code
 
 const plugin = JSON.parse(fs.readFileSync(new URL('../../../.claude-plugin/plugin.json', import.meta.url), 'utf8'));
 
-test('options: shared_space wins, shared_memory (0.2.1) and SUTARTA_SHARED still work; stop_nudge false turns the nudge off', () => {
-  assert.equal(coreEnv({ CLAUDE_PLUGIN_OPTION_SHARED_SPACE: '~/a', CLAUDE_PLUGIN_OPTION_SHARED_MEMORY: '~/b', SUTARTA_SHARED: '~/c' }).SUTARTA_SHARED, '~/a');
-  assert.equal(coreEnv({ CLAUDE_PLUGIN_OPTION_SHARED_MEMORY: '~/b', SUTARTA_SHARED: '~/c' }).SUTARTA_SHARED, '~/b');
+test('options: shared_space wins over SUTARTA_SHARED, which still works; stop_nudge false turns the nudge off', () => {
+  assert.equal(coreEnv({ CLAUDE_PLUGIN_OPTION_SHARED_SPACE: '~/a', SUTARTA_SHARED: '~/c' }).SUTARTA_SHARED, '~/a');
   assert.equal(coreEnv({ CLAUDE_PLUGIN_OPTION_SHARED_SPACE: ' ', SUTARTA_SHARED: '~/c' }).SUTARTA_SHARED, '~/c');
   assert.equal(coreEnv({}).SUTARTA_SHARED, undefined);
   assert.equal(coreEnv({ CLAUDE_PLUGIN_OPTION_STOP_NUDGE: 'false' }).SUTARTA_STOP_NUDGE, 'off');
@@ -41,15 +40,13 @@ test('options: what the person saved is read from their user settings only, for 
   const mk = { CLAUDE_PLUGIN_DATA: '/h/plugins/data/sutarta-mk' };
   assert.equal(personSet(mk, transcript), '', 'no settings file: none set');
   const put = (pluginConfigs) => fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ pluginConfigs }));
-  put({ 'sutarta@mk': { options: { shared_space: 'git@example.invalid:acme/space.git', shared_memory: '~/old' } }, 'sutarta@fork': { options: { shared_space: '~/not-ours' } }, 'other@mk': { options: { shared_space: '~/not-ours' } } });
+  put({ 'sutarta@mk': { options: { shared_space: 'git@example.invalid:acme/space.git' } }, 'sutarta@fork': { options: { shared_space: '~/not-ours' } }, 'other@mk': { options: { shared_space: '~/not-ours' } } });
   assert.equal(personSet(mk, transcript), 'git@example.invalid:acme/space.git');
   assert.equal(personSet({ ...mk, CLAUDE_CONFIG_DIR: cfg }, null), 'git@example.invalid:acme/space.git');
   assert.equal(personSet({}, transcript), '', 'another marketplace\'s sutarta is not this one');
-  put({ 'sutarta@mk': { options: { shared_memory: '~/old' } } });
-  assert.equal(personSet(mk, transcript), '~/old', 'the 0.2.1 name');
-  assert.equal(coreEnv({ ...mk, CLAUDE_CONFIG_DIR: cfg }).SUTARTA_SHARED, '~/old', 'used when Claude Code exports neither name');
-  put({ 'sutarta@mk': { options: { shared_space: '', shared_memory: '~/old' } } });
-  assert.equal(personSet(mk, transcript), '', 'cleared under the new name: none');
+  assert.equal(coreEnv({ ...mk, CLAUDE_CONFIG_DIR: cfg }).SUTARTA_SHARED, 'git@example.invalid:acme/space.git', 'used when Claude Code exports no value');
+  put({ 'sutarta@mk': { options: { shared_space: '' } } });
+  assert.equal(personSet(mk, transcript), '', 'cleared: none');
   fs.writeFileSync(path.join(cfg, 'settings.json'), '{ not json');
   assert.equal(personSet(mk, transcript), null, 'unreadable: nothing is concluded');
 });
