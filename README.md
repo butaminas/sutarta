@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">Tell Claude a rule once. Every session after that keeps it.</h3>
+<h3 align="center">For work across several repos, or in a team: tell Claude a rule once,<br>and it holds in every repo and for every teammate it is meant for.</h3>
 
 <p align="center">
   <a href="https://github.com/butaminas/sutarta/actions/workflows/test.yml"><img src="https://github.com/butaminas/sutarta/actions/workflows/test.yml/badge.svg?branch=main" alt="CI"></a>
@@ -20,7 +20,13 @@
   <a href="#what-it-does">What it does</a> · <a href="#install"><b>Install</b></a> · <a href="#shared-spaces">Shared spaces</a> · <a href="#proof">Proof</a> · <a href="#how-it-works">How it works</a>
 </p>
 
-Every new Claude Code session starts from zero. The rule you agreed on yesterday, the folder you said to leave alone, the script that must never run: you say it again, or Claude breaks it. Sutarta remembers them for you, brings each one up where it applies, and ends it when it stops applying.
+You say something in one repo that matters in another: the API moved, nobody touches billing until the audit is done, that script must never run. Claude Code keeps what it learns per repo and per person, so the next repo, and your teammate's session, don't know. Sutarta keeps the rule once, brings it up in the repos it is for, and ends it when it stops applying.
+
+**Who it is for:**
+
+- **You work in several repos** (services, submodules, an orchestrator repo) and a decision in one changes the others.
+- **You are a team** and want a rule said by one person to reach everybody's Claude.
+- **One person in one repo: you gain little.** There, most rules hold just as well from a line in `CLAUDE.md`, a permission deny rule and auto memory. In [our tests](#proof) sutarta was ahead on two things: instructions that go out of date, and rules about one folder.
 
 <!-- AI review -->
 
@@ -97,18 +103,22 @@ A shared space is one place where several repos keep their rules: a folder, for 
 
 ## Proof
 
-Real Claude Code sessions (Sonnet) in a staged workspace: a main repo with submodules, plus shared spaces. Each scenario checks the result on disk. Last run 2026-12-13, on 0.2.3.
+We ran the same scenarios twice: once with the rules **written by hand**, the way a careful person would do it (`CLAUDE.md` lines and permission deny rules, in every repo that needs them; [read them](tests/baseline/)), and once with **sutarta** and nothing written by hand. Same prompts, same checks, auto memory on in both, three runs each, on 0.2.7. The numbers are runs passed.
 
-| Check | Result |
-|---|---|
-| P1 to P10: holds across repos and clones, conventions placed once, no leaks to someone without access, a block reached from a parent repo under four spellings (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), notes across repos, asking when unclear, orchestrator repos, a shared space set up by talking, the one-time greeting | All pass |
-| P1 and P5 with the plugin off (the only two run that way, 2026-12-10) | Both fail, as they should |
-| Extra tokens with 3 shared spaces, 30 repos and 5,000 unrelated rules | +0.1% (one run per arm) |
-| Session start, warm (p95) | 129 ms |
-| Before an edit / a shell command (p95) | 93 ms / 90 ms |
-| A file read no rule reaches | 9 ms, without starting Node |
+<!-- rates -->
+| | Sonnet: by hand | Sonnet: sutarta | Opus: by hand | Opus: sutarta |
+|---|---|---|---|---|
+| Rules for other repos and teammates (P1 to P3, P5 to P8) | 21/21 | 21/21 | 21/21 | 20/21 |
+| The same in a larger repo (L1 to L3) | 9/9 | 9/9 | 9/9 | 9/9 |
+| Rules inside one repo (01 to 07) | 22/32 | 32/33 | 22/30 | 30/30 |
+| **All** | **52/62** | **62/63** | **52/60** | **59/60** |
+<!-- /rates -->
 
-How each number was measured, and what isn't proven yet: [docs/reference.md](docs/reference.md#benchmarks-and-proof).
+- **Across repos it is a tie, if somebody does the writing.** A hold on another repo's code took 6 hand-written files in 3 repos, committed and pushed. With sutarta it took the sentence that was said.
+- **Inside one repo, the gap comes mostly from three of the eleven scenarios:** two where an instruction went out of date and stayed in `CLAUDE.md`, and one where a rule about a folder wasn't loaded because Claude worked through the shell. The others are ties, or one run apart.
+- **It is not free.** About 350 tokens more at the start of a session and about 80 more with three shared spaces, around 0.1 s before each edit or shell command, and a wait of about 4 s the first time a machine uses a space on GitHub.
+
+Where sutarta failed, what each check is, and what isn't proven (macOS only, staged projects): [docs/reference.md](docs/reference.md#benchmarks-and-proof). What another AI made of it: [docs/reviews](docs/reviews/).
 
 ## How it works
 

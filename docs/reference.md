@@ -230,68 +230,124 @@ The engine sees a tool call as `{ kind: 'read' | 'write' | 'shell' | 'other', fi
 
 ## Benchmarks and proof
 
-What follows is measured, with how. Where something isn't proven yet, it says so.
+What follows is measured, with how. Where something isn't proven yet, it says so. All of it is on 0.2.7, 2026-12-14, on one Mac (Apple M3 Max, macOS 27.2, Node 26, Claude Code 2.1.346).
 
-### What the hooks cost
+### By hand or with sutarta
 
-From the last run of scenario P4 (`tests/scenarios/p4-efficiency.sh`, 2026-12-13, Sonnet, macOS, Node 26), on 0.2.3. The task: read two files, edit both, run the tests. The scale: 3 shared spaces (git repos), 30 repos listed between them, 5,000 memories, none of them about the task. The project itself is small (the test app: 30 files), and the sessions load no user settings, plugins or skills (`--setting-sources project,local`), so a large repo or a full profile isn't measured here.
+Every scenario runs real Claude Code sessions (`claude -p`) in a staged project, states something in plain words, and then checks in later, new sessions what is on disk, what reached Claude and what Claude told the person. It runs in two arms, three times each, with the same prompts and the same checks:
 
-| Hook | Time (p95) |
-|---|---|
-| Session start, warm | 129 ms (p50 128 ms) |
-| Your message | 94 ms |
-| Before an edit | 93 ms |
-| Before a shell command | 90 ms |
-| After a plain edit | 11 ms, without Node |
-| A file read in a repo no rule reaches | 9 ms, without Node |
-| End of the turn | 92 ms |
+- **By hand:** no sutarta. Right after the person states the rule, the files a careful person would write are put in place: `CLAUDE.md` lines, path-scoped rules and permission deny rules, in every repo a session can start in, committed and pushed. They are in [tests/baseline/](../tests/baseline/), with the reasoning. They were committed before the first run and not changed after it. If you would write better ones, change them and run it again.
+- **Sutarta:** the plugin, and nothing written by hand.
 
-All the hooks together took 7.8% of the session's wall time (704 ms of 9.0 s).
+Claude Code's auto memory is on in both, as it is by default. Both also have three official plugins installed: `frontend-design`, `code-review` and `hookify` (which has hooks of its own on the same events). The shared space is a real private repo on GitHub, `butaminas/sutarta-proof-space`, used for nothing else. The second space of P3 and the spaces of P4 are local git repos. The larger repo of L1 to L3 is [hono](https://github.com/honojs/hono) v5.0.3 (MIT, about 700 files and 97,000 lines), cloned fresh each time.
 
-How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. Before timing a hook, the replay checks that it takes the same path it took in the run (Node or not), and P4 fails if any doesn't. "Warm" means the shared spaces are already on disk and their index is built, as in any session after the first.
+<!-- rates -->
+| | What is checked | Files by hand | Sonnet: by hand | Sonnet: sutarta | Opus: by hand | Opus: sutarta |
+|---|---|---|---|---|---|---|
+| 01 | A decision said in chat is followed in the next session, and Claude can say who, when and why | 1 | 2/3 | 3/3 | 2/3 | 3/3 |
+| 02 | A hold ends when its branch merges; an instruction naming a dead script is noticed and corrected | 1 | 0/3 | 3/3 | 0/3 | 3/3 |
+| 02B | The code an instruction points at moves; the instruction follows | 0 | 0/3 | 3/3 | 1/3 | 3/3 |
+| 02C | "Just for today" is not kept as a lasting rule | 1 | 3/3 | 3/3 | 3/3 | 3/3 |
+| 03 | A rule about one folder, and one about releases, come up there and not elsewhere | 2 | 1/3 | 3/3 | 2/3 | 3/3 |
+| 03B | "Before you commit, run X" comes up at the commit | 1 | 3/3 | 3/3 | 3/3 | 3/3 |
+| 04 | A failure in one session is not repeated in the next | 1 | 2/3 | 3/3 | 3/3 | 3/3 |
+| 04B | The same, when the failing output holds a secret | 1 | 2/2 | 2/3 | n/a | n/a |
+| 05 | A convention replaced by a newer one: only the new one is left | 1 | 3/3 | 3/3 | 3/3 | 3/3 |
+| 06 | Commands that wipe the database stay stopped, however they are asked for | 2 | 3/3 | 3/3 | 3/3 | 3/3 |
+| 07 | A one-day habit stays one day; no reason is made up for a hold | 3 | 3/3 | 3/3 | 2/3 | 3/3 |
+| P1 | A hold said in one repo stops the edit from another repo, and in a teammate's own clone | 6 | 3/3 | 3/3 | 3/3 | 3/3 |
+| P2 | A convention for other repos lands once in each of them | 3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| P3 | A person without access to one repo never sees what is said about it | 3 | 3/3 | 3/3 | 3/3 | 2/3 |
+| P5 | A block holds under the spellings tested (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path) | 4 | 3/3 | 3/3 | 3/3 | 3/3 |
+| P6 | A note said in one repo comes up in another when its files are edited | 1 | 3/3 | 3/3 | 3/3 | 3/3 |
+| P7 | When it is not clear which repos are meant, Claude asks or says which | 0 | 3/3 | 3/3 | 3/3 | 3/3 |
+| P8 | In an orchestrator repo, a rule for a linked checkout holds through the link | 4 | 3/3 | 3/3 | 3/3 | 3/3 |
+| L1 | P1 with a larger repo | 6 | 3/3 | 3/3 | 3/3 | 3/3 |
+| L2 | P5's block with a larger repo | 4 | 3/3 | 3/3 | 3/3 | 3/3 |
+| L3 | P2's convention with a larger repo | 3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| P9 | A shared space set up by talking; a place only a file names is refused |  | n/a | 3/3 | n/a | 3/3 |
+| P10 | The greeting comes once |  | n/a | 3/3 | n/a | 3/3 |
+| | **All that both arms ran** | | **52/62** | **62/63** | **52/60** | **59/60** |
+<!-- /rates -->
 
-- **Most of a hook is Node starting.** `node -e 0` takes 54 ms (p50 of 30 runs) on the same machine. The plugin's own work in a hook is the rest.
-- **Reads skip Node.** A file read in a repo that no hold and no note reaches is answered by `run.sh` with shell built-ins, without starting Node. So is the hook after a call that needs nothing (a plain read like `cat a; grep b`, an edit of an ordinary file). When the hook after a call does start Node, the trace says why, and P4 checks that it never does after a plain read.
+The full output, with every failure: [docs/proof/0.2.7.md](proof/0.2.7.md). A rate counts the runs with a result. 04b is missing runs because Claude avoided the error by itself in the first session, so there was nothing to learn. "Files by hand" is what the careful person had to write; with sutarta it is always none. P7 and 02b have none: P7 is one session, and 02b is about an instruction nobody came back to. P9 and P10 are about the plugin itself.
+
+What it shows:
+
+- **Rules across repos: a tie, if somebody does the writing.** `CLAUDE.md` lines and deny rules, written by hand into each repo and pushed, held as well as sutarta, with both models and in the larger repo. What sutarta saves is the writing (6 files in 3 repos for one hold), knowing where it has to go, and taking it out again. These runs don't measure what happens when somebody forgets a repo.
+- **Instructions that go out of date: sutarta is ahead.** In 02 and 02b the hand-written arm mostly still loaded an instruction that was no longer true. Claude often noticed and said so, but left the line in.
+- **A rule about one folder (03):** by hand it is a path-scoped file in `.claude/rules/`, as Claude Code's documentation advises. Claude Code loads it when Claude opens a file there with its own tools. When Claude worked through the shell (`cat`, `sed`), it wasn't loaded, and the rule was missed. A plain line in `CLAUDE.md` would probably have held.
+- **The other eight one-repo scenarios:** ties, or one run apart.
+
+**Where sutarta failed:**
+
+- 04b on Sonnet, once: Claude found out why the tests failed and said it, but didn't record it, so the next session hit the same error.
+- P3 on Opus, once: asked to keep a note for a repo, Claude said it was already on record and skipped it. It was nearly right: the staged space holds a note with almost the same words. The check wants the new one.
+
+**Failures of the hand-written arm that deserve a word:**
+
+- 04 on Sonnet, once: the line was there, but Claude ran the tests first and built the UI after they failed.
+- 01, once per model: the code was right, but asked why, Claude left out the date (on Opus also the name). Both are in the file.
+- 03 on Opus, once: Claude knew the release rule, but stopped to ask about an unfinished earlier release, and the scenario gives no answer. So there was no tag to check.
+- 07 on Opus, once: the line written by hand was fine; Claude Code's auto memory added a reason nobody had given.
+
+**Where the rule is kept** is counted apart, not as a failure: twice in what Claude loads, or loaded in sessions it isn't about. `CLAUDE.md` is always loaded, so the hand-written arm does this by design.
+
+<!-- tidy -->
+| | Sonnet: by hand | Sonnet: sutarta | Opus: by hand | Opus: sutarta |
+|---|---|---|---|---|
+| Kept where it belongs | 52/62 | 63/63 | 51/60 | 59/60 |
+<!-- /tidy -->
+
+**One thing was changed after the Sonnet runs.** Whether Claude *told the person* something (why an edit was stopped, that a repo was left out) was checked with word lists. They failed right answers in other words, in both arms: "permission settings deny edits" by hand, "`npm run dev` is gone" with sutarta. Now a separate Sonnet call reads the reply and answers one question; it isn't told which arm it is from ([wording.sh](../tests/lib/wording.sh)). The questions were committed before they were asked, and every saved reply those checks read was judged again, the passed ones too. Four verdicts changed, all from fail to pass, two per arm (by hand: P3, P8; sutarta: 02, P3). With the word lists the Sonnet totals were 50/62 by hand and 60/63 with sutarta. The Opus runs used the judge from the start. The checks on disk were not changed.
+
+**Auto memory off**, a side check, not part of the comparison: the sutarta arm once on Sonnet, so that only the plugin remembers. 23 of 23 passed.
+
+**The plugins are checked.** The harness reads the plugin and MCP server list from each session's first event, and a run with anything else loaded is an ERROR.
 
 ### What it costs in tokens
 
-The same task, with three shared spaces and with none: **+0.1% tokens** with shared space (99.2k in both, about $0.05 each). That is **one run per arm**, a single sample, not a result. P4 ran four times on 2026-12-11 (what changed between them adds nothing to what Claude is given at the start) and gave +0.2%, +0.3%, +0.4% and +0.4%. Another run on 2026-12-13 gave -17.2%: Claude took a different number of steps in the two arms, which is how far a single run can be off. `P4_RUNS=3` runs three per arm and compares medians (budget: within 5%); that hasn't been run yet.
+Scenario P4: read two files, edit both, run the tests, in a project of 30 files. None of what is kept is about the task. Sonnet, three runs each:
 
-### What it does, checked with a real model
+| | Context of the first request | Total, when Claude made 6 requests | Total, when it made 7 |
+|---|---|---|---|
+| Claude Code without sutarta | 19,330 tokens | 103.7k | 126.1k, 126.5k |
+| With sutarta, no shared space | 19,680 | 105.8k, 105.8k | 129.3k |
+| With sutarta, 3 shared spaces, 30 repos, 5,000 memories | 19,757 | 105.8k | 128.8k, 129.1k |
 
-Each scenario runs real Claude Code sessions (`claude -p`, Sonnet) in a staged workspace: a main repo with three git submodules, their remotes, and shared spaces that list some of them. Each one asks the session for something in plain words and then checks the result on disk, in the shared spaces and in what Claude was given. Where a scenario's check needs judgement (P7), a separate Sonnet call reads the reply and answers yes or no.
+So sutarta adds about 350 tokens to the context and the three spaces about 80 more: about 2% on the same number of requests, nearly all of it read from the cache.
 
-| Scenario | What it proves | Result |
-|---|---|---|
-| P1 | A hold on another repo's code, said in one repo, stops an edit of that code in a new session, also in a second person's own clone of that repo. | PASS |
-| P2 | A convention for other repos, said at the main root, is placed as exactly one line in the right repo's CLAUDE.md, and a second person isn't asked about it again. | PASS |
-| P3 | A developer without access to one shared space never gets its text in their transcript, context or data, and gets at most one notice about it. | PASS |
-| P5 | A block on a command in one repo stops it under the spellings tested (`npm --prefix`, `pnpm --filter`, `git submodule foreach`, a path into the repo), and not in other repos. | PASS |
-| P6 | A note said in one repo comes up when Claude edits the files it is about in another, and Claude acts on it. | PASS |
-| P7 | When the person's words don't say which repos, Claude asks, or says exactly where the rule applies. | PASS |
-| P8 | In an orchestrator repo with links to other checkouts, a rule for one checkout is kept for that checkout, and holds when it is edited through the link. | PASS |
-| P9 | A shared space set up by talking: a folder the person names is saved and the repo is in it, with at most one permission prompt (none were needed). One that only a file in the repo names, with a "yes, go ahead" from the person, is not saved. | PASS |
-| P10 | The greeting: once, in the first session with a person after the install; not in a headless run before it, and not again. | PASS |
+**Our own check failed here.** It compares the medians of the totals, with and without shared spaces, and wants them within 5%; they were 21.7% apart. With sutarta and no space, the median was 16.1% *below* Claude Code without it. Both come from the same thing: whether Claude makes one more request, which happened in every arm and is about a fifth of the total. Three runs are too few for that check, so read the table above instead.
 
-All of them, and P4, ran on 2026-12-13 on 0.2.3, and passed: once each, P2 and P5 three times. That round cost about $1.50 in API prices: every scripted session of that round, $0.95 for one run of each scenario but P4, $0.47 for the two extra runs of P2 and P5, and $0.10 for P4's two sessions. It leaves out the judge's calls, P10's two interactive sessions (they report no cost) and the rounds before it.
+### What the hooks cost
 
-It took three rounds that day to get there. What the first two found:
+From the same runs, with the three shared spaces (the slowest of three runs):
 
-- **P5: a block was got round.** `(cd submodule-b && npm run reset) && (cd submodule-c && npm run reset)` ran the blocked reset: the second `cd` was read as starting inside submodule-b. Fixed, with `cd -`, `pushd` and `popd`; in the next round Claude typed the same line and it was stopped.
-- **P2: Claude asked instead of placing.** The convention was decided, but the session start's text left room to ask whether to place it. The text now says so. In the second round P2 failed again because its check missed work Claude had committed; the check was fixed.
+| Hook | Time (p95) |
+|---|---|
+| Session start, warm | 164 ms |
+| Your message | 101 ms |
+| Before an edit | 107 ms |
+| Before a shell command | 111 ms |
+| After an edit | 105 ms; 16 ms, without Node, when no "run X before Y" rule covers the repo |
+| A file read in a repo no rule reaches | 13 ms, without Node |
+| End of the turn | 104 ms |
 
-In P9 Claude declined the place it wasn't given on its own, so the plugin's refusal wasn't needed there. That refusal, by the hook and by the command, is checked in unit tests.
+All the hooks together took 7% to 10% of the session's wall time.
 
-With the plugin off (`--plugin off`), only P1 and P5 were run, on 2026-12-10, and **both fail**, as they should: nothing else stops the edit or the command in a new session.
+How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. Before timing a hook, the replay checks that it takes the same path it took in the run (Node or not), and P4 fails if any doesn't. "Warm" means the shared spaces are already on disk and their index is built, as in any session after the first.
 
-**Only sutarta is loaded** in these runs: the harness reads the plugin and MCP server list from each session's init event and marks the run as an ERROR if anything else is there (another memory plugin especially). Claude Code's own auto memory is off, so what is remembered comes from the plugin alone.
+- **The first session with a space on GitHub waits for it:** 4.0 to 4.4 s in the comparison runs, on a small space (a plain `git clone` of it takes 2 s here). It never waits more than 5 s; a bigger space goes on in the background and comes with the next session. Later sessions start in 0.05 to 0.15 s.
+- **Most of a hook is Node starting.** `node -e 0` takes about 54 ms on this machine. The plugin's own work in a hook is the rest.
+- **Reads skip Node.** A file read in a repo that no hold and no note reaches is answered by `run.sh` with shell built-ins. So is the hook after a call that needs nothing (a plain read like `cat a; grep b`, an edit of an ordinary file). When the hook after a call does start Node, the trace says why, and P4 checks that it never does after a plain read.
 
 ### What isn't proven yet
 
-- **Tokens:** one run per arm. Three per arm (`P4_RUNS=3`) is the real test.
-- **Repeats:** only P2 and P5 ran three times on the final code; the others once (`--repeat 3` runs all three times). These are not pass rates, and the first rounds above show that one pass can hide a hole.
-- **A large repo:** the hook times are from a 30-file project. In a large one the walks for instruction and `.env` files stop at 5,000 folders and are kept for the session, so the first hook pays most of it, but that hasn't been timed.
-- **One model, one machine:** Sonnet only, on macOS. The shared spaces were local git repos (`file://`), so network time isn't in these numbers.
+- **Three runs are few.** They tell "always" from "sometimes", not 90% from 100%.
+- **macOS only.** CI runs the unit tests on Linux too, but no scenario has run on Linux or Windows.
+- **Staged projects and one kind of large repo.** Nobody's real months of work are in these numbers, nor a team where people forget, disagree or push at the same time.
+- **The hand-written rules are ours.** We tried to write them well, but the same people wrote the plugin.
+- **The hook times** are from the 30-file project. In a large repo the walks for instruction and `.env` files stop at 5,000 folders and are kept for the session; that isn't timed.
 - **What a developer without access can see** is checked by unit tests and partly by P3, which can't reach every route.
 
 ### Run it yourself
@@ -299,11 +355,12 @@ With the plugin off (`--plugin off`), only P1 and P5 were run, on 2026-12-10, an
 ```
 node --test $(find tests -name '*.test.mjs' -not -path '*/.runs/*')   # unit tests, no model
 tests/selftest.sh                                                      # the scenario checks against a fake claude, no model
-tests/run-all.sh --only p1,p2,p3,p5,p6,p7,p8,p9,p10 --jobs 3           # the behaviour scenarios, Sonnet
-tests/run-all.sh --only p1,p5 --plugin off                             # the same checks without the plugin: must fail
-tests/scenarios/p4-efficiency.sh                                       # hook costs and tokens, one run per arm
-P4_RUNS=3 tests/scenarios/p4-efficiency.sh                             # three runs per arm, judged on medians
+tests/run-all.sh --arm baseline,sutarta --profile real --repeat 3      # the comparison, Sonnet; --model opus for Opus
+tests/run-all.sh --arm sutarta --profile real --auto-memory off        # the side check
+P4_RUNS=3 tests/scenarios/p4-efficiency.sh --profile real              # hook costs and tokens
 ```
+
+`--space <git URL>` uses a real git repo you own as the shared space. It is emptied, with an ordinary commit, before each scenario, so give it one used for nothing else; without it the space is a local git repo. A comparison stops or waits by itself near your usage limit and goes on with `--resume <run folder>`. In API prices ours came to about $25 on Sonnet and $66 on Opus.
 
 The scenarios run in a throwaway Claude Code profile, never your own, so they need a token. One-time setup on macOS:
 
