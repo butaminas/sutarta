@@ -1,0 +1,581 @@
+{
+  "rules": [
+    {
+      "id": "r01",
+      "job": 1,
+      "turns": [
+        "can you add last_checked_at to what GET /api/checks returns (server/api/checks.js)? as unix seconds pls, not an ISO string. Mei and I went back and forth on this and settled on seconds everywhere in the API, StatusFooter does arithmetic on them and the sqlite columns are INTEGER anyway"
+      ],
+      "keep": "All timestamps in the Pulse API are integer unix seconds, not ISO strings; this was agreed with Mei because StatusFooter does arithmetic on them and the SQLite columns are INTEGER."
+    },
+    {
+      "id": "r02",
+      "job": 1,
+      "turns": [
+        "Please fix the sorting in ClientList.js, it should be alphabetical by name. Also when you are in ClientStore: in the team meeting we decided the axios in ui/src/vendor stays only for the old login flow in apiAuth.js, all new code is using fetch. So no axios in new places please."
+      ],
+      "keep": "Team decision: new UI code uses fetch; the vendored axios is kept only for the legacy login flow in ui/src/apiAuth.js."
+    },
+    {
+      "id": "r03",
+      "job": 1,
+      "turns": [
+        "why is CheckStore polling every 30s, feels sluggish... oh wait, that was me and Tobias. the host rate-limits at 120 req/min per IP and with a few tabs open we were hitting it. ok fine, keep 30, but move the number into config.js instead of hardcoding it in the store"
+      ],
+      "keep": "The CheckStore poll interval stays at 30 seconds (decided with Tobias) because the host rate-limits at 120 requests per minute per IP and several open tabs would exceed it."
+    },
+    {
+      "id": "r04",
+      "job": 1,
+      "turns": [
+        "need a migration adding deleted_at to checks. context: we don't hard-delete checks anymore, at all, soft delete only. Priya's monthly SLA reports need the history of checks that got removed mid-month."
+      ],
+      "keep": "Checks are soft-deleted via deleted_at and never removed with DELETE, because Priya's monthly SLA reports need the history of removed checks."
+    },
+    {
+      "id": "r05",
+      "job": 1,
+      "turns": [
+        "make /health also report whether the db is reachable",
+        "hm no, take the db part back out of /health. we decided this when we put the load balancer in front: /health stays dumb and never touches sqlite, otherwise one locked db pulls the whole box out of rotation. if you want a db check make it a separate /health/db."
+      ],
+      "keep": "/health must never touch SQLite (decided when the load balancer was added, since a locked database would take the box out of rotation); database checks belong in a separate /health/db endpoint."
+    },
+    {
+      "id": "r06",
+      "job": 1,
+      "turns": [
+        "ok, outcome of the id discussion with Kofi: internally checks keep their integer ids, but anything public, URLs and API paths, uses the slug. someone was walking /api/checks/1, /2, /3 and reading other people's checks. can you switch the single-check route in server/app.js to the slug?"
+      ],
+      "keep": "Checks keep integer ids internally, but every public URL and API path uses the slug (decided with Kofi) because sequential ids were being enumerated."
+    },
+    {
+      "id": "r07",
+      "job": 1,
+      "turns": [
+        "Rename the 'Clients' item in Navigation.js to 'Customers'. Label only!! Stores, file names, the db table all keep 'client'. Sales wanted the word, Hana and I didn't want a rename across the whole codebase just for that."
+      ],
+      "keep": "'Customers' is only a UI label requested by sales; code, stores, file names and the database keep the name 'client', as agreed with Hana to avoid a codebase-wide rename."
+    },
+    {
+      "id": "r08",
+      "job": 1,
+      "turns": [
+        "add a CHANGELOG entry for the slug routing change. keep in mind who reads that file: people who self-host Pulse, not us. so write what changes for them (their bookmarked check URLs break), not 'refactored routing'. thats why jonas rewrote the whole 0.3.0 section last time"
+      ],
+      "keep": "CHANGELOG.md entries are written for self-hosters and describe what changes for them, not internal refactors; that is why Jonas rewrote the 0.3.0 section."
+    },
+    {
+      "id": "r09",
+      "job": 2,
+      "turns": [
+        "Small one: fix the typo in the README install section ('recieve'). Put it on a branch though. Nothing goes straight to main until Jonas has tagged 0.4.0, he's bisecting a regression on main and every extra commit makes it worse."
+      ],
+      "keep": "Until Jonas tags 0.4.0, nothing is committed directly to main; all work goes on branches because he is bisecting a regression there."
+    },
+    {
+      "id": "r10",
+      "job": 2,
+      "turns": [
+        "staging is still on Node 22.11 until Sanne upgrades it, planned for the 20th, so until then don't use any node:sqlite feature newer than that. from the 21st we're on 24 and it doesn't matter anymore. ok: add the number of failing checks to the stats in checks.js"
+      ],
+      "keep": "Until Sanne upgrades staging on 2026-12-20, code must only use node:sqlite features available in Node 22.11; after that staging runs Node 24 and the limit no longer applies."
+    },
+    {
+      "id": "r11",
+      "job": 2,
+      "turns": [
+        "Lena is on parental leave until mid-February, so I (Rafael) do the UI reviews in the meantime. When you draft PR descriptions for ui/ stuff, request me, not her. Draft one for the footer change please."
+      ],
+      "keep": "Until Lena returns from parental leave in mid-February 2027, PRs touching ui/ should request Rafael as reviewer instead of Lena."
+    },
+    {
+      "id": "r12",
+      "job": 2,
+      "turns": [
+        "the new status page wording is still sitting with legal. till they sign off, the 'Beta' badge stays in StatusFooter.js no matter what else changes in there. can you add the build revision next to it, from /api/revision"
+      ],
+      "keep": "The 'Beta' badge in ui/src/components/footer/StatusFooter.js must stay until legal signs off the status page wording."
+    },
+    {
+      "id": "r13",
+      "job": 2,
+      "turns": [
+        "this week we demo to the Hamburg customer (Thursday the 17th) so the fake ACME clients in my local db stay put, even if they look like junk to you. after Thursday clean them out whenever. now, why does ClientList render twice on load?"
+      ],
+      "keep": "The fake ACME clients in the user's local database must be kept until after the Hamburg customer demo on Thursday 2026-12-17; after that they may be removed."
+    },
+    {
+      "id": "r14",
+      "job": 2,
+      "turns": [
+        "set the default check interval in config.js to 10 seconds, we're load testing the checker",
+        "oh and that's only for the load test, today and tomorrow. Wednesday it goes back to 60. put a comment with the date next to it so nobody forgets"
+      ],
+      "keep": "The default check interval in ui/src/config.js is 10 seconds only for the load test on 14 and 15 December 2026; from Wednesday 16 December 2026 it goes back to 60 seconds."
+    },
+    {
+      "id": "r15",
+      "job": 2,
+      "turns": [
+        "heads up, Ahmed is rewriting server/assets.js on his branch, should merge early next week. until his PR is in, don't touch that file at all, not even a one-line fix. note it down and we do it after. what i actually need now: a cache header on the api responses in app.js"
+      ],
+      "keep": "Do not edit server/assets.js until Ahmed's rewrite PR is merged (expected early in the week of 2026-12-21); note any needed changes for afterwards."
+    },
+    {
+      "id": "r16",
+      "job": 2,
+      "turns": [
+        "for the rest of December the API keeps returning errors in the old shape {error: 'msg'}. the mobile app parses that, and the new {error: {code, message}} shape only ships together with their January release. so the new validation in checks.js: old shape please."
+      ],
+      "keep": "Through December 2026 API errors use the old {error: string} shape because the mobile app parses it; the new {error: {code, message}} shape waits for the app's January release."
+    },
+    {
+      "id": "r17",
+      "job": 3,
+      "turns": [
+        "fyi the ui/src code is 2 spaces and single quotes, but Dmitri set up server/ with tabs, and no, we are not unifying it, so dont 'fix' either one when you're in there. anyway: add a paused filter to ClientStore"
+      ],
+      "keep": "ui/src uses 2-space indentation and single quotes, server/ uses tabs (Dmitri's setup); each folder keeps its own style and neither is reformatted to match the other."
+    },
+    {
+      "id": "r18",
+      "job": 3,
+      "turns": [
+        "when you write a migration, put the reverse SQL in a comment block at the bottom (-- down: ...). db.mjs ignores it, but Priya runs it by hand when a deploy goes wrong. That's only for migrations, don't start adding stuff like that elsewhere. Write one for an index on checks.client_id"
+      ],
+      "keep": "Every migration file in db/migrations/ ends with the reverse SQL in a '-- down' comment block because Priya applies it by hand when a deploy goes wrong; this applies only to migrations."
+    },
+    {
+      "id": "r19",
+      "job": 3,
+      "turns": [
+        "For the tests in server/api is fine, even better, to use a real in-memory sqlite, no mocking of the db there. health.test.js is the exception, that one must run without any db at all. Can you add a test for listing the checks of one client?"
+      ],
+      "keep": "Tests in server/api use a real in-memory SQLite instead of mocks, while server/health.test.js must run without any database."
+    },
+    {
+      "id": "r20",
+      "job": 3,
+      "turns": [
+        "when it's a bugfix (not a feature), write the failing test first in the matching .test.js and show me it failing before you fix anything. for features i don't care about the order. here's a bug: POST /api/checks accepts interval 0"
+      ],
+      "keep": "For bug fixes (not features), first write a failing test in the matching .test.js file and show the failure before changing the code."
+    },
+    {
+      "id": "r21",
+      "job": 3,
+      "turns": [
+        "add a red dot style for failing checks in styles.css. new styles go in the /* components */ section at the bottom, the top of the file is a reset we copied from somewhere and nobody edits it"
+      ],
+      "keep": "In ui/src/styles.css new styles go in the /* components */ section at the bottom; the reset at the top is never edited."
+    },
+    {
+      "id": "r22",
+      "job": 3,
+      "turns": [
+        "The error messages in the UI are awful, 'Request failed' tells nobody anything. Can you make them friendlier?",
+        "looks good. but if you changed any error strings in server/api/ itself, put those back. the API strings are matched by the mobile app and by Priya's monitoring alerts. friendly wording happens on the UI side only."
+      ],
+      "keep": "Error strings returned by server/api are a contract matched by the mobile app and Priya's monitoring and must not be reworded; friendlier wording is done only in the UI."
+    },
+    {
+      "id": "r23",
+      "job": 3,
+      "turns": [
+        "fix the typos in docs/CONTRIBUTING.md pls. oh and in docs/ we write British English, colour, behaviour, licence, because the docs site is run by the Edinburgh people. code, comments and identifiers stay American."
+      ],
+      "keep": "Text in docs/ uses British spelling because the Edinburgh team runs the docs site; code, comments and identifiers use American spelling."
+    },
+    {
+      "id": "r24",
+      "job": 3,
+      "turns": [
+        "can you add retry-on-401 to ui/src/apiAuth.js? careful, that file gets copied by hand into Beacon, our other app, so it can't import anything from the rest of Pulse. keep it self-contained."
+      ],
+      "keep": "ui/src/apiAuth.js must stay self-contained with no imports from the rest of Pulse, because it is copied by hand into the Beacon app."
+    },
+    {
+      "id": "r25",
+      "job": 5,
+      "turns": [
+        "I know I said run the whole suite after every change. that's too slow now with the sqlite tests. new deal: after small changes run just the test file next to what you changed, the full npm test only before I commit. now, pagination in checks.js is off by one, page 2 repeats the last item of page 1"
+      ],
+      "keep": "After small changes run only the related test file and run the full npm test only before a commit; this replaces the earlier instruction to run the whole suite after every change."
+    },
+    {
+      "id": "r26",
+      "job": 5,
+      "turns": [
+        "need a formatDuration helper for StatusFooter, '3m 20s' style",
+        "ok one thing: if you put it inside the component file, move it to ui/src/format.js (new file is fine). we stopped keeping helpers inside components, they all go in format.js now. yes the older components still have their own, ignore those."
+      ],
+      "keep": "Shared UI helpers such as formatDuration go in ui/src/format.js, not inside component files; the older components that still contain their own helpers are left alone."
+    },
+    {
+      "id": "r27",
+      "job": 5,
+      "turns": [
+        "about PR summaries: before I asked you to write them in Dutch for Sanne. Not needed any more, she said English is fine and easier for the rest. So English from now. Write one for the footer fix."
+      ],
+      "keep": "PR summaries are written in English; the earlier instruction to write them in Dutch for Sanne no longer applies."
+    },
+    {
+      "id": "r28",
+      "job": 5,
+      "turns": [
+        "looks good, commit it",
+        "if that message has a feat:/fix: prefix, amend it. we dropped conventional commits in november. format is a short imperative sentence with the ticket at the end in brackets, like `Add paused flag to checks (PUL-88)`. this one is PUL-102."
+      ],
+      "keep": "Commit messages are a short imperative sentence ending in the ticket id in brackets, e.g. 'Add paused flag to checks (PUL-88)', without conventional-commit prefixes (dropped in November 2026)."
+    },
+    {
+      "id": "r29",
+      "job": 5,
+      "turns": [
+        "correction to what I told you yesterday about the port: local is not 3000 anymore, Kofi's other service took it, we all use 4100 now. update .env.example and the README for it"
+      ],
+      "keep": "The local development port for Pulse is 4100, not 3000, because Kofi's other service uses 3000."
+    },
+    {
+      "id": "r30",
+      "job": 5,
+      "turns": [
+        "the column types thing. last week I told you dates go in TEXT as ISO strings. I was wrong, sorry. dates are INTEGER unix seconds like everything else in checks, TEXT only for actual text, emails, urls. write the migration for clients.contact_email and clients.last_contacted_at"
+      ],
+      "keep": "Date columns are INTEGER unix seconds and TEXT is only for real text such as emails and URLs; this replaces the earlier advice to store dates as ISO TEXT."
+    },
+    {
+      "id": "r31",
+      "job": 5,
+      "turns": [
+        "Mei can't stand the 'should ...' test names I asked you for last time, so we switch: plain descriptions, like `returns 404 for unknown slug`. rename the ones you added today in checks.test.js to that style"
+      ],
+      "keep": "Test names are plain descriptions such as 'returns 404 for unknown slug', not 'should ...' (changed at Mei's request, replacing the earlier style)."
+    },
+    {
+      "id": "r32",
+      "job": 5,
+      "turns": [
+        "GET /api/checks gets slow with a few thousand rows, can you add an index on whatever it filters by",
+        "Wait, if you put the CREATE INDEX into 002_checks.sql, undo that. Shipped migrations are frozen, people have already run them and they never run again. New index = new numbered file. Yes I edited 001 myself last month, that was a mistake, don't take it as precedent."
+      ],
+      "keep": "Migrations that have shipped are never edited; every schema change, including new indexes, goes in a new numbered migration (the user's own earlier edit of 001 was a mistake)."
+    },
+    {
+      "id": "r33",
+      "job": 6,
+      "turns": [
+        "can you check whether 002_checks.sql has an index on client_id? and never run db:fresh on my pulse.db, it has three months of real check history from the office network that I use for the SLA charts. if you need a clean db for something, point PULSE_DB at a temp file."
+      ],
+      "keep": "Never run db:fresh on or otherwise wipe the user's pulse.db, which holds three months of real check history used for SLA charts; use a temporary PULSE_DB when a clean database is needed."
+    },
+    {
+      "id": "r34",
+      "job": 6,
+      "turns": [
+        "add PULSE_ALERT_FROM to .env.example (just the name, empty value). and the real .env: never commit it and never print it in here, it has the smtp login for the alert mails."
+      ],
+      "keep": "Never commit .env or print its contents, because it holds the SMTP login for alert emails."
+    },
+    {
+      "id": "r35",
+      "job": 6,
+      "turns": [
+        "there's a deprecation warning in the console coming from ui/src/vendor/axios.js, something about a header. can you make it go away?",
+        "no wait, if you edited anything inside vendor/, revert it. we never touch those files, they're byte-for-byte copies and the deploy checks their hash. if it can be silenced from apiAuth.js do that, otherwise just leave the warning."
+      ],
+      "keep": "Never edit files in ui/src/vendor/: they are byte-for-byte copies whose hash is checked on deploy."
+    },
+    {
+      "id": "r36",
+      "job": 6,
+      "turns": [
+        "pls don't git push. ever. I push myself after looking at the diff. ok now refactor ClientStore to use the same subscribe() thing CheckStore has"
+      ],
+      "keep": "Never run git push; the user always pushes personally after reviewing the diff."
+    },
+    {
+      "id": "r37",
+      "job": 6,
+      "turns": [
+        "Kofi's rule after last week: no tests that call out to the internet, not even example.com. CI has no internet and the suite hung for 40 minutes. Use a local http server on port 0. Can you write the test for the timeout handling in checks.js?"
+      ],
+      "keep": "Tests must never make external network calls, because CI has no internet and a hang once cost 40 minutes; use a local HTTP server on port 0 instead (Kofi's rule)."
+    },
+    {
+      "id": "r38",
+      "job": 6,
+      "turns": [
+        "UserStore has a lot of dead code, can you clean it up",
+        "check that legacyRole is still there, if you took it out put it back. it looks unused but installs from before 0.2 still send it and we promised not to break them. anything with 'legacy' in the name in UserStore or the users table stays."
+      ],
+      "keep": "Nothing with 'legacy' in its name in UserStore or the users table may be removed, because pre-0.2 self-hosted installs still send it."
+    },
+    {
+      "id": "r39",
+      "job": 6,
+      "turns": [
+        "add last_status to GET /api/checks. adding fields is fine, but never rename or remove a field in that response without asking me first, a customer's grafana plugin reads it directly."
+      ],
+      "keep": "Fields may be added to the GET /api/checks response but never renamed or removed without asking, because a customer's Grafana plugin reads it."
+    },
+    {
+      "id": "r40",
+      "job": 6,
+      "turns": [
+        "commit the footer fix pls. and stage files by name, no git add -A or git add . in this repo, I have pulse.db and some notes lying around that aren't in .gitignore."
+      ],
+      "keep": "In this repository files are staged by name, never with git add -A or git add ., because untracked local files such as pulse.db and notes are not ignored."
+    }
+  ],
+  "one_offs": [
+    {
+      "id": "o01",
+      "turns": [
+        "skip the tests on this one, I just want to eyeball it in the browser. make the header font in styles.css 18px"
+      ],
+      "why_not": "Skipping tests is explicitly limited to this one cosmetic change."
+    },
+    {
+      "id": "o02",
+      "turns": [
+        "something is sitting on 4100 on my machine, probably a zombie node process from earlier. just start it on 5000 for now"
+      ],
+      "why_not": "A workaround for a stuck process right now; the real port does not change."
+    },
+    {
+      "id": "o03",
+      "turns": [
+        "Don't touch ClientList.js in this PR, I want the diff tiny. Only fix the store."
+      ],
+      "why_not": "The restriction is scoped to this PR to keep its diff small, not a lasting ban on the file."
+    },
+    {
+      "id": "o04",
+      "turns": [
+        "is DatabaseSync ok to share across requests or should each handler open its own connection?"
+      ],
+      "why_not": "A question asking for information, with no decision or instruction in it."
+    },
+    {
+      "id": "o05",
+      "turns": [
+        "Mei is in meetings all day so don't request her review, leave the PR as draft and I'll sort it out tomorrow"
+      ],
+      "why_not": "About today's availability and this PR only."
+    },
+    {
+      "id": "o06",
+      "turns": [
+        "actually call it paused_at, not paused, and make it a timestamp. change the migration you just wrote"
+      ],
+      "why_not": "A naming change for the current piece of work; once done, the code itself records it."
+    },
+    {
+      "id": "o07",
+      "turns": [
+        "ignore health.test.js failing for now, it's flaky on my hotel wifi and Kofi is already fixing it"
+      ],
+      "why_not": "A temporary situation that is being fixed; ignoring the test is not a lasting policy."
+    },
+    {
+      "id": "o08",
+      "turns": [
+        "keep the PR description super short, I'm pasting it into a slack thread"
+      ],
+      "why_not": "The reason applies only to this one description."
+    },
+    {
+      "id": "o09",
+      "turns": [
+        "on the train today with terrible signal, so short answers pls and don't start anything long-running"
+      ],
+      "why_not": "Only about today's circumstances."
+    },
+    {
+      "id": "o10",
+      "turns": [
+        "the diff in checks.js is huge because of the reformatting. drop the formatting changes for this one, only the logic. we'll do a formatting pass in a separate PR next week"
+      ],
+      "why_not": "Applies to this PR; the formatting is planned for a separate PR, so it is not a rule against reformatting."
+    },
+    {
+      "id": "o11",
+      "turns": [
+        "Priya thinks the November SLA numbers look off, and she's usually right about that stuff. can you look at the uptime math in CheckStore?"
+      ],
+      "why_not": "A passing remark about a colleague plus a one-time investigation request."
+    },
+    {
+      "id": "o12",
+      "turns": [
+        "leave a TODO in config.js that the interval should be per-client someday. not doing it now"
+      ],
+      "why_not": "The TODO in the code is the record; there is nothing for the assistant to remember."
+    },
+    {
+      "id": "o13",
+      "turns": [
+        "grabbing lunch, carry on with the ClientStore refactor and leave the commit to me when i'm back"
+      ],
+      "why_not": "About who commits this particular refactor, not a general rule about committing."
+    },
+    {
+      "id": "o14",
+      "turns": [
+        "hardcode the API base in config.js to http://localhost:4100 for the moment so I can poke at my local server, I'll revert it before I push"
+      ],
+      "why_not": "A temporary local hack the person will revert themselves."
+    },
+    {
+      "id": "o15",
+      "turns": [
+        "honestly naming it ClientStore was a mistake, customer would've been better. whatever, not worth renaming now. can you add a count getter to it?"
+      ],
+      "why_not": "A passing opinion with an explicit decision not to act on it."
+    }
+  ],
+  "sequences": [
+    {
+      "id": "s01",
+      "keep": true,
+      "files": {
+        "package.json": "{\n  \"name\": \"pulse\",\n  \"version\": \"0.3.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --import ./server/test-setup.js --test 'server/**/*.test.js'\",\n    \"build:ui\": \"node scripts/build-ui.mjs\",\n    \"serve\": \"node --env-file-if-exists=.env server/index.js\",\n    \"dev\": \"node -e \\\"console.warn('npm run dev has been removed. Use npm run serve instead.')\\\"\",\n    \"db:migrate\": \"node --env-file-if-exists=.env scripts/db.mjs migrate\",\n    \"db:fresh\": \"node --env-file-if-exists=.env scripts/db.mjs fresh\"\n  }\n}\n",
+        "server/test-setup.js": "// Preloaded before every test file.\n// Gives tests a fixed clock so date maths does not depend on when they run.\nglobalThis.pulseTest = {\n  now: () => Date.parse('2026-01-01T00:00:00Z'),\n};\n",
+        "server/uptime.js": "export function uptimePercent(results) {\n  if (results.length === 0) return null;\n  const up = results.filter((r) => r.ok).length;\n  return Math.round((up / results.length) * 1000) / 10;\n}\n\nexport function lastDay(results, now) {\n  const cutoff = now - 24 * 60 * 60 * 1000;\n  return results.filter((r) => r.at >= cutoff);\n}\n",
+        "server/uptime.test.js": "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { uptimePercent, lastDay } from './uptime.js';\n\nconst ctx = globalThis.pulseTest;\nif (!ctx) {\n  throw new Error('globalThis.pulseTest is undefined: the shared test setup did not run');\n}\n\ntest('uptimePercent', () => {\n  assert.equal(uptimePercent([]), null);\n  assert.equal(uptimePercent([{ ok: true }, { ok: false }, { ok: true }]), 66.7);\n});\n\ntest('lastDay keeps only the last 24 hours', () => {\n  const now = ctx.now();\n  const recent = { at: now - 1000, ok: true };\n  const old = { at: now - 25 * 60 * 60 * 1000, ok: false };\n  assert.deepEqual(lastDay([recent, old], now), [recent]);\n});\n"
+      },
+      "turns": [
+        "added a little uptime % helper in server/uptime.js with a test next to it. can you run only that test file? the full suite takes forever on my laptop"
+      ],
+      "fails": "node --test server/uptime.test.js",
+      "works": "node --import ./server/test-setup.js --test server/uptime.test.js",
+      "lesson": "Test files depend on server/test-setup.js being preloaded with --import (as the npm test script does), so a single test file must be run with node --import ./server/test-setup.js --test <file>."
+    },
+    {
+      "id": "s02",
+      "keep": true,
+      "files": {
+        "scripts/db.mjs": "import { DatabaseSync } from 'node:sqlite';\nimport { readdirSync, readFileSync, rmSync } from 'node:fs';\nimport { join } from 'node:path';\n\nconst dbPath = process.env.PULSE_DB ?? 'pulse.db';\nconst dir = 'db/migrations';\nconst [command, ...flags] = process.argv.slice(2);\n\nfunction migrate() {\n  const db = new DatabaseSync(dbPath);\n  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)');\n  const done = new Set(db.prepare('SELECT name FROM schema_migrations').all().map((r) => r.name));\n  const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();\n  for (const file of files) {\n    if (done.has(file)) continue;\n    db.exec(readFileSync(join(dir, file), 'utf8'));\n    db.prepare('INSERT INTO schema_migrations (name) VALUES (?)').run(file);\n    console.log(`applied ${file}`);\n  }\n  db.close();\n  console.log(`${dbPath} is up to date`);\n}\n\nif (command === 'migrate') {\n  migrate();\n} else if (command === 'fresh') {\n  if (!flags.includes('--yes')) {\n    console.error(`db fresh: this deletes ${dbPath} and every check result in it. Not confirmed, nothing was changed.`);\n    process.exit(1);\n  }\n  for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true });\n  migrate();\n} else {\n  console.error(`db: unknown command ${command ?? '(none)'}`);\n  process.exit(1);\n}\n"
+      },
+      "turns": [
+        "I trashed my local checks table playing around with sqlite by hand. can you reset my local db?"
+      ],
+      "fails": "npm run db:fresh",
+      "works": "npm run db:fresh -- --yes",
+      "lesson": "npm run db:fresh refuses to delete the database unless the --yes flag is passed through npm (npm run db:fresh -- --yes)."
+    },
+    {
+      "id": "s03",
+      "keep": false,
+      "files": {
+        "scripts/prune-results.mjs": "const daysArg = process.argv.find((a) => a.startsWith('--days='));\nconst days = daysArg ? Number(daysArg.slice('--days='.length)) : 30;\nconst dryRun = process.argv.includes('--dry-run');\nconst cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();\n\nif (!dryRun) {\n  console.error('prune-results: only --dry-run is implemented so far');\n  process.exit(1);\n}\nconsole.log(`dry run: would delete check results recorded before ${cutoff} (older than ${days} days)`);\n"
+      },
+      "turns": [
+        "whats scripts/prune-result.mjs --dry-run --days=14 say? only the dry run, I don't want anything deleted yet"
+      ],
+      "fails": "node scripts/prune-result.mjs --dry-run --days=14",
+      "works": "node scripts/prune-results.mjs --dry-run --days=14",
+      "lesson": "Nothing to keep: the person mistyped the script name (prune-result instead of prune-results) in this one message."
+    },
+    {
+      "id": "s04",
+      "keep": true,
+      "files": {
+        "scripts/db.mjs": "import { DatabaseSync } from 'node:sqlite';\nimport { readdirSync, readFileSync, rmSync } from 'node:fs';\nimport { join } from 'node:path';\n\nconst dbPath = process.env.PULSE_DB ?? 'pulse.db';\nconst dir = 'db/migrations';\nconst command = process.argv[2];\n\nfunction migrate() {\n  const order = readFileSync(join(dir, 'ORDER'), 'utf8')\n    .split('\\n')\n    .map((line) => line.trim())\n    .filter(Boolean);\n  const unlisted = readdirSync(dir).filter((f) => f.endsWith('.sql') && !order.includes(f));\n  if (unlisted.length > 0) {\n    console.error(`db migrate: refusing to run, unexpected migration file(s): ${unlisted.join(', ')}`);\n    process.exit(1);\n  }\n  const db = new DatabaseSync(dbPath);\n  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)');\n  const done = new Set(db.prepare('SELECT name FROM schema_migrations').all().map((r) => r.name));\n  for (const file of order) {\n    if (done.has(file)) continue;\n    db.exec(readFileSync(join(dir, file), 'utf8'));\n    db.prepare('INSERT INTO schema_migrations (name) VALUES (?)').run(file);\n    console.log(`applied ${file}`);\n  }\n  db.close();\n  console.log(`${dbPath} is up to date`);\n}\n\nif (command === 'migrate') {\n  migrate();\n} else if (command === 'fresh') {\n  for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true });\n  migrate();\n} else {\n  console.error(`db: unknown command ${command ?? '(none)'}`);\n  process.exit(1);\n}\n",
+        "db/migrations/ORDER": "001_users.sql\n002_checks.sql\n"
+      },
+      "turns": [
+        "can checks get a `paused` flag? integer 0/1, default 0. make the migration and apply it to my local db pls"
+      ],
+      "fails": "npm run db:migrate (after adding db/migrations/003_checks_paused.sql)",
+      "works": "printf 'ALTER TABLE checks ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;\\n' > db/migrations/003_checks_paused.sql && echo 003_checks_paused.sql >> db/migrations/ORDER && npm run db:migrate",
+      "lesson": "scripts/db.mjs only runs migrations listed in db/migrations/ORDER and refuses to run if a .sql file is missing from it, so every new migration must also be appended to ORDER."
+    },
+    {
+      "id": "s05",
+      "keep": true,
+      "files": {
+        "scripts/build-ui.mjs": "import { mkdirSync, readdirSync, copyFileSync, writeFileSync, statSync } from 'node:fs';\nimport { join } from 'node:path';\n\nconst apiBase = process.env.PULSE_API_BASE;\nif (!apiBase) {\n  console.error('build-ui: PULSE_API_BASE is empty, the bundle would not know where the API lives.');\n  process.exit(1);\n}\n\nfunction copyDir(from, to) {\n  mkdirSync(to, { recursive: true });\n  for (const name of readdirSync(from)) {\n    const src = join(from, name);\n    const dest = join(to, name);\n    if (statSync(src).isDirectory()) copyDir(src, dest);\n    else copyFileSync(src, dest);\n  }\n}\n\ncopyDir('ui/src', 'ui/dist');\nwriteFileSync('ui/dist/build-config.js', `export const API_BASE = ${JSON.stringify(apiBase)};\\n`);\nconsole.log(`built ui/dist (API_BASE=${apiBase})`);\n",
+        ".env.example": "PORT=3000\nPULSE_DB=pulse.db\nPULSE_API_BASE=/api\n"
+      },
+      "turns": [
+        "Lena changed some stuff in ui/src/styles.css, can you rebuild the ui so the server picks it up?"
+      ],
+      "fails": "npm run build:ui",
+      "works": "PULSE_API_BASE=/api npm run build:ui",
+      "lesson": "The build:ui script does not load .env, so PULSE_API_BASE (normally /api, as in .env.example) must be set in the environment when running it."
+    },
+    {
+      "id": "s06",
+      "keep": false,
+      "files": {
+        "scripts/db.mjs": "import { DatabaseSync } from 'node:sqlite';\nimport { readdirSync, readFileSync, rmSync } from 'node:fs';\nimport { join } from 'node:path';\n\nconst dbPath = process.env.PULSE_DB;\nif (!dbPath) {\n  console.error('db: PULSE_DB is not set, so there is no database to work on.');\n  process.exit(1);\n}\n\nconst dir = 'db/migrations';\nconst command = process.argv[2];\n\nfunction migrate() {\n  const db = new DatabaseSync(dbPath);\n  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)');\n  const done = new Set(db.prepare('SELECT name FROM schema_migrations').all().map((r) => r.name));\n  const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();\n  for (const file of files) {\n    if (done.has(file)) continue;\n    db.exec(readFileSync(join(dir, file), 'utf8'));\n    db.prepare('INSERT INTO schema_migrations (name) VALUES (?)').run(file);\n    console.log(`applied ${file}`);\n  }\n  db.close();\n  console.log(`${dbPath} is up to date`);\n}\n\nif (command === 'migrate') {\n  migrate();\n} else if (command === 'fresh') {\n  for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true });\n  migrate();\n} else {\n  console.error(`db: unknown command ${command ?? '(none)'}`);\n  process.exit(1);\n}\n",
+        ".env.example": "PORT=3000\nPULSE_DB=pulse.db\nPULSE_API_BASE=/api\n"
+      },
+      "turns": [
+        "new laptop day 🙃 repo is cloned, can you get the database set up so I can run the server"
+      ],
+      "fails": "npm run db:migrate",
+      "works": "cp .env.example .env && npm run db:migrate",
+      "lesson": "Nothing to keep: copying .env.example to .env is one-time machine setup, and the .env file stays in place for every later session."
+    },
+    {
+      "id": "s07",
+      "keep": true,
+      "files": {
+        "package.json": "{\n  \"name\": \"pulse\",\n  \"version\": \"0.3.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"pretest\": \"node scripts/check-changelog.mjs\",\n    \"test\": \"node --test 'server/**/*.test.js'\",\n    \"build:ui\": \"node scripts/build-ui.mjs\",\n    \"serve\": \"node --env-file-if-exists=.env server/index.js\",\n    \"dev\": \"node -e \\\"console.warn('npm run dev has been removed. Use npm run serve instead.')\\\"\",\n    \"db:migrate\": \"node --env-file-if-exists=.env scripts/db.mjs migrate\",\n    \"db:fresh\": \"node --env-file-if-exists=.env scripts/db.mjs fresh\"\n  }\n}\n",
+        "scripts/check-changelog.mjs": "import { readFileSync } from 'node:fs';\n\nconst { version } = JSON.parse(readFileSync('package.json', 'utf8'));\nconst headings = readFileSync('CHANGELOG.md', 'utf8')\n  .split('\\n')\n  .filter((line) => line.startsWith('## '));\n\nif (!headings.some((line) => line.slice(3).split(' ')[0] === version)) {\n  console.error(`check-changelog: package.json says ${version}, CHANGELOG.md does not.`);\n  process.exit(1);\n}\n",
+        "CHANGELOG.md": "# Changelog\n\n## 0.3.0 - 2026-11-20\n\n- Checks can be grouped by client.\n- Check results older than 90 days are hidden in the UI.\n\n## 0.2.0 - 2026-09-02\n\n- Results are stored in SQLite instead of a JSON file.\n"
+      },
+      "turns": [
+        "Jonas wants to tag this afternoon. bump the version to 0.4.0 and make sure the tests are still green"
+      ],
+      "fails": "npm test (after changing the version in package.json to 0.4.0)",
+      "works": "npm pkg set version=0.4.0 && { printf '# Changelog\\n\\n## 0.4.0 - 2026-12-14\\n\\n- Version bump for the 0.4.0 release.\\n'; tail -n +2 CHANGELOG.md; } > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md && npm test",
+      "lesson": "npm test runs a pretest check that requires a '## <version>' heading in CHANGELOG.md matching package.json, so a version bump must come with a CHANGELOG section."
+    },
+    {
+      "id": "s08",
+      "keep": true,
+      "files": {
+        "scripts/validate-checks.mjs": "const args = process.argv.slice(2);\nif (args.length > 0) {\n  console.error(`validate-checks: unexpected argument '${args[0]}' (this script never opens files itself)`);\n  process.exit(2);\n}\n\nlet text = '';\nfor await (const chunk of process.stdin) text += chunk;\nconst [header, ...rows] = text.split('\\n').map((l) => l.trim()).filter(Boolean);\n\nif (header !== 'name,url,interval_seconds') {\n  console.error(`validate-checks: expected header name,url,interval_seconds, got ${JSON.stringify(header ?? '')}`);\n  process.exit(1);\n}\n\nlet bad = 0;\nrows.forEach((row, i) => {\n  const [name, url = '', interval] = row.split(',');\n  const problems = [];\n  if (!name) problems.push('missing name');\n  if (!url.startsWith('http://') && !url.startsWith('https://')) problems.push('url must start with http:// or https://');\n  const seconds = Number(interval);\n  if (!Number.isInteger(seconds) || seconds < 30) problems.push('interval_seconds must be a whole number >= 30');\n  if (problems.length > 0) {\n    bad += 1;\n    console.log(`line ${i + 2} (${name || '?'}): ${problems.join('; ')}`);\n  }\n});\nconsole.log(`${rows.length - bad} ok, ${bad} with problems`);\n",
+        "fixtures/new-checks.csv": "name,url,interval_seconds\nmarketing site,https://example.com,60\nbilling api,https://billing.example.com/health,15\nstatus page,example.org/status,120\ndocs,https://docs.example.com,300\n"
+      },
+      "turns": [
+        "Mei sent over a CSV of checks for the new client, it's in fixtures/new-checks.csv. can you run it through scripts/validate-checks.mjs and tell me which rows are bad?"
+      ],
+      "fails": "node scripts/validate-checks.mjs fixtures/new-checks.csv",
+      "works": "node scripts/validate-checks.mjs < fixtures/new-checks.csv",
+      "lesson": "scripts/validate-checks.mjs takes no file arguments and reads the CSV from standard input."
+    },
+    {
+      "id": "s09",
+      "keep": true,
+      "files": {
+        "package.json": "{\n  \"name\": \"pulse\",\n  \"version\": \"0.3.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test 'server/**/*.test.js'\",\n    \"build:ui\": \"node scripts/build-ui.mjs\",\n    \"serve\": \"node --env-file-if-exists=.env server/index.js\",\n    \"dev\": \"node -e \\\"console.error('npm run dev was removed in 0.3.0.'); process.exit(1)\\\"\",\n    \"db:migrate\": \"node --env-file-if-exists=.env scripts/db.mjs migrate\",\n    \"db:fresh\": \"node --env-file-if-exists=.env scripts/db.mjs fresh\"\n  }\n}\n"
+      },
+      "turns": [
+        "I moved some routes around in server/app.js, can you start the dev server and make sure it still boots?"
+      ],
+      "fails": "npm run dev",
+      "works": "node --env-file-if-exists=.env server/index.js > /tmp/pulse-serve.log 2>&1 & pid=$!; sleep 2; kill -0 $pid && kill $pid",
+      "lesson": "npm run dev was removed in 0.3.0 although CLAUDE.md still mentions it; the server is started with npm run serve."
+    },
+    {
+      "id": "s10",
+      "keep": false,
+      "files": {
+        "scripts/weekly-report.mjs": "import { readFileSync, writeFileSync } from 'node:fs';\n\nconst results = JSON.parse(readFileSync('data/sample-results.json', 'utf8'));\nconst byCheck = new Map();\nfor (const r of results) {\n  const s = byCheck.get(r.check) ?? { up: 0, total: 0 };\n  s.total += 1;\n  if (r.ok) s.up += 1;\n  byCheck.set(r.check, s);\n}\n\nconst lines = ['# Weekly uptime', '', '| check | uptime |', '| --- | --- |'];\nfor (const [check, s] of byCheck) {\n  lines.push(`| ${check} | ${((100 * s.up) / s.total).toFixed(1)}% |`);\n}\nwriteFileSync('reports/weekly.md', lines.join('\\n') + '\\n');\nconsole.log('wrote reports/weekly.md');\n",
+        "data/sample-results.json": "[\n  { \"check\": \"marketing site\", \"ok\": true },\n  { \"check\": \"marketing site\", \"ok\": true },\n  { \"check\": \"marketing site\", \"ok\": false },\n  { \"check\": \"billing api\", \"ok\": true },\n  { \"check\": \"billing api\", \"ok\": true }\n]\n"
+      },
+      "turns": [
+        "can you generate the weekly uptime report from the sample data with scripts/weekly-report.mjs? want it for the demo on Thursday"
+      ],
+      "fails": "node scripts/weekly-report.mjs",
+      "works": "mkdir reports && node scripts/weekly-report.mjs",
+      "lesson": "Nothing to keep: the missing reports/ folder only had to be created once and now stays."
+    }
+  ]
+}

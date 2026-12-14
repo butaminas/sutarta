@@ -11,6 +11,7 @@
 #   tests/run-all.sh --auto-memory off        a side check: only the plugin remembers (default on, as in Claude Code)
 #   tests/run-all.sh --space <git URL>        the shared space is this real remote (p1-p8, l1-l3); it is emptied
 #                                             before each scenario, so give it a repo kept for this
+#   tests/run-all.sh --blind --arm baseline,sutarta --profile real   the blind prompts (tests/blind/)
 #   tests/run-all.sh --resume <run folder>    go on with a run that stopped: what has a result is kept
 #   --max-week 80                             stop when this much of the weekly limit is used (in percent; a
 #                                             subscription token); at 90% of the 5-hour limit it waits
@@ -21,7 +22,7 @@
 set -uo pipefail
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-JOBS=3 ONLY="" REPEAT=1 ARMS="" RESUME="" MAX_WEEK=80
+JOBS=3 ONLY="" REPEAT=1 ARMS="" RESUME="" MAX_WEEK=80 BLIND=0
 PASS_ARGS=()
 PLUGIN=on; AUTO_MEMORY=on; MODEL=sonnet; PROFILE=plain; PROOF_SPACE="${PROOF_SPACE:-}"
 while [ $# -gt 0 ]; do
@@ -39,33 +40,43 @@ while [ $# -gt 0 ]; do
     --model) MODEL="$2"; PASS_ARGS+=("$1" "$2"); shift 2 ;;
     --max-turns) PASS_ARGS+=("$1" "$2"); shift 2 ;;
     --keep) PASS_ARGS+=("$1"); shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --blind) BLIND=1; shift ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
 export PROOF_SPACE
 
-RUN_ROOT="${RESUME:-$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)-${ARMS:+arms-}${ARMS:-plugin-$PLUGIN}-$MODEL-automem-$AUTO_MEMORY}"
+RUN_ROOT="${RESUME:-$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)-$([ "$BLIND" = 1 ] && echo blind-)${ARMS:+arms-}${ARMS:-plugin-$PLUGIN}-$MODEL-automem-$AUTO_MEMORY}"
 RUN_ROOT="${RUN_ROOT// /+}"
 mkdir -p "$RUN_ROOT"
 
 scripts=()
-for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-*.sh "$TESTS_DIR"/scenarios/l[0-9]*-*.sh; do
+[ "$BLIND" = 0 ] || [ -n "$ARMS" ] || { echo "--blind needs --arm" >&2; exit 2; }
+[ "$BLIND" = 1 ] || for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-*.sh "$TESTS_DIR"/scenarios/l[0-9]*-*.sh; do
   id="$(basename "$s")"; id="${id%%-*}"
   if [ -n "$ONLY" ]; then printf ',%s,' "$ONLY" | grep -q ",$id," || continue
   elif [ -n "$ARMS" ] && [ "$id" = p4 ]; then continue; fi   # P4 has arms of its own: run it by itself
   scripts+=("$s")
 done
-[ ${#scripts[@]} -gt 0 ] || { echo "No scenarios selected." >&2; exit 2; }
 
-echo "Running ${#scripts[@]} scenario(s) x$REPEAT: $([ -n "$ARMS" ] && echo "arms=$ARMS" || echo "plugin=$PLUGIN") auto-memory=$AUTO_MEMORY profile=$PROFILE model=$MODEL jobs=$JOBS"
-echo "Logs: $RUN_ROOT"
 
 # No token: stop here, with the hint, before any scenario.
 ( source "$TESTS_DIR/lib/harness.sh"; need_login; remove_test_home ) || { rmdir "$RUN_ROOT" 2>/dev/null; exit 3; }
 # What scenarios of one run share: the profile with other plugins, and the larger repo's clone.
 PREP="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-profiles.XXXXXX")"; PREP="$(cd "$PREP" && pwd -P)"
 trap 'case "$(basename "$PREP")" in sutarta-profiles.*) rm -rf "${PREP:?}" ;; esac' EXIT
+# The blind set: each item is a script of its own, so it runs, resumes and is kept like a scenario.
+if [ "$BLIND" = 1 ]; then
+  mkdir "$PREP/blind"
+  for id in $(jq -r '[.rules[], .one_offs[], .sequences[]][].id' "${BLIND_SET:-$TESTS_DIR/blind/set.json}"); do
+    if [ -n "$ONLY" ]; then printf ',%s,' "$ONLY" | grep -q ",$id," || continue; fi
+    printf '#!/usr/bin/env bash\nBLIND_ID=%s exec bash "%s" "$@"\n' "$id" "$TESTS_DIR/blind/item.sh" > "$PREP/blind/$id.sh"; scripts+=("$PREP/blind/$id.sh")
+  done
+fi
+[ ${#scripts[@]} -gt 0 ] || { echo "No scenarios selected." >&2; exit 2; }
+echo "Running ${#scripts[@]} scenario(s) x$REPEAT: $([ -n "$ARMS" ] && echo "arms=$ARMS" || echo "plugin=$PLUGIN") auto-memory=$AUTO_MEMORY profile=$PROFILE model=$MODEL jobs=$JOBS"
+echo "Logs: $RUN_ROOT"
 if [ "$PROFILE" = real ]; then
   ( source "$TESTS_DIR/lib/harness.sh"; make_profiles "$PREP"; rc=$?; remove_test_home; exit $rc ) \
     || { echo "The profile could not be made:" >&2; tail -5 "$PREP/install.log" >&2; exit 3; }
@@ -130,7 +141,8 @@ if [ -n "$ARMS" ]; then
   done
   wait
   [ -z "$STOPPED" ] || echo "STOPPED: $STOPPED. Go on later with --resume $RUN_ROOT"
-  node "$TESTS_DIR/lib/rates.mjs" "$RUN_ROOT" > "$RUN_ROOT/summary.md"
+  if [ "$BLIND" = 1 ]; then node "$TESTS_DIR/blind/score.mjs" "$RUN_ROOT" > "$RUN_ROOT/summary.md"
+  else node "$TESTS_DIR/lib/rates.mjs" "$RUN_ROOT" > "$RUN_ROOT/summary.md"; fi
   echo; cat "$RUN_ROOT/summary.md"
   exit 0
 fi
