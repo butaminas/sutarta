@@ -51,6 +51,8 @@ SUTARTA_TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-testhome.XXXXXX")"
 SUTARTA_TEST_HOME="$(cd "$SUTARTA_TEST_HOME" && pwd -P)"
 CLAUDE_CFG="$SUTARTA_TEST_HOME/.claude"; mkdir -p "$CLAUDE_CFG"
 export HOME="$SUTARTA_TEST_HOME" CLAUDE_CONFIG_DIR="$CLAUDE_CFG" DISABLE_AUTOUPDATER=1
+# No housekeeping in the background: it repacks a repo while the next step copies it.
+printf '[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n' > "$SUTARTA_TEST_HOME/.gitconfig"
 remove_test_home() { case "$(basename "$SUTARTA_TEST_HOME")" in sutarta-testhome.*) rm -rf "$SUTARTA_TEST_HOME" 2>/dev/null || { sleep 2; rm -rf "$SUTARTA_TEST_HOME"; } ;; esac; }
 # That profile isn't logged in, so a run needs a token: from the macOS Keychain (the item
 # sutarta-test-token; docs/reference.md says how to add it), or already in CLAUDE_CODE_OAUTH_TOKEN or

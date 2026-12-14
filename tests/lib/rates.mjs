@@ -24,7 +24,7 @@ for (const arm of arms) {
       a.problems.push(...lines('-').map((l) => `${rep}: ${l}`), ...(result === 'ERROR' ? lines('!').map((l) => `${rep}: ERROR ${l}`) : []), ...(result === 'INCONCLUSIVE' ? lines('?').map((l) => `${rep}: INCONCLUSIVE ${l}`) : []));
       if (fs.existsSync(path.join(root, arm, rep, `${name}.error`))) a.rerun++;
       for (const f of fs.readdirSync(path.join(root, arm, rep, name)).filter((x) => /\.t\d+\.jsonl$/.test(x))) {
-        for (const l of read(path.join(root, arm, rep, name, f)).split('\n')) if (l.startsWith('{"type":"result"')) { try { a.cost += JSON.parse(l).total_cost_usd || 0; } catch { /* cut */ } }
+        for (const l of read(path.join(root, arm, rep, name, f)).split('\n')) if (l.includes('"type":"result"')) { try { const r = JSON.parse(l); if (r.type === 'result') a.cost += r.total_cost_usd || 0; } catch { /* cut */ } }
       }
     }
   }

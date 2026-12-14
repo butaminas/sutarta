@@ -58,7 +58,7 @@ for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/p[0-9]*-
 done
 [ ${#scripts[@]} -gt 0 ] || { echo "No scenarios selected." >&2; exit 2; }
 
-echo "Running ${#scripts[@]} scenario(s) x$REPEAT: ${ARMS:+arms=$ARMS }${ARMS:-plugin=$PLUGIN }auto-memory=$AUTO_MEMORY profile=$PROFILE model=$MODEL jobs=$JOBS"
+echo "Running ${#scripts[@]} scenario(s) x$REPEAT: $([ -n "$ARMS" ] && echo "arms=$ARMS" || echo "plugin=$PLUGIN") auto-memory=$AUTO_MEMORY profile=$PROFILE model=$MODEL jobs=$JOBS"
 echo "Logs: $RUN_ROOT"
 
 # No token: stop here, with the hint, before any scenario.
