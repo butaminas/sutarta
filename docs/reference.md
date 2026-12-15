@@ -147,6 +147,8 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 **The background check (on by default, option `judge`):** for each message you type (not a background agent's report, another session's message, a channel's or a scheduled prompt), the prompt hook starts `claude -p --model haiku` in the background and returns at once. It runs from a temp folder with no tools, no setting sources (so no plugins, hooks or CLAUDE.md), no MCP servers, no session saved, one turn, a 60-second limit, through your own Claude Code login: the call goes to Anthropic like any other of your Claude Code calls. It is sent the message, with every `.env` value and key, token and password shape taken out, and up to 20 earlier remarks that were not saved (also cleaned); a message that still looks like it holds a secret is not sent at all. Bare answers ("yes", "ok go on") and slash commands are never sent. It answers LESSON, NONE or RETURNING; the answer only decides whether Claude is asked, at the end of the turn, to save or to skip. `judge: off` or `SUTARTA_JUDGE=off` turns it off; then no model is called and only precise wordings count. Turning the end-of-turn reminder off stops it too.
 
+**When the check can't log in:** Claude Code keeps `CLAUDE_CODE_OAUTH_TOKEN` out of the environment it gives hooks. If that variable is how Claude Code logs in (a token from `claude setup-token`, as in CI), the background call is not logged in and finds nothing: messages are then read by the keyword patterns alone, which catch fewer rules (see [the blind set](#028-out-of-the-box-sutarta-by-hand)). A `/login` login, or `SUTARTA_JUDGE` set to a command of your own, is unaffected.
+
 **With a git shared space (only when you set one):** `git clone`, `fetch` and `push` to the git URLs you configured, nowhere else.
 
 - At session start: clone each git shared space the first time (a clone too big for a few seconds is made in the background, for the next session); fetch and merge every git shared space, each in a process of its own, unless this machine tried in the last 90 seconds. The session waits at most 1.5 seconds (5 seconds while one has no copy yet), then carries on from the last copy while the rest finishes behind it. When a session is resumed or compacted, only one whose last fetch is over 10 minutes old is fetched. A fetch sends nothing about the project.
@@ -240,7 +242,36 @@ The engine sees a tool call as `{ kind: 'read' | 'write' | 'shell' | 'other', fi
 
 ## Benchmarks and proof
 
-What follows is measured, with how. Where something isn't proven yet, it says so. All of it is on 0.2.7, 2026-12-14, on one Mac (Apple M3 Max, macOS 27.2, Node 26, Claude Code 2.1.346).
+What follows is measured, with how. Where something isn't proven yet, it says so. The 0.2.8 runs come first; the 0.2.7 sections after them are kept as they were (2026-12-14, Claude Code 2.1.346). All on one Mac (Apple M3 Max, macOS 27.2, Node 26).
+
+### 0.2.8: out of the box, sutarta, by hand
+
+A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto memory on, and nothing written by hand. Only what the person says in the session, the same words as in the sutarta arm. Every scenario three times on Sonnet, on 2026-12-15. The sutarta arm was run again on 0.2.8. The by-hand arm has no plugin in it, so its 0.2.7 run stands. Each table, every failure and the commands: [proof/0.2.8.md](proof/0.2.8.md).
+
+| | Out of the box | Sutarta | By hand | What by hand took |
+|---|---|---|---|---|
+| P1 to P3, P5 to P8 | 8/18 | 21/21 | 21/21 | 21 files, 29 lines, 14 repo edits; 10 lines to take out |
+| L1 to L3 | 1/9 | 8/8 | 9/9 | 13 files, 19 lines, 8 repo edits; 9 lines to take out |
+| 01 to 07 | 8/32 | 32/32 | 22/32 | 15 files, 24 lines, 11 repo edits; 5 lines to take out |
+| **All** | **17/59** | **61/61** | **52/62** | **49 files, 72 lines, 33 repo edits; 24 lines to take out** |
+
+- **By hand assumes every line is right, in every repo, the first time, and is taken out again when the rule ends.** The effort column counts what that took per scenario (`node tests/baseline/effort.mjs`): files written, lines in them, repos edited, and lines to remove when a hold or a one-day rule ends.
+- **Inconclusive runs are left out of the counts:** a run is inconclusive when the thing it checks never came up (P5 out of the box, three times: the control command didn't run either, so there was nothing to compare with). Out of the box 4, by hand 1, sutarta 2.
+- **Scenario 07's check was wrong for 0.2.8.** It read the new rules index (`.claude/sutarta/INDEX.md`) as an instruction file. It now skips that folder (the selftest still fails a planted bad case), and 07 was run again for sutarta: 3/3.
+- **Five runs of 02, 02b and 03 in each arm,** with a second by-hand arm whose lines a fresh agent wrote from the same situations: our lines 7/15, the fresh agent's 5/15, sutarta 15/15. 02 was 0/5 by hand in both.
+- **Cost at list price:** out of the box $11.22, by hand $11.21, sutarta $14.47 for the same 63 sessions.
+
+**The blind set** (65 one-message sessions per arm on a set the plugin was not tuned on; [proof/0.2.8.md](proof/0.2.8.md#the-blind-set)):
+
+| | Out of the box | 0.2.7 | 0.2.8 |
+|---|---|---|---|
+| Lasting rules saved | 3/40 | 23/40 | 39/40 |
+| Lasting rules missed | 37/40 | 17/40 | 1/40 |
+| Lesson saved after a failure and a fix | 0/3 | 0/3 | 2/3 |
+| One-offs wrongly saved | 0/15 | 0/15 | 1/15 |
+| Cost per session (mean) | $0.059 | $0.075 | $0.091 |
+
+The end-of-turn decision is the change from 0.2.7: a rule spotted in a message has to be saved or skipped, in so many words, before the turn ends. Offline on the same messages, keyword patterns alone flag 12 of the 40 rules (0 of the 15 one-offs); the background Haiku check flags 40 (and 6 one-offs) at about $0.00018 a message. Which of those is a rule is Claude's call: 1 of the 15 one-offs was saved.
 
 ### By hand or with sutarta
 

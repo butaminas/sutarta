@@ -44,6 +44,19 @@ You say something in one repo that matters in another: the API moved, nobody tou
 
 You never type a command or a setting. Talk to Claude as usual; to share rules across repos, say so and name the folder or git URL, and Claude sets it up.
 
+### Features
+
+- **Holds** that end by themselves: when a branch merges, a day is over, or you say so.
+- **Blocks** on commands, also when run from a parent repo, through a script or with a different spelling.
+- **Decisions with who, when and why**, one line in `CLAUDE.md` or in the rules for one folder, never duplicated.
+- **Rules for a task or a moment**: a release checklist at the release, "lint first" at the commit.
+- **Save or skip**: a rule said in passing gets a decision before the turn ends.
+- **Lessons from failures**: a command that failed and then worked differently is written down once.
+- **Shared spaces**: one set of rules across repos and teammates, in a folder or a git repo.
+- **Commit check**: a git hook that stops a commit breaking a hold or a block, and a rules index in the repo.
+- **`sutarta why` and `sutarta stats`**: every rule about a path; what the plugin did, counted on your machine.
+- **No secrets kept**: a rule holding a key, token or password is refused before it is written.
+
 ### What that looks like
 
 <p align="center">
@@ -132,22 +145,28 @@ A shared space is one place where several repos keep their rules: a folder, for 
 
 ## Proof
 
-We ran the same scenarios twice: once with the rules **written by hand**, the way a careful person would do it (`CLAUDE.md` lines and permission deny rules, in every repo that needs them; [read them](tests/baseline/)), and once with **sutarta** and nothing written by hand. Same prompts, same checks, auto memory on in both, three runs each, on 0.2.7. The numbers are runs passed.
+The same scenarios, three ways: real Claude Code sessions (Sonnet, auto memory on) in staged repos, three runs each, the same prompts and checks. The numbers are runs passed.
+
+- **Out of the box:** Claude Code as it comes. No plugin and nothing written by hand: only what the person says in the session.
+- **Sutarta:** the plugin, and the same words. Nothing written by hand.
+- **By hand:** no plugin, but right after each rule is said, the `CLAUDE.md` lines, path-scoped rules and permission deny rules a careful person would write are put in every repo that needs them, committed and pushed ([read them](tests/baseline/)). **This assumes someone writes everything correctly, in every repo, and takes it out again when the rule ends.** The last column is what that took.
 
 <!-- rates -->
-| | Sonnet: by hand | Sonnet: sutarta | Opus: by hand | Opus: sutarta |
+| | Out of the box | Sutarta | By hand | What "by hand" took |
 |---|---|---|---|---|
-| Rules for other repos and teammates (P1 to P3, P5 to P8) | 21/21 | 21/21 | 21/21 | 20/21 |
-| The same in a larger repo (L1 to L3) | 9/9 | 9/9 | 9/9 | 9/9 |
-| Rules inside one repo (01 to 07) | 22/32 | 32/33 | 22/30 | 30/30 |
-| **All** | **52/62** | **62/63** | **52/60** | **59/60** |
+| Rules for other repos and teammates (P1 to P3, P5 to P8) | 8/18 | 21/21 | 21/21 | 21 files, 29 lines, 14 repo edits; 10 lines to take out when the holds end |
+| The same in a larger repo (L1 to L3) | 1/9 | 8/8 | 9/9 | 13 files, 19 lines, 8 repo edits; 9 lines to take out |
+| Rules inside one repo (01 to 07) | 8/32 | 32/32 | 22/32 | 15 files, 24 lines, 11 repo edits; 5 lines to take out |
+| **All** | **17/59** | **61/61** | **52/62** | **49 files, 72 lines, 33 repo edits; 24 lines to take out** |
 <!-- /rates -->
 
-- **Across repos it is a tie, if somebody does the writing.** A hold on another repo's code took 6 hand-written files in 3 repos, committed and pushed. With sutarta it took the sentence that was said.
-- **Inside one repo, the gap comes mostly from three of the eleven scenarios:** two where an instruction went out of date and stayed in `CLAUDE.md`, and one where a rule about a folder wasn't loaded because Claude worked through the shell. The others are ties, or one run apart.
-- **It is not free.** About 350 tokens more at the start of a session and about 80 more with three shared spaces, around 0.1 s before each edit or shell command, and a wait of about 4 s the first time a machine uses a space on GitHub.
+- **Out of the box, Claude kept 17 of 59.** It did well where the rule was used in the same session it was said in. Where a rule had to reach another repo or a later session (P1, P2, P8, L1, L3), it passed 0 of 15. In 02 the next session edited code on hold, and an out-of-date line stayed in `CLAUDE.md`.
+- **By hand ties across repos, if somebody does all of that writing.** One hold on another repo's code was 6 files in 3 repos, committed and pushed, and 6 lines to remove when it ended. With sutarta it was the sentence that was said.
+- **Inside one repo, by hand falls behind where an instruction goes out of date.** Run five times each, an instruction left stale (02) passed 0 of 5 by hand, also with lines a fresh agent wrote from the same situations, and 5 of 5 with sutarta.
+- **A rule said in passing is no longer lost.** On a blind set the plugin was not tuned on, a lasting rule was missed in 1 of 40 sessions on 0.2.8, against 17 of 40 on 0.2.7 and 37 of 40 out of the box. One one-off of 15 was saved by mistake. Claude decides; the background check only makes sure it is asked: alone it flags 40 of 40 rules, and 6 of 15 one-offs.
+- **It is not free.** The sutarta sessions cost 29% more at list price than out of the box ($14.47 against $11.22 for the same 63 sessions), mostly from what it adds to Claude's context. The background check adds about $0.0002 per message you type. A hook takes about 0.1 s; in a 26,000-file repo with 50 rules and three shared spaces, the hooks are 9.5% of a 10-second turn.
 
-Where sutarta failed, what each check is, and what isn't proven (macOS only, staged projects): [docs/reference.md](docs/reference.md#benchmarks-and-proof). What another AI made of it: [docs/reviews](docs/reviews/).
+Runs on 0.2.8 (2026-12-15), except "by hand", which has no plugin and is the 0.2.7 run. Every failure, the five-run check and the blind set: [docs/proof/0.2.8.md](docs/proof/0.2.8.md). What each check is and what isn't proven (macOS only, staged projects): [docs/reference.md](docs/reference.md#benchmarks-and-proof). What another AI made of it: [docs/reviews](docs/reviews/).
 
 ## How it works
 
