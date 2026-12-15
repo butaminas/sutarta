@@ -295,7 +295,14 @@ export function bashWrites(command, { root, cwd }) {
   };
   const exists = (/** @type {string} */ p) => { if (GLOB.test(p)) return expandGlob(root, here, p).length > 0; try { fs.statSync(path.resolve(here, p)); return true; } catch { return false; } };
   const isDir = (/** @type {string} */ p) => { try { return fs.statSync(path.resolve(here, p)).isDirectory(); } catch { return false; } };
-  const { text, bodies } = heredocs(command);
+  // What a command substitution runs writes too: $(…), `…` and <(…) are looked at on their own.
+  let line = String(command);
+  const SUB = /\$\(([^()]*)\)|`([^`]*)`|<\(([^()]*)\)/;
+  for (let n = 0, m = SUB.exec(line); n < 8 && m; n++, m = SUB.exec(line)) {
+    for (const r of bashWrites(m[1] ?? m[2] ?? m[3] ?? '', { root, cwd })) out.add(r);
+    line = `${line.slice(0, m.index)}"$SUB"${line.slice(m.index + m[0].length)}`;
+  }
+  const { text, bodies } = heredocs(line);
   const cs = commands(text);
   cs.forEach((c, ci) => {
     // for VAR in <words>; do … "$VAR" …: the loop variable stands for its words.
@@ -334,7 +341,7 @@ export function bashWrites(command, { root, cwd }) {
     }
     if (READERS.has(cmd)) return;
     if (cmd === 'sed' || cmd === 'ruby' || cmd === 'awk' || cmd === 'gawk') {
-      const inPlace = args.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--in-place' || x === 'inplace');
+      const inPlace = args.some((x) => /^-[a-zA-Z]*i/.test(x) || /^--in-place(?:=|$)/.test(x) || x === 'inplace');
       if (inPlace) files.filter((x) => exists(x)).forEach(add);
       return;
     }
@@ -342,6 +349,9 @@ export function bashWrites(command, { root, cwd }) {
       if (cmd === 'patch' && !files.length) { const src = (c.text.match(/<\s*(\S+)/) || [])[1] || optValue(args, ['-i', '--input']); patchFiles(src).forEach(add); return; }
       (EDITORS.has(cmd) ? files.filter((x) => exists(x)) : files).forEach(add);
     } else if (cmd === 'mv' || cmd === 'cp' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') {
+      // -t DIR / --target-directory=DIR names the target first; then every file is a source.
+      const t = optValue(args, ['-t', '--target-directory']) ?? (args.find((x) => x.startsWith('--target-directory=')) || '').slice(19);
+      if (t) { files.filter((x) => x !== t).forEach((x) => add(path.join(t, path.basename(x)))); add(t); if (cmd === 'mv') files.filter((x) => x !== t).forEach(add); return; }
       const target = files[files.length - 1];
       const srcs = files.slice(0, -1);
       if (target && (isDir(target) || target.endsWith('/'))) srcs.forEach((x) => add(path.join(target, path.basename(x))));
@@ -605,7 +615,8 @@ export function covers(have, want) {
   if (ws) return hs === ws;
   if (tooBroad(want)) return false;
   if (have[0] !== want[0]) return false;
-  const flags = (/** @type {string[]} */ argv) => new Set(argv.slice(1).filter((x) => /^-/.test(x)).flatMap((x) => (/^-[a-zA-Z]{2,}$/.test(x) ? [...x.slice(1)].map((ch) => '-' + ch) : [x.replace(/=.*$/, '')])));
+  const same = FLAG_ALIAS[want[0]] || {};
+  const flags = (/** @type {string[]} */ argv) => new Set(argv.slice(1).filter((x) => /^-/.test(x)).flatMap((x) => (/^-[a-zA-Z]{2,}$/.test(x) ? [...x.slice(1)].map((ch) => '-' + ch) : [x.replace(/=.*$/, '')])).map((f) => same[f] || f));
   const plain = (/** @type {string[]} */ argv) => argv.slice(1).filter((x) => !/^-/.test(x));
   const hw = plain(have), ww = plain(want);
   let i = 0;
@@ -614,9 +625,24 @@ export function covers(have, want) {
   return [...flags(want)].every((f) => hf.has(f));
 }
 
+// Long and short spellings of the same flag, for the programs a block most often names.
+/** @type {Record<string, Record<string, string>>} */
+const FLAG_ALIAS = {
+  rm: { '--recursive': '-r', '-R': '-r', '--force': '-f' },
+  cp: { '--recursive': '-r', '-R': '-r', '--force': '-f' },
+  mv: { '--force': '-f' },
+  git: { '--force': '-f' },
+};
+// A path argument as the repo sees it: an absolute one inside the repo made relative, and ../ folded.
+/** @param {string} root */
+const inRepo = (root) => (/** @type {string} */ x, /** @type {number} */ i) => {
+  if (i === 0 || /^-|:\/\//.test(x) || !x.includes('/')) return x;
+  if (path.isAbsolute(x)) return root && (x === root || x.startsWith(root + '/')) ? path.relative(root, x) || '.' : x;
+  return path.normalize(x);
+};
 /** @param {string} line @param {string[]} runs @param {string} root */
 export function runsBlocked(line, runs, root) {
-  const have = expand(line, root).map((c) => canonical(c.argv));
+  const have = expand(line, root).map((c) => canonical(c.argv.map(inRepo(root))));
   for (const r of runs) {
     for (const want of spellings(r, root)) {
       if (want.length && have.some((h) => covers(h, want))) return r;

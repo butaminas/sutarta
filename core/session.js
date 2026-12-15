@@ -594,6 +594,10 @@ function isTyped({ host, store, sessionId: sid }, text) {
   try { return !(sid && (store.getSession(sid).crons || []).includes(shortHash(text.trim()))); } catch { return true; }
 }
 
+// The shared-space folders on this machine that hold this project's rules (a git space's copy is in the data folder).
+/** @param {Store} store @returns {string[]} */
+const spaceDirs = (store) => { try { return (store.rooms || []).filter((r) => r.inFolder && r.dir).map((r) => r.dir); } catch { return []; } };
+
 // The person sends a message.
 /** @param {Ctx} ctx @param {string} text @returns {Result|null} */
 export function prompt(ctx, text) {
@@ -729,7 +733,7 @@ export function beforeTool(ctx, call) {
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
-    const d = checkBash({ host, command, envValues: store.guardValues, data });
+    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
     if (d) return d;
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
@@ -788,7 +792,7 @@ export function beforeTool(ctx, call) {
     } catch { /* the write checks still run */ }
   }
   const res = checkWrite({
-    host, call, cwd: ctx.cwd, root: project.root, data, envValues: store.guardValues,
+    host, call, cwd: ctx.cwd, root: project.root, data, spaces: spaceDirs(store), envValues: store.guardValues,
     turn: turnOf(session, ctx.turnId), refused: session.refused || [],
   });
   remember(res.keys);
@@ -850,7 +854,7 @@ function namesNoSpace({ host }, command) {
 // SUTARTA_SESSION, a subshell). Lifting a block is the person's.
 /** @param {Ctx} ctx @param {string} command @param {SessionState} session @returns {Result|null} */
 function liftsBlock(ctx, command, session) {
-  if (!/\bsutarta\b[^\n]*\b(?:end|move)\b/.test(command) || turnOf(session, ctx.turnId).unblock) return null;
+  if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command) || turnOf(session, ctx.turnId).unblock) return null;
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
     let m = null, file = null;
     try { m = ctx.store.read(id); if (m) file = ctx.store.memoryFile(id); } catch { /* not here */ }

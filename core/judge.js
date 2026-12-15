@@ -54,7 +54,7 @@ export function question(message, remarks) {
 // (LESSON 0.9). Anything else is no verdict.
 /** @param {string} out @param {Remark[]} remarks @returns {Verdict|null} */
 export function readVerdict(out, remarks) {
-  const m = /\b(LESSON|NONE|RETURNING)\b([^\n]*)/i.exec(String(out || '').slice(0, 400));
+  const m = /^[\s*_`"'.:-]*(LESSON|NONE|RETURNING)\b([^\n]*)/i.exec(String(out || '').slice(0, 400));
   if (!m) return null;
   const v = m[1].toUpperCase();
   const at = /(?:^|\s)(0?\.\d+|1\.0+)\b/.exec(m[2]);

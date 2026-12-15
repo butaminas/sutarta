@@ -98,7 +98,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     texts: () => personTexts(transcriptPath),
     typed: isTyped,
     typedTurn: (turnId) => typedTurn(transcriptPath, turnId),
-    judges: () => judges(coreEnv(env, transcriptPath)),
+    judges: () => judges(coreEnv(env, transcriptPath), { root: env.CLAUDE_PROJECT_DIR || process.cwd() }),
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),
     // The Bash tool's environment has no CLAUDE_PLUGIN_DATA or plugin options, so the session start

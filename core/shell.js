@@ -20,7 +20,8 @@ export function splitCommands(line) {
   const push = (/** @type {string|null} */ nextOp) => { if (cur.trim()) out.push({ text: cur.trim(), op }); cur = ''; op = nextOp; };
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (quote) { cur += c; if (c === quote && s[i - 1] !== '\\') quote = null; continue; }
+    // As the shell reads it: a backslash escapes only inside double quotes; single quotes end at the next one.
+    if (quote) { cur += c; if (quote === '"' && c === '\\' && i + 1 < s.length) { cur += s[++i]; continue; } if (c === quote) quote = null; continue; }
     if (c === "'" || c === '"') { quote = c; cur += c; continue; }
     if (c === '\\' && i + 1 < s.length) { cur += c + s[++i]; continue; }
     const two = s.slice(i, i + 2);
@@ -57,7 +58,10 @@ export function words(text) {
   return out;
 }
 
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xargs', 'npx', 'pnpx', 'bunx']);
+const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xargs', 'npx', 'pnpx', 'bunx', 'timeout']);
+// A wrapper's options that take a value as the next word (sudo -u root, nice -n 5, env -u X, xargs -n 1).
+/** @type {Record<string, RegExp>} */
+const VALUE_OPTS = { sudo: /^-[ugCDhpRrT]$/, nice: /^-n$/, env: /^-[uCSP]$/, xargs: /^-[nILPdEsa]$/, timeout: /^-[sk]$/ };
 
 // argv of a simple command without leading assignments and wrappers; env holds the assignments.
 const KEYWORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '{', '!', 'time']);
@@ -75,7 +79,13 @@ export function simple(text) {
     while (argv.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[0])) {
       const [k, v] = argv[0].split(/=(.*)/s); env[k] = v; argv = argv.slice(1);
     }
-    if (argv.length && WRAPPERS.has(argv[0])) { argv = argv.slice(1); while (argv.length && /^-/.test(argv[0])) argv = argv.slice(1); continue; }
+    if (argv.length && WRAPPERS.has(argv[0])) {
+      const w = argv[0];
+      argv = argv.slice(1);
+      while (argv.length && /^-/.test(argv[0])) { const o = argv[0]; argv = argv.slice(1); if (VALUE_OPTS[w] && VALUE_OPTS[w].test(o)) argv = argv.slice(1); }
+      if (w === 'timeout') argv = argv.slice(1); // its duration
+      continue;
+    }
     break;
   }
   return { argv, env };
@@ -89,6 +99,7 @@ export function commands(line, depth = 0) {
     const { argv, env } = simple(seg.text);
     if (!argv.length) continue;
     const base = path.basename(argv[0]);
+    if (depth < 3 && base === 'eval' && argv.length > 1) { out.push(...commands(argv.slice(1).join(' '), depth + 1)); continue; }
     if (depth < 3 && /^(ba|z|da|k)?sh$/.test(base)) {
       const i = argv.findIndex((x, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(x)); // -c, -lc, -ec
       if (i >= 0 && argv[i + 1]) { out.push(...commands(argv[i + 1], depth + 1)); continue; }

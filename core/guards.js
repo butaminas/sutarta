@@ -3,6 +3,8 @@
 // or the plugin's own folder, before the write happens. Every check except the secret check asks once: the same edit,
 // made again, goes through. The texts name the file and the matched words, never a rule's content
 // beyond them; a deny reason is a tool result, so it never lingers as standing context.
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { findSecrets } from './secrets.js';
 import { shortHash } from './store.js';
@@ -39,16 +41,20 @@ function otherLines(root, files, except) {
 // The checks for a write (a tool call of kind 'write', see host.js). Returns a deny or null. `turn` is
 // this prompt's state (or {}), `refused` the session's refuse-once keys; `remember(key...)` adds keys.
 /**
- * @param {{ host: Host, call: ToolCall, cwd?: string, root: string, data: string|null, envValues: EnvEntry[], turn: Turn, refused: string[] }} input
+ * @param {{ host: Host, call: ToolCall, cwd?: string, root: string, data: string|null, spaces?: string[], envValues: EnvEntry[], turn: Turn, refused: string[] }} input
  * @returns {Check}
  */
-export function checkWrite({ host, call, cwd, root, data, envValues, turn, refused }) {
+export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues, turn, refused }) {
   const file = call.file;
   if (!file) return { out: null };
   const abs = path.resolve(cwd || root, file);
 
-  if (data && (abs === data || abs.startsWith(path.resolve(data) + path.sep))) {
-    return { out: deny(P + 'this folder is the plugin\'s own store. Use sutarta (sutarta help) instead of editing it.') };
+  // The plugin's store and the shared-space folders it keeps rules in, also through a link.
+  const real = realParent(abs);
+  for (const d of [data, ...spaces].filter(Boolean).map((x) => path.resolve(String(x)))) {
+    if ([abs, real].some((a) => a === d || a.startsWith(d + path.sep))) {
+      return { out: deny(P + (d === path.resolve(String(data)) ? 'this folder is the plugin\'s own store.' : 'this folder is a shared space sutarta keeps rules in.') + ' Use sutarta (sutarta help) instead of editing it.') };
+    }
   }
 
   if (host.indexFile && relPath(root, abs) === host.indexFile) {
@@ -58,6 +64,11 @@ export function checkWrite({ host, call, cwd, root, data, envValues, turn, refus
   const edit = call.edit;
   const kind = host.writeKind(abs, root, edit ? edit.after : null);
   const r = kind === 'automem' ? null : relPath(root, abs);
+  // A template of the .env file (.env.example and the like) is committed: a real value has no place in it.
+  if (kind === 'env' && /(?:^|[\\/])\.env\.(?:example|sample|template|dist|defaults?)$/i.test(abs)) {
+    const text = edit ? rawAdded(edit.before, edit.after).join('\n') : String(call.text || '');
+    if (findSecrets(text, { envValues, kinds: ['env', 'shape'] }).length) return { out: deny(`${P}${path.basename(abs)} is committed for everyone to read, and this would put what looks like a real key, token or .env value in it. Write a placeholder instead (KEY=changeme).`) };
+  }
   if (kind === 'env' || kind === 'outside') return { out: null };
 
   const label = r || path.basename(abs);
@@ -174,13 +185,35 @@ export function checkWrite({ host, call, cwd, root, data, envValues, turn, refus
   };
 }
 
+const STORE_WRITE = /(?:>>?|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\btouch\b|\bmkdir\b|\bln\b|\bchmod\b|\btruncate\b|\bdd\b|\binstall\b|\brsync\b|\bunlink\b|\bgit\s+(?:-C\s+\S+\s+)?(?:rm|mv|checkout|restore|reset|clean|commit|push)\b)/;
+// Does the command name one of these folders: as written, from the home folder (~, $HOME), or through
+// the variable the session exports for it?
+/** @param {string} c @param {(string|null|undefined)[]} dirs */
+function storeNamed(c, dirs) {
+  if (/\$\{?SUTARTA_DATA\b/.test(c)) return true;
+  const home = os.homedir();
+  return dirs.filter(Boolean).some((d) => {
+    const s = String(d).replace(/\/+$/, '');
+    const forms = [s];
+    if (home && s.startsWith(home + '/')) { const rest = s.slice(home.length); forms.push(`~${rest}`, `$HOME${rest}`, `\${HOME}${rest}`, `"$HOME"${rest}`); }
+    return forms.some((f) => c.includes(f));
+  });
+}
+// The folder a path is in, with links resolved (the nearest one that exists), and the path's name.
+/** @param {string} abs */
+function realParent(abs) {
+  for (let d = path.dirname(abs), rest = path.basename(abs); ; rest = path.join(path.basename(d), rest), d = path.dirname(d)) {
+    try { return path.join(fs.realpathSync(d), rest); } catch { if (path.dirname(d) === d) return abs; }
+  }
+}
+
 // A shell command that writes into the host's knowledge files (host.writesKnowledge): the command
 // text itself is what lands there, so a secret in it is refused before it runs.
-/** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null }} input */
-export function checkBash({ host, command, envValues, data }) {
+/** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[] }} input */
+export function checkBash({ host, command, envValues, data, spaces = [] }) {
   const c = String(command || '');
-  if (data && c.includes(data) && /(?:>>?|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+-i|\btouch\b|\bmkdir\b)/.test(c)) {
-    return deny(P + 'this folder is the plugin\'s own store. Use sutarta (sutarta help) instead of changing it.');
+  if ((data || spaces.length) && STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces])) {
+    return deny(P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }
   if (host.writesKnowledge.test(c) && findSecrets(c, { envValues }).length) {
     return deny(`${P}this command would write what looks like a secret (a key, token or .env value) into an instruction file or memory. Run it again without the value; name the variable instead.`);
@@ -191,7 +224,7 @@ export function checkBash({ host, command, envValues, data }) {
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
 // $, a backtick and a new line are refused anywhere, and so is a quote that never closes.
-const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook)\b/;
+const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook|stats)\b/;
 /** @param {string} command */
 export function sutartaSafe(command) {
   const s = String(command);
