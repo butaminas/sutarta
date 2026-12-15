@@ -18,9 +18,19 @@ temporary rules left behind in them.
 Lasting rules go into the repo's own `CLAUDE.md` or `.claude/rules/`, as normal edits the person sees,
 each line ending with who and when. Rules that end, blocks and notes are plain Markdown in the plugin's
 data folder (`~/.claude/plugins/data/sutarta-sutarta/`), or in a shared space when one is set. Session
-scratch (turn state, drafts, stats) stays in the data folder and is never shared. An optional rules
-index (`.claude/rules/INDEX.md`) lists what the plugin enforces, for people without it.
+scratch (turn state, drafts, stats) stays in the data folder and is never shared. The rules index
+(`INDEX.md`, one per project) is generated in the project's folder of the data folder.
+
+Nothing the plugin writes on its own goes into the repo. A generated file there (an earlier 0.2.8 draft
+kept the index in `.claude/sutarta/INDEX.md`) is a change in every checkout and churns with each
+teammate's update. Only the person's own instruction files change, when a rule belongs there; the
+optional commit check goes in git's own hooks folder, which is never committed, and calls the
+installed plugin. A teammate gets the check by installing sutarta, and the rules of a shared space by
+reading that space.
 
 ## Consequences
 - Uninstalling deletes the data folder; the lines in the repo are the person's and stay.
+- A teammate without the plugin has the lasting rules (they are in `CLAUDE.md`), not the holds and
+  blocks; nothing in the repo lists them. Tested: a whole session leaves `git status` showing only the
+  person's edits and an intended `CLAUDE.md` change.
 - A hold ends by itself (git shows the branch merged, the date passes) with nothing to clean up.

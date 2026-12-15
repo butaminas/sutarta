@@ -23,7 +23,7 @@ import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { parse as parseMemory } from './frontmatter.js';
 import { reposUnder, rootOf, realish } from './repos.js';
-import { syncListing, listedByOthers, unlist } from './listing.js';
+import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { known, quoted as quotedRemark } from './remarks.js';
@@ -635,18 +635,7 @@ const commands = {
     // A rule kept for other repos (said here, or in a repo this session reaches): found in any room.
     const away = !own && ID_RE.test(id) ? findInRooms(dataRoot, host.env, id) : null;
     const cur = away ? away.m : own;
-    if (!cur) {
-      // A teammate's, known here only from the index in the repo: ending it takes it out of there.
-      const it = ID_RE.test(id) && host.indexFile ? listedByOthers(project.root, host, new Set()).find((m) => m.meta.id === id) : null;
-      if (!it) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
-      if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
-      const sid = process.env.SUTARTA_SESSION;
-      if (it.meta.kind === 'block' && sid && !(store.getSession(sid).turn || {}).unblock) throw new Refusal(4, 'sutarta end: only the person can lift a block, in their own message. Tell them what it stops and why; don\'t lift it for them.');
-      unlist(store, host, id);
-      out(`Took ${id} out of ${host.indexFile}: "${it.body.split('\n')[0]}". ${it.meta.decided_by?.join(' and ') || 'A teammate'} recorded it on another machine, where it is still kept: tell the person to let them know, or it is listed again the next time a rule changes there.`);
-      markTurn(store, { recorded: true });
-      return 0;
-    }
+    if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
     // A block is the person's to lift: in a session, in their own message (the session's before-hook
@@ -963,12 +952,10 @@ const FLAGS = {
   why: [], check: ['staged'], hook: [],
 };
 
-// After a command that can change a rule: the index in the repo follows (listing.js).
+// After a command that can change a rule: the index in the data folder follows (listing.js).
 const CHANGES = new Set(['place', 'remember', 'end', 'move', 'shared', 'team']);
 function relist() {
-  const r = syncListing(open(projectHere(), { push: 'none' }), host);
-  if (r === 'new') out(`The rules kept for this repo are now listed in ${host.indexFile}, so others can read and review them. It is generated: don't edit it. It goes with the next commit.`);
-  else if (r) out(`${host.indexFile} follows (generated; it goes with the next commit).`);
+  syncListing(open(projectHere(), { push: 'none' }), host);
 }
 
 // host: the host object (core/host.js) the adapter built for this run.

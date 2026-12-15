@@ -38,9 +38,8 @@ export function whyPath(target, { host, own }) {
     const where = roots.length > 1 ? ` (a rule of ${path.basename(root)})` : '';
     const me = whoami(root);
     const store = openStore(readIdentity(host.dataRoot || '', root) || identify(root), { data: host.dataRoot, env: host.env, push: 'none', hostName: host.name });
-    const mine = new Set([store, ...store.rooms.map((r) => r.store)].flatMap((s) => s.listOwn({ status: null }).map((m) => m.meta.id)));
     const who = (/** @type {Memory} */ m) => `${attribution(m.meta, { me })}. Why: ${stop(m.meta.why || 'no reason was given')}`;
-    const add = (/** @type {Memory} */ m, /** @type {string} */ what, /** @type {string} */ does) => out.push(`- ${what}${where}: "${first(m.body)}"\n  ${who(m)}\n  ${does}${mine.has(m.meta.id) ? ` Id: ${m.meta.id}.` : ` Kept by a teammate, known here from ${host.indexFile}: ${host.words.agent} isn't stopped by it on this machine, sutarta check is.`}`);
+    const add = (/** @type {Memory} */ m, /** @type {string} */ what, /** @type {string} */ does) => out.push(`- ${what}${where}: "${first(m.body)}"\n  ${who(m)}\n  ${does} Id: ${m.meta.id}.`);
     for (const m of inForce({ root, store, host, kind: ['hold', 'block', 'note'] })) {
       const { meta } = m;
       const hit = hitsPath(rel, meta.kind === 'note' ? meta.files : meta.paths, root);

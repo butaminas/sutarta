@@ -25,7 +25,7 @@ export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || n
 // core reads. "Share rules with your other repos?" (shared_space) is SUTARTA_SHARED. When
 // Claude Code exports no value, the person's settings are read (an option saved during this session);
 // a SUTARTA_SHARED from the environment comes last. "Remind Claude…" (stop_nudge, on unless set false)
-// turns SUTARTA_STOP_NUDGE off, "Who checks…" (judge) is SUTARTA_JUDGE, "List the rules in the repo" (rules_index, the same) SUTARTA_INDEX; those
+// turns SUTARTA_STOP_NUDGE off, "Who checks…" (judge) is SUTARTA_JUDGE; those
 // variables still work on their own.
 const OFF = /^(?:off|0|false|no)$/i;
 const filled = (/** @type {string|null|undefined} */ v) => (v && String(v).trim() ? v : null);
@@ -35,7 +35,6 @@ export function coreEnv(env, transcriptPath = null) {
   const shared = filled(env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE) || filled(personSet(env, transcriptPath)) || filled(env.SUTARTA_SHARED);
   if (shared) out.SUTARTA_SHARED = shared; else delete out.SUTARTA_SHARED;
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_STOP_NUDGE || '').trim())) out.SUTARTA_STOP_NUDGE = 'off';
-  if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_RULES_INDEX || '').trim())) out.SUTARTA_INDEX = 'off';
   // Off in either place is off; a command of the person's own (SUTARTA_JUDGE) comes before the option.
   const judge = String(env.CLAUDE_PLUGIN_OPTION_JUDGE || '').trim();
   if (OFF.test(judge)) out.SUTARTA_JUDGE = 'off'; else if (judge && !filled(env.SUTARTA_JUDGE)) out.SUTARTA_JUDGE = judge;
@@ -80,7 +79,6 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     dataRoot: data,
     env: coreEnv(env, transcriptPath),
     attended: attended(env),
-    indexFile: '.claude/sutarta/INDEX.md',
     folderRules: scopedRules,
     agentCommit: /^\s*Co-Authored-By:.*(?:\bClaude\b|@anthropic\.com)|Generated with \[?Claude Code/im,
     pluginDir: path.resolve(HERE, '../..'),
@@ -112,7 +110,6 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
         SUTARTA_SESSION: sessionId || null,
         SUTARTA_TRANSCRIPT: transcriptPath || null, // read by sutarta to check a reason was said; never written
         ...(team && team.error === undefined ? { SUTARTA_SHARED: team.url } : {}),
-        ...(OFF.test(String(coreEnv(env, transcriptPath).SUTARTA_INDEX || '')) ? { SUTARTA_INDEX: 'off' } : {}),
         SUTARTA_HOST: NAME,
         SUTARTA_PLUGIN_ID: pluginId(env),
       }, { pathPrepend: scripts });

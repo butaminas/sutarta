@@ -11,7 +11,7 @@ function memoryFile(data, id) {
   const hits = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (fs.readFileSync(p, 'utf8').includes(id)) hits.push(p); } };
   walk(data);
-  return hits.find((p) => p.endsWith('.md')) || hits[0];
+  return hits.find((p) => p.endsWith('.md') && path.basename(path.dirname(p)) === 'memories') || hits[0];
 }
 
 test('a task rule "just for today" needs an end, gets one, shows it, and ends when the day is over', () => {

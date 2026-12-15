@@ -500,11 +500,9 @@ function greeting(data, team, env = {}) {
   return `${P}first session with sutarta. Start your first reply with this one line, in the person's language, then go on as usual: "Sutarta is on: it remembers the rules you agree on and brings each one up where it applies. Just talk to me, and tell me to remember a rule any time.${space}"`;
 }
 
-// The rules index in the repo (listing.js), brought up to date. True when it was made just now: the person
-// is told once what the new file is.
+// The rules index in the data folder (listing.js), brought up to date. Nothing is said about it.
 /** @param {Ctx} ctx */
-const listRules = (ctx) => syncListing(ctx.store, ctx.host) === 'new';
-const LISTED = (/** @type {Host} */ host) => `sutarta: the rules kept for this repo are now listed in ${host.indexFile}, so others can read and review them. Commit it like any file. It is rewritten only when a rule changes. (To have no such file, turn off "List the rules in the repo" in the plugin's options.)`;
+const listRules = (ctx) => { syncListing(ctx.store, ctx.host); };
 
 // A session starts (source: 'startup', 'resume', 'clear' or 'compact'). First the host gets what
 // the sutarta command needs (host.handOff): without it the command is not reachable and the plugin is
@@ -539,7 +537,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   try { refresh(store, project.root); } catch { /* holds are checked again on use */ }
   /** @type {Result} */
   const out = {};
-  if (listRules(ctx)) out.notice = LISTED(host);
+  listRules(ctx);
   if (store.readOnly) out.notice = 'sutarta: this project\'s memory was written by a newer version of the plugin, so this version only reads it. Update the plugin to record new memories.';
   if (shared && shared.error && source === 'startup') out.notice = `sutarta: ${shared.error}`;
   if (shared && shared.hint && source === 'startup') out.notice = [out.notice, `sutarta: ${shared.hint}`].filter(Boolean).join('\n');
@@ -1036,7 +1034,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
   if (store.readOnly) return said(null);
   try { settleWritten(store, sid); } catch { /* looked at next time */ }
-  if (listRules(ctx)) swept = [swept, LISTED(host)].filter(Boolean).join('\n');
+  listRules(ctx);
   if (turnId) {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }

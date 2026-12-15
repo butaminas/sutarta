@@ -1,12 +1,12 @@
 // @ts-check
 // `sutarta check`: does what is staged break a rule (a held file, a blocked one)? And the git hook that
-// runs it before a commit. Both work without the agent: the rules come from this machine's store when
-// there is one, and from the rules index in the repo (listing.js), which a teammate has from git.
+// runs it before a commit (in git's own hooks folder, never committed). Both work without the agent: the
+// rules come from this machine's store and the shared spaces it reads. A teammate gets the check by
+// installing sutarta; a rule of a shared space reaches them through that space.
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
 import { conditionMet, hitsPath } from './rules.js';
-import { listedByOthers } from './listing.js';
 import { writeScript, removeFile } from './store.js';
 
 /** @import { Memory } from './types.js' */
@@ -20,12 +20,10 @@ export function staged(root) {
   return out === null ? null : out.split('\0').filter(Boolean);
 }
 
-// The rules in force in a repo: this machine's, and those only the index has.
+// The rules in force in a repo: this machine's, and those of the shared spaces it reads.
 /** @param {{ root: string, store: Store|null, host: Host, kind?: string[] }} at @returns {Memory[]} */
-export function inForce({ root, store, host, kind = ['hold', 'block'] }) {
-  const own = store ? store.list({ kind }) : [];
-  const known = new Set(store ? [store, ...store.rooms.map((r) => r.store)].flatMap((s) => s.listOwn({ status: null }).map((m) => m.meta.id)) : []);
-  return [...own, ...listedByOthers(root, host, known).filter((m) => kind.includes(m.meta.kind))]
+export function inForce({ root, store, kind = ['hold', 'block'] }) {
+  return (store ? store.list({ kind }) : [])
     .filter((m) => { try { return !conditionMet(m.meta, { root }); } catch { return true; } });
 }
 

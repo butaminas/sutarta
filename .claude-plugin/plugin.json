@@ -40,12 +40,6 @@
       "default": "haiku",
       "description": "haiku: each message you type is read in the background by Claude Haiku, through your own Claude login, to see if it holds a rule. Passwords and keys are taken out first. off: only a few clear wordings count (\"from now on\", \"we agreed\")."
     },
-    "rules_index": {
-      "type": "boolean",
-      "title": "List the rules in the repo",
-      "default": true,
-      "description": "On: the holds, blocks and other rules kept for a repo are also listed in .claude/sutarta/INDEX.md, a generated file to commit, review and share. Off: no such file is written."
-    },
     "unused_after": {
       "type": "number",
       "title": "Mention a rule that never comes up after this many sessions",

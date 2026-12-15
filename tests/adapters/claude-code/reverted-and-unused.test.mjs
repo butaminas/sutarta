@@ -90,7 +90,7 @@ test('not asked: the agent changed it itself, here or elsewhere; moved, reformat
 const id = (r) => { assert.equal(r.status, 0, r.stderr); return /\b\d{8}-[0-9a-f]{8}\b/.exec(r.stdout)[0]; };
 test('a rule that did not come up in N sessions is mentioned once; one that did, or an unattended run, is not', () => {
   const root = project();
-  const env = { ...HERE, CLAUDE_PLUGIN_OPTION_UNUSED_AFTER: '3', SUTARTA_INDEX: 'off' };
+  const env = { ...HERE, CLAUDE_PLUGIN_OPTION_UNUSED_AFTER: '3' };
   const s = session(root, undefined, env);
   const quietRule = id(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the legal texts', '--who', 'Ana', '--why', 'none', '--until', 'the audit is done', '--paths', 'docs/legal/**'));
   id(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the styles', '--who', 'Ana', '--why', 'none', '--until', 'the redesign is done', '--paths', 'ui/src/styles.css'));

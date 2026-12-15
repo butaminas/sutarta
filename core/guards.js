@@ -57,10 +57,6 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
     }
   }
 
-  if (host.indexFile && relPath(root, abs) === host.indexFile) {
-    return { out: deny(`${P}${host.indexFile} is written by sutarta from the rules it keeps, so an edit there would be lost and change no rule. Change the rule itself: sutarta remember …, or sutarta end <id> --why '…' (sutarta list shows the ids).`) };
-  }
-
   const edit = call.edit;
   const kind = host.writeKind(abs, root, edit ? edit.after : null);
   const r = kind === 'automem' ? null : relPath(root, abs);
