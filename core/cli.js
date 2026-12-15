@@ -27,6 +27,7 @@ import { syncListing, listedByOthers, unlist } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { known, quoted as quotedRemark } from './remarks.js';
+import { bump, readStats, statsText } from './stats.js';
 
 /** @import { Host } from './host.js' */
 /** @import { Location, Memory, Meta, MetaDraft, Project, SessionState, Turn } from './types.js' */
@@ -83,6 +84,7 @@ const HELP = (/** @type {string} */ title) => `${title}
   sutarta end <id> --why '…'        a kept rule no longer applies
   sutarta list [--all] [--kind k]    what is recorded (--all includes ended ones)
   sutarta why <path>                 every rule about a file or folder: what it does there, who said it and why
+  sutarta stats                      what sutarta did in this project, counted on this machine only
   sutarta check                      does what is staged break a hold or a block? Exit code 5 if it does
   sutarta hook install|remove|status   the git hook that runs the check before each commit (only when the person asks for it)
   sutarta status                     where this project's memories are kept
@@ -431,7 +433,7 @@ const commands = {
           : `\nShared space: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared space first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
       out(r.text + hint);
-      markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
+      bump(store, 'saved'); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
       return 0;
     }
     // For other repos: kept as pending in the rooms that list them; this repo, if named, gets the edit now.
@@ -459,7 +461,7 @@ const commands = {
     if (here) {
       const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, envValues: store.guardValues, heard });
       edit = `${r.text}\n`;
-      markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) });
+      bump(store, 'saved'); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) });
     }
     if (!parts.length) { out(`${edit}${appliesLine(plan)}`.trim()); markTurn(store, { recorded: !here }); return 0; }
     const me = whoami(project.root);
@@ -469,7 +471,7 @@ const commands = {
     const names = parts.flatMap((p) => (p.names.includes('*') ? [`every repo ${p.room.name} lists`] : p.names));
     const stops = FORBIDS.test(text) ? ` A ${kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${names.join(',')}.` : '';
     out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${w.sent}${tellWhere(plan)}${stops}`);
-    if (!here) markTurn(store, { recorded: true });
+    if (!here) { bump(store, 'saved'); markTurn(store, { recorded: true }); }
     return 0;
   },
 
@@ -608,7 +610,7 @@ const commands = {
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
       out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}`);
-      markTurn(store, { recorded: true });
+      bump(store, 'saved'); markTurn(store, { recorded: true });
       return 0;
     }
     const saved_ = store.write(meta, text);
@@ -617,7 +619,7 @@ const commands = {
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
     out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.`);
-    markTurn(store, { recorded: true });
+    bump(store, 'saved'); markTurn(store, { recorded: true });
     return 0;
   },
 
@@ -883,6 +885,16 @@ const commands = {
     return 0;
   },
 
+  stats() {
+    const project = projectHere();
+    const store = open(project, { push: 'none' });
+    let holdsEnded = 0;
+    try { holdsEnded = store.list({ status: 'ended', kind: ['hold'] }).length; } catch { /* none */ }
+    const drafts = (() => { try { return known(store).filter((r) => r.s === 'draft').length; } catch { return 0; } })();
+    out(statsText(readStats(store), { holdsEnded, drafts }));
+    return 0;
+  },
+
   list({ opt }) {
     const project = projectHere();
     const store = open(project, { push: 'none' });
@@ -939,7 +951,7 @@ const commands = {
 // is never silently dropped (a hold given --repos by a newer skill would otherwise apply everywhere).
 /** @type {Record<string, string[]>} */
 const FLAGS = {
-  help: [], status: [],
+  help: [], status: [], stats: [],
   place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'as-is', 'repos', 'room', 'from', 'decline'],
   remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'also', 'audience', 'repos', 'room', 'files', 'for'],
   end: ['who', 'why'],
