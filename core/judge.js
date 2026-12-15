@@ -12,7 +12,8 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findSecrets, redact } from './secrets.js';
-import { openStore } from './store.js';
+import { openStore, saveWalks } from './store.js';
+import { walkSession } from './walk.js';
 import { known, flagged, keepRemark } from './remarks.js';
 
 /** @import { Ctx } from './session.js' */
@@ -121,6 +122,8 @@ export async function main() {
   for await (const c of process.stdin) chunks.push(c);
   /** @type {Job} */
   const job = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  // The session's walks: the env files were listed by the hook, so a large repo isn't walked again.
+  walkSession({ data: job.data, sid: job.sid, save: saveWalks });
   const store = openStore(job.project, { data: job.data, push: 'none', hostName: job.host });
   const remarks = known(store);
   const t0 = Date.now();
