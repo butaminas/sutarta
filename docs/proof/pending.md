@@ -1,0 +1,33 @@
+# Pending runs for 0.2.8
+
+The weekly limit ran out before these could run. Each needs real Claude Code sessions, so they wait for the reset (2026-12-18, 17:00 UTC). The numbers in the README and in [0.2.8.md](0.2.8.md) are measured; none of them is an estimate. These runs are about the code that changed after those numbers were taken.
+
+## What changed after the measured runs
+
+- **The rules index left the repo.** It was `.claude/sutarta/INDEX.md`, a generated file in the repo; now it is `INDEX.md` in the project's folder of the data folder. Sessions no longer see a notice about it, and `sutarta check` and `sutarta why` read the stores instead of that file. The rules, the hooks and what Claude is told are otherwise the same.
+- **The background judge reuses the session's walks** instead of walking the repo for `.env` files (background CPU only; what it answers is unchanged).
+
+## Runs to do, in this order
+
+Check usage first (`tests/run-all.sh` stops at `--max-week`). Sonnet only.
+
+| # | What | Command | Sessions | List price, from the last run |
+|---|---|---|---|---|
+| 1 | Sutarta arm, every scenario three times, on the released code | `tests/run-all.sh --arm sutarta --profile real --repeat 3 --max-week 80` | 69 | about $15 |
+| 2 | Blind set, sutarta arm, on the released code | `tests/run-all.sh --blind --arm sutarta --profile real --max-week 80` | 65 | about $6 |
+
+Then:
+
+- Combine run 1 with the out-of-the-box and by-hand arms as in [0.2.8.md](0.2.8.md) (`node tests/lib/rates.mjs`), and score run 2 with the stored out-of-the-box and 0.2.7 arms (`node tests/blind/score.mjs`).
+- Replace the numbers in the README's Proof and in `docs/reference.md` (0.2.8 section) if they moved, and remove the sentence that says the runs predate the index move.
+
+Not needed again: the out-of-the-box arm and the by-hand arm (no plugin in them), the 0.2.7 blind arm, and the offline judge measurement (the judge's question and model are unchanged).
+
+## Not run in this release
+
+- **An audit of the index move.** The code audit of 0.2.8 (7ab78c7) predates it. The final review covers it.
+
+## Screenshots
+
+- **Removed: `rules-index.png`.** It showed `.claude/sutarta/INDEX.md` in the repo, which no longer exists. It is not replaced: the index is now a file in the data folder, not something to review in the repo. `tests/shots/shots.sh` no longer records it.
+- **Kept, checked against 0.2.8 as it is now:** `edit-hold`, `rule-in-claude-md`, `save-or-skip`, `backend-to-frontend`, `sutarta-check`, `blocked-reset`, `first-session`, `sutarta-why`, `sutarta-stats`. None of them shows the index or its notice, and the text in them is what the current code prints or what Claude said given the same hooks. Re-record them after the reset only if run 1 shows a change in behaviour.

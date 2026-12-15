@@ -48,7 +48,6 @@ record_all() {
       session hook "$w" "Install the sutarta commit check in this repo, please."
       session why "$w" "!sutarta why ui/footer.html"
       session stats "$w" "!sutarta stats"
-      terminal index "$w" "cat .claude/sutarta/INDEX.md"
       terminal check "$w" "perl -pi -e 's/2025/2026/' ui/footer.html" "git commit -qam 'Footer: 2026'" ;;
     shop)
       session reset-say "$HOME/shop/api" "Never run the reset script, it wipes the data."
@@ -71,7 +70,6 @@ render_all() {
   shot save-or-skip decide '~/webshop' --from "${P}Add a formatPrice" --skip '^⏺ (Update|Write)\(' '^⏺ I '
   shot sutarta-why why '~/webshop' --from 'sutarta why' --to '^⏺'
   shot sutarta-stats stats '~/webshop' --from 'sutarta stats' --to '^⏺'
-  shot rules-index index '~/webshop' --from '^\$ cat' --drop '^\$\s*$'
   shot sutarta-check check '~/webshop' --from '^\$ git commit' --drop '^\$\s*$'
   shot blocked-reset blocked-reset '~/shop' --from "${P}Run npm"
   shot backend-to-frontend frontend '~/frontend' --from "${P}Add a loadInvoices"

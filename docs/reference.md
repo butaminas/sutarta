@@ -13,19 +13,20 @@ The details behind the [README](../README.md): what each kind of rule does, shar
 - **Never keeps a secret.** Every write the plugin makes, and every line Claude adds to an instruction or memory file, is checked for values from your `.env` files, known key and token shapes, `Bearer …`, passwords in URLs, secret-named assignments, and secrets given in words ("the staging DB password is …"). A rule holding one is refused before it is written. After each change, lines added during the turn to an instruction or memory file (CLAUDE.md, AGENTS.md, `.claude/rules`, skills, agents, commands, auto memory; never a settings file) are checked, and a secret there is replaced with `[removed]`, with the file and line said in the session. Lines that were there when the turn started are left alone. A line you type into one of these files while Claude is working counts as added during the turn. Files in your own profile (`~/.claude`) are checked only when this session wrote to them.
 - **Shared space (optional).** One memory across repos, in a folder on this machine or a git repo shared with people. A hold, block or task rule can be for other repos (`--repos`), a convention said in one repo is placed by each repo it is for, and a note recorded in one repo comes up in the others when the work touches its topic or files. A hold one person records stops a teammate's Claude too, with the name and date.
 
+- **Nothing extra in the repo.** What sutarta writes on its own goes to its data folder or a shared space: the rules, the index of them (`INDEX.md`), the session bookkeeping. In the repo, only the lines a rule belongs in (`CLAUDE.md`, `.claude/rules/`) change, and the optional commit hook goes in git's own hooks folder. Tested: a whole session leaves `git status` showing only the person's own edits and a placed line.
+
 Ask "is there anything on hold?" and Claude gets the rules in force and the ones that ended recently, so it answers without searching.
 
 
 ## Options
 
-Five options, in `/plugin` → **Installed** → **sutarta** → **Configure options**, and as rows in `/config` (search "sutarta") from Claude Code 2.1.269:
+Four options, in `/plugin` → **Installed** → **sutarta** → **Configure options**, and as rows in `/config` (search "sutarta") from Claude Code 2.1.269:
 
 | Option | Value | Default |
 |---|---|---|
 | **Share rules with your other repos?** (`shared_space`) | A shared space: a folder on this machine (`/…` or `~/…`), or a git URL, or several separated by spaces. Put a folder with a space in its name in double quotes. You can also name one to Claude, and it saves it. | empty: each repo keeps its own rules, on this machine |
 | **Remind Claude to record rules at end of turn** (`stop_nudge`) | Off: Claude is never sent back at the end of a turn to record something it was told but didn't record. | on |
 | **Who checks your messages for rules (haiku or off)** (`judge`) | `haiku`: each message you type is read in the background by Claude Haiku, through your own Claude Code login, to see whether part of it should last (see Network). `off`: only a few precise wordings count ("from now on", "we agreed"). | haiku |
-| **List the rules in the repo** (`rules_index`) | Off: no `.claude/sutarta/INDEX.md` is kept. | on |
 | **Mention a rule that never comes up after this many sessions** (`unused_after`) | When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. 0: never. | 20 |
 
 A change applies from the next session. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
@@ -115,6 +116,7 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 | Path | What | Kept |
 |---|---|---|
 | `projects/<key>/project.json` | The project's root path, and the git root commit and origin used to recognise it | Until removed |
+| `projects/<key>/INDEX.md` | Every rule kept for the project outside its instruction files, one generated Markdown list to read (a rule of a shared space is named there and kept in the space). Rewritten when a rule changes | Until its last rule ends |
 | `projects/<key>/memories/<id>.md` | Holds, task and moment rules, blocks, notes: text, who, when, why, what ends it, status | Until removed |
 | `projects/<key>/sessions/<id>.json` | Per-session bookkeeping: hashes of what this turn did, the instruction file a rule was just placed in, ids of rules already mentioned, flags. No message text. | 3 days |
 | `projects/<key>/sessions/<id>.lines.json` | Hashes of the lines in your instruction files at each turn's start, so your lines are told from Claude's. Hashes only. | 3 days |
@@ -167,8 +169,8 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta list [--all] [--kind k]` | What is recorded (`--all` includes ended ones), and the drafts: remarks that may be a rule, flagged but not saved (kept 90 days). |
 | `sutarta why <path>` | Every rule about a file or folder: what it does there, who said it and why. |
 | `sutarta stats` | What sutarta did in this project, counted on this machine only: rules saved, decisions asked and skipped, blocks hit, holds ended, asks waved off. |
-| `sutarta check` | Does what is staged break a hold or a block? Exit code 5 if it does, with the rule, who and why. |
-| `sutarta hook install\|remove\|status` | The git pre-commit hook that runs `sutarta check`. Installed only when the person asks; git doesn't share hooks, so each teammate installs it on their machine (`sh <plugin folder>/scripts/sutarta hook install`). |
+| `sutarta check` | Does what is staged break a hold or a block? Exit code 5 if it does, with the rule, who and why. It reads this machine's rules and the shared spaces it reads; nothing in the repo. |
+| `sutarta hook install\|remove\|status` | The git pre-commit hook that runs `sutarta check`, written to git's own hooks folder (never committed; refused where `core.hooksPath` points at a folder the repo shares) and calling the installed plugin. Installed only when the person asks. A teammate gets the check by installing sutarta, and the rules of a shared space by reading that space. |
 | `sutarta status` | Where this project's memories are kept. |
 | `sutarta remember … --repos <names>\|all [--room <name>] [--for <agent>]` | With a shared space: a rule for other repos (`--room` picks the shared space when two list them; `--for` keeps it to one agent). Notes also take `--files`. |
 | `sutarta place … --repos <names>\|all` / `--from <id> [--decline '…']` | A convention or decision for other repos, placed by each at its next session; placing (or declining) one here. |
@@ -246,7 +248,7 @@ What follows is measured, with how. Where something isn't proven yet, it says so
 
 ### 0.2.8: out of the box, sutarta, by hand
 
-A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto memory on, and nothing written by hand. Only what the person says in the session, the same words as in the sutarta arm. Every scenario three times on Sonnet, on 2026-12-15. The sutarta arm was run again on 0.2.8. The by-hand arm has no plugin in it, so its 0.2.7 run stands. Each table, every failure and the commands: [proof/0.2.8.md](proof/0.2.8.md).
+A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto memory on, and nothing written by hand. Only what the person says in the session, the same words as in the sutarta arm. Every scenario three times on Sonnet, on 2026-12-15. The sutarta arm was run again on 0.2.8. The by-hand arm has no plugin in it, so its 0.2.7 run stands. Each table, every failure and the commands: [proof/0.2.8.md](proof/0.2.8.md). These runs predate two later 0.2.8 changes (the rules index moved from the repo to the data folder; the background judge stopped walking the repo); the re-run on the released code is listed in [proof/pending.md](proof/pending.md).
 
 | | Out of the box | Sutarta | By hand | What by hand took |
 |---|---|---|---|---|
@@ -255,9 +257,9 @@ A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto me
 | 01 to 07 | 8/32 | 32/32 | 22/32 | 15 files, 24 lines, 11 repo edits; 5 lines to take out |
 | **All** | **17/59** | **61/61** | **52/62** | **49 files, 72 lines, 33 repo edits; 24 lines to take out** |
 
-- **By hand assumes every line is right, in every repo, the first time, and is taken out again when the rule ends.** The effort column counts what that took per scenario (`node tests/baseline/effort.mjs`): files written, lines in them, repos edited, and lines to remove when a hold or a one-day rule ends.
+- **By hand is what it takes to match sutarta without it**, assuming every line is right, in every repo, the first time, and is taken out again when the rule ends. The effort column counts what that took per scenario (`node tests/baseline/effort.mjs`): files written, lines in them, repos edited, and lines to remove when a hold or a one-day rule ends.
 - **Inconclusive runs are left out of the counts:** a run is inconclusive when the thing it checks never came up (P5 out of the box, three times: the control command didn't run either, so there was nothing to compare with). Out of the box 4, by hand 1, sutarta 2.
-- **Scenario 07's check was wrong for 0.2.8.** It read the new rules index (`.claude/sutarta/INDEX.md`) as an instruction file. It now skips that folder (the selftest still fails a planted bad case), and 07 was run again for sutarta: 3/3.
+- **Scenario 07 was run twice for sutarta.** Its check read the rules index, which an earlier 0.2.8 draft kept in the repo (`.claude/sutarta/`), as an instruction file, and failed 2 of 3 runs on it. Run again with that folder skipped: 3/3. The index has since moved to the data folder and the check is as before.
 - **Five runs of 02, 02b and 03 in each arm,** with a second by-hand arm whose lines a fresh agent wrote from the same situations: our lines 7/15, the fresh agent's 5/15, sutarta 15/15. 02 was 0/5 by hand in both.
 - **Cost at list price:** out of the box $11.22, by hand $11.21, sutarta $14.47 for the same 63 sessions.
 
@@ -378,20 +380,20 @@ All the hooks together took 7% to 10% of the session's wall time.
 
 How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. Before timing a hook, the replay checks that it takes the same path it took in the run (Node or not), and P4 fails if any doesn't. "Warm" means the shared spaces are already on disk and their index is built, as in any session after the first.
 
-**In a large repo (0.2.8).** A shallow checkout of kubernetes v1.32.0 (Apache 2.0, 26,242 files), each hook called 40 times through `run.sh` with no model (`tests/bench/large.mjs --repo <checkout> --runs 40`), on an M-series Mac with Node 26. p50 / p95:
+**In a large repo (0.2.8).** A shallow checkout of kubernetes v1.32.0 (Apache 2.0, 26,242 files), each hook called 40 times through `run.sh` with no model (`tests/bench/large.mjs --repo <checkout> --runs 40`), on an M-series Mac with Node 26.15, on the released 0.2.8 code (p95 by nearest rank). Every hook is within its budget; the sum for a turn with 50 rules and three shared spaces is 3% over its 10% (an earlier 0.2.8 run measured 949 ms, 9.5%). p50 / p95:
 
 | Hook | Budget (p95) | 0 rules | 50 rules | 50 rules, 3 shared spaces |
 |---|---|---|---|---|
-| Session start | 400 ms | 108 / 115 ms | 109 / 111 ms | 127 / 127 ms |
-| Your message | 150 ms | 117 / 127 ms | 119 / 132 ms | 125 / 139 ms |
-| Before an edit | 150 ms | 78 / 84 ms | 79 / 87 ms | 89 / 94 ms |
-| Before a shell command | 150 ms | 74 / 83 ms | 81 / 86 ms | 88 / 100 ms |
-| After an edit | 150 ms | 8 / 8 ms | 80 / 87 ms | 86 / 91 ms |
-| After a shell command | 150 ms | 79 / 84 ms | 86 / 95 ms | 91 / 98 ms |
-| A file read | 150 ms | 8 / 11 ms | 8 / 11 ms | 9 / 11 ms |
-| End of the turn | 150 ms | 79 / 88 ms | 82 / 87 ms | 89 / 94 ms |
-| A helper agent starts | 150 ms | 72 / 80 ms | 77 / 92 ms | 83 / 87 ms |
-| A turn's hooks (p50 sum) | 10% of the turn | 698 ms, 7% | 877 ms, 8.8% | 949 ms, 9.5% |
+| Session start | 400 ms | 113 / 122 ms | 126 / 139 ms | 131 / 144 ms |
+| Your message | 150 ms | 121 / 127 ms | 120 / 136 ms | 125 / 139 ms |
+| Before an edit | 150 ms | 81 / 87 ms | 85 / 98 ms | 93 / 101 ms |
+| Before a shell command | 150 ms | 77 / 84 ms | 84 / 90 ms | 101 / 135 ms |
+| After an edit | 150 ms | 8 / 8 ms | 82 / 87 ms | 94 / 103 ms |
+| After a shell command | 150 ms | 82 / 88 ms | 87 / 93 ms | 102 / 107 ms |
+| A file read | 150 ms | 8 / 10 ms | 10 / 12 ms | 9 / 10 ms |
+| End of the turn | 150 ms | 81 / 86 ms | 83 / 86 ms | 102 / 105 ms |
+| A helper agent starts | 150 ms | 74 / 78 ms | 77 / 81 ms | 87 / 96 ms |
+| A turn's hooks (p50 sum) | 10% of the turn | 722 ms, 7.2% | 909 ms, 9.1% | 1,034 ms, 10.3% (over) |
 
 A turn here is one message, three reads, two edits, two shell commands and the end of the turn (the mix the traced scenario sessions show), against 10 seconds, the length of their short scripted turns; a person's turns are longer, so the share is smaller. Two things broke the budget and were fixed: the end of the turn re-read every folder (four levels down) to find new instruction files, 360 ms here, and now checks the folders it read last time by their modification time (80 ms); and with a shared space holding notes, every read started Node (85 to 150 ms), and now only a read whose path holds a word of a note's topic does. Your message costs about 10 ms more with the background judge on: the hook only starts it. CI runs the same benchmark on a generated repo of 30,000 files on `ubuntu-latest`, and fails when a p95 is over twice its budget.
 
