@@ -63,10 +63,10 @@ function askedToShare(host) {
 function askedForHook(host) {
   try {
     if (host.lastHeard && host.lastHeard()?.has('yes!')) return true;
-    return (host.texts ? host.texts() || [] : []).some((t) => /\bhooks?\b|\bpre-?commit\b|\b(?:before|on|at|stop|check|guard|block)\b[^.?!\n]{0,40}\bcommit(?:s|ting)?\b/i.test(t));
+    return (host.texts ? host.texts() || [] : []).some((t) => /\bhooks?\b|\b(?:before|on|at)\b[^.?!\n]{0,40}\bcommit(?:s|ting)?\b/i.test(t) || COMMIT_ASK.test(t));
   } catch { return false; }
 }
-import { TEMP } from './text.js';
+import { TEMP, COMMIT_ASK } from './text.js';
 
 const HELP = (/** @type {string} */ title) => `${title}
 
@@ -601,6 +601,7 @@ const commands = {
       const strict = !!written || start === 'strict';
       meta.state = strict ? 'active' : 'watch';
       meta.breaches = 1;
+      if (strict && !written) meta.start = 'strict';
       ends = strict
         ? ' It is in force now: what it covers is stopped before it runs. Only the person can lift it, in their own message.'
         : ' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.';

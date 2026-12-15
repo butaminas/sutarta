@@ -43,6 +43,7 @@
  * @property {string|string[]} [run]   a moment rule's command; a block's patterns
  * @property {'active'|'watch'} [state]  a block's state
  * @property {number} [breaches]
+ * @property {'strict'} [start]       a block said outright: in force from the start, not after a breach
  * @property {string} [active_since]
  * @property {string} [breach_host]
  * @property {string} [about]          a note's topics

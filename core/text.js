@@ -147,3 +147,7 @@ export const normLine = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' 
 
 /** @param {Pattern} re @param {string} text */
 export function matched(re, text) { const m = re.exec(text); return m ? m[0] : null; }
+
+// The person asks for a check of what goes into a commit ("a commit check", "a pre-commit hook", "check
+// our commits before they go in"). Names the hook to the agent (session.js) and lets it be installed (cli.js).
+export const COMMIT_ASK = /\bpre-?commit\b|\bcommit[- ](?:checks?|hooks?|guards?)\b|\b(?:check|guard|block|stop|hook)s?\b[^.?!\n]{0,40}\bcommit(?:s|ting)?\b/i;

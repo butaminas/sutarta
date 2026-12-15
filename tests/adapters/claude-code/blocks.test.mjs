@@ -63,7 +63,9 @@ test('the ladder: a rule said outright and checkable starts strict; --start is f
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /in force now/);
   s.prompt('Run db:fresh.');
-  assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh' })), 'stopped the first time');
+  const first = s.pre('Bash', { command: 'npm run db:fresh' });
+  assert.ok(denied(first), 'stopped the first time');
+  assert.doesNotMatch(JSON.stringify(first), /broken before/, 'it never was');
   assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh' })), 'and every time');
   assert.equal(block(s, ['--start', 'loud']).status, 2);
   assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'y', '--until', 'friday', '--paths', 'ui/**', '--start', 'strict').status, 2);

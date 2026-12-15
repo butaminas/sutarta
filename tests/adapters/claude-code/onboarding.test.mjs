@@ -344,3 +344,14 @@ test('install surfaces: the marketplace entry declares what the plugin installs,
   assert.deepEqual(entry.skills, plugin.skills);
   for (const k of ['version', 'description', 'homepage', 'repository', 'keywords']) assert.deepEqual(entry[k], plugin[k], k);
 });
+
+test('shared use: a repo with no remote is in the space under its folder name, not its first commit', () => {
+  const space = path.join(tmpdir(), 'space');
+  const parent = tmpdir(), root = path.join(parent, 'frontend');
+  fs.renameSync(project(), root);
+  const s = talk([`Share rules between my repos in ${space}.`], { root });
+  const r = s.run('shared', 'use', space);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /This repo is in it as "frontend"/);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(space, 'repos.json'), 'utf8')).repos.frontend);
+});

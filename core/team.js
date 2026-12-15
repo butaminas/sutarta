@@ -413,7 +413,7 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
   const inFolder = !transport.leavesMachine;
   // Read, change and write repos.json under the memory lock: in a folder, agents with other data
   // folders may add their repo at the same moment; in a git clone, a background sync may be merging.
-  const r = dirLock(transport.lockPath, () => addRepo(c.dir, key, { best, t, name, join, envValues }), { staleMs: transport.lockStaleMs || 10000, tries: 1500 });
+  const r = dirLock(transport.lockPath, () => addRepo(c.dir, key, { best, t, name, join, envValues, folder: project.root ? path.basename(project.root) : null }), { staleMs: transport.lockStaleMs || 10000, tries: 1500 });
   if (r.error !== undefined) return r;
   if (r.already) return { dir: c.dir, id: t.id, name: r.name, url: t.url, already: true, inFolder };
   const n = r.name;
@@ -427,10 +427,10 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
 /**
  * @param {string} dir
  * @param {string} key
- * @param {{ best: Listed|null, t: Location, name: string|null, join: string|null, envValues: EnvValue[] }} opts
+ * @param {{ best: Listed|null, t: Location, name: string|null, join: string|null, envValues: EnvValue[], folder?: string|null }} opts
  * @returns {{ name: string, already?: boolean, error?: undefined } | { error: string }}
  */
-function addRepo(dir, key, { best, t, name, join, envValues }) {
+function addRepo(dir, key, { best, t, name, join, envValues, folder = null }) {
   const have = repoMatch(dir, key);
   if (have && join && have.exact && have.name !== join) return { error: `that shared space already lists this repo as "${have.name}". To join it to "${join}", move its line in repos.json.` };
   if (have && (have.exact || !best || best.id === t.id) && (!join || have.name === join)) return { name: have.name, already: true };
@@ -448,7 +448,8 @@ function addRepo(dir, key, { best, t, name, join, envValues }) {
     g.match.push(key);
     n = join;
   } else {
-    n = String(name || key.split('/').pop() || 'project').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(0, 40) || 'project';
+    // A repo with no remote is known by its first commit; its name is its folder's.
+    n = String(name || (key.startsWith('root:') ? folder : key.split('/').pop()) || 'project').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(0, 40) || 'project';
     for (let i = 2; Object.hasOwn(repos, n); i++) n = `${n.replace(/-\d+$/, '')}-${i}`;
     repos[n] = { match: [key] };
   }
