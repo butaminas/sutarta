@@ -48,7 +48,7 @@ for (let i = 0; i < args.length; i++) {
   const f = new RegExp(args[i + 1]), t = new RegExp(args[i + 2]);
   const x = lines.findIndex((l) => f.test(plain(l)));
   const y = x < 0 ? -1 : lines.findIndex((l, k) => k > x && t.test(plain(l)));
-  if (x < 0 || y < 0) { console.error(`render: --skip ${args[i + 1]} … ${args[i + 2]} found nothing`); process.exit(2); }
+  if (x < 0 || y < 0) continue;   // nothing that long this time
   lines.splice(x, y - x, '\x1b[2m  …\x1b[0m', '');
 }
 // Claude Code's own status lines are not what the picture is about.

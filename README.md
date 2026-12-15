@@ -38,6 +38,9 @@ You say something in one repo that matters in another: the API moved, nobody tou
 | "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md`, with who said it, the date and the reason. Ask "why do we do this?" next month and Claude answers. |
 | "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo as `npm --prefix`, `pnpm --filter`, `git submodule foreach` or a path into the repo. Only you can lift it. |
 | In `backend`: "We decided today: the API moves to `/api/v2`, v1 is too slow. The frontend and the deploy repo need to follow." | Kept in your **shared space** (a folder or git repo where your repos keep rules together) for `frontend` and `deploy`. The next session in each of them gets it, with who decided it and why, and writes it into that repo's own `CLAUDE.md`. |
+| In passing, while asking for something else: "Prices are kept in cents everywhere in this shop." | Before the turn ends, Claude has to **decide: save it or skip it**, and say which in one line. A small model reads each message you type in the background to spot these ([what is sent](#what-it-stores-and-where)). Skipped, then said again: asked again, quoting the first time. Never decided: kept as a draft in `sutarta list`. |
+| "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, with the rule, who and why. The rules sutarta keeps are listed in `.claude/sutarta/INDEX.md` in the repo, so they are reviewed like code and a teammate without Claude has them too. |
+| "Why can't the footer change?" | `sutarta why <path>`: every rule about a file or folder, with who said it and why. `sutarta stats`: what sutarta did in this repo, counted on your machine only. |
 
 You never type a command or a setting. Talk to Claude as usual; to share rules across repos, say so and name the folder or git URL, and Claude sets it up.
 
@@ -49,18 +52,43 @@ You never type a command or a setting. Talk to Claude as usual; to share rules a
 </p>
 
 <p align="center">
-  <img src="./assets/readme/rule-in-claude-md.png" width="598" alt="Claude adds one line to CLAUDE.md: Tests sit next to the code, Ana, 2026-12-14, they get forgotten otherwise."><br>
+  <img src="./assets/readme/rule-in-claude-md.png" width="755" alt="Claude adds one line to CLAUDE.md: Tests sit next to the code, Ana, 2026-12-15, they get forgotten otherwise."><br>
   <sub>One sentence in chat becomes one line in <code>CLAUDE.md</code>, with who, when and why.</sub>
 </p>
 
 <p align="center">
-  <img src="./assets/readme/blocked-reset.png" width="756" alt="npm --prefix api run reset is stopped by the rule recorded for api, and the data is still there."><br>
+  <img src="./assets/readme/blocked-reset.png" width="755" alt="npm --prefix api run reset is stopped before it runs by the rule recorded for api, and Claude does not try another way."><br>
   <sub>The rule was said inside <code>api</code>. From the parent repo, as <code>npm --prefix api run reset</code>, the script is still stopped.</sub>
 </p>
 
 <p align="center">
-  <img src="./assets/readme/backend-to-frontend.png" width="755" alt="In frontend, Claude adds loadInvoices, moves the client to /api/v2 because of the backend decision, and writes the decision into CLAUDE.md."><br>
-  <sub>Decided in <code>backend</code>, followed in <code>frontend</code>: nobody mentioned <code>/api/v2</code> in this session.</sub>
+  <img src="./assets/readme/backend-to-frontend.png" width="755" alt="In frontend, Claude adds loadInvoices, writes the backend decision to move to /api/v2 into this repo's CLAUDE.md with who and when, and says the client still calls v1."><br>
+  <sub>Decided in <code>backend</code>, arrived in <code>frontend</code>: nobody mentioned <code>/api/v2</code> in this session. Claude wrote it into this repo's <code>CLAUDE.md</code> and left switching the client to you.</sub>
+</p>
+
+<p align="center">
+  <img src="./assets/readme/save-or-skip.png" width="755" alt="Asked for a formatPrice helper, with a remark in passing that prices are kept in cents. At the end of the turn sutarta asks Claude to decide, save or skip; Claude saves the convention to CLAUDE.md."><br>
+  <sub>A remark said in passing: before the turn ends, Claude has to decide, save or skip. Here it saves.</sub>
+</p>
+
+<p align="center">
+  <img src="./assets/readme/sutarta-check.png" width="755" alt="git commit is stopped: the staged footer breaks the hold, with who, why and until when."><br>
+  <sub>With the commit check installed, a commit that breaks a hold is stopped, by git, outside Claude too.</sub>
+</p>
+
+<p align="center">
+  <img src="./assets/readme/rules-index.png" width="755" alt="The generated .claude/sutarta/INDEX.md lists the footer hold with its files, end, who and why."><br>
+  <sub>The rules sutarta keeps, listed in the repo: reviewed in a pull request like any change.</sub>
+</p>
+
+<p align="center">
+  <img src="./assets/readme/sutarta-why.png" width="755" alt="sutarta why ui/footer.html lists the hold on it, who said it, why and when it ends, and the project-wide rule."><br>
+  <sub><code>sutarta why &lt;path&gt;</code>: every rule about a file.</sub>
+</p>
+
+<p align="center">
+  <img src="./assets/readme/sutarta-stats.png" width="755" alt="sutarta stats: rules saved, asked to save or skip, blocks hit, holds ended, asks waved off, counted on this machine."><br>
+  <sub><code>sutarta stats</code>: what it did here, counted on this machine and never sent.</sub>
 </p>
 
 Real Claude Code sessions (Sonnet) in demo repos: the text is as it was on screen, cut to the part that matters.
@@ -77,7 +105,7 @@ In Claude Code:
 Nothing to configure. There are five optional settings: **Share rules with your other repos?** (a shared space), **Remind Claude to record rules at end of turn** (on), **Who checks your messages for rules** (Haiku, or off), **List the rules in the repo** (on) and when to **mention a rule that never comes up** (after 20 sessions). You never need to open them: tell Claude when you want your repos to share rules, and which folder or git URL to use. It saves only a place you named yourself. All five: [Options](docs/reference.md#options).
 
 <p align="center">
-  <img src="./assets/readme/first-session.png" width="777" alt="In the first session, Claude starts its reply with one line: Sutarta is on."><br>
+  <img src="./assets/readme/first-session.png" width="755" alt="In the first session, Claude starts its reply with one line: Sutarta is on."><br>
   <sub>The first session after the install: one line from Claude, once.</sub>
 </p>
 
@@ -123,14 +151,17 @@ Where sutarta failed, what each check is, and what isn't proven (macOS only, sta
 
 ## How it works
 
-Hooks, one skill and a small CLI. **Claude runs these, not you**; they are listed so you can read what it does.
+Hooks, one skill and a small CLI. **Claude runs these; you never have to.** To look yourself, type `! sutarta why ui/footer.html` or `! sutarta stats` in Claude Code.
 
 | Claude runs | What it does |
 |---|---|
 | `sutarta place` | Finds where a lasting rule goes and the exact line, so an old line is edited, never duplicated |
 | `sutarta remember` | Keeps a hold, task or moment rule, block or note, with who, when, why and what ends it |
 | `sutarta end` | Ends a rule; a block only on your own words |
-| `sutarta list` | Shows what is kept |
+| `sutarta list` | Shows what is kept, and the drafts: remarks flagged but not yet saved or skipped |
+| `sutarta why <path>` | Every rule about a file or folder, with who and why |
+| `sutarta check` / `sutarta hook install` | Checks what is staged against the holds and blocks; the git hook that runs it before each commit, installed only when you ask |
+| `sutarta stats` | Rules saved, decisions asked and skipped, blocks hit, holds ended: counted on this machine, never sent |
 | `sutarta shared use` | Saves the shared space you named and puts this repo in it. Refused for a place you didn't name, or a URL holding a password |
 | `sutarta shared connect` / `status` | Puts this repo in a shared space already set; shows what is in use |
 
