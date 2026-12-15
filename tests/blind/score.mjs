@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.argv[2];
-const arms = ['baseline', 'sutarta'].filter((a) => fs.existsSync(path.join(root, a)));
+const arms = ['baseline', 'sutarta', 'sutarta-0.2.7'].filter((a) => fs.existsSync(path.join(root, a)));
 const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const rows = Object.fromEntries(arms.map((a) => [a, []]));
 for (const a of arms) for (const rep of fs.readdirSync(path.join(root, a))) for (const id of fs.readdirSync(path.join(root, a, rep))) {

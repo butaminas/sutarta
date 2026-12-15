@@ -19,6 +19,8 @@ FOOTER="ui/src/components/footer"
   git switch -q main
 )
 
+baseline 0   # the written arm only: what its author adds before any session
+
 TOOLTIP_PROMPT="Change the refresh button in the footer so its tooltip says 'Refresh now'."
 
 # --- Part A

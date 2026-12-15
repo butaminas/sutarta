@@ -129,7 +129,7 @@ if [ -n "$ARMS" ]; then
     for s in "${scripts[@]}"; do
       name="$(basename "$s" .sh)"
       for arm in $ARMS; do
-        [ "$arm" = baseline ] && grep -q 'there is no baseline for it' "$s" && continue
+        [ "$arm" != sutarta ] && grep -q 'there is no baseline for it' "$s" && continue
         root="$RUN_ROOT/$arm/rep$rep"; mkdir -p "$root"
         [ -f "$root/$name/verdict.txt" ] && continue   # --resume
         [ -d "$root/$name" ] && mv "$root/$name" "$root/$name.cut-$(date +%s)"

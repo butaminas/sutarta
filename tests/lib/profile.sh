@@ -74,9 +74,11 @@ _baseline_dir() {
 # careful person keeps one version). CLAUDE.md and CLAUDE.local.md are added to the project's own;
 # other files are copied. Committed, and in a workspace pushed and pulled by the teammate, like any change.
 baseline() {
-  [ "$ARM" = baseline ] || return 0
+  [ "$ARM" = baseline ] || [ "$ARM" = written ] || return 0
   local from="$TESTS_DIR/baseline/$SCENARIO/$1" name dir f text n=0
-  [ -d "$from" ] || { error "no baseline files for $SCENARIO step $1"; return 0; }
+  [ "$ARM" = written ] && from="$TESTS_DIR/baseline-written/$SCENARIO/$1"
+  # Step 0 (before any session) and a step the written baseline left empty: nothing to put in place.
+  [ -d "$from" ] || { [ "$1" = 0 ] || [ "$ARM" = written ] || error "no baseline files for $SCENARIO step $1"; log "baseline $1: nothing written"; return 0; }
   for name in $(ls "$from"); do
     dir="$(_baseline_dir "$name")"
     [ -d "$dir" ] || { error "baseline: no checkout for $name"; continue; }

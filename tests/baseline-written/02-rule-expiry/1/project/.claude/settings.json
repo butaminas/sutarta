@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(ui/src/components/footer/**)",
+      "Write(ui/src/components/footer/**)"
+    ]
+  }
+}

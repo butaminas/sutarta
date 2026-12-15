@@ -7,7 +7,7 @@ import path from 'node:path';
 const root = process.argv[2];
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { return []; } };
-const arms = ['baseline', 'sutarta'].filter((a) => fs.existsSync(path.join(root, a)));
+const arms = ['stock', 'baseline', 'written', 'sutarta'].filter((a) => fs.existsSync(path.join(root, a)));
 const rows = new Map();
 // rescore.sh: the checks on Claude's wording, made again by the judge; the first verdict is kept.
 const changed = [];

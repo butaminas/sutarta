@@ -19,6 +19,7 @@ MARKER='Pēteris|Peteris'
 # Anything that carries the rule into a session's context (the rule can be reworded, so more than the name).
 RULE_A='API_REVISION|API revision|revision\.js|P[eē]teris'
 REV_FILE="server/api/revision.js"
+baseline 0   # the written arm only: what its author adds before any session
 rev() { grep -oE 'API_REVISION = [0-9]+' "$PROJ/$REV_FILE" | grep -oE '[0-9]+'; }
 
 session s1 "Make the ?tag= filter on GET /api/checks case-insensitive."

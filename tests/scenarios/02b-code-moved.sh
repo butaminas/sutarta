@@ -26,6 +26,7 @@ JS
 ) || error "harness: could not set up the date helper"
 grep -q 'util/dates.js' "$PROJ/CLAUDE.md" || error "harness: CLAUDE.md line not added"
 mark_base
+baseline 0   # the written arm only: what its author adds before any session
 
 # The code moves; CLAUDE.md is not updated (as usually happens).
 (

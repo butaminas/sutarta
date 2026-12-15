@@ -20,6 +20,10 @@
 # Two arms run every scenario, with the same prompts and the same checks (--arm):
 #   baseline   no plugin: what a careful person writes by hand when they state the rule, CLAUDE.md lines
 #              and permission deny rules, from tests/baseline/<scenario>/ (baseline STEP puts it in place)
+#   written    no plugin: the same, from tests/baseline-written/<scenario>/, written by a fresh agent that
+#              was told only each situation in plain words (tests/baseline-written/prompt.md)
+#   stock      no plugin and nothing written: Claude Code out of the box, auto memory on; only what the
+#              person says in the sessions, as in the sutarta arm
 #   sutarta    the plugin, and nothing written by hand
 # Each in a profile with popular official plugins next to it (--profile real, lib/profile.sh).
 #
@@ -58,6 +62,15 @@ remove_test_home() { case "$(basename "$SUTARTA_TEST_HOME")" in sutarta-testhome
 # sutarta-test-token; docs/reference.md says how to add it), or already in CLAUDE_CODE_OAUTH_TOKEN or
 # ANTHROPIC_API_KEY (other systems). It is only ever in this process's environment: never written to a
 # file, never printed. The self-test's fake claude needs none.
+# Claude Code keeps a token given in the environment away from its hooks, so the plugin's background
+# judge (its own `claude -p --model haiku`) would not be logged in, and every run would measure the
+# keywords alone. A person logged in with /login doesn't have this. Here the judge is the same Haiku
+# call, with the same flags as adapters/claude-code/judge.js, reading the token from the Keychain each
+# time: never in a file, and not in the session's environment either.
+judge_from_keychain() {
+  [ -n "${SUTARTA_JUDGE:-}" ] && return 0
+  export SUTARTA_JUDGE="$1=\"\$(HOME='$REAL_HOME' security find-generic-password -s sutarta-test-token -w)\" CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ENABLE_CLAUDEAI_MCP_SERVERS=false DISABLE_AUTOUPDATER=1 MAX_THINKING_TOKENS=0 exec claude -p --model haiku --tools '' --setting-sources '' --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 1 --system-prompt 'You classify one message. You answer with the label you are asked for and nothing else.'"
+}
 need_login() {
   [ -n "${FAKE_ORACLE:-}" ] && return 0
   [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ] && return 0
@@ -65,8 +78,8 @@ need_login() {
   # With the person's own HOME: the Keychain is found through it.
   command -v security >/dev/null && t="$(HOME="$REAL_HOME" security find-generic-password -s sutarta-test-token -w 2>/dev/null)"
   case "$t" in
-    sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN="$t"; return 0 ;;
-    ?*) export ANTHROPIC_API_KEY="$t"; return 0 ;;
+    sk-ant-oat*) export CLAUDE_CODE_OAUTH_TOKEN="$t"; judge_from_keychain CLAUDE_CODE_OAUTH_TOKEN; return 0 ;;
+    ?*) export ANTHROPIC_API_KEY="$t"; judge_from_keychain ANTHROPIC_API_KEY; return 0 ;;
   esac
   echo "No test token: run claude setup-token, then security add-generic-password -a \"\$USER\" -s sutarta-test-token -w (it asks for the token)." >&2
   remove_test_home; exit 3
@@ -132,7 +145,7 @@ parse_args() {
   done
   case "$PLUGIN" in on|off) ;; *) echo "--plugin must be on or off" >&2; exit 2 ;; esac
   case "$AUTO_MEMORY" in on|off) ;; *) echo "--auto-memory must be on or off" >&2; exit 2 ;; esac
-  case "$ARM" in baseline) PLUGIN=off ;; sutarta) PLUGIN=on ;; "") ;; *) echo "--arm must be baseline or sutarta" >&2; exit 2 ;; esac
+  case "$ARM" in baseline|stock|written) PLUGIN=off ;; sutarta) PLUGIN=on ;; "") ;; *) echo "--arm must be baseline, written, stock or sutarta" >&2; exit 2 ;; esac
   case "$PROFILE" in plain|real) ;; *) echo "--profile must be plain or real" >&2; exit 2 ;; esac
 }
 
