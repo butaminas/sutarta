@@ -5,7 +5,7 @@
 # own marketplace installed next to what is measured, in both arms. One brings a skill, one a command,
 # and hookify hooks on the same events as sutarta. The profile is made once per run (run-all.sh, with
 # PROFILES naming its folder) and copied for each scenario. In the sutarta arm the plugin itself is
-# installed too, from an export of this checkout as a marketplace, the way a person installs it.
+# installed too, from an export of PLUGIN_DIR as a marketplace, the way a person installs it.
 #
 # baseline STEP: the baseline arm only. Puts tests/baseline/<scenario>/<step>/ in place: what a careful
 # person would have written by hand at that point (tests/baseline/README.md).
@@ -17,7 +17,13 @@ OFFICIAL=claude-plugins-official
 make_profiles() {
   local dir="$1" p k
   mkdir -p "$dir/off" "$dir/market"; dir="$(cd "$dir" && pwd -P)"
-  (cd "$REPO_DIR" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar -c) | tar -x -C "$dir/market"
+  # The plugin measured: PLUGIN_DIR (SUTARTA_PLUGIN_DIR, else this checkout). A folder that isn't a
+  # checkout, such as an export of an older version, is copied whole.
+  if git -C "$PLUGIN_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    (cd "$PLUGIN_DIR" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar -c) | tar -x -C "$dir/market"
+  else
+    (cd "$PLUGIN_DIR" && tar -c --exclude node_modules --exclude .git .) | tar -x -C "$dir/market"
+  fi
   pcl() { (cd "$dir" && CLAUDE_CONFIG_DIR="$dir/$k" claude plugin "$@") >> "$dir/install.log" 2>&1; }
   k=off; pcl marketplace add "anthropics/$OFFICIAL" || return 1
   for p in "${REAL_PLUGINS[@]}"; do pcl install "$p@$OFFICIAL" || return 1; done
