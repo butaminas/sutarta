@@ -7,6 +7,7 @@ if (!(major >= 22)) process.exit(86);
 
 //   entry.cjs cli …                    the sutarta command (adapters/cli.js picks the host)
 //   entry.cjs sync …                   the git transport's background push (transports/git.js)
+//   entry.cjs judge                    the background check of a message (judge.js)
 //   entry.cjs hook <adapter> <event>   a host's hook (adapters/<adapter>/hook.js)
 var path = require('path');
 var mode = process.argv[2];
@@ -14,6 +15,7 @@ var args = process.argv.slice(3);
 var target;
 if (mode === 'cli') target = path.join(__dirname, '../adapters/cli.js');
 else if (mode === 'sync') target = path.join(__dirname, 'transports', 'git.js');
+else if (mode === 'judge') target = path.join(__dirname, 'judge.js');
 else {
   var adapter = args.shift() || '';
   if (!/^[a-z0-9-]+$/.test(adapter)) process.exit(0);

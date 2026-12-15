@@ -38,6 +38,9 @@
  * @property {(call: ToolCall, cwd: string) => string|null} [guardSetting]  why a call may not run: it would change that
  *                                    setting some other way
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
+ * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
+ * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
+ * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)
  * @property {string} [indexFile]     the rules index in a repo (listing.js), relative to its root; none: not kept
  * @property {(root: string) => ScopedRule[]} [folderRules]  the instruction files that hold for some paths only

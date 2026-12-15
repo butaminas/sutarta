@@ -7,7 +7,8 @@ import { writeEnvFile } from '../../core/store.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, guardSetting, pluginId, MIN_VERSION } from './setting.js';
-import { heardWords, personTexts } from './transcript.js';
+import { heardWords, personTexts, isTyped, typedTurn } from './transcript.js';
+import { judges } from './judge.js';
 import { scopedFor, scopedText, scopedRules } from './scoped.js';
 
 /** @import { Env, Host } from '../../core/host.js' */
@@ -24,7 +25,7 @@ export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || n
 // core reads. "Share rules with your other repos?" (shared_space) is SUTARTA_SHARED. When
 // Claude Code exports no value, the person's settings are read (an option saved during this session);
 // a SUTARTA_SHARED from the environment comes last. "Remind Claude…" (stop_nudge, on unless set false)
-// turns SUTARTA_STOP_NUDGE off, "List the rules in the repo" (rules_index, the same) SUTARTA_INDEX; those
+// turns SUTARTA_STOP_NUDGE off, "Who checks…" (judge) is SUTARTA_JUDGE, "List the rules in the repo" (rules_index, the same) SUTARTA_INDEX; those
 // variables still work on their own.
 const OFF = /^(?:off|0|false|no)$/i;
 const filled = (/** @type {string|null|undefined} */ v) => (v && String(v).trim() ? v : null);
@@ -35,6 +36,9 @@ export function coreEnv(env, transcriptPath = null) {
   if (shared) out.SUTARTA_SHARED = shared; else delete out.SUTARTA_SHARED;
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_STOP_NUDGE || '').trim())) out.SUTARTA_STOP_NUDGE = 'off';
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_RULES_INDEX || '').trim())) out.SUTARTA_INDEX = 'off';
+  // Off in either place is off; a command of the person's own (SUTARTA_JUDGE) comes before the option.
+  const judge = String(env.CLAUDE_PLUGIN_OPTION_JUDGE || '').trim();
+  if (OFF.test(judge)) out.SUTARTA_JUDGE = 'off'; else if (judge && !filled(env.SUTARTA_JUDGE)) out.SUTARTA_JUDGE = judge;
   const unused = filled(env.CLAUDE_PLUGIN_OPTION_UNUSED_AFTER);
   if (unused && !filled(env.SUTARTA_UNUSED_AFTER)) out.SUTARTA_UNUSED_AFTER = unused;
   return out;
@@ -92,6 +96,9 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     saveShared: (value) => saveShared(value, env, transcriptPath),
     guardSetting: (call, cwd) => guardSetting(call, { cwd, env, transcriptPath }),
     texts: () => personTexts(transcriptPath),
+    typed: isTyped,
+    typedTurn: (turnId) => typedTurn(transcriptPath, turnId),
+    judges: () => judges(coreEnv(env, transcriptPath)),
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),
     // The Bash tool's environment has no CLAUDE_PLUGIN_DATA or plugin options, so the session start

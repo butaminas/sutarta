@@ -47,18 +47,53 @@ test('nothing to ask once it was recorded; a failure of the same turn still has 
   assert.equal(s.stop(), null);
 });
 
-test('a correction: by its words after some work, or a new message after the person stopped a turn', () => {
+test('a correction the judge flags is asked about; what it calls plain asks nothing', () => {
   const root = project();
   const s = session(root);
-  s.prompt('Use fetch instead.');
-  assert.equal(s.stop(), null, 'nothing was done yet: nothing to correct');
-  s.stop(true);
   s.prompt('No, it goes in the store.');
-  assert.match(s.stop()?.reason || '', /the person corrected something/i);
-  s.prompt('Add a tooltip.');
-  s.post('Edit', edit(root)); // stopped by the person: no end of turn
-  s.prompt('In the header, please.');
-  assert.match(s.stop()?.reason || '', /the person corrected something/i);
+  s.post('Edit', edit(root));
+  assert.match(s.stop()?.reason || '', /seems to hold after this task/);
+  s.prompt('Add a tooltip to the header.');
+  s.post('Edit', edit(root));
+  assert.equal(s.stop(), null);
+});
+
+test('without a verdict only precise wording asks: the judge off, or its answer is no use', () => {
+  const root = project();
+  for (const env of [{ SUTARTA_JUDGE: 'off' }, { FAKE_VERDICT: 'I think so' }]) {
+    const s = session(root, undefined, env);
+    s.prompt('Rename the column. The export has to stay under 2 seconds.');
+    assert.equal(s.stop(), null, JSON.stringify(env));
+    s.prompt('From now on we squash merges.');
+    assert.match(s.stop()?.reason || '', /meant to outlast this task/, JSON.stringify(env));
+  }
+});
+
+test('a skipped remark said again is asked about again, quoting the first time', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('The export has to stay under two seconds, finance runs it live.');
+  assert.match(s.stop()?.reason || '', /save or skip/);
+  s.stop(true, 'Not saved: it was about this change only.');
+  s.prompt('Again: the export has to stay under two seconds for finance.');
+  const r = s.stop()?.reason || '';
+  assert.match(r, /said this before, and it was not saved then/);
+  assert.match(r, /\d{4}-\d\d-\d\d: "The export has to stay under two seconds, finance runs it live\."/);
+  assert.match(r, /the reason given: "it was about this change only\."/);
+});
+
+test('a remark flagged and never decided is a draft: asked once more, and listed', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Never edit the generated client by hand.');
+  s.post('Edit', edit(root)); // the person stops the turn: no end of turn, nothing decided
+  s.prompt('Carry on with the header.');
+  s.stop(true); // a turn that ends without being asked leaves the draft
+  s.prompt('Add a tooltip to the header.');
+  const r = s.stop()?.reason || '';
+  assert.match(r, /neither saved nor skipped .*Never edit the generated client by hand/);
+  const list = s.sutarta('list');
+  assert.match(list.stdout, /Drafts?[^\n]*\n[\s\S]*Never edit the generated client by hand/);
 });
 
 test('the option and the variable switch it off; a planning turn is never sent back', () => {

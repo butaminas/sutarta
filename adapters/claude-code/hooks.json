@@ -7,6 +7,9 @@
     "UserPromptSubmit": [
       { "hooks": [ { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" UserPromptSubmit", "timeout": 10 } ] }
     ],
+    "SubagentStart": [
+      { "hooks": [ { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" SubagentStart", "timeout": 10 } ] }
+    ],
     "PreToolUse": [
       { "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit", "hooks": [ { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/adapters/claude-code/run.sh\" PreToolUse", "timeout": 10 } ] }
     ],

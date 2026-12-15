@@ -16,6 +16,8 @@ export const CODE = [CORE, path.join(PLUGIN, 'adapters')];
 for (const k of Object.keys(process.env)) if (/^SUTARTA_(?!NODE$)|^CLAUDE_PLUGIN_(?:DATA|ROOT|OPTION_)|^CLAUDE_ENV_FILE$|^CLAUDE_PROJECT_DIR$|^CLAUDE_CODE_(?:ENTRYPOINT|SESSION_ATTENDED)$/.test(k)) delete process.env[k];
 // The once-only first-session greeting would show in every fresh data folder; its own test turns it on.
 process.env.SUTARTA_GREETING = 'off';
+// No test asks a model: the background judge is a stand-in that answers from the words (a test may set its own).
+process.env.SUTARTA_JUDGE = `node '${path.join(REPO, 'tests/fake-judge.mjs')}'`;
 
 // Nothing a test runs reads the person's own folders: the home folder (and so ~/.claude, ~/.gitconfig)
 // is a temp folder of its own, made once per test file.

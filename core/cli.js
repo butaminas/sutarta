@@ -26,6 +26,7 @@ import { reposUnder, rootOf, realish } from './repos.js';
 import { syncListing, listedByOthers, unlist } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
+import { known, quoted as quotedRemark } from './remarks.js';
 
 /** @import { Host } from './host.js' */
 /** @import { Location, Memory, Meta, MetaDraft, Project, SessionState, Turn } from './types.js' */
@@ -75,7 +76,7 @@ const HELP = (/** @type {string} */ title) => `${title}
       hold:   --until '<what ends it>' --paths '<glob>[,<glob>]'
       task:   --task '<the kind of task, in the words people use>' [--trigger '<command>[,<command>]'] [--until '<when it ends>']
       moment: --before '<command>' --run '<the command that must run first>' [--until '<when it ends>']
-      block:  --run '<commands that break the rule, comma-separated>' and/or --paths '<files it protects>' [--written '<file that already says so>']
+      block:  --run '<commands that break the rule, comma-separated>' and/or --paths '<files it protects>' [--written '<file that already says so>'] [--start strict: said outright, stopped from the first time]
       note:   --about '<topics, comma-separated>' [--files '<globs>']  a fact the other repos must account for
       other repos (with a shared space): --repos this|all|<names> [--room <name>]; one agent only: --for <host>
       Keeps a rule that ends or applies only at one moment. The plugin brings it up by itself.
@@ -494,8 +495,9 @@ const commands = {
     if (kind === 'block' && typeof opt.run !== 'string' && typeof opt.paths !== 'string') throw new Refusal(2, KEPT.block.msg);
     // From here every option is its text, or wasn't given.
     const value = (/** @type {string} */ k) => textOf('remember', opt, k);
-    const until = value('until'), run = value('run'), paths = value('paths'), trigger = value('trigger'), also = value('also'), writtenIn = value('written');
+    const until = value('until'), run = value('run'), paths = value('paths'), trigger = value('trigger'), also = value('also'), writtenIn = value('written'), start = value('start');
     const task = value('task') || '', before = value('before') || '', about = value('about') || '';
+    if (start !== undefined && (kind !== 'block' || !/^(?:strict|watch)$/.test(start))) throw new Refusal(2, `sutarta remember: --start is for a block, and is strict (stopped from the first time: the person said never, outright) or watch (held back once, then stopped).`);
     const bad = paths !== undefined ? splitGlobs(paths).find((g) => !validGlob(g.replace(/^[a-z0-9._-]{1,40}:/, ''))) : null;
     if (bad) throw new Refusal(2, `sutarta remember: --paths '${bad}' is not a glob I can read. Use folder/**, a file, or {a,b} with both braces.`);
     const all = paths !== undefined ? splitGlobs(paths).find((g) => /^(?:\.\/?|\*+(?:\/\*+)*)$/.test(g.replace(/^[a-z0-9._-]{1,40}:/, '').trim())) : null;
@@ -593,9 +595,11 @@ const commands = {
       // An unwritten one is watched: the next attempt is held back once, and a second breach blocks.
       const written = writtenIn !== undefined && fs.existsSync(path.resolve(project.root, writtenIn)) ? writtenIn : null;
       meta.written = written;
-      meta.state = written ? 'active' : 'watch';
+      // Said outright ("never run …") and checkable: strict from the start, when the agent says so.
+      const strict = !!written || start === 'strict';
+      meta.state = strict ? 'active' : 'watch';
       meta.breaches = 1;
-      ends = written
+      ends = strict
         ? ' It is in force now: what it covers is stopped before it runs. Only the person can lift it, in their own message.'
         : ' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.';
     }
@@ -901,7 +905,9 @@ const commands = {
       } catch { /* the next repo */ }
     }
     const native = kind ? [] : provenanceLines(project.root, host.files);
-    if (!items.length && !native.length) { out('No memories recorded for this project.'); return 0; }
+    // Remarks that seemed to hold a rule and were neither saved nor skipped (remarks.js); --all: the skipped too.
+    const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
+    if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
     for (const { meta, body } of items) {
       const until = meta.until ? `; until: ${meta.until} (${endsWhen(meta)})` : '';
@@ -921,6 +927,10 @@ const commands = {
         out(`  ${n.file}:${n.line}  ${rulePart(n.text).slice(0, 80)}  (${m[1]}, ${m[2]})`);
       }
     }
+    if (drafts.length) {
+      out(`Drafts: said, maybe a rule, not saved (${host.words.remember} saves one; they go after 90 days):`);
+      for (const r of drafts) out(`  ${r.id}  ${r.s === 'skipped' ? `skipped${r.why ? ` (${r.why})` : ''}  ` : ''}${quotedRemark(r)}`);
+    }
     return 0;
   },
 };
@@ -931,7 +941,7 @@ const commands = {
 const FLAGS = {
   help: [], status: [],
   place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'as-is', 'repos', 'room', 'from', 'decline'],
-  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'about', 'also', 'audience', 'repos', 'room', 'files', 'for'],
+  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'also', 'audience', 'repos', 'room', 'files', 'for'],
   end: ['who', 'why'],
   move: ['to', 'why'],
   team: ['team', 'as', 'join', 'name'],

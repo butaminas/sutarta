@@ -55,6 +55,20 @@ test('an unwritten rule is watched: held back once; broken again, it blocks', ()
   assert.doesNotMatch(reasonOf(s.pre('Bash', { command: `cd ${root} && npm run db:fresh` })), /other parts/);
 });
 
+test('the ladder: a rule said outright and checkable starts strict; --start is for blocks only', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Never run db:fresh, it wipes the data.');
+  const r = block(s, ['--start', 'strict']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /in force now/);
+  s.prompt('Run db:fresh.');
+  assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh' })), 'stopped the first time');
+  assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh' })), 'and every time');
+  assert.equal(block(s, ['--start', 'loud']).status, 2);
+  assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'y', '--until', 'friday', '--paths', 'ui/**', '--start', 'strict').status, 2);
+});
+
 test('only the person lifts a block, in their own words; "this once" is not lifting it', () => {
   const root = project();
   const s = session(root);

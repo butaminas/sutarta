@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { tokens } from '../../core/text.js';
 
-/** A line of the transcript (the fields read here). @typedef {{ type?: string, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
+/** A line of the transcript (the fields read here). @typedef {{ type?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
 
 const TAIL = 16 * 1024 * 1024; // the last 16 MB: a long session with large tool output still keeps its earlier messages
 
@@ -13,10 +13,28 @@ const TAIL = 16 * 1024 * 1024; // the last 16 MB: a long session with large tool
 export const YES_MARK = 'yes!';
 const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 
-// The person's messages in this session, in order, or null when the transcript can't be read. Not what
-// Claude Code puts in a user turn itself: tool results, command output, reminders, agents' reports.
-/** @param {string|null} transcriptPath @returns {string[]|null} */
-export function personTexts(transcriptPath) {
+// Text Claude Code wraps around a message that no person typed: a background agent's report, another
+// session's message, a teammate's, a channel's, a cloud routine's. And /loop and /schedule: what they
+// hold is for the agent to do later, not a rule. (The hook's input has no field for where a message
+// came from. A scheduled prompt that fires has no wrapper either: core knows it by its text.)
+const WRAPPED = /^\s*(?:<(?:task-notification|cross-session-message|agent-message|teammate-message|channel|routine-fire-payload|system-reminder|local-command-|bash-)[\s>a-z-]|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message\b|\/(?:loop|schedule)\b)/;
+/** @param {string} text */
+export const isTyped = (text) => !WRAPPED.test(String(text || ''));
+// What Claude Code wrote down about a line: a person's has the origin "human" (or none, in older versions
+// and in claude -p); a schedule's, an agent's and another session's say so.
+/** @param {TranscriptLine} e */
+const byPerson = (e) => !e.isMeta && e.promptSource !== 'system' && (!e.origin || !e.origin.kind || e.origin.kind === 'human');
+/** Did a person type the message of this turn? null: not found. @param {string|null} transcriptPath @param {string} turnId @returns {boolean|null} */
+export function typedTurn(transcriptPath, turnId) {
+  for (const e of lines(transcriptPath) || []) {
+    if (e.type === 'user' && !e.isSidechain && e.promptId === turnId && (e.promptSource || typeof e.message?.content === 'string')) return byPerson(e);
+  }
+  return null;
+}
+
+// The transcript's user lines, or null when it can't be read.
+/** @param {string|null} transcriptPath @returns {TranscriptLine[]|null} */
+function lines(transcriptPath) {
   if (!transcriptPath) return null;
   let text;
   try {
@@ -29,17 +47,27 @@ export function personTexts(transcriptPath) {
       text = buf.toString('utf8');
     } finally { fs.closeSync(fd); }
   } catch { return null; }
-  /** @type {string[]} */
+  /** @type {TranscriptLine[]} */
   const out = [];
   for (const line of text.split('\n')) {
     if (!line.includes('"user"')) continue;
-    /** @type {TranscriptLine} */
-    let e;
-    try { e = JSON.parse(line); } catch { continue; }
-    if (e.type !== 'user' || e.isMeta || e.isSidechain || e.isCompactSummary || e.message?.role !== 'user') continue;
+    try { out.push(JSON.parse(line)); } catch { /* cut off */ }
+  }
+  return out;
+}
+// The person's messages in this session, in order, or null when the transcript can't be read. Not what
+// Claude Code puts in a user turn itself: tool results, command output, reminders, agents' reports.
+/** @param {string|null} transcriptPath @returns {string[]|null} */
+export function personTexts(transcriptPath) {
+  const all = lines(transcriptPath);
+  if (!all) return null;
+  /** @type {string[]} */
+  const out = [];
+  for (const e of all) {
+    if (e.type !== 'user' || !byPerson(e) || e.isSidechain || e.isCompactSummary || e.message?.role !== 'user') continue;
     const c = e.message.content;
     const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.flatMap((p) => (p && p.type === 'text' && p.text ? [p.text] : [])) : [];
-    for (const p of parts) if (!/^\s*<(?:command-|local-command-|system-reminder|bash-|task-notification|teammate-message)/.test(p)) out.push(String(p));
+    for (const p of parts) if (isTyped(p) && !/^\s*<command-/.test(p)) out.push(String(p));
   }
   return out;
 }

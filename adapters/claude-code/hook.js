@@ -30,6 +30,9 @@ import { teamConfig } from '../../core/team.js';
  * @property {boolean} [is_interrupt]
  * @property {boolean} [stop_hook_active]  Stop: already sent back once
  * @property {string} [permission_mode]
+ * @property {string} [last_assistant_message]  Stop
+ * @property {{ prompt?: string }[]} [session_crons]  Stop: what this session scheduled (a /loop too)
+ * @property {string} [agent_type]         SubagentStart
  */
 /** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow', permissionDecisionReason?: string } }} HookOutput */
 
@@ -72,14 +75,16 @@ export const handlers = {
   PreToolUse: (ctx, input) => engine.beforeTool(ctx, beforeCall(input.tool_name, input.tool_input || {}, (f) => path.resolve(ctx.cwd, f))),
   PostToolUse: (ctx, input) => engine.afterTool(ctx, afterCall(input.tool_name, input.tool_input || {}, input.tool_response)),
   PostToolUseFailure: (ctx, input) => engine.toolFailed(ctx, failedCall(input.tool_name, input.tool_input || {}, input.error, input.is_interrupt)),
-  Stop: (ctx, input) => engine.turnEnd(ctx, { quiet: input.stop_hook_active === true || input.permission_mode === 'plan' }),
+  Stop: (ctx, input) => engine.turnEnd(ctx, { quiet: input.stop_hook_active === true || input.permission_mode === 'plan', reply: input.last_assistant_message, scheduled: (input.session_crons || []).flatMap((c) => (c && c.prompt ? [c.prompt] : [])) }),
+  // Explore and Plan agents start without CLAUDE.md (Claude Code's docs, sub-agents).
+  SubagentStart: (ctx, input) => engine.helperStart(ctx, { loads: !/^(?:Explore|Plan)$/.test(input.agent_type || '') }),
 };
 
 // Run one event's handler on a parsed input; the hook JSON, or null.
 /** @param {string} event @param {HookInput} input @param {Env} [env] */
 export async function handle(event, input, env = process.env) {
   const handler = handlers[event];
-  if (!handler) return null;
+  if (!handler || env.SUTARTA_JUDGING) return null; // inside the background check's own Claude: nothing to do
   const ctx = context(input, env);
   const result = await handler(ctx, input);
   engine.after(ctx);

@@ -97,7 +97,8 @@ A shared space is one place where several repos keep their rules: a folder, for 
 ## What it stores and where
 
 - **On your machine only**, unless you choose a shared space. Rules that last go into your repo's `CLAUDE.md` or `.claude/rules/`, through normal edits you see. Rules that end, blocks and notes are plain Markdown in the plugin's data folder (`~/.claude/plugins/data/sutarta-sutarta/`).
-- **A shared space** holds any number of rules. A folder stays on this machine; a git repo reaches everyone who can read it. Nothing is sent anywhere else, and no model or service is called.
+- **A shared space** holds any number of rules. A folder stays on this machine; a git repo reaches everyone who can read it. Nothing is sent anywhere else.
+- **One model call per message you type**, unless you turn it off: Claude Haiku reads it in the background, through your own Claude Code login, with no tools, settings or plugins, to see whether part of it should last. Passwords, keys and `.env` values are taken out first, and a message that still looks like it holds one isn't sent. Option **Who checks your messages** → `off`: no model is called, and only precise wordings ("from now on", "we agreed") count. Details: [Network](docs/reference.md#network).
 - **Secrets are never stored.** Every rule is checked against your `.env` values and known key, token and password shapes before it is written, and one holding a secret is refused. A secret Claude adds to an instruction file during a turn is replaced with `[removed]`, and you are told where.
 - **To remove everything:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The lines in `CLAUDE.md` and `.claude/rules/` are yours and stay in your repo. A shared space stays until you ask Claude to remove it, or delete it yourself.
 

@@ -18,12 +18,15 @@ Ask "is there anything on hold?" and Claude gets the rules in force and the ones
 
 ## Options
 
-Two options, in `/plugin` → **Installed** → **sutarta** → **Configure options**, and as rows in `/config` (search "sutarta") from Claude Code 2.1.269:
+Five options, in `/plugin` → **Installed** → **sutarta** → **Configure options**, and as rows in `/config` (search "sutarta") from Claude Code 2.1.269:
 
 | Option | Value | Default |
 |---|---|---|
 | **Share rules with your other repos?** (`shared_space`) | A shared space: a folder on this machine (`/…` or `~/…`), or a git URL, or several separated by spaces. Put a folder with a space in its name in double quotes. You can also name one to Claude, and it saves it. | empty: each repo keeps its own rules, on this machine |
 | **Remind Claude to record rules at end of turn** (`stop_nudge`) | Off: Claude is never sent back at the end of a turn to record something it was told but didn't record. | on |
+| **Who checks your messages for rules** (`judge`) | `haiku`: each message you type is read in the background by Claude Haiku, through your own Claude Code login, to see whether part of it should last (see Network). `off`: only a few precise wordings count ("from now on", "we agreed"). | haiku |
+| **List the rules in the repo** (`rules_index`) | Off: no `.claude/rules/INDEX.md` is kept. | on |
+| **Mention a rule that never comes up after this many sessions** (`unused_after`) | When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. 0: never. | 20 |
 
 A change applies from the next session. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
 
@@ -31,6 +34,7 @@ Environment variables, set in the environment Claude Code starts in:
 
 - `SUTARTA_SHARED=<locations>`: a shared space set this way, not in the option. A git one here waits for your yes in chat, because a cloned repo's `.claude/settings.json` can set environment variables too.
 - `SUTARTA_STOP_NUDGE=off`: the same as turning the reminder off. Useful for headless runs (`claude -p`) and agents other tools start.
+- `SUTARTA_JUDGE=off|haiku|<command>`: the background check. A command of your own reads the question on stdin and prints `LESSON`, `NONE` or `RETURNING <n>`, optionally followed by a confidence from 0 to 1 (`LESSON 0.9`); it runs from a temp folder with a 60-second limit and `SUTARTA_JUDGING=1` set.
 - `SUTARTA_DATA=<folder>`: keep the plugin's data there instead (see below).
 - `SUTARTA_GREETING=off`: no greeting. Otherwise Claude says one line, once, in the first session after the install with a person at it (never in `claude -p`, the SDK or a CI action, and never when something is already recorded).
 
@@ -139,7 +143,9 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 ## Network
 
-**Without a shared space, or with a folder: none.** The hooks run `git` read-only on your local repository (`rev-parse`, `log`, `status`, `diff`, `show`, `merge-base`, `cherry`, `for-each-ref`, `rev-list`, `symbolic-ref`, `config --get`, `remote get-url`, `stash show`), with a time limit and prompts off. They never fetch, pull or push. No model or web calls; the secret check runs locally.
+**Without a shared space, or with a folder: none.** The hooks run `git` read-only on your local repository (`rev-parse`, `log`, `status`, `diff`, `show`, `merge-base`, `cherry`, `for-each-ref`, `rev-list`, `symbolic-ref`, `config --get`, `remote get-url`, `stash show`), with a time limit and prompts off. They never fetch, pull or push. The secret check runs locally.
+
+**The background check (on by default, option `judge`):** for each message you type (not a background agent's report, another session's message, a channel's or a scheduled prompt), the prompt hook starts `claude -p --model haiku` in the background and returns at once. It runs from a temp folder with no tools, no setting sources (so no plugins, hooks or CLAUDE.md), no MCP servers, no session saved, one turn, a 60-second limit, through your own Claude Code login: the call goes to Anthropic like any other of your Claude Code calls. It is sent the message, with every `.env` value and key, token and password shape taken out, and up to 20 earlier remarks that were not saved (also cleaned); a message that still looks like it holds a secret is not sent at all. Bare answers ("yes", "ok go on") and slash commands are never sent. It answers LESSON, NONE or RETURNING; the answer only decides whether Claude is asked, at the end of the turn, to save or to skip. `judge: off` or `SUTARTA_JUDGE=off` turns it off; then no model is called and only precise wordings count.
 
 **With a git shared space (only when you set one):** `git clone`, `fetch` and `push` to the git URLs you configured, nowhere else.
 

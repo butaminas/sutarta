@@ -101,14 +101,21 @@
  * @property {string|null} [failed]      a hash of the last command that failed
  * @property {boolean} [retry]           a command failed, then a different one worked
  * @property {boolean} [learned]         a lesson from a failure was recorded
- * @property {'rule'|'correction'|null} [ask]  why the turn's end asks to save or skip (text.js candidate)
+ * @property {boolean} [typed]           false: nobody typed this turn's message (a background agent's report, another session, a schedule)
+ * @property {string} [said]             the start of the message, secrets taken out (remarks.js)
+ * @property {number} [judged]           when the background check of the message began (judge.js)
+ * @property {Verdict} [verdict]
+ * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
  */
+/** What a judge said of a message: some of it should last, none of it, or it says remark `id` again. confidence: 0 to 1, from a judge that gives one; by: which judge; ms: how long it took. @typedef {{ v: 'lesson'|'none'|'returning'|'no answer', id?: string, confidence?: number, by?: string, ms?: number }} Verdict */
 /** A failed command, as hashes. @typedef {{ k: string[], h: string, edited: boolean, steps: boolean }} Failure */
 /**
  * @typedef {object} SessionState
  * @property {number} [started]
  * @property {Turn} [turn]
- * @property {{ cue: string, recorded: boolean }} [prev]
+ * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean }} [prev]
+ * @property {Turn} [last]               the last typed turn, while turns nobody typed come after it
+ * @property {string[]} [crons]          hashes of the prompts this session has scheduled
  * @property {string[]} [told]           ids of task rules given
  * @property {string[]} [refused]        refuse-once keys
  * @property {string[]} [notes]          ids of notes given

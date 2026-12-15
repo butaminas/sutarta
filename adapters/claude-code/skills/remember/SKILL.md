@@ -93,12 +93,13 @@ The session start lists the repos you reach. A rule said here can be for them:
 When the person forbids a command or a change to files outright ("never run the reset script", "never touch the migrations"), or objects to something you did, record a block: a line in an instruction file stops nothing. This holds for other repos too (`--repos`); a decision or convention there is only read.
 
 ```
-sutarta remember --kind block --text '<the rule, their words>' --who '…' --why '…' --run '<every command that breaks it, comma-separated>' --paths '<the exact files it protects>' --written '<the file that already says so, if any>'
+sutarta remember --kind block --text '<the rule, their words>' --who '…' --why '…' --run '<every command that breaks it, comma-separated>' --paths '<the exact files it protects>' --written '<the file that already says so, if any>' --start strict
 ```
 
 - `--run`: every way the project does it. Look in `package.json` (or the Makefile) and the scripts they call, and list each one: the package script and the command inside it.
 - `--paths`: the exact files it protects, not whole folders. Reading or copying them stays allowed.
-- `--written`: the file that already held the rule (a README, `docs/…`). The block applies at once. Without it, the next attempt is held back once, and a second breach blocks.
+- `--start strict`: the person said it outright ("never run …", "never touch …"). It is stopped from the first attempt. Leave it out when you are inferring the rule from an objection to something you did once: then the next attempt is held back once, and a second breach blocks.
+- `--written`: the file that already held the rule (a README, `docs/…`). It was the reminder and it was broken, so the block applies at once.
 - Only the person can lift a block, in their own message. Never lift one for them, and "just this once" is not lifting it.
 
 ## 5. Replace, never add

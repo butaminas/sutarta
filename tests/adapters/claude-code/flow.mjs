@@ -40,7 +40,7 @@ export function session(root, data = tmpdir(), extra = {}) {
     fail(command, error) { return hook('PostToolUseFailure', { ...base, prompt_id: pid, tool_name: 'Bash', tool_input: { command }, error }, env); },
     first, // what the first SessionStart (made here) returned
     start() { return hook('SessionStart', { ...base, source: 'startup' }, env); },
-    stop(active = false) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active }, env); },
+    stop(active = false, reply = undefined) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}) }, env); },
     sutarta(...args) {
       // Sharing needs the person's yes in their last message: given here, unless the test gives its own transcript.
       // (Only there: other commands read the transcript only when a test gives one.)
