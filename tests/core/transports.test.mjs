@@ -128,10 +128,12 @@ test('transport git: recording a memory never waits on a sync (network work hold
   assert.notEqual(t.lockPath, sync);
   fs.mkdirSync(path.join(t.dir, 'memories'), { recursive: true });
   fs.writeFileSync(path.join(t.dir, 'memories', '20261210-bbbbbbbb.md'), '---\nid: "20261210-bbbbbbbb"\n---\nx\n');
-  const a = Date.now();
+  // Without waiting (wait: false), a record that needed the sync's lock would give up with an error;
+  // checked by what happened rather than by the clock, which a loaded machine makes slow.
   const r = t.record('sutarta: add hold 20261210-bbbbbbbb', { wait: false });
   assert.equal(r.error, undefined, r.error);
-  assert.ok(Date.now() - a < 400, `recorded at once (${Date.now() - a} ms)`);
+  assert.match(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: t.dir, encoding: 'utf8' }), /add hold 20261210-bbbbbbbb/);
+  assert.equal(fs.readFileSync(path.join(sync, 'owner'), 'utf8'), 'another process', 'the sync keeps its lock');
   fs.rmSync(sync, { recursive: true });
 });
 

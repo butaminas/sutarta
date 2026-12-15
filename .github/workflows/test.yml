@@ -41,7 +41,8 @@ jobs:
       - run: pnpm exec tsc --noEmit
   # The hooks' cost in a generated repo of 30,000 files, with 0 rules, 50 rules and 3 shared spaces
   # (tests/bench/large.mjs). No model is called: the background judge is a stand-in. Fails when a
-  # hook's p95 is over twice its budget (a shared runner is slower than a laptop).
+  # hook's median is over twice its budget (a shared runner is slower than a laptop, and its slowest
+  # calls are the runner's own pauses; the p95 is gated locally, on one machine).
   hook-timing:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -51,4 +52,4 @@ jobs:
         with:
           node-version: '22'
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid && git config --global gc.auto 0
-      - run: node tests/bench/large.mjs --files 30000 --runs 20 --budget --scale 2
+      - run: node tests/bench/large.mjs --files 30000 --runs 20 --budget --scale 2 --gate p50
