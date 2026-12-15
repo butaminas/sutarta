@@ -6,12 +6,13 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords } from './rules.js';
+import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { statements } from './text.js';
 import { commands } from './shell.js';
 import { partsBlocked, namesPackage } from './route.js';
+import { unhidden } from './team.js';
 import { cameUp } from './unused.js';
 
 /** @import { Memory, Meta, Rules, SessionState } from './types.js' */
@@ -51,8 +52,13 @@ export function refresh(store, root, now = new Date()) {
     // hot: file reads go through Node (a hold to check, or a team note a read can bring up).
     // A note can come up on any read; a hold only on reads under its paths.
     try {
-      const notes = store.hasNotes();
-      store.setHot(out.hold.length > 0 || notes, { prefixes: notes ? null : out.hold.flatMap((h) => (h.meta.paths || []).map(globPrefix)) });
+      // A note comes up on a read whose path holds every word of one of its topics: the runner looks for
+      // the first word of each (words are stems, and a stem is the start of the word it comes from).
+      // A note that names files, or a topic with no word to look for: every read.
+      const metas = store.noteMetas();
+      const words = metas.flatMap((m) => noteTopics(unhidden(m.about)).map((t) => taskWords(t)[0] || ''));
+      const every = metas.some((m) => (m.files || []).length) || words.some((w) => !/^[a-z0-9]{2,}$/.test(w));
+      store.setHot(out.hold.length > 0 || metas.length > 0, { prefixes: every ? null : out.hold.flatMap((h) => (h.meta.paths || []).map(globPrefix)), words: every ? [] : [...new Set(words)] });
     } catch { /* optional */ }
     const live = Object.fromEntries(Object.entries(cache).filter(([id]) => out.hold.some((h) => h.meta.id === id)));
     if (JSON.stringify(live) !== before) { try { store.setState('branches', live); } catch { /* next time */ } }

@@ -360,9 +360,10 @@ export class Store {
   }
   // Whether any note could reach this project, without cleaning one (for the hot-roots file): its
   // own, or a room's that names this repo in its repos or names none (those reach every listed repo).
-  hasNotes() {
-    return this.listOwn({ kind: 'note' }).length > 0
-      || this.rooms.some((r) => r.store.listOwn({ kind: 'note' }).some((m) => !Array.isArray(m.meta.repos) || appliesIn(m.meta, r.names)));
+  hasNotes() { return this.noteMetas().length > 0; }
+  // The notes that may come up in this project (own, and those its rooms apply here).
+  noteMetas() {
+    return [...this.listOwn({ kind: 'note' }), ...this.rooms.flatMap((r) => r.store.listOwn({ kind: 'note' }).filter((m) => !Array.isArray(m.meta.repos) || appliesIn(m.meta, r.names)))].map((m) => m.meta);
   }
 
   /** @param {ListOptions} [opts] @returns {Memory[]} */
@@ -557,8 +558,10 @@ export class Store {
   // empty file (what versions before this one wrote for "every read"); it is rewritten here.
   // State 'hot-extra' adds prefixes kept by the session start: other repos' hot folders as this project
   // reaches them (a link to a checkout), which the runner can't match by their real paths.
-  /** @param {boolean} on @param {{ prefixes?: string[]|null, extra?: string[] }} [opts] */
-  setHot(on, { prefixes = null, extra = [] } = {}) {
+  // words: a read whose path holds one of them may bring a note up (a line "~<pattern>", matched by
+  // the runner against the path in either case).
+  /** @param {boolean} on @param {{ prefixes?: string[]|null, extra?: string[], words?: string[] }} [opts] */
+  setHot(on, { prefixes = null, extra = [], words = [] } = {}) {
     if (this.readOnly) return;
     const f = path.join(this.data, 'hot', this.project.key);
     /** @type {string[]} */
@@ -574,7 +577,8 @@ export class Store {
     const roots = [...new Set([...(Array.isArray(known) ? known : []), this.project.root, this.alias || ''].filter(Boolean).map(trim))].filter((r) => fs.existsSync(r)).slice(0, 8);
     if (JSON.stringify(roots) !== JSON.stringify(known)) { try { this.setState('hot-roots', roots); } catch { /* next time */ } }
     const rels = prefixes === null ? [''] : [...new Set(prefixes.map((p) => String(p).replace(/^\.?\/+/, '').replace(/\/+$/, '')))];
-    const lines = [...new Set([...roots.flatMap((r) => rels.map((p) => (p ? `${r}/${p}` : r))), ...extra.map(trim)])];
+    const either = (/** @type {string} */ w) => `~*${[...w].map((c) => (/[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join('')}*`;
+    const lines = [...new Set([...roots.flatMap((r) => rels.map((p) => (p ? `${r}/${p}` : r))), ...extra.map(trim), ...words.filter((w) => /^[a-z0-9]+$/.test(w)).map(either)])];
     let text = lines.join('\n') + '\n';
     if (!lines.length) text = '*\n';
     if (lines.length > 32 || lines.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length) text = '*\n';

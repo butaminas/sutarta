@@ -47,14 +47,14 @@ export function walkScope(root, home = os.homedir()) {
  */
 export function walkTree(root, { maxDepth = 4, maxDirs = MAX_DIRS, enter = () => true, file = () => {} } = {}) {
   let dev = null, visited = 0, capped = false, stop = false;
-  try { dev = fs.statSync(root).dev; } catch { return { visited, capped }; }
+  try { const st = fs.statSync(root); dev = st.dev; if (seen) seen.push([root, st.mtimeMs]); } catch { return { visited, capped }; }
   /** @type {Array<[string, number]>} */
   const queue = [['', 0]]; // breadth first: a cap leaves out the deepest folders, not a whole side
   for (let next = queue.shift(); next && !stop; next = queue.shift()) {
     const [dir, depth] = next;
     if (visited >= maxDirs) { capped = true; break; }
     const abs = dir ? path.join(root, dir) : root;
-    if (dir) { try { if (fs.statSync(abs).dev !== dev) continue; } catch { continue; } }
+    if (dir) { try { const st = fs.statSync(abs); if (st.dev !== dev) continue; if (seen) seen.push([abs, st.mtimeMs]); } catch { continue; } }
     let entries;
     try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { continue; }
     visited++;
@@ -70,6 +70,10 @@ export function walkTree(root, { maxDepth = 4, maxDirs = MAX_DIRS, enter = () =>
 // --- the per-session cache ----------------------------------------------------------------------------
 
 /** @typedef {Record<string, { mtime: string, list: string[] }>} WalkLists */
+// The folders a walk read, with their mtimes, while a list is computed: a file added or removed anywhere
+// in them changes one, so the turn's end checks those instead of reading every folder again.
+/** @type {Array<[string, number]>|null} */
+let seen = null;
 /** @type {{ file: string, save: (file: string, lists: WalkLists) => void, lists: WalkLists, fresh?: boolean }|null} */
 let session = null; // { file, save, lists }
 
@@ -95,6 +99,18 @@ export function freshWalks(fresh, fn) {
   try { return fn(); } finally { s.fresh = false; }
 }
 
+/** @param {string} s */
+const hashOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+// Every folder the last walk read still has its mtime: nothing was added or removed in them.
+/** @param {string} file */
+function unchanged(file) {
+  /** @type {Array<[string, number]>} */
+  let dirs;
+  try { dirs = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return false; }
+  if (!Array.isArray(dirs) || !dirs.length) return false;
+  for (const [d, m] of dirs) { try { if (fs.statSync(d).mtimeMs !== m) return false; } catch { return false; } }
+  return true;
+}
 /** @param {string} root */
 const mtimeOf = (root) => { try { return fs.statSync(root).mtimeMs; } catch { return null; } };
 
@@ -106,9 +122,14 @@ export function cachedList(kind, root, compute, also = []) {
   const k = `${kind}:${root}`;
   const mtime = [root, ...also.map((a) => path.join(root, a))].map(mtimeOf).join('|');
   const hit = session.lists[k];
-  if (!session.fresh && hit && hit.mtime === mtime && Array.isArray(hit.list)) return hit.list;
-  const list = compute();
+  const dirsFile = session.file.replace(/\.json$/, `-${hashOf(k)}.dirs.json`);
+  if (hit && hit.mtime === mtime && Array.isArray(hit.list) && (!session.fresh || unchanged(dirsFile))) return hit.list;
+  /** @type {Array<[string, number]>} */
+  const dirs = [];
+  seen = dirs;
+  let list;
+  try { list = compute(); } finally { seen = null; }
   session.lists[k] = { mtime, list };
-  try { session.save(session.file, session.lists); } catch { /* walked again next time */ }
+  try { session.save(session.file, session.lists); session.save(dirsFile, /** @type {any} */ (dirs)); } catch { /* walked again next time */ }
   return list;
 }

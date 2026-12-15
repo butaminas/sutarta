@@ -86,3 +86,18 @@ test('the folder the session was opened in is listed too when it is another spel
   read(s.data, node, path.join(link, 'server/api/checks.js'));
   assert.equal(node.starts(), 1);
 });
+
+test('a note\'s topic words: a Read starts Node only when its path holds one, in any case', () => {
+  const data = tmpdir(), node = fakeNode();
+  fs.mkdirSync(path.join(data, 'hot'));
+  // What setHot writes for notes about "billing, invoices" (stems billing → bill, invoices → invoic).
+  fs.writeFileSync(path.join(data, 'hot', 'k1'), '~*[bB][iI][lL][lL]*\n~*[iI][nN][vV][oO][iI][cC]*\n');
+  const root = tmpdir();
+  read(data, node, path.join(root, 'src/server/routes.ts'));
+  read(data, node, path.join(root, 'README.md'));
+  assert.equal(node.starts(), 0);
+  read(data, node, path.join(root, 'src/BillingPage.tsx'));
+  read(data, node, path.join(root, 'api/invoices/list.go'));
+  read(data, node, path.join(root, 'docs/INVOICE-FLOW.md'));
+  assert.equal(node.starts(), 3);
+});

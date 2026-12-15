@@ -23,11 +23,14 @@ case "$event" in PreToolUse|PostToolUse)
     [ "$event" = PostToolUse ] && exit 0
     [ -n "$data" ] || exit 0
     hot=
+    # The path read, for the lines "~<pattern>" (a word a note's topic needs, in either case).
+    fp=${input#*\"file_path\":\"}; fp=${fp%%\"*}
     for f in "$data"/hot/*; do
       [ -s "$f" ] || continue
       while IFS= read -r r || [ -n "$r" ]; do
         [ -n "$r" ] || continue
         [ "$r" = '*' ] && { hot=1; break 2; }
+        case "$r" in '~'*) pat=${r#\~}; case "$fp" in $pat) hot=1; break 2 ;; esac; continue ;; esac
         case "$input" in *"\"file_path\":\"$r/"*|*"\"file_path\":\"$r\""*) hot=1; break 2 ;; esac
       done < "$f"
     done

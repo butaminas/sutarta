@@ -343,6 +343,23 @@ All the hooks together took 7% to 10% of the session's wall time.
 
 How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. Before timing a hook, the replay checks that it takes the same path it took in the run (Node or not), and P4 fails if any doesn't. "Warm" means the shared spaces are already on disk and their index is built, as in any session after the first.
 
+**In a large repo (0.2.8).** A shallow checkout of kubernetes v1.32.0 (Apache 2.0, 26,242 files), each hook called 40 times through `run.sh` with no model (`tests/bench/large.mjs --repo <checkout> --runs 40`), on an M-series Mac with Node 26. p50 / p95:
+
+| Hook | Budget (p95) | 0 rules | 50 rules | 50 rules, 3 shared spaces |
+|---|---|---|---|---|
+| Session start | 400 ms | 108 / 115 ms | 109 / 111 ms | 127 / 127 ms |
+| Your message | 150 ms | 117 / 127 ms | 119 / 132 ms | 125 / 139 ms |
+| Before an edit | 150 ms | 78 / 84 ms | 79 / 87 ms | 89 / 94 ms |
+| Before a shell command | 150 ms | 74 / 83 ms | 81 / 86 ms | 88 / 100 ms |
+| After an edit | 150 ms | 8 / 8 ms | 80 / 87 ms | 86 / 91 ms |
+| After a shell command | 150 ms | 79 / 84 ms | 86 / 95 ms | 91 / 98 ms |
+| A file read | 150 ms | 8 / 11 ms | 8 / 11 ms | 9 / 11 ms |
+| End of the turn | 150 ms | 79 / 88 ms | 82 / 87 ms | 89 / 94 ms |
+| A helper agent starts | 150 ms | 72 / 80 ms | 77 / 92 ms | 83 / 87 ms |
+| A turn's hooks (p50 sum) | 10% of the turn | 698 ms, 7% | 877 ms, 8.8% | 949 ms, 9.5% |
+
+A turn here is one message, three reads, two edits, two shell commands and the end of the turn (the mix the traced scenario sessions show), against 10 seconds, the length of their short scripted turns; a person's turns are longer, so the share is smaller. Two things broke the budget and were fixed: the end of the turn re-read every folder (four levels down) to find new instruction files, 360 ms here, and now checks the folders it read last time by their modification time (80 ms); and with a shared space holding notes, every read started Node (85 to 150 ms), and now only a read whose path holds a word of a note's topic does. Your message costs about 10 ms more with the background judge on: the hook only starts it. CI runs the same benchmark on a generated repo of 30,000 files on `ubuntu-latest`, and fails when a p95 is over twice its budget.
+
 - **The first session with a space on GitHub waits for it:** 4.0 to 4.4 s in the comparison runs, on a small space (a plain `git clone` of it takes 2 s here). It never waits more than 5 s; a bigger space goes on in the background and comes with the next session. Later sessions start in 0.05 to 0.15 s.
 - **Most of a hook is Node starting.** `node -e 0` takes about 54 ms on this machine. The plugin's own work in a hook is the rest.
 - **Reads skip Node.** A file read in a repo that no hold and no note reaches is answered by `run.sh` with shell built-ins. So is the hook after a call that needs nothing (a plain read like `cat a; grep b`, an edit of an ordinary file). When the hook after a call does start Node, the trace says why, and P4 checks that it never does after a plain read.
