@@ -85,6 +85,9 @@ const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place named a fi
 // "Why can't I touch the footer?", "who locked package.json?"
 const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not allowed|mustn'?t|may not|won'?t let|block(?:s|ed|ing)?|lock(?:s|ed)|frozen|froze|on hold|off[- ]limits|protected|stop(?:s|ped|ping)? (?:me|us|you))\b|\b(?:which|what|any) rules?\b[^.?!\n]{0,40}\b(?:apply|applies|for|about|on|cover)\b/i;
 const WHY_PATH = `${P}for a question about a file or folder (why it can't be changed, which rules it has), run sutarta why <path>: it gives every rule there, with who, when and why. Answer from that.`;
+// The person asks for a check before commits: the one sutarta has is named, since nothing else says so.
+const COMMIT_ASK = /\bpre-?commit\b|\bcommit[- ](?:check|hook|guard)s?\b|\b(?:check|guard|block|stop|hook)s?\b[^.?!\n]{0,40}\bcommit(?:s|ting)?\b/i;
+const COMMIT_CHECK = `${P}for a check before commits: sutarta hook install puts sutarta's pre-commit hook in this checkout. It stops a commit whose staged files break a hold or a block, with the rule, who and why; sutarta hook status says whether it is there, sutarta check runs it by hand. Install it only because the person asked.`;
 const SECRET_LINE = `${P}this message holds what looks like a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
 const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 
@@ -684,6 +687,7 @@ export function prompt(ctx, text) {
   const notes = dueNotes(store, project.root, sid, prompt);
   if (notes) lines.push(notes);
   if (CANT.test(prompt)) lines.push(WHY_PATH);
+  if (COMMIT_ASK.test(prompt)) lines.push(COMMIT_CHECK);
   if (touched) lines.push(touchLine(touched, host.words));
   else if (level !== 'none') lines.push(CUE_LINE(host.words));
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }

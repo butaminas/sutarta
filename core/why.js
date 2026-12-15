@@ -14,6 +14,9 @@ import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { PROV, rulePart } from './text.js';
 
+// A reason ends with one full stop, whether or not it was given with one.
+const stop = (/** @type {string} */ t) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
+
 /** @import { Host } from './host.js' */
 /** @import { Memory } from './types.js' */
 
@@ -36,7 +39,7 @@ export function whyPath(target, { host, own }) {
     const me = whoami(root);
     const store = openStore(readIdentity(host.dataRoot || '', root) || identify(root), { data: host.dataRoot, env: host.env, push: 'none', hostName: host.name });
     const mine = new Set([store, ...store.rooms.map((r) => r.store)].flatMap((s) => s.listOwn({ status: null }).map((m) => m.meta.id)));
-    const who = (/** @type {Memory} */ m) => `${attribution(m.meta, { me })}. Why: ${m.meta.why || 'no reason was given'}.`;
+    const who = (/** @type {Memory} */ m) => `${attribution(m.meta, { me })}. Why: ${stop(m.meta.why || 'no reason was given')}`;
     const add = (/** @type {Memory} */ m, /** @type {string} */ what, /** @type {string} */ does) => out.push(`- ${what}${where}: "${first(m.body)}"\n  ${who(m)}\n  ${does}${mine.has(m.meta.id) ? ` Id: ${m.meta.id}.` : ` Kept by a teammate, known here from ${host.indexFile}: ${host.words.agent} isn't stopped by it on this machine, sutarta check is.`}`);
     for (const m of inForce({ root, store, host, kind: ['hold', 'block', 'note'] })) {
       const { meta } = m;
@@ -73,5 +76,5 @@ export function whyPath(target, { host, own }) {
 function said(text, me) {
   const m = PROV.exec(text);
   if (!m) return `"${text.replace(/^[-*]\s+/, '')}"`;
-  return `"${rulePart(text)}" (${m[1] === me ? 'you' : m[1]}, ${m[2]}). Why: ${m[3] || 'no reason was given'}.`;
+  return `"${rulePart(text)}" (${m[1] === me ? 'you' : m[1]}, ${m[2]}). Why: ${stop(m[3] || 'no reason was given')}`;
 }

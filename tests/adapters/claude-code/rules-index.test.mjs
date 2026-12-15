@@ -209,3 +209,9 @@ test('a question why something is off limits points the agent at sutarta why', (
   for (const p of ["Why can't I touch the footer?", 'Who locked package.json?', 'which rules apply to server/api?']) assert.match(ctxOf(s.prompt(p)), /sutarta why <path>/, p);
   for (const p of ['Why does the test fail?', 'What is the port?']) assert.doesNotMatch(ctxOf(s.prompt(p)), /sutarta why/, p);
 });
+
+test('asking for a commit check names sutarta hook install', () => {
+  const s = session(project());
+  for (const p of ['Install the sutarta commit check in this repo, please.', 'Can we add a pre-commit hook?', 'Block commits that touch the footer.']) assert.match(ctxOf(s.prompt(p)), /sutarta hook install/, p);
+  for (const p of ['Commit this.', 'Check the tests.']) assert.doesNotMatch(ctxOf(s.prompt(p)), /sutarta hook install/, p);
+});

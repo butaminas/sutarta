@@ -1,6 +1,7 @@
 // sutarta stats: what sutarta did in a project, counted on this machine.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { project, session } from './flow.mjs';
 
@@ -35,4 +36,17 @@ test('stats: rules saved, decisions asked and skipped, blocks hit, holds ended, 
   assert.match(out, /blocks hit\s+1  \(and held back once: 1\)/);
   assert.match(out, /holds ended\s+1\n/);
   assert.match(out, /asks you waved off\s+0/);
+});
+
+test('a rule placed and then written counts once', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('We agreed: tests sit next to the code, they get forgotten otherwise.');
+  const out = s.sutarta('place', '--kind', 'convention', '--text', 'Tests sit next to the code', '--who', 'me', '--why', 'they get forgotten otherwise', '--where', 'all').stdout;
+  const line = /^- Tests sit next to the code.*$/m.exec(out)?.[0];
+  assert.ok(line, out);
+  const file = path.join(root, 'CLAUDE.md');
+  fs.appendFileSync(file, `\n${line}\n`);
+  s.post('Edit', { file_path: file, old_string: '', new_string: line });
+  assert.match(s.sutarta('stats').stdout, /rules saved\s+1\n/);
 });
