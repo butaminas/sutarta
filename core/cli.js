@@ -433,7 +433,7 @@ const commands = {
           : `\nShared space: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared space first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
       out(r.text + hint);
-      markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
+      bump(store, 'saved'); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
       return 0;
     }
     // For other repos: kept as pending in the rooms that list them; this repo, if named, gets the edit now.
@@ -461,7 +461,7 @@ const commands = {
     if (here) {
       const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, envValues: store.guardValues, heard });
       edit = `${r.text}\n`;
-      markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) });
+      bump(store, 'saved'); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) });
     }
     if (!parts.length) { out(`${edit}${appliesLine(plan)}`.trim()); markTurn(store, { recorded: !here }); return 0; }
     const me = whoami(project.root);

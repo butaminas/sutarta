@@ -50,3 +50,15 @@ test('a rule placed and then written counts once', () => {
   s.post('Edit', { file_path: file, old_string: '', new_string: line });
   assert.match(s.sutarta('stats').stdout, /rules saved\s+1\n/);
 });
+
+test('a placed rule written through the shell counts too', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('We agreed: prices are kept in cents everywhere, rounding broke the totals.');
+  const out = s.sutarta('place', '--kind', 'convention', '--text', 'Prices are kept in cents everywhere', '--who', 'me', '--why', 'rounding broke the totals', '--where', 'all').stdout;
+  const line = /^- Prices are kept in cents.*$/m.exec(out)?.[0];
+  assert.ok(line, out);
+  fs.appendFileSync(path.join(root, 'CLAUDE.md'), `\n${line}\n`);
+  s.post('Bash', { command: `printf '%s\\n' '${line}' >> CLAUDE.md` });
+  assert.match(s.sutarta('stats').stdout, /rules saved\s+1\n/);
+});

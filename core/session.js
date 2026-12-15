@@ -953,7 +953,13 @@ export function afterTool(ctx, call) {
       if (r && ['always', 'scoped', 'knowledge'].includes(host.files.kind(r, null)) && !/(^|\/)settings(\.local)?\.json$/.test(r)) {
         // Recorded only when it adds a rule with who and when (what sutarta place prints). Correcting a
         // stale line is upkeep: a remark in the same turn still has to be recorded.
-        if (String(call.text || '').split('\n').some((l) => PROV.test(l))) { recorded = true; wrote = true; learned = /\blearned when\b/.test(call.text || '') || !mayHoldRule(turnOf(store.getSession(sid), ctx.turnId)); }
+        const prov = String(call.text || '').split('\n').filter((l) => PROV.test(l));
+        if (prov.length) {
+          const t = turnOf(store.getSession(sid), ctx.turnId);
+          recorded = true; learned = /\blearned when\b/.test(call.text || '') || !mayHoldRule(t);
+          // Counted as saved once: sutarta place counted the line it gave; another line counts here.
+          wrote = prov.some((l) => !t || !t.placed_line || shortHash(normLine(l)) !== t.placed_line);
+        }
         inProject = true;
         placedHere(ctx, call);
       }

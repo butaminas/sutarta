@@ -5,6 +5,7 @@
 #   tests/shots/record.sh              every shot, in one throwaway HOME
 #   tests/shots/record.sh --keep       and leave that HOME for a look (its path is printed)
 #   tests/shots/record.sh --render DIR only render the captures kept in DIR/cap again
+#   SHOTS_GROUPS='space' tests/shots/record.sh   only some (webshop, shop, space)
 #   tests/shots/record.sh --smoke      one session and one shell-mode command, to check the set-up
 #
 # Like the scenario runs: HOME and Claude Code's config folder are a new temp folder, the plugin is this
@@ -23,6 +24,7 @@ say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 # Rendering: a capture -> HTML -> PNG under ~300 KB.
 shot() { # NAME CAPTURE TITLE [render.mjs options]
   local name="$1" cap="$2" title="$3"; shift 3
+  [ -f "$BASE/cap/$cap.ansi" ] || return 0   # not recorded this time (SHOTS_GROUPS)
   local html="$BASE/html/$name.html" png="$OUT/$name.png"
   mkdir -p "$BASE/html"
   node "$REPO/tests/shots/render.mjs" "$BASE/cap/$cap.ansi" "$html" --title "$title" "$@" || { say "FAILED to render $name"; return 1; }

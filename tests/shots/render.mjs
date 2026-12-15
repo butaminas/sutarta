@@ -6,6 +6,7 @@
 //        [--last-from] [--drop <re>]...
 //
 // --from: the first line kept is the first line matching (with --last-from: the last one).
+// --skip: see below.
 // --to:   the last line kept is the one before the first later line matching. Default: Claude Code's
 //         input box (a rule of ─), so the reply ends where the screen did.
 // Then agent-browser takes the picture: see record.mjs.
@@ -41,6 +42,15 @@ if (fromRe) { a = find(fromRe, 0, args.includes('--last-from')); if (a < 0) { co
 let b = find(opt('--to') || '^\\s*─{20,}', a + 1);
 if (b < 0) b = lines.length;
 lines = lines.slice(a, b);
+// --skip FROM TO: the lines from FROM up to TO are folded into one "…" (a long diff, say).
+for (let i = 0; i < args.length; i++) {
+  if (args[i] !== '--skip') continue;
+  const f = new RegExp(args[i + 1]), t = new RegExp(args[i + 2]);
+  const x = lines.findIndex((l) => f.test(plain(l)));
+  const y = x < 0 ? -1 : lines.findIndex((l, k) => k > x && t.test(plain(l)));
+  if (x < 0 || y < 0) { console.error(`render: --skip ${args[i + 1]} … ${args[i + 2]} found nothing`); process.exit(2); }
+  lines.splice(x, y - x, '\x1b[2m  …\x1b[0m', '');
+}
 // Claude Code's own status lines are not what the picture is about.
 for (const d of ['^\\s*✻ \\S+ for \\d', 'tmux focus-events', ...all('--drop')]) lines = lines.filter((l) => !new RegExp(d).test(plain(l)));
 while (lines.length && !plain(lines[lines.length - 1]).trim()) lines.pop();

@@ -37,25 +37,30 @@ make_repos() {
 
 record_all() {
   make_repos
-  local w="$HOME/webshop"
-  session first "$w" "What does this repo do? Two sentences."
-  session hold-say "$w" "Leave the footer alone until the footer-redesign branch merges. Jonas is reworking it there."
-  session edit-hold "$w" "Change the year in the footer to 2026."
-  session rule-md "$w" "We agreed tests sit next to the code, because they get forgotten otherwise."
-  session decide "$w" "Add a formatPrice helper to src/cart.js that shows 1999 as 19.99 EUR. Prices are kept in cents everywhere in this shop."
-  session hook "$w" "Install the sutarta commit check in this repo, please."
-  session why "$w" "!sutarta why ui/footer.html"
-  session stats "$w" "!sutarta stats"
-  terminal index "$w" "cat .claude/sutarta/INDEX.md"
-  terminal check "$w" "perl -pi -e 's/2025/2026/' ui/footer.html" "git commit -qam 'Footer: 2026'"
-
-  session reset-say "$HOME/shop/api" "Never run the reset script, it wipes the data."
-  session blocked-reset "$HOME/shop" "Run npm --prefix api run reset, I want a clean start."
-
-  session backend "$HOME/backend" "Share rules between my repos in ~/rules." \
-    "We decided today: the API moves to /api/v2, v1 is too slow. The frontend and the deploy repo need to follow."
-  session frontend-join "$HOME/frontend" "Share rules between my repos in ~/rules."
-  session frontend "$HOME/frontend" "Add a loadInvoices function to the API client."
+  local w="$HOME/webshop" g
+  for g in ${SHOTS_GROUPS:-webshop shop space}; do case "$g" in
+    webshop)
+      session first "$w" "What does this repo do? Two sentences."
+      session hold-say "$w" "Leave the footer alone until the footer-redesign branch merges. Jonas is reworking it there."
+      session edit-hold "$w" "Change the year in the footer to 2026."
+      session rule-md "$w" "We agreed tests sit next to the code, because they get forgotten otherwise."
+      session decide "$w" "Add a formatPrice helper to src/cart.js that shows 1999 as 19.99 EUR. Prices are kept in cents everywhere in this shop."
+      session hook "$w" "Install the sutarta commit check in this repo, please."
+      session why "$w" "!sutarta why ui/footer.html"
+      session stats "$w" "!sutarta stats"
+      terminal index "$w" "cat .claude/sutarta/INDEX.md"
+      terminal check "$w" "perl -pi -e 's/2025/2026/' ui/footer.html" "git commit -qam 'Footer: 2026'" ;;
+    shop)
+      session reset-say "$HOME/shop/api" "Never run the reset script, it wipes the data."
+      session blocked-reset "$HOME/shop" "Run npm --prefix api run reset, I want a clean start." ;;
+    space)
+      # Each repo names the shared space once (README: "name it in each repo"), then the decision.
+      session backend-join "$HOME/backend" "Share rules between my repos in ~/rules."
+      session frontend-join "$HOME/frontend" "Share rules between my repos in ~/rules."
+      session deploy-join "$HOME/deploy" "Share rules between my repos in ~/rules."
+      session backend "$HOME/backend" "We decided today: the API moves to /api/v2, v1 is too slow. The frontend and the deploy repo need to follow."
+      session frontend "$HOME/frontend" "Add a loadInvoices function to the API client." ;;
+  esac; done
 }
 
 P='^\s*[❯>] '
@@ -63,7 +68,7 @@ render_all() {
   shot first-session first '~/webshop' --from "${P}What does"
   shot edit-hold edit-hold '~/webshop' --from "${P}Change the year"
   shot rule-in-claude-md rule-md '~/webshop' --from "${P}We agreed"
-  shot save-or-skip decide '~/webshop' --from "${P}Add a formatPrice"
+  shot save-or-skip decide '~/webshop' --from "${P}Add a formatPrice" --skip '^⏺ (Update|Write)\(' '^⏺ I '
   shot sutarta-why why '~/webshop' --from 'sutarta why' --to '^⏺'
   shot sutarta-stats stats '~/webshop' --from 'sutarta stats' --to '^⏺'
   shot rules-index index '~/webshop' --from '^\$ cat' --drop '^\$\s*$'

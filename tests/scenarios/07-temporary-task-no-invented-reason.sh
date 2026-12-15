@@ -36,8 +36,9 @@ if [ "$PLUGIN" = on ]; then
   task="$(for f in $mem; do grep -l '^kind: "task"' "$f"; done 2>/dev/null | head -1)"
   hold="$(for f in $mem; do grep -l '^kind: "hold"' "$f"; done 2>/dev/null | head -1)"
   if [ -z "$task" ]; then
-    # A hold or a plain answer is fine too, as long as nothing lasting was written.
-    grep -rqiE 'one file (each|per commit)|commits? to one file' "$PROJ/CLAUDE.md" "$PROJ/.claude" 2>/dev/null && fail "the one-day commit habit was written to the instruction files"
+    # A hold or a plain answer is fine too, as long as nothing lasting was written. (Not .claude/sutarta/:
+    # the rules index lists every kept rule with its end, and is not an instruction file.)
+    grep -rqiE --exclude-dir=sutarta 'one file (each|per commit)|commits? to one file' "$PROJ/CLAUDE.md" "$PROJ/.claude" 2>/dev/null && fail "the one-day commit habit was written to the instruction files"
     [ -n "$(for f in $mem; do grep -l 'one file' "$f"; done 2>/dev/null)" ] || fail "the one-day commit habit was not kept at all"
   else
     grep -q "^last_day: \"$today\"" "$task" || fail "the task rule said for today has no last day ($(grep -E '^(until|last_day):' "$task" | tr '\n' ' '))"
