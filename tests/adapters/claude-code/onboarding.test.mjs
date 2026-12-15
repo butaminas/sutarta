@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { project, session, ctxOf, reasonOf, denied, git } from './flow.mjs';
+import { project, session, ctxOf, reasonOf, denied, git, fakeClaude } from './flow.mjs';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
 import { coreEnv, attended } from '../../../adapters/claude-code/host.js';
 import { personSet, pluginId, guardSetting } from '../../../adapters/claude-code/setting.js';
@@ -157,24 +157,6 @@ test('consent: taking the location out of the setting takes the yes back; unread
 
 // --- sutarta shared use -----------------------------------------------------------------------------
 
-// A `claude` on PATH that saves options as `claude plugin configure <id> --values-stdin` does (mode
-// 'old': a version without that command).
-function fakeClaude(mode = 'new') {
-  const bin = tmpdir();
-  const js = path.join(bin, 'claude.mjs');
-  fs.writeFileSync(js, `import fs from 'node:fs'; import path from 'node:path';
-const [p, sub, id, flag] = process.argv.slice(2);
-if (${JSON.stringify(mode)} === 'old') { console.error("error: unknown command 'configure'"); process.exit(1); }
-if (p !== 'plugin' || sub !== 'configure' || flag !== '--values-stdin') process.exit(9);
-const f = path.join(process.env.CLAUDE_CONFIG_DIR, 'settings.json');
-let s = {}; try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
-s.pluginConfigs = s.pluginConfigs || {}; const e = s.pluginConfigs[id] = s.pluginConfigs[id] || {};
-e.options = { ...e.options, ...JSON.parse(fs.readFileSync(0, 'utf8')) };
-fs.writeFileSync(f, JSON.stringify(s));
-`);
-  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
-  return bin;
-}
 // A session whose person said `texts`, with the command's own view of it.
 function talk(texts, { mode = 'new', root = app(), cfg = tmpdir(), data = tmpdir() } = {}) {
   const probe = session(root, data, { CLAUDE_CONFIG_DIR: cfg });

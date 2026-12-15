@@ -35,6 +35,7 @@
  *                                    unreadable (never one a project's settings can set); a git one
  *                                    there needs no other yes
  * @property {(value: string) => SaveResult} [saveShared]  save that setting
+ * @property {(on: boolean) => SaveResult} [saveStats]  save "Keep usage stats" (usage_stats); env SUTARTA_STATS=on is the setting as read
  * @property {(call: ToolCall, cwd: string) => string|null} [guardSetting]  why a call may not run: it would change that
  *                                    setting some other way
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
@@ -45,6 +46,7 @@
  * @property {(root: string) => ScopedRule[]} [folderRules]  the instruction files that hold for some paths only
  * @property {RegExp} [agentCommit]   matches the message of a commit the agent made
  * @property {string} [pluginDir]     the folder the plugin runs from
+ * @property {string} [version]       the plugin's version ('' when unknown)
  * @property {boolean} [lastOnly]     only the agent's last message reaches whoever started the run (headless)
  * @property {(info: HandOff) => void} handOff at session start, give the sutarta command what it needs to run
  *                                    in the agent's shell
@@ -94,6 +96,7 @@
  * @property {(n: number) => string} longFile      why a file past n lines is a problem
  * @property {string} noData          the error when dataRoot is unknown
  * @property {string} teamOff         how to set a shared space
+ * @property {string} statsOn         how the person turns usage stats on
  * @property {(where: string) => string} setByHand  the step for the person when saveShared is unsupported
  */
 

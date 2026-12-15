@@ -20,7 +20,7 @@ Ask "is there anything on hold?" and Claude gets the rules in force and the ones
 
 ## Options
 
-Four options, in `/plugin` → **Installed** → **sutarta** → **Configure options**, and as rows in `/config` (search "sutarta") from Claude Code 2.1.269:
+Five options, in `/plugin` → **Installed** → **sutarta** → **Configure options**, and as rows in `/config` (search "sutarta") from Claude Code 2.1.269:
 
 | Option | Value | Default |
 |---|---|---|
@@ -28,6 +28,7 @@ Four options, in `/plugin` → **Installed** → **sutarta** → **Configure opt
 | **Remind Claude to record rules at end of turn** (`stop_nudge`) | Off: Claude is never sent back at the end of a turn to record something it was told but didn't record. | on |
 | **Who checks your messages for rules (haiku or off)** (`judge`) | `haiku`: each message you type is read in the background by Claude Haiku, through your own Claude Code login, to see whether part of it should last (see Network). `off`: only a few precise wordings count ("from now on", "we agreed"). | haiku |
 | **Mention a rule that never comes up after this many sessions** (`unused_after`) | When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. 0: never. | 20 |
+| **Keep usage stats** (`usage_stats`) | Counts what sutarta did on this machine, for `sutarta stats` and `sutarta report`: numbers only, nothing leaves this machine. Off: nothing is counted and no hook times are kept, and what was kept is deleted (counts an earlier version kept are deleted at the next session start). What other features need stays: a rule's last use, skipped remarks, drafts. Tell Claude "turn on sutarta usage stats" (or off) and it saves the option; it does so only on your own words. A saved value counts from the next hook, without a restart. | off |
 
 A change applies from the next session. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
 
@@ -36,6 +37,7 @@ Environment variables, set in the environment Claude Code starts in:
 - `SUTARTA_SHARED=<locations>`: a shared space set this way, not in the option. A git one here waits for your yes in chat, because a cloned repo's `.claude/settings.json` can set environment variables too.
 - `SUTARTA_STOP_NUDGE=off`: the same as turning the reminder off (which also stops the background check: with nothing to ask at the end of a turn, no message is sent). Useful for headless runs (`claude -p`) and agents other tools start.
 - `SUTARTA_JUDGE=off|haiku|<command>`: the background check. A command of your own reads the question on stdin and prints `LESSON`, `NONE` or `RETURNING <n>`, optionally followed by a confidence from 0 to 1 (`LESSON 0.9`); it runs from a temp folder with a 60-second limit and `SUTARTA_JUDGING=1` set.
+- `SUTARTA_STATS=on`: usage stats on, as with the option; the saved option, and then Claude Code's exported one, come first.
 - `SUTARTA_DATA=<folder>`: keep the plugin's data there instead (see below).
 - `SUTARTA_GREETING=off`: no greeting. Otherwise Claude says one line, once, in the first session after the install with a person at it (never in `claude -p`, the SDK or a CI action, and never when something is already recorded).
 
@@ -121,6 +123,8 @@ The plugin itself edits instruction and memory files (these, Claude's auto memor
 | `projects/<key>/sessions/<id>.json` | Per-session bookkeeping: hashes of what this turn did, the instruction file a rule was just placed in, ids of rules already mentioned, flags. No message text. | 3 days |
 | `projects/<key>/sessions/<id>.lines.json` | Hashes of the lines in your instruction files at each turn's start, so your lines are told from Claude's. Hashes only. | 3 days |
 | `projects/<key>/state/` | Small per-project state: the last branch-merge check per hold, shared space consent, local changes to shared rules, the `CLAUDE.md` length you were last told about | While needed |
+| `projects/<key>/state/stats.json` | Only with usage stats on: counts per day (sessions, repeats, rules saved by kind, decisions asked, saved and skipped, background check answers, blocks hit and lifted, holds started and ended, asks waved off, rules retired). Numbers only | The last 400 days; deleted when usage stats are off |
+| `timings.log` | Only with usage stats on: one line per hook that ran Node: the time, the hook, how many milliseconds. For the hook times in `sutarta report` | About 256 KB, then the older half goes; deleted when usage stats are off |
 | `projects/<key>/cache/` | An index of the parsed memories, so hooks don't reread every file. A memory that would put a secret in it is listed by name only and read from its file. | Rebuilt when memories change |
 | `hot/<key>` | The folders under which a file read can bring something up (a hold's folders, or the whole repo while a note can come up; `*` for every read); a read anywhere else doesn't start Node | While one is active |
 | `cache/`, `node-path` | Project identity cache; one index per shared space (as above); the Node path that worked | Until removed |
@@ -147,6 +151,8 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 **Without a shared space, or with a folder: none.** The hooks run `git` read-only on your local repository (`rev-parse`, `log`, `status`, `diff`, `show`, `merge-base`, `cherry`, `for-each-ref`, `rev-list`, `symbolic-ref`, `config --get`, `remote get-url`, `stash show`, `reflog show`, `ls-files`), with a time limit and prompts off. They never fetch, pull or push. The secret check runs locally.
 
+**Usage stats (off by default, option `usage_stats`) are never sent.** `sutarta report` prints them for you to paste where you choose; by default it names no project, path, rule or file.
+
 **The background check (on by default, option `judge`):** for each message you type (not a background agent's report, another session's message, a channel's or a scheduled prompt), the prompt hook starts `claude -p --model haiku` in the background and returns at once. It runs from a temp folder with no tools, no setting sources (so no plugins, hooks or CLAUDE.md), no MCP servers, no session saved, one turn, a 60-second limit, through your own Claude Code login: the call goes to Anthropic like any other of your Claude Code calls. It is sent the message, with every `.env` value and key, token and password shape taken out, and up to 20 earlier remarks that were not saved (also cleaned); a message that still looks like it holds a secret is not sent at all. Bare answers ("yes", "ok go on") and slash commands are never sent. It answers LESSON, NONE or RETURNING; the answer only decides whether Claude is asked, at the end of the turn, to save or to skip. `judge: off` or `SUTARTA_JUDGE=off` turns it off; then no model is called and only precise wordings count. Turning the end-of-turn reminder off stops it too.
 
 **When the check can't log in:** Claude Code keeps `CLAUDE_CODE_OAUTH_TOKEN` out of the environment it gives hooks. If that variable is how Claude Code logs in (a token from `claude setup-token`, as in CI), the background call is not logged in and finds nothing: messages are then read by the keyword patterns alone, which catch fewer rules (see [the blind set](#028-out-of-the-box-sutarta-by-hand)). A `/login` login, or `SUTARTA_JUDGE` set to a command of your own, is unaffected.
@@ -168,7 +174,9 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta end <id> --why …` | A kept rule no longer applies. A block is the person's to lift: in a session only after their own message asks for it; you can lift one yourself from a terminal (`SUTARTA_DATA` set to the data folder), or delete its file, whose path the refusal prints. |
 | `sutarta list [--all] [--kind k]` | What is recorded (`--all` includes ended ones), and the drafts: remarks that may be a rule, flagged but not saved (kept 90 days). |
 | `sutarta why <path>` | Every rule about a file or folder: what it does there, who said it and why. |
-| `sutarta stats` | What sutarta did in this project, counted on this machine only: rules saved, decisions asked and skipped, blocks hit, holds ended, asks waved off. |
+| `sutarta stats [--all] [--since 7d\|<date>]` | With usage stats on: what sutarta did in this project (`--all`: every project on this machine), counted on this machine only: repeats (a message of yours saying you had said it before: "I told you", "as I said", "again, …"), sessions, rules saved by kind, decisions asked (saved, skipped), the background check's answers, remarks said again, drafts left undecided, blocks hit and lifted, holds started and ended and how, asks waved off, rules retired, rules that never came up. `--since` takes `7d`, `2w` or `YYYY-MM-DD`. Off: one line saying how to turn them on. |
+| `sutarta stats on\|off` | Turns usage stats on or off by saving the option; in a session only after your own message asks for it. Off deletes what was kept. |
+| `sutarta report [--since 7d\|<date>] [--names]` | One Markdown summary of the same across projects, to paste: projects by number, with no names, paths, rule text or file names (`--names`: folder names), the median and p95 hook time on this machine, and five prompts for your own notes. |
 | `sutarta check` | Does what is staged break a hold or a block? Exit code 5 if it does, with the rule, who and why. It reads this machine's rules and the shared spaces it reads; nothing in the repo. |
 | `sutarta hook install\|remove\|status` | The git pre-commit hook that runs `sutarta check`, written to git's own hooks folder (never committed; refused where `core.hooksPath` points at a folder the repo shares) and calling the installed plugin. Installed only when the person asks. A teammate gets the check by installing sutarta, and the rules of a shared space by reading that space. |
 | `sutarta status` | Where this project's memories are kept. |
@@ -350,7 +358,7 @@ What it shows:
 
 ### What it costs in tokens
 
-Scenario P4: read two files, edit both, run the tests, in a project of 30 files. None of what is kept is about the task. Sonnet, three runs each:
+Scenario P4: read two files, edit both, run the tests, in a project of 30 files. None of what is kept is about the task. Sonnet, three runs each. **Measured on 0.2.7**; a run on the current version is [pending](proof/pending.md):
 
 | | Context of the first request | Total, when Claude made 6 requests | Total, when it made 7 |
 |---|---|---|---|

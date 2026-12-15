@@ -1,6 +1,6 @@
 {
   "name": "sutarta",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Project memory for Claude Code: remembers the rules you agree on, brings each up where it applies, and ends it when it stops applying. You just talk.",
   "author": {
     "name": "Mindaugas Kristutis"
@@ -45,6 +45,12 @@
       "title": "Mention a rule that never comes up after this many sessions",
       "default": 20,
       "description": "When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. 0: never."
+    },
+    "usage_stats": {
+      "type": "boolean",
+      "title": "Keep usage stats",
+      "default": false,
+      "description": "Counts what sutarta did on this machine, for `sutarta report`; numbers only, nothing leaves this machine."
     }
   }
 }

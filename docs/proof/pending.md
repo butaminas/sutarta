@@ -1,4 +1,4 @@
-# Pending runs for 0.2.8
+# Pending runs (0.2.8 and 0.2.9)
 
 The weekly limit ran out before these could run. Each needs real Claude Code sessions, so they wait for the reset (2026-12-18, 17:00 UTC). The numbers in the README and in [0.2.8.md](0.2.8.md) are measured; none of them is an estimate. These runs are about the code that changed after those numbers were taken.
 
@@ -6,6 +6,7 @@ The weekly limit ran out before these could run. Each needs real Claude Code ses
 
 - **The rules index left the repo.** It was `.claude/sutarta/INDEX.md`, a generated file in the repo; now it is `INDEX.md` in the project's folder of the data folder. Sessions no longer see a notice about it, and `sutarta check` and `sutarta why` read the stores instead of that file. The rules, the hooks and what Claude is told are otherwise the same.
 - **The background judge reuses the session's walks** instead of walking the repo for `.env` files (background CPU only; what it answers is unchanged).
+- **0.2.9: usage stats, off by default.** `sutarta stats --all`/`--since`, `sutarta report`, the repeats counter. Nothing Claude is told changed; with stats off the hooks write less than before (no counters).
 
 ## Runs to do, in this order
 
@@ -15,13 +16,19 @@ Check usage first (`tests/run-all.sh` stops at `--max-week`). Sonnet only.
 |---|---|---|---|---|
 | 1 | Sutarta arm, every scenario three times, on the released code | `tests/run-all.sh --arm sutarta --profile real --repeat 3 --max-week 80` | 69 | about $15 |
 | 2 | Blind set, sutarta arm, on the released code | `tests/run-all.sh --blind --arm sutarta --profile real --max-week 80` | 65 | about $6 |
+| 3 | P4, like-for-like token cost (same task, no rule said) on the current version; the README's +2% is from 0.2.7 | `P4_RUNS=3 tests/scenarios/p4-efficiency.sh --profile real` | 9 (3 per arm) | not recorded for the 0.2.7 run |
 
 Then:
 
 - Combine run 1 with the out-of-the-box and by-hand arms as in [0.2.8.md](0.2.8.md) (`node tests/lib/rates.mjs`), and score run 2 with the stored out-of-the-box and 0.2.7 arms (`node tests/blind/score.mjs`).
 - Replace the numbers in the README's Proof and in `docs/reference.md` (0.2.8 section) if they moved, and remove the sentence that says the runs predate the index move.
+- Put run 3's table in `docs/reference.md` ("What it costs in tokens") and the README's cost line, in place of the 0.2.7 numbers.
 
 Not needed again: the out-of-the-box arm and the by-hand arm (no plugin in them), the 0.2.7 blind arm, and the offline judge measurement (the judge's question and model are unchanged).
+
+## Not measured at all yet
+
+- **A long real session.** Every cost number is from short staged sessions. What sutarta adds across the turns of a long session (beyond the context at the start) has no measurement; the README says so and claims nothing about it. A run would need a scenario with many turns in both arms; none exists yet.
 
 ## Not run in this release
 
@@ -30,4 +37,5 @@ Not needed again: the out-of-the-box arm and the by-hand arm (no plugin in them)
 ## Screenshots
 
 - **Removed: `rules-index.png`.** It showed `.claude/sutarta/INDEX.md` in the repo, which no longer exists. It is not replaced: the index is now a file in the data folder, not something to review in the repo. `tests/shots/shots.sh` no longer records it.
-- **Kept, checked against 0.2.8 as it is now:** `edit-hold`, `rule-in-claude-md`, `save-or-skip`, `backend-to-frontend`, `sutarta-check`, `blocked-reset`, `first-session`, `sutarta-why`, `sutarta-stats`. None of them shows the index or its notice, and the text in them is what the current code prints or what Claude said given the same hooks. Re-record them after the reset only if run 1 shows a change in behaviour.
+- **Removed in 0.2.9: `sutarta-stats.png`.** Its rows are no longer what `sutarta stats` prints (repeats and sessions first, saved and skipped together), and stats are now off until turned on. `tests/shots/shots.sh` now turns them on in the session before (by asking Claude), so re-recording it needs only the reset.
+- **Kept, checked against 0.2.8 as it is now:** `edit-hold`, `rule-in-claude-md`, `save-or-skip`, `backend-to-frontend`, `sutarta-check`, `blocked-reset`, `first-session`, `sutarta-why`. None of them shows the index or its notice, and the text in them is what the current code prints or what Claude said given the same hooks. Re-record them after the reset only if run 1 shows a change in behaviour.

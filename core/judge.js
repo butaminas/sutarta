@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { findSecrets, redact } from './secrets.js';
 import { openStore, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
+import { bump, useStats, statsKept } from './stats.js';
 import { known, flagged, keepRemark } from './remarks.js';
 
 /** @import { Ctx } from './session.js' */
@@ -26,7 +27,7 @@ import { known, flagged, keepRemark } from './remarks.js';
  * env: variables to set for it; without: a pattern of variables it doesn't get.
  * @typedef {{ by: string, command?: string[], shell?: string, env?: Record<string, string>, without?: string, timeout?: number }} Judge
  */
-/** What the background process gets on stdin (never in its arguments: other programs can read those). @typedef {{ data: string, project: Project, sid: string, p: string, message: string, host: string, judges: Judge[] }} Job */
+/** What the background process gets on stdin (never in its arguments: other programs can read those). @typedef {{ data: string, project: Project, sid: string, p: string, message: string, stats?: boolean, host: string, judges: Judge[] }} Job */
 
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), 'entry.cjs');
 const TIMEOUT = 60000;
@@ -87,7 +88,7 @@ export function jobFor(ctx, text, p) {
   if (!sid || !host.dataRoot || store.readOnly) return null;
   const judges = host.judges ? host.judges() : [];
   const message = judges.length ? sendable(text, [...store.guardValues, ...store.envValues]) : null;
-  return message ? { data: host.dataRoot, project, sid, p, message, host: host.name, judges } : null;
+  return message ? { data: host.dataRoot, project, sid, p, message, host: host.name, judges, stats: statsKept() } : null;
 }
 // Hands it over, on stdin, and doesn't wait.
 /** @param {Job} job */
@@ -128,6 +129,8 @@ export async function main() {
   const remarks = known(store);
   const t0 = Date.now();
   const v = judge(job.judges, job.message, remarks);
+  useStats({ SUTARTA_STATS: job.stats ? 'on' : '' });
+  bump(store, `verdict.${v ? v.v : 'noAnswer'}`);
   let late = false;
   store.updateSession(job.sid, (cur) => {
     const now = cur.turn && cur.turn.p === job.p ? cur.turn : null;

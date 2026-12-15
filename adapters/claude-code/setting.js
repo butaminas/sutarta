@@ -41,17 +41,23 @@ const settingsFile = (env, transcriptPath) => path.join(configDir(transcriptPath
 // reads pluginConfigs from a project's, and managed ones are an admin's.
 /** @param {Env} env @param {string|null} transcriptPath @returns {string|null} */
 export function personSet(env, transcriptPath) {
+  const o = savedOptions(env, transcriptPath);
+  return o === null ? null : typeof o.shared_space === 'string' ? o.shared_space.trim() : '';
+}
+// Every option the person saved for this plugin ({} when none), or null when the settings can't be read.
+/** @param {Env} env @param {string|null} transcriptPath @returns {Record<string, unknown>|null} */
+export function savedOptions(env, transcriptPath) {
   let text;
   try {
     const file = settingsFile(env, transcriptPath);
     if (fs.statSync(file).size > MAX) return null;
     text = fs.readFileSync(file, 'utf8');
-  } catch (e) { return codeOf(e) === 'ENOENT' ? '' : null; }
+  } catch (e) { return codeOf(e) === 'ENOENT' ? {} : null; }
   try {
     const all = JSON.parse(text).pluginConfigs;
     const id = pluginId(env);
     const o = (all && Object.hasOwn(all, id) && all[id] && all[id].options) || {};
-    return typeof o.shared_space === 'string' ? o.shared_space.trim() : '';
+    return o && typeof o === 'object' ? o : {};
   } catch { return null; }
 }
 
@@ -59,11 +65,20 @@ export function personSet(env, transcriptPath) {
 // command here: older than MIN_VERSION, or no claude on PATH) | { error }, never with the value in it.
 /** @param {string} value @param {Env} env @param {string|null} transcriptPath @returns {SaveResult} */
 export function saveShared(value, env, transcriptPath) {
-  const r = spawnSync('claude', ['plugin', 'configure', pluginId(env), '--values-stdin'], { input: JSON.stringify({ shared_space: value }), encoding: 'utf8', timeout: 60000, env });
+  return saveOption({ shared_space: value }, () => personSet(env, transcriptPath) === value, env);
+}
+// "Keep usage stats" (usage_stats), saved the same way.
+/** @param {boolean} on @param {Env} env @param {string|null} transcriptPath @returns {SaveResult} */
+export function saveStats(on, env, transcriptPath) {
+  return saveOption({ usage_stats: on }, () => (savedOptions(env, transcriptPath) || {}).usage_stats === on, env);
+}
+/** @param {Record<string, unknown>} values @param {() => boolean} saved @param {Env} env @returns {SaveResult} */
+function saveOption(values, saved, env) {
+  const r = spawnSync('claude', ['plugin', 'configure', pluginId(env), '--values-stdin'], { input: JSON.stringify(values), encoding: 'utf8', timeout: 60000, env });
   if (r.error) return codeOf(r.error) === 'ENOENT' ? { unsupported: true } : { error: 'claude plugin configure did not finish' };
   const said = `${r.stderr || ''}\n${r.stdout || ''}`;
   if (r.status !== 0 && /unknown (?:command|option)/i.test(said)) return { unsupported: true };
-  if (personSet(env, transcriptPath) === value) return { ok: true };
+  if (saved()) return { ok: true };
   if (/No installed plugin has the id/i.test(said)) return { error: `Claude Code has no installed plugin ${pluginId(env)} (a plugin loaded with --plugin-dir has no saved settings)` };
   return { error: `claude plugin configure ended with code ${r.status} and the setting isn't saved` };
 }

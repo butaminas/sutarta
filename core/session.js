@@ -19,9 +19,9 @@ import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFl
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
-import { bump } from './stats.js';
+import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
-import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
+import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
@@ -303,6 +303,7 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
   /** @type {Store|undefined} */
   let store;
   walkSession({ data: host.dataRoot, sid: sessionId, save: saveWalks });
+  useStats(host.env);
   return {
     host, cwd, dir, sessionId, turnId,
     get project() {
@@ -522,6 +523,8 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared space unavailable (${messageOf(e)}).` }; } }
   const store = openStore(project, { data, env: host.env, hostName: host.name });
   store.alias = dir;
+  // Usage stats off: none kept, also not those of a version before it was a choice.
+  if (!useStats(host.env)) purgeStats(data, project.key);
   // Once per session: check every memory file, so one edited by hand is picked up.
   store.deep = true; if (store.team) store.team.store.deep = true;
   try { store.saveProject(); } catch { /* a locked or read-only store must not stop the session */ }
@@ -655,10 +658,11 @@ export function prompt(ctx, text) {
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
+    if (typed && REPEAT.test(prompt)) bump(store, 'repeats');
     const u = /** @type {{ text: string, id: string|null }|null} */ (undecided); if (u) { try { keepRemark(store, { text: u.text, id: u.id, sid }); } catch { /* not kept */ } }
   }
   if (typed && sid && !store.readOnly && !store.getSession(sid).counted) {
-    try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); } catch { /* not counted */ }
+    try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); bump(store, 'sessions'); } catch { /* not counted */ }
   }
   const lines = [];
   let rules = null;
@@ -995,7 +999,7 @@ export function afterTool(ctx, call) {
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
   });
   if (settled) { try { dropRemark(store, settled); } catch { /* listed a while longer */ } }
-  if (wrote) bump(store, 'saved');
+  if (wrote) bumpSaved(store, 'line');
   /** @type {Result} */
   const out = context ? contextOut(context) : {};
   if (swept) out.notice = swept;
@@ -1039,11 +1043,16 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }
     try { settleRemark(store, sid, turnOf(store.getSession(sid), turnId), reply); } catch { /* it stays a draft */ }
+    // Asked to decide, and it saved: counted once per turn.
+    let savedAfterAsk = false;
+    try { store.updateSession(sid, (cur) => { const t = cur.turn; if (t && t.p === p0 && t.blocked && (t.recorded || t.learned) && !t.savedAfterAsk) { t.savedAfterAsk = true; savedAfterAsk = true; } }); } catch { /* not counted */ }
+    if (savedAfterAsk) bump(store, 'askedSaved');
   }
   // SUTARTA_STOP_NUDGE=off: never sent back (headless runs, agents other tools start).
   if (quiet || !turnId || nudgeOff(host)) return said(null);
   const p = shortHash(turnId);
   const back = { text: '' }; // what sends it back
+  let returning = false;
   const now = turnOf(store.getSession(sid), turnId);
   let holds = false;
   /** @type {import('./remarks.js').Remark|undefined} */
@@ -1069,7 +1078,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
       /** @type {string[]} */
       const parts = [];
       // Something was kept: the message has had its answer. A failure still needs its own.
-      if (holds && !t.recorded) parts.push(before ? RETURNING(before) : t.cue === 'strong' ? RULE_PART.strong : RULE_PART.said);
+      if (holds && !t.recorded) { parts.push(before ? RETURNING(before) : t.cue === 'strong' ? RULE_PART.strong : RULE_PART.said); if (before) returning = true; }
       if (late && !t.recorded) parts.push(DRAFT(late));
       if ((t.lesson || t.retry) && !t.learned) parts.push(lessonLine(host.words, !!t.lesson));
       if (parts.length) back.text = decideLine(parts, host);
@@ -1077,6 +1086,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     if (back.text) t.blocked = true;
   });
   if (back.text) bump(store, 'asked');
+  if (back.text && returning) bump(store, 'returning');
   // Kept until it is recorded or skipped: an interrupted turn leaves it as a draft.
   if (back.text && (holds || late)) {
     try {

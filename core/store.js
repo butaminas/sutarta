@@ -99,6 +99,15 @@ export function appendTrace(file, obj, known = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, line + '\n');
 }
+// One line appended to a log of numbers (usage stats' hook times): past maxBytes, the older half goes.
+/** @param {string} file @param {string} line @param {number} maxBytes */
+export function appendCapped(file, line, maxBytes) {
+  fs.appendFileSync(file, line + '\n');
+  if (fs.statSync(file).size > maxBytes) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+    atomicWrite(file, lines.slice(-Math.floor(lines.length / 2)).join('\n') + '\n');
+  }
+}
 // A rename, or (to another disk) a copy and then a delete. true when it is all at `to`.
 /** @param {string} from @param {string} to */
 export function moveDir(from, to) {

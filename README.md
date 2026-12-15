@@ -40,7 +40,7 @@ You tell Claude how things are done here: tests sit next to the code, nobody tou
 | In `backend`: "We decided today: the API moves to `/api/v2`, v1 is too slow. The frontend and the deploy repo need to follow." | Kept in your **shared space** (a folder or git repo where your repos keep rules together) for `frontend` and `deploy`. The next session in each of them gets it, with who decided it and why, and writes it into that repo's own `CLAUDE.md`. |
 | In passing, while asking for something else: "Prices are kept in cents everywhere in this shop." | Before the turn ends, Claude has to **decide: save it or skip it**, and say which in one line. A small model reads each message you type in the background to spot these ([what is sent](#what-it-stores-and-where)). Skipped, then said again: asked again, quoting the first time. Never decided: kept as a draft in `sutarta list`. |
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, with the rule, who and why, outside Claude too. The hook goes in git's own hooks folder, which is never committed; a teammate gets the check by installing sutarta. |
-| "Why can't the footer change?" | `sutarta why <path>`: every rule about a file or folder, with who said it and why. `sutarta stats`: what sutarta did in this repo, counted on your machine only. |
+| "Why can't the footer change?" | `sutarta why <path>`: every rule about a file or folder, with who said it and why. With usage stats on, `sutarta stats`: what sutarta did in this repo, counted on your machine only. |
 
 You never type a command or a setting. Talk to Claude as usual; to share rules across repos, say so and name the folder or git URL, and Claude sets it up.
 
@@ -55,7 +55,7 @@ You never type a command or a setting. Talk to Claude as usual; to share rules a
 - **Shared spaces**: one set of rules across repos and teammates, in a folder or a git repo.
 - **Commit check**: a git hook that stops a commit breaking a hold or a block.
 - **Nothing extra in your repo**: only the lines you'd want in `CLAUDE.md` or `.claude/rules/`. Everything else is in sutarta's data folder or your shared space.
-- **`sutarta why` and `sutarta stats`**: every rule about a path; what the plugin did, counted on your machine.
+- **`sutarta why`, `sutarta stats` and `sutarta report`**: every rule about a path; what the plugin did, counted on your machine if you turn usage stats on.
 - **No secrets kept**: a rule holding a key, token or password is refused before it is written.
 
 ### What that looks like
@@ -95,11 +95,6 @@ You never type a command or a setting. Talk to Claude as usual; to share rules a
   <sub><code>sutarta why &lt;path&gt;</code>: every rule about a file.</sub>
 </p>
 
-<p align="center">
-  <img src="./assets/readme/sutarta-stats.png" width="755" alt="sutarta stats: rules saved, asked to save or skip, blocks hit, holds ended, asks waved off, counted on this machine."><br>
-  <sub><code>sutarta stats</code>: what it did here, counted on this machine and never sent.</sub>
-</p>
-
 Real Claude Code sessions (Sonnet) in demo repos: the text is as it was on screen, cut to the part that matters.
 
 ## Install
@@ -111,7 +106,7 @@ In Claude Code:
 /plugin install sutarta@sutarta
 ```
 
-Nothing to configure. There are four optional settings: **Share rules with your other repos?** (a shared space), **Remind Claude to record rules at end of turn** (on), **Who checks your messages for rules** (Haiku, or off) and when to **mention a rule that never comes up** (after 20 sessions). You never need to open them: tell Claude when you want your repos to share rules, and which folder or git URL to use. It saves only a place you named yourself. All four: [Options](docs/reference.md#options).
+Nothing to configure. There are five optional settings: **Share rules with your other repos?** (a shared space), **Remind Claude to record rules at end of turn** (on), **Who checks your messages for rules** (Haiku, or off), when to **mention a rule that never comes up** (after 20 sessions) and **Keep usage stats** (off). You never need to open them: tell Claude when you want your repos to share rules, and which folder or git URL to use, or to turn usage stats on. It saves only a place you named yourself. All five: [Options](docs/reference.md#options).
 
 <p align="center">
   <img src="./assets/readme/first-session.png" width="755" alt="In the first session, Claude starts its reply with one line: Sutarta is on."><br>
@@ -134,6 +129,7 @@ A shared space is one place where several repos keep their rules: a folder, for 
 ## What it stores and where
 
 - **On your machine only**, unless you choose a shared space. Rules that last go into your repo's `CLAUDE.md` or `.claude/rules/`, through normal edits you see. Rules that end, blocks and notes are plain Markdown in the plugin's data folder (`~/.claude/plugins/data/sutarta-sutarta/`), with an `INDEX.md` per project listing them. Nothing else is written into your repo: `git status` shows only your own changes and the lines placed in `CLAUDE.md`.
+- **Usage stats are off unless you turn them on** (option **Keep usage stats**, or tell Claude). On, sutarta counts what it did, per day, and how long its hooks took, in the data folder: numbers only, no rule text, never sent. Off, nothing is counted, and turning them off deletes what was kept.
 - **A shared space** holds any number of rules. A folder stays on this machine; a git repo reaches everyone who can read it. Nothing is sent anywhere else.
 - **One model call per message you type**, unless you turn it off: Claude Haiku reads it in the background, through your own Claude Code login, with no tools, settings or plugins, to see whether part of it should last. Passwords, keys and `.env` values are taken out first, and a message that still looks like it holds one isn't sent. Option **Who checks your messages for rules** → `off` (or the end-of-turn reminder off): no model is called, and only precise wordings ("from now on", "we agreed") count. Details: [Network](docs/reference.md#network).
 - **Secrets are never stored.** Every rule is checked against your `.env` values and known key, token and password shapes before it is written, and one holding a secret is refused. A secret Claude adds to an instruction file during a turn is replaced with `[removed]`, and you are told where.
@@ -169,13 +165,13 @@ Real Claude Code sessions (Sonnet, auto memory on) in staged repos, three runs o
 - **Out of the box, Claude kept 17 of 59.** It did well where a rule was used in the session it was said in. Where a rule had to reach another repo or a later session (P1, P2, P8, L1, L3), it passed 0 of 15. In 02, the next session edited code on hold, and an out-of-date line stayed in `CLAUDE.md`.
 - **A rule said in passing is caught.** On a blind set of messages the plugin was not tuned on, out of the box saved 3 of 40 lasting rules; sutarta 0.2.8 saved 39 of 40 (0.2.7: 23 of 40). One one-off of 15 was saved by mistake. Claude decides; a background check only makes sure it is asked.
 - **"To match it by hand"** is what we wrote by hand in a third arm, put in place right after each rule was said, in every repo that needed it. Even with all of that, it passed 52 of 62: it fell behind where an instruction went out of date (02: 0 of 5) and on a rule for one folder (03).
-- **It is not free.** The sutarta sessions cost 29% more at list price than out of the box ($14.47 against $11.22 for the same 63 sessions), mostly from what it adds to Claude's context. The background check adds about $0.0002 per message you type. A hook takes about 0.1 s; in a 26,000-file repo with 50 rules and three shared spaces, the hooks are 10.3% of a 10-second turn.
+- **It is not free.** The sutarta sessions above cost 29% more at list price than out of the box ($14.47 against $11.22 for the same 63 sessions). Those are short staged sessions in which sutarta did the work: saved the rule, asked for the decision, gave Claude the rules at the start. Out of the box did none of that, and mostly failed (17 of 59). Like for like, the same task with no rule said (P4), sutarta used 2% more tokens on the same number of requests: about 350 tokens of context in each, nearly all read from the cache. That is measured on 0.2.7; on the current version it is [pending](docs/proof/pending.md). Those 350 tokens are given once, at the start, so a long session spreads them over more work; what sutarta adds across the turns of a long real session has not been measured. The background check adds about $0.0002 per message you type. A hook takes about 0.1 s; in a 26,000-file repo with 50 rules and three shared spaces, the hooks are 10.3% of a 10-second turn.
 
 Measured on 0.2.8 on 2026-12-15, before the rules index moved out of the repo (the hand-written arm has no plugin; it is the 0.2.7 run). A re-run on the released code is pending: [docs/proof/pending.md](docs/proof/pending.md). Every failure, the five-run check and the blind set: [docs/proof/0.2.8.md](docs/proof/0.2.8.md). What each check is and what isn't proven (macOS only, staged projects): [docs/reference.md](docs/reference.md#benchmarks-and-proof). What another AI made of it: [docs/reviews](docs/reviews/).
 
 ## How it works
 
-Hooks, one skill and a small CLI. **Claude runs these; you never have to.** To look yourself, type `! sutarta why ui/footer.html` or `! sutarta stats` in Claude Code.
+Hooks, one skill and a small CLI. **Claude runs these; you never have to.** To look yourself, type `! sutarta why ui/footer.html` or `! sutarta stats` in Claude Code. `! sutarta report --since 7d` gives one summary across your projects, numbered instead of named, ready to paste into an issue or a note (with usage stats on).
 
 | Claude runs | What it does |
 |---|---|
@@ -185,7 +181,9 @@ Hooks, one skill and a small CLI. **Claude runs these; you never have to.** To l
 | `sutarta list` | Shows what is kept, and the drafts: remarks flagged but not yet saved or skipped |
 | `sutarta why <path>` | Every rule about a file or folder, with who and why |
 | `sutarta check` / `sutarta hook install` | Checks what is staged against the holds and blocks; the git hook that runs it before each commit, installed only when you ask |
-| `sutarta stats` | Rules saved, decisions asked and skipped, blocks hit, holds ended: counted on this machine, never sent |
+| `sutarta stats` | With usage stats on: repeats, rules saved, decisions asked and skipped, blocks hit, holds ended, counted on this machine, never sent. `--all` for every project, `--since 7d` or a date |
+| `sutarta stats on` / `off` | Turns usage stats on or off, only when you ask; off deletes what was kept |
+| `sutarta report` | The same across projects as one Markdown summary, projects by number (`--names` for folder names), the hook times, and five prompts for your own notes |
 | `sutarta shared use` | Saves the shared space you named and puts this repo in it. Refused for a place you didn't name, or a URL holding a password |
 | `sutarta shared connect` / `status` | Puts this repo in a shared space already set; shows what is in use |
 

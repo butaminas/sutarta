@@ -1,12 +1,13 @@
 // @ts-check
 // The Claude Code host (core/host.js describes the shape). Built per hook event from its input and
 // environment, and by the sutarta command from what the session start handed it (SUTARTA_*).
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeEnvFile } from '../../core/store.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
-import { personSet, saveShared, guardSetting, pluginId, MIN_VERSION } from './setting.js';
+import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
 import { heardWords, personTexts, isTyped, typedTurn } from './transcript.js';
 import { judges } from './judge.js';
 import { scopedFor, scopedText, scopedRules } from './scoped.js';
@@ -14,6 +15,8 @@ import { scopedFor, scopedText, scopedRules } from './scoped.js';
 /** @import { Env, Host } from '../../core/host.js' */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// The plugin's version, from its manifest ('' when unreadable).
+const pluginVersion = () => { try { return String(JSON.parse(fs.readFileSync(path.resolve(HERE, '../../.claude-plugin/plugin.json'), 'utf8')).version || ''); } catch { return ''; } };
 export const NAME = 'claude-code';
 
 // Where sutarta keeps its store: SUTARTA_DATA if set, else Claude Code's data folder for the plugin
@@ -35,6 +38,12 @@ export function coreEnv(env, transcriptPath = null) {
   const shared = filled(env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE) || filled(personSet(env, transcriptPath)) || filled(env.SUTARTA_SHARED);
   if (shared) out.SUTARTA_SHARED = shared; else delete out.SUTARTA_SHARED;
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_STOP_NUDGE || '').trim())) out.SUTARTA_STOP_NUDGE = 'off';
+  // "Keep usage stats" (usage_stats, off unless set): what the person saved comes first, so turning it
+  // on or off during a session counts at once; then the exported option; then SUTARTA_STATS.
+  const kept = (savedOptions(env, transcriptPath) || {}).usage_stats;
+  const exported = String(env.CLAUDE_PLUGIN_OPTION_USAGE_STATS ?? '').trim();
+  const on = typeof kept === 'boolean' ? kept : exported ? !OFF.test(exported) : /^(?:on|1|true|yes)$/i.test(String(env.SUTARTA_STATS || '').trim());
+  if (on) out.SUTARTA_STATS = 'on'; else delete out.SUTARTA_STATS;
   // Off in either place is off; a command of the person's own (SUTARTA_JUDGE) comes before the option.
   const judge = String(env.CLAUDE_PLUGIN_OPTION_JUDGE || '').trim();
   if (OFF.test(judge)) out.SUTARTA_JUDGE = 'off'; else if (judge && !filled(env.SUTARTA_JUDGE)) out.SUTARTA_JUDGE = judge;
@@ -64,6 +73,7 @@ export const words = {
   scopedTo: (glob) => `with paths: "${glob}"`,
   longFile: (n) => `Claude Code's docs suggest under ${n}; longer files are followed less closely`,
   noData: 'the plugin data folder is unknown (run inside a Claude Code session with the plugin enabled)',
+  statsOn: 'tell Claude "turn on sutarta usage stats", or /config → sutarta → Keep usage stats',
   teamOff: 'Ask the person which folder or git URL their repos should share rules in; once they name it in their own message: sutarta shared use <it>.',
   setByHand: (where) => `This Claude Code can't save the setting from here (that needs ${MIN_VERSION} or newer). Tell the person this one step: run /plugin configure sutarta@sutarta, put ${where} in "Share rules with your other repos?", save, and start a new session.`,
 };
@@ -82,6 +92,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     folderRules: scopedRules,
     agentCommit: /^\s*Co-Authored-By:.*(?:\bClaude\b|@anthropic\.com)|Generated with \[?Claude Code/im,
     pluginDir: path.resolve(HERE, '../..'),
+    version: pluginVersion(),
     lastOnly: !attended(env), // claude -p prints the last message only
     files,
     writeKind: (abs, root, afterText) => writeKind(abs, root, afterText, transcriptPath),
@@ -92,6 +103,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     writesKnowledge: WRITES_KNOWLEDGE,
     personSet: () => personSet(env, transcriptPath),
     saveShared: (value) => saveShared(value, env, transcriptPath),
+    saveStats: (on) => saveStats(on, env, transcriptPath),
     guardSetting: (call, cwd) => guardSetting(call, { cwd, env, transcriptPath }),
     texts: () => personTexts(transcriptPath),
     typed: isTyped,

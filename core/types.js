@@ -108,6 +108,7 @@
  * @property {Verdict} [verdict]
  * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
  * @property {boolean} [settled]         the agent's skip was counted (stats.js)
+ * @property {boolean} [savedAfterAsk]   asked to decide, it saved: counted (stats.js)
  */
 /** What a judge said of a message: some of it should last, none of it, or it says remark `id` again. confidence: 0 to 1, from a judge that gives one; by: which judge; ms: how long it took. @typedef {{ v: 'lesson'|'none'|'returning'|'no answer', id?: string, confidence?: number, by?: string, ms?: number }} Verdict */
 /** A failed command, as hashes. @typedef {{ k: string[], h: string, edited: boolean, steps: boolean }} Failure */

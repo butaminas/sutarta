@@ -41,6 +41,7 @@ record_all() {
   for g in ${SHOTS_GROUPS:-webshop shop space}; do case "$g" in
     webshop)
       session first "$w" "What does this repo do? Two sentences."
+      session stats-on "$w" "Turn on sutarta usage stats, please."
       session hold-say "$w" "Leave the footer alone until the footer-redesign branch merges. Jonas is reworking it there."
       session edit-hold "$w" "Change the year in the footer to 2026."
       session rule-md "$w" "We agreed tests sit next to the code, because they get forgotten otherwise."

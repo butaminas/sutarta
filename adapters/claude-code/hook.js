@@ -8,6 +8,7 @@ import { createHost, coreEnv } from './host.js';
 import { beforeCall, afterCall, failedCall } from './tools.js';
 import { appendTrace } from '../../core/store.js';
 import { teamConfig } from '../../core/team.js';
+import { noteTime } from '../../core/stats.js';
 
 /** @import { Ctx } from '../../core/session.js' */
 /** @import { Result } from '../../core/enforce.js' */
@@ -88,7 +89,10 @@ export async function handle(event, input, env = process.env) {
   const ctx = context(input, env);
   const result = await handler(ctx, input);
   engine.after(ctx);
-  return render(event, result);
+  const out = render(event, result);
+  // With usage stats on: how long this hook has taken, from Node's start (stats.js).
+  noteTime(ctx.host.dataRoot, event === 'PreToolUse' || event === 'PostToolUse' ? `${event}:${String(input.tool_name || '').replace(/[^A-Za-z]/g, '').slice(0, 20)}` : event, performance.now());
+  return out;
 }
 
 /** @param {string[]} args */

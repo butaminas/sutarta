@@ -8,7 +8,7 @@ import { whoami } from './project.js';
 /** @import { Memory } from './types.js' */
 /** @import { Store } from './store.js' */
 /** @import { Host } from './host.js' */
-/** n: sessions so far; up: by rule id, the session it was last brought up in (or first seen); told: ids mentioned. @typedef {{ n?: number, up?: Record<string, number>, told?: string[] }} Unused */
+/** n: sessions so far; up: by rule id, the session it was last brought up in (or first seen); told: ids mentioned; ever: ids that came up at least once. @typedef {{ n?: number, up?: Record<string, number>, told?: string[], ever?: string[] }} Unused */
 
 const DEFAULT = 20;
 /** After how many sessions (0: never). @param {Host} host */
@@ -32,7 +32,10 @@ export function keepCameUp(store) {
   const ids = [...cameUp];
   cameUp.clear();
   if (store.readOnly) return;
-  store.updateState('unused', (cur) => { for (const id of ids) (cur.up || (cur.up = {}))[id] = cur.n || 0; }, /** @type {Unused} */ ({}));
+  store.updateState('unused', (cur) => {
+    for (const id of ids) (cur.up || (cur.up = {}))[id] = cur.n || 0;
+    cur.ever = [...new Set([...(cur.ever || []), ...ids])].slice(-2000); // came up at least once
+  }, /** @type {Unused} */ ({}));
 }
 
 // The first message of a session: it counts, and rules not seen before start from here.

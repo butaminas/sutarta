@@ -66,3 +66,22 @@ export function later(data) {
   const old = new Date(Date.now() - 11 * 60 * 1000);
   for (const id of fs.readdirSync(root)) for (const f of [path.join(root, id, 'repo/.git/FETCH_HEAD'), path.join(root, id, 'attempt')]) if (fs.existsSync(f)) fs.utimesSync(f, old, old);
 }
+
+// A `claude` on PATH that saves options as `claude plugin configure <id> --values-stdin` does (mode
+// 'old': a version without that command).
+export function fakeClaude(mode = 'new') {
+  const bin = tmpdir();
+  const js = path.join(bin, 'claude.mjs');
+  fs.writeFileSync(js, `import fs from 'node:fs'; import path from 'node:path';
+const [p, sub, id, flag] = process.argv.slice(2);
+if (${JSON.stringify(mode)} === 'old') { console.error("error: unknown command 'configure'"); process.exit(1); }
+if (p !== 'plugin' || sub !== 'configure' || flag !== '--values-stdin') process.exit(9);
+const f = path.join(process.env.CLAUDE_CONFIG_DIR, 'settings.json');
+let s = {}; try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
+s.pluginConfigs = s.pluginConfigs || {}; const e = s.pluginConfigs[id] = s.pluginConfigs[id] || {};
+e.options = { ...e.options, ...JSON.parse(fs.readFileSync(0, 'utf8')) };
+fs.writeFileSync(f, JSON.stringify(s));
+`);
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
+  return bin;
+}
