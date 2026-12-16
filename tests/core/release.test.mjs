@@ -8,8 +8,9 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { REPO, tmpdir } from '../helpers.mjs';
 import { isRuntime, sectionBody } from '../../scripts/release.mjs';
 
-const run = (dir, ...args) => spawnSync(path.join(dir, 'scripts/release'), args, { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${path.join(dir, '.bin')}:${process.env.PATH}` } });
+// The home folder is a temp one (helpers.mjs): git gets its identity from here.
 const ENV = { ...process.env, GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const run = (dir, ...args) => spawnSync(path.join(dir, 'scripts/release'), args, { cwd: dir, encoding: 'utf8', env: { ...ENV, PATH: `${path.join(dir, '.bin')}:${process.env.PATH}` } });
 const git = (dir, ...a) => execFileSync('git', a, { cwd: dir, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 const CHANGELOG = (unreleased) => `# Changelog\n\n## [Unreleased]\n\n${unreleased}\n## [1.2.3] - 2026-01-01\n\n### Fixed\n\n- Something.\n\n[Unreleased]: https://github.com/butaminas/sutarta/compare/v1.2.3...HEAD\n[1.2.3]: https://github.com/butaminas/sutarta/releases/tag/v1.2.3\n`;
