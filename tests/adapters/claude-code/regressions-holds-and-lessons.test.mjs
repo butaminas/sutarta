@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session, denied, write, ctxOf, reasonOf, git } from './flow.mjs';
+import { project, session, denied, write, ctxOf, reasonOf, git, asked, nudgeOf } from './flow.mjs';
 import { bashWrites } from '../../../core/rules.js';
 import { scan, removalNotice } from '../../../core/stale.js';
 import { instructionFiles } from '../../../adapters/claude-code/files.js';
@@ -115,16 +115,16 @@ test('after a failure: the same command again, a fix in the code or only looking
     () => { s.fail('git push', 'Exit code 1'); s.post('Bash', { command: 'git push -u origin main' }); },
     () => { s.post('Bash', { command: 'node scripts/report.mjs; echo "exit: $?"' }, { stdout: 'report: no data file\nexit: 1\n' }); s.post('Bash', { command: 'node scripts/report.mjs --data db' }, { stdout: 'ok' }); },
   ];
-  asks.forEach((run, i) => { s.prompt(`Ask ${i}.`); run(); assert.match(s.stop()?.reason || '', /a different one worked.*--failed/s, `ask ${i}`); assert.equal(s.stop(true), null); });
+  asks.forEach((run, i) => { s.prompt(`Ask ${i}.`); run(); assert.match(nudgeOf(s.stop()), /a different one worked: a lesson/, `ask ${i}`); assert.equal(s.stop(true), null); });
   // The real thing still blocks: a step first, or a variable set.
   s.prompt('Run the tests.');
   s.fail('npm test', 'Exit code 1');
   s.post('Bash', { command: 'npm run build:ui && npm test' });
-  assert.equal(s.stop()?.decision, 'block');
+  assert.ok(asked(s.stop()));
   s.prompt('Run the health test.');
   s.fail('node --test server/health.test.js', 'Exit code 1');
   s.post('Bash', { command: 'APP_MODE=test node --test server/health.test.js' });
-  assert.equal(s.stop()?.decision, 'block');
+  assert.ok(asked(s.stop()));
 });
 
 test('SUTARTA_STOP_NUDGE=off: the turn end never sends Claude back', () => {
@@ -134,7 +134,7 @@ test('SUTARTA_STOP_NUDGE=off: the turn end never sends Claude back', () => {
     s.prompt('Run the tests.');
     s.fail('npm test', 'Exit code 1');
     s.post('Bash', { command: 'npm run build:ui && npm test' });
-    assert.equal(s.stop()?.decision === 'block', sent, String(v));
+    assert.equal(asked(s.stop()), sent, String(v));
   }
 });
 

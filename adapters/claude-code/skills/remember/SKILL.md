@@ -61,6 +61,15 @@ sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<c
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.
 When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids).
 
+## When sutarta asks you to save or skip
+
+At the end of a turn sutarta may say "decide: save or skip" with what it noticed. Decide, then answer in one line: what you saved, or "Not saved: <why>".
+
+- **Save** only what the person said or the failure showed, never a guess, and record it now with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task: it is a hold with that end.
+- **Skip** when it only concerned this task, or it is already recorded as it stands.
+- **A lesson** (a command failed, then something else worked): save it only if the next session would hit the same failure because of how this project works. `sutarta remember --kind lesson … --failed '<the command that failed>'`, or a `place` line: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the reason and no value from the output. A typing mistake, a one-off, or a fix that is now part of the code: skip.
+- **"The person said this before"**: said again after a skip, it is most likely a rule.
+
 ## Shared space: rules across repos
 
 A shared space is a folder or git repo where the person's repos keep rules together. One holds any number of rules. The person never types a command or a setting for it: you set it up.

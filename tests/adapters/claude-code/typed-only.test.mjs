@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session, hook, ctxOf } from './flow.mjs';
+import { project, session, hook, ctxOf, nudgeOf } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { isTyped } from '../../../adapters/claude-code/transcript.js';
 
@@ -41,7 +41,7 @@ test('a background agent\'s report, a channel or a scheduled prompt is never jud
   // A typed message after them is judged, and asked about.
   s.prompt('We always roll back on a red check.');
   s.post('Edit', edit(root));
-  assert.match(s.stop()?.reason || '', /save or skip/);
+  assert.match(nudgeOf(s.stop()), /save or skip/);
   assert.match(asked(log), /We always roll back on a red check\./);
 });
 

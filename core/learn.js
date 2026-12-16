@@ -191,6 +191,13 @@ export function maskedFailure(command, output) {
 // words: host.words (how the agent records something). sure: the same command worked once run
 // differently; otherwise only a different command worked, and the agent has to look at it harder.
 /** @param {import('./host.js').HostWords} words @param {boolean} [sure] */
-export const lessonLine = (words, sure = true) => `${sure
-  ? 'a command failed in this turn and then worked once it was run differently (a step first, a variable set), with no code changed in between. If that is how this project works'
-  : 'a command failed in this turn and a different one worked. If the next session would run into the same failure, because of how this project works'}, record it as a lesson with the ${words.remember}, with --failed '<the command that failed>': the step, and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the reason and without any value from the output. If it was a typing mistake or a one-off, or the way round is now part of the project, skip it.`;
+export const lessonLine = (words, sure = true) => sure
+  ? 'A command failed, then worked once run differently: a lesson for the next session?'
+  : 'A command failed and a different one worked: a lesson for the next session?';
+
+// sutarta's own commands (and a line that runs one) never count as a failure or a fix: their
+// refusals and retries are setup, not how the project works.
+export const OWN = /(?:^|[\s;&|(`'"\/=])sutarta\s+[a-z]/;
+// A turn that set up or joined a shared space: its failures and retries (creating the repo, git
+// access, the setting) are setup too, so the turn asks nothing about lessons.
+export const SPACE_SETUP = /(?:^|[\s;&|(`'"\/=])sutarta\s+(?:shared|team)\s+(?:use|connect|accept)\b/;

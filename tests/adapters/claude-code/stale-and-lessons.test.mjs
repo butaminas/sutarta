@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session, denied, write, ctxOf, reasonOf, git } from './flow.mjs';
+import { project, session, denied, write, ctxOf, reasonOf, git, asked, nudgeOf } from './flow.mjs';
 
 
 
@@ -36,8 +36,8 @@ test('failed, then worked when run differently with no code change: a lesson is 
   s.post('Bash', { command: 'npm run build:ui' });
   s.post('Bash', { command: 'node --test server/api/' });
   const stop = s.stop();
-  assert.equal(stop?.decision, 'block');
-  assert.match(stop.reason, /record it as a lesson/);
+  assert.ok(asked(stop));
+  assert.match(nudgeOf(stop), /a lesson for the next session/);
   assert.equal(s.stop(true), null);
 
   // Fixed by editing code: an ordinary bug, no lesson.

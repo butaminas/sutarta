@@ -102,6 +102,7 @@
  * @property {string|null} [failed]      a hash of the last command that failed
  * @property {boolean} [retry]           a command failed, then a different one worked
  * @property {boolean} [learned]         a lesson from a failure was recorded
+ * @property {boolean} [setup]           a shared space was set up or joined in this turn: no lesson is asked about
  * @property {boolean} [typed]           false: nobody typed this turn's message (a background agent's report, another session, a schedule)
  * @property {string} [said]             the start of the message, secrets taken out (remarks.js)
  * @property {number} [judged]           when the background check of the message began (judge.js)

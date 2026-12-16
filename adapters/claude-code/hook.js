@@ -61,6 +61,9 @@ function render(event, r) {
   if (!r) return null;
   if (r.deny) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: r.deny } };
   if (r.allow) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'allow', permissionDecisionReason: r.allow } };
+  // Stop: non-error feedback ("Stop hook says: …"); Claude keeps working and gets the text. A
+  // decision: "block" would show as "Stop hook reported a problem".
+  if (r.block && event === 'Stop') return { ...extra(event, r.block), ...(r.notice ? { systemMessage: r.notice } : {}) };
   if (r.block) return { decision: 'block', reason: r.block, ...(r.notice ? { systemMessage: r.notice } : {}) };
   /** @type {HookOutput} */
   const out = {};

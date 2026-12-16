@@ -4,6 +4,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- The end-of-turn "save or skip" question no longer shows as "Stop hook reported a problem" with the whole instruction in it. It now shows as a short note from the hook (2–3 lines); the guidance on what to save moved into the remember skill.
+- sutarta's own commands, and any turn that set up or connected a shared space, no longer trigger the "a command failed, then worked: a lesson?" question.
+
 ## [0.2.10] - 2026-12-16
 
 ### Changed

@@ -25,7 +25,7 @@ import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } fro
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
-import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
+import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
@@ -73,15 +73,15 @@ const WHY_LINE = `${P}recorded rules in this project carry who decided them, the
 // The end of a turn with a likely candidate: the agent is sent back once, to decide. It judges; the
 // hook only makes sure that the question is asked. parts: what there is to decide on.
 const RULE_PART = {
-  strong: 'the last message read like something meant to outlast this task (a decision, convention, hold, deadline or correction), and nothing was recorded.',
-  said: 'some of the last message seems to hold after this task (a decision, a convention, something to leave alone, a deadline, a way of working, a correction that would apply next time too, also when said in passing), and nothing was recorded.',
+  strong: 'The last message reads like a rule meant to outlast this task, and nothing was recorded.',
+  said: 'Part of the last message may hold beyond this task, and nothing was recorded.',
 };
-const RETURNING = (/** @type {import('./remarks.js').Remark} */ r) => `the person said this before, and it was not saved then (${quoted(r)}${r.why ? `; the reason given: "${r.why}"` : ''}). Said again, it is most likely a rule.`;
-const DRAFT = (/** @type {import('./remarks.js').Remark} */ r) => `an earlier message seemed to hold something that lasts, and it was neither saved nor skipped (${quoted(r)}).`;
-const decideLine = (/** @type {string[]} */ parts, /** @type {Host} */ host) => `${P}before this turn ends, decide: save or skip. ${parts.map((x) => x[0].toUpperCase() + x.slice(1)).join(' Also: ')}
-Save: record it now with the ${host.words.remember}; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts this task: it is a hold with that end. Skip: it only concerned this task, or it is already recorded as it stands. Save only what the person said or the failure showed, never a guess.
-Say which in one line: what you saved, or "Not saved: <why>".${host.lastOnly ? ' Then give your answer to the person again: only your last message is shown in this run.' : ''}`;
-const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place named a file and a line (${file}), but that edit was not made in this turn. Make it now, exactly as printed, or say in one line why not.`;
+const RETURNING = (/** @type {import('./remarks.js').Remark} */ r) => `The person said this before and it wasn't saved (${quoted(r)}${r.why ? `; skipped then: "${r.why}"` : ''}).`;
+const DRAFT = (/** @type {import('./remarks.js').Remark} */ r) => `An earlier message was neither saved nor skipped (${quoted(r)}).`;
+// Two or three short lines: what to decide on, and how to answer. How to record it is in the skill.
+const decideLine = (/** @type {string[]} */ parts, /** @type {Host} */ host) => `${P}before you finish, decide: save or skip. ${parts.join(' ')}
+Save it with the ${host.words.remember}, or say in one line "Not saved: <why>".${host.lastOnly ? '\nThen give your answer again: only your last message is shown in this run.' : ''}`;
+const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place gave a line for ${file} that wasn't written in this turn. Write it as printed, or say in one line why not.`;
 // "Why can't I touch the footer?", "who locked package.json?"
 const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not allowed|mustn'?t|may not|won'?t let|block(?:s|ed|ing)?|lock(?:s|ed)|frozen|froze|on hold|off[- ]limits|protected|stop(?:s|ped|ping)? (?:me|us|you))\b|\b(?:which|what|any) rules?\b[^.?!\n]{0,40}\b(?:apply|applies|for|about|on|cover)\b/i;
 const WHY_PATH = `${P}for a question about a file or folder (why it can't be changed, which rules it has), run sutarta why <path>: it gives every rule there, with who, when and why. Answer from that.`;
@@ -994,7 +994,9 @@ export function afterTool(ctx, call) {
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
-    if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length || turn.failed) setAfterFlag(host.dataRoot, sid, true); }
+    if (turn && shell && SPACE_SETUP.test(c)) turn.setup = true;
+    if (shell && OWN.test(c)) { /* sutarta's own: neither a failure nor a fix */ }
+    else if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length || turn.failed) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
   });
@@ -1015,7 +1017,8 @@ export function toolFailed(ctx, call) {
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // The flag only when a failure was noted (a lesson can follow); a grep with no match notes nothing.
   let noted = false;
-  if (p) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
+  if (p && SPACE_SETUP.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.setup = true; });
+  if (p && !OWN.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
   if (noted) setAfterFlag(host.dataRoot, sid, true);
   const context = removalLine(project.root, host.files.list, c, String(call.error || ''));
   return context ? contextOut(context) : null;
@@ -1025,7 +1028,7 @@ export function toolFailed(ctx, call) {
 /** @param {Turn} t */
 const mayHoldRule = (t) => t.typed !== false && (!!t.carried || (t.verdict && t.verdict.v !== 'no answer' ? flagged(t.verdict) : t.cue === 'strong'));
 
-// The agent ends its turn. { block } sends it back with the text. quiet: the host says not to
+// The agent ends its turn. { block } sends it back once with the text (the host shows it as feedback, not an error). quiet: the host says not to
 // (already sent back once, or a planning mode). reply: its last message; scheduled: the prompts this
 // session has scheduled.
 /** @param {Ctx} ctx @param {{ quiet?: boolean, reply?: string|null, scheduled?: string[] }} [opts] @returns {Result|null} */
@@ -1080,7 +1083,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
       // Something was kept: the message has had its answer. A failure still needs its own.
       if (holds && !t.recorded) { parts.push(before ? RETURNING(before) : t.cue === 'strong' ? RULE_PART.strong : RULE_PART.said); if (before) returning = true; }
       if (late && !t.recorded) parts.push(DRAFT(late));
-      if ((t.lesson || t.retry) && !t.learned) parts.push(lessonLine(host.words, !!t.lesson));
+      if ((t.lesson || t.retry) && !t.learned && !t.setup) parts.push(lessonLine(host.words, !!t.lesson));
       if (parts.length) back.text = decideLine(parts, host);
     }
     if (back.text) t.blocked = true;

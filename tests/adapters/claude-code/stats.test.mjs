@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { project, session, fakeClaude } from './flow.mjs';
+import { project, session, fakeClaude, asked, nudgeOf } from './flow.mjs';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
 import { REPEAT } from '../../../core/text.js';
 
@@ -26,7 +26,7 @@ test('stats on: rules saved, decisions asked and skipped, blocks hit, holds ende
   // Asked, and skipped.
   s.prompt('The export has to stay under two seconds, finance runs it live.');
   s.post('Edit', edit(root));
-  assert.equal(s.stop()?.decision, 'block');
+  assert.ok(asked(s.stop()));
   s.stop(true, 'Not saved: it was about this change only.');
   // A block, held back once, then hit.
   const b = s.sutarta('remember', '--kind', 'block', '--text', 'Never wipe the local database', '--who', 'me', '--why', 'test data', '--run', 'npm run db:fresh');
@@ -143,7 +143,7 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
   s.prompt('I told you, tests sit next to the code.');
   s.prompt('The export has to stay under two seconds, finance runs it live.');
   s.post('Edit', edit(root));
-  assert.equal(s.stop()?.decision, 'block', 'what other features need is still kept');
+  assert.ok(asked(s.stop()), 'what other features need is still kept');
   s.stop(true, 'Not saved: it was about this change only.');
   assert.deepEqual(statsFiles(data), []);
   for (const cmd of [['stats'], ['stats', '--all'], ['report'], ['report', '--names']]) {
@@ -155,7 +155,7 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
   const again = session(root, data);
   again.prompt('The export has to stay under two seconds, finance runs it live.');
   again.post('Edit', edit(root));
-  assert.match(again.stop()?.reason || '', /first time|earlier|before/i);
+  assert.match(nudgeOf(again.stop()), /first time|earlier|before/i);
   assert.deepEqual(statsFiles(data), []);
 });
 

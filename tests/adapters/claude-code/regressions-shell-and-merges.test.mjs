@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session, denied, write, git } from './flow.mjs';
+import { project, session, denied, write, git, asked, nudgeOf } from './flow.mjs';
 import { bashWrites } from '../../../core/rules.js';
 
 const stored = (data) => {
@@ -87,12 +87,12 @@ test('npm install or copying .env between the failure and the pass is a lesson',
   s.fail('npm test', 'Exit code 1');
   s.post('Bash', { command: 'cp .env.example .env' });
   s.post('Bash', { command: 'npm test' });
-  assert.equal(s.stop()?.decision, 'block');
+  assert.ok(asked(s.stop()));
   s.prompt('Run them again.');
   s.fail('npm test', 'Exit code 1');
   s.post('Bash', { command: 'npm install' });
   s.post('Bash', { command: 'npm test' });
-  assert.equal(s.stop()?.decision, 'block');
+  assert.ok(asked(s.stop()));
 });
 
 test('shell writes in quotes, loops, globs, xargs; reads and unrelated whole-tree commands', () => {
@@ -154,8 +154,8 @@ test('a test failure hidden by a pipe (… | tail) still counts, and the fix tha
   s.post('Bash', { command: 'node --test server/api/ 2>&1 | tail -40' }, { stdout: 'Error: pattern build/*: no matching files found\n    at load (server/assets.js:12:9)\nℹ tests 0\nℹ pass 0\nℹ fail 1\n' });
   s.post('Bash', { command: 'npm run build:ui 2>&1 | tail -3 && node --test server/api/ 2>&1 | tail -30' }, { stdout: 'built\nℹ tests 4\nℹ pass 4\nℹ fail 0\n' });
   const stop = s.stop();
-  assert.equal(stop?.decision, 'block');
-  assert.match(stop.reason, /record it as a lesson/);
+  assert.ok(asked(stop));
+  assert.match(nudgeOf(stop), /a lesson for the next session/);
   // A passing piped run is not a failure; an unpiped command's output is judged by its exit code only.
   const t = session(root);
   t.prompt('Run the tests.');
@@ -170,7 +170,7 @@ test('correcting a stale line in CLAUDE.md does not count as recording the remar
   const s = session(root);
   s.prompt('Rename the header. Also, just for today: don\'t touch package.json, I\'m upgrading dependencies on another branch.');
   s.post('Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: 'Start the dev server with `npm run dev`.', new_string: 'Start the dev server with `npm run serve`.' });
-  assert.equal(s.stop()?.decision, 'block');
+  assert.ok(asked(s.stop()));
 });
 
 test('a password said in words is never kept: the prompt is flagged and sutarta refuses, telling Claude what to do', () => {
@@ -194,7 +194,7 @@ test('other stacks: a piped go test / phpunit / pytest failure counts, and a Sai
   s.prompt('Run the Go tests for the router package.');
   s.post('Bash', { command: 'go test ./router/... 2>&1 | tail -50' }, { stdout: '# example.org/app/router\nui/serve.go:15:12: pattern build/*: no matching files found\nFAIL\texample.org/app/router [setup failed]\nFAIL\n' });
   s.post('Bash', { command: 'mkdir -p ui/build && touch ui/build/index.html && go test ./router/... 2>&1 | tail -60' }, { stdout: 'ok  \texample.org/app/router\t0.550s\n' });
-  assert.match(s.stop()?.reason || '', /record it as a lesson/);
+  assert.match(nudgeOf(s.stop()), /a lesson for the next session/);
   assert.ok(maskedFailure('vendor/bin/phpunit | tail', 'There was 1 failure:\n\nFAILURES!\nTests: 3, Assertions: 4, Failures: 1.'));
   assert.ok(maskedFailure('pytest | tail', '==== 1 failed, 3 passed in 0.2s ===='));
   assert.ok(!maskedFailure('go test ./... | tail', 'ok  \texample.org/app\t0.3s\nPASS'));
@@ -210,7 +210,7 @@ test('a step that writes a file with echo … > file counts as running it differ
   s.post('Bash', { command: 'mkdir -p ui/build && touch ui/build/index.html; go test ./router/... 2>&1 | tail -60' }, { stdout: 'panic: open build/manifest.json: file does not exist\nFAIL\texample.org/app/router\t0.4s\nFAIL\n' });
   s.post('Bash', { command: 'sed -n 40,100p ui/serve.go' }, { stdout: 'package ui' });
   s.post('Bash', { command: "echo '{}' > ui/build/manifest.json; go test ./router/... 2>&1 | tail -60" }, { stdout: 'ok  \texample.org/app/router\t0.5s\n' });
-  assert.match(s.stop()?.reason || '', /record it as a lesson/);
+  assert.match(nudgeOf(s.stop()), /a lesson for the next session/);
   // Output only shown (2>&1, > /dev/null) is not a step.
   const t = session(root);
   t.prompt('Run the Go tests.');

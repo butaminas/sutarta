@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { REPO, PLUGIN, tmpdir } from '../../helpers.mjs';
 import { place, resolveWhen, resolveWho } from '../../../core/place.js';
+import { asked, nudgeOf } from './flow.mjs';
 import { createHost } from '../../../adapters/claude-code/host.js';
 
 const host = createHost({ env: {} });
@@ -102,7 +103,7 @@ test('hooks: a strong cue arms the Stop backstop once; recording disarms it', ()
   const ctx = s.prompt('Thanks. Oh, and Ana and I agreed yesterday: no new axios calls in the UI.');
   assert.match(ctx.hookSpecificOutput.additionalContext, /remember skill/);
   const block = s.stop();
-  assert.equal(block.decision, 'block');
+  assert.ok(asked(block));
   assert.equal(s.stop(true), null, 'never twice');
   assert.equal(s.stop(), null, 'once per prompt');
 
@@ -121,7 +122,7 @@ test('hooks: "yes, go ahead" carries an unrecorded strong cue', () => {
   s.prompt('We agreed to stop using axios in the UI.');
   s.stop(); s.stop(true);
   s.prompt('Yes, go ahead with what you proposed.');
-  assert.equal(s.stop()?.decision, 'block');
+  assert.ok(asked(s.stop()));
 });
 
 test('sutarta place and remember mark the turn', () => {
@@ -134,7 +135,7 @@ test('sutarta place and remember mark the turn', () => {
   s.prompt('From now on, every API change bumps the revision counter.');
   const p = s.sutarta('place', '--kind', 'convention', '--text', 'Every API change bumps the revision counter', '--who', 'me', '--why', 'none', '--where', 'server');
   assert.equal(p.status, 0, p.stderr);
-  assert.match(s.stop().reason, /sutarta place named a file/);
+  assert.match(nudgeOf(s.stop()), /sutarta place gave a line for .* that wasn't written/);
 });
 
 test('guards: secrets, wrong home (once), duplicates, frontmatter, data folder, .env', () => {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session, denied, reasonOf } from './flow.mjs';
+import { project, session, denied, reasonOf, asked } from './flow.mjs';
 import { cue } from '../../../core/text.js';
 import { classify } from '../../../adapters/claude-code/files.js';
 
@@ -38,9 +38,9 @@ test('"yes" carries an unrecorded remark once, not down a chain of short replies
   const root = project();
   const s = session(root);
   s.prompt('From now on, commit messages are Conventional Commits.');
-  assert.equal(s.stop()?.decision, 'block');
+  assert.ok(asked(s.stop()));
   s.prompt('Yes, go ahead with what you proposed.');
-  assert.equal(s.stop()?.decision, 'block', 'the carried turn still asks');
+  assert.ok(asked(s.stop()), 'the carried turn still asks');
   for (const p of ['ok thanks', 'sure']) {
     s.prompt(p);
     assert.equal(s.stop(), null, p);
