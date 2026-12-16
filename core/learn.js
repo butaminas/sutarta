@@ -200,4 +200,4 @@ export const lessonLine = (words, sure = true) => sure
 export const OWN = /(?:^|[\s;&|(`'"\/=])sutarta\s+[a-z]/;
 // A turn that set up or joined a shared space: its failures and retries (creating the repo, git
 // access, the setting) are setup too, so the turn asks nothing about lessons.
-export const SPACE_SETUP = /(?:^|[\s;&|(`'"\/=])sutarta\s+(?:shared|team)\s+(?:use|connect|accept)\b/;
+export const SPACE_SETUP = /(?:^|[\s;&|(`'"\/=])sutarta\s+(?:shared|team)\s+(?:use|connect|accept|cover)\b/;

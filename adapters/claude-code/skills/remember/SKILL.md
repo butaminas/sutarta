@@ -86,6 +86,14 @@ When they ask to share rules with other repos, or mention another repo of theirs
 
 When the person asks to share this project's memory and a shared space is already set: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). Only the person can remove a shared space.
 
+When they ask to cover every repo of an owner ("cover all our repos in acme", "every repo in github.com/acme", "all my repos") and a shared space is set:
+
+1. The owner must be in their own words. "All my repos" names none: ask which owner (their GitHub user or organisation), in a plain message.
+2. Say this one line back first, with their owner: "Every repo in github.com/<owner> now shares rules here, including their own holds and blocks, visible to everyone with access to the space."
+3. Then run `sutarta shared cover github.com/<owner>/*` (the host their repos are on; `--team <url>` when several shared spaces are set). It adds the pattern to `repos.json`, commits and pushes. A repo listed on its own keeps its entry. Never edit `repos.json` yourself.
+
+When sutarta asks for a repo's one line (after it is connected, or at its first session through a pattern): read its README, or the description in its package file, and run `sutarta shared about '<what the repo is, at most 80 characters>'`. Plain words from those files, no secrets, no guesses. If they say nothing useful, skip it. sutarta never writes over a line that is already there.
+
 ## Usage stats
 
 Off unless the person turns them on. When they ask to turn sutarta's usage stats on or off: `sutarta stats on` or `sutarta stats off`, on its own, and tell them in one line what it printed. Never change the setting any other way. When they ask what sutarta did, or for a summary to share: `sutarta stats` (`--all`, `--since 7d`) or `sutarta report`; show what it printed as it stands.

@@ -40,7 +40,7 @@ test("sutarta's own commands are neither a failure nor a fix", () => {
 });
 
 test('a turn that set up or joined a shared space asks nothing about lessons', () => {
-  for (const setup of ['sutarta shared use git@github.com:acme/rules.git', 'sutarta shared connect', 'sutarta team connect --team git@github.com:acme/rules.git']) {
+  for (const setup of ['sutarta shared use git@github.com:acme/rules.git', 'sutarta shared connect', 'sutarta team connect --team git@github.com:acme/rules.git', 'sutarta shared cover github.com/acme/*']) {
     const s = session(project());
     s.prompt('Set up the shared space in a new private GitHub repo.');
     s.fail('gh repo create acme/rules --private --source .', 'Exit code 1');

@@ -4,6 +4,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- Say "cover all our repos in acme" and Claude adds `github.com/acme/*` to the shared space with `sutarta shared cover`, after saying back what that shares and with whom. It runs only for an owner you named yourself; a repo listed on its own keeps its entry.
+- Each repo in a shared space gets a one-line description, written by Claude from its README or package description with `sutarta shared about` when the repo is connected or first seen through a pattern. At most 80 characters, checked for secrets, and never over a line someone already wrote.
+
+### Fixed
+
+- The `repos.json` example in the reference used `github.com/acme/*-api`, a pattern that never matched; it now shows a pattern for a whole owner.
+
 ## [0.2.11] - 2026-12-16
 
 ### Fixed

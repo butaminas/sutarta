@@ -102,6 +102,7 @@ Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on you
 
 - "Share rules between my repos in `~/rules`." A folder stays on this machine.
 - "Share rules with the team in `git@github.com:acme/rules.git`." An empty private git repo everyone can push to. Each teammate installs sutarta and names the same URL.
+- "Cover all our repos in acme." Every repo of that GitHub owner joins the shared space, also ones made later, instead of asking in each.
 
 Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. Claude saves only a place you named yourself.
 

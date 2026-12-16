@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse } from './team.js';
+import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
@@ -426,7 +426,7 @@ function reachNames(ctx) {
     const hits = all.flatMap((r) => { const m = repoMatch(r.dir, key); return m ? [{ r, m }] : []; }).sort((x, y) => Object.keys(x.r.repos).length - Object.keys(y.r.repos).length);
     if (!hits.length) { if (n.root !== ctx.project.root) unread.add(path.basename(n.via || n.root)); continue; }
     const { r, m } = hits[0];
-    named.push({ name: m.name, room: r, about: (r.repos[m.name] || {}).about || '', self: n.root === ctx.project.root, via: n.via });
+    named.push({ name: m.name, room: r, about: m.about, self: n.root === ctx.project.root, via: n.via });
   }
   // Submodules not checked out here (no access, or not initialised): by the last part of their path.
   try { for (const f of repoChain(ctx.project.root, ctx.host.dataRoot)) for (const sm of submodules(f.root, ctx.host.dataRoot)) if (!sm.initialised) unread.add(path.basename(sm.path)); } catch { /* none */ }
@@ -505,6 +505,22 @@ function greeting(data, team, env = {}) {
 /** @param {Ctx} ctx */
 const listRules = (ctx) => { syncListing(ctx.store, ctx.host); };
 
+// A repo in a shared space with no line there yet (connected, or first seen through a pattern): the agent
+// is asked once, on this machine, to write it from what the repo says of itself. Only where this
+// machine keeps memories in that space.
+/** @param {Store} store @param {Project} project */
+function aboutLine(store, project) {
+  const room = store.team;
+  const key = repoKey(project);
+  if (!room || !room.accepted || !key || store.readOnly) return null;
+  const m = repoMatch(room.dir, key);
+  if (!m || m.about) return null;
+  const asked = store.getState('about-asked', /** @type {string[]} */ ([]));
+  if (asked.includes(room.id)) return null;
+  store.setState('about-asked', [...asked, room.id].slice(-20));
+  return `${P}this repo is in the shared space ${room.url}${m.exact ? '' : ` through the pattern "${m.entry}"`}, with no line saying what it is. Read its README (or package description) and run sutarta shared about '<what it is, at most ${ABOUT_MAX} characters>'; the other repos see it. Nothing secret; if it says nothing useful, skip it.`;
+}
+
 // A session starts (source: 'startup', 'resume', 'clear' or 'compact'). First the host gets what
 // the sutarta command needs (host.handOff): without it the command is not reachable and the plugin is
 // off for the session.
@@ -567,6 +583,7 @@ export function sessionStart(ctx, { source = null } = {}) {
       if (r.line) lines.push(r.line);
       if (r.notice && source === 'startup') out.notice = [out.notice, r.notice].filter(Boolean).join('\n');
     } catch { /* the rules still apply */ }
+    try { const a = aboutLine(store, project); if (a) lines.push(a); } catch { /* asked next time */ }
   }
   // Two questions for the person, each asked once: only where one is there to answer.
   if (host.attended !== false && source !== 'clear' && source !== 'compact') {

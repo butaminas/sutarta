@@ -16,7 +16,7 @@ import { PROV, rulePart, normLine } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
-import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted } from './team.js';
+import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, nearby } from './route.js';
 import { markRoomAccepted, roomYes, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
@@ -109,6 +109,8 @@ const HELP = (/** @type {string} */ title) => `${title}
   sutarta move <id> --to shared|me   share a memory, or keep it just for yourself
   sutarta shared status|connect [--team <url>] [--as <name>]  the shared spaces, and sharing this project's memory in one (--as: this repo is the listed repo <name>, reached under another URL, such as an ssh host alias)
   sutarta shared use <folder or git URL>   keep rules in a shared space the person named: saves it in their setting and puts this project in it
+  sutarta shared cover <host>/<owner>/* [--team <url>]   every repo of an owner the person named shares rules in the space
+  sutarta shared about '<one line>'   what this repo is (from its README or package description), at most ${ABOUT_MAX} characters; never over a line already there
   sutarta shared show | accept <name> | remove <name>   what each holds; the person's yes to one; removing one (only on their words)
 `;
 
@@ -391,7 +393,53 @@ function useSpace({ pos, opt }) {
   }
   if (loc.kind === 'git') markRoomAccepted(dataRoot, loc.id, { setting: true });
   markTurn(store, { recorded: true });
-  out(`Saved: ${r.where} is ${before.length && !already ? 'now also ' : ''}the shared space. ${listed} ${loc.kind === 'git' ? 'Everyone who can read that git repo reads the rules kept there.' : 'It stays on this machine.'} Sessions started from now on keep holds, task and moment rules, blocks and notes there. In each other repo that should share them, the person asks the same.`);
+  const ask = c && c.error === undefined && needsAbout(c, repoKey(project)) ? ` ${ABOUT_ASK}` : '';
+  out(`Saved: ${r.where} is ${before.length && !already ? 'now also ' : ''}the shared space. ${listed} ${loc.kind === 'git' ? 'Everyone who can read that git repo reads the rules kept there.' : 'It stays on this machine.'} Sessions started from now on keep holds, task and moment rules, blocks and notes there. In each other repo that should share them, the person asks the same, or covers every repo of an owner: sutarta shared cover <host>/<owner>/*.${ask}`);
+  return 0;
+}
+
+// What a repo newly in a space is asked for: its one line there, written by the agent from what the repo says of itself.
+const ABOUT_ASK = `Give this repo its one line there: read its README (or package description) and run sutarta shared about '<what it is, at most ${ABOUT_MAX} characters>'.`;
+/** @param {{ dir: string }} room @param {string|null} key */
+const needsAbout = (room, key) => { try { const m = repoMatch(room.dir, key); return !!m && !m.about; } catch { return false; } };
+
+// `sutarta shared cover <host>/<owner>/*`: every repo of an owner the person named in their own words
+// shares rules in the space, by one pattern entry in its repos.json. From a terminal it is the person.
+/** @param {Args} args */
+function coverOwner({ pos, opt }) {
+  if (pos.length > 2) throw new Refusal(2, 'sutarta shared cover: give one owner, as <host>/<owner>/*');
+  const c = coverPattern(pos[1]);
+  if (c.error !== undefined) throw new Refusal(2, `sutarta shared cover: ${c.error}`);
+  const cfg = teamConfig(host.env, { dataRoot });
+  if (!cfg) throw new Refusal(2, `sutarta shared cover: no shared space is set. First the person names one: sutarta shared use <location>.`);
+  if (cfg.error !== undefined) throw new Refusal(2, `sutarta shared cover: ${cfg.error}`);
+  const inSession = !!(process.env.SUTARTA_SESSION || process.env.SUTARTA_TRANSCRIPT);
+  if (inSession && !ownerSaid(host.texts ? host.texts() : null, c.owner)) throw new Refusal(2, `sutarta shared cover: the person hasn't named "${c.owner}" in their own messages this session, so nothing is covered: a yes to a suggestion isn't enough. Ask them which owner's repos should share rules, then run this again.`);
+  const project = projectHere();
+  const store = open(project, { push: 'none' });
+  const r = cover(dataRoot, cfg, { pattern: c.pattern, owner: c.owner, team: textOf('shared cover', opt, 'team') || null, envValues: store.envValues });
+  if (r.error !== undefined) throw new Refusal(1, `sutarta shared cover: ${r.error}`);
+  if (!r.inFolder) markRoomAccepted(dataRoot, r.id);
+  markTurn(store, { recorded: true });
+  const where = c.pattern.replace(/\/\*$/, '');
+  const pushed = r.already || r.inFolder || r.pushed ? '' : ` (the push failed: ${r.pushError}; it is retried at the next session start)`;
+  const here = repoKey(project) && needsAbout(r, repoKey(project)) ? ` ${ABOUT_ASK}` : '';
+  out(`${r.already ? `${c.pattern} was already in ${r.url} ("${r.name}").` : `Saved: ${c.pattern} in ${r.url} as "${r.name}"${pushed}.`} Every repo in ${where} now shares rules here, including their own holds and blocks, visible to everyone with access to the space. A repo listed on its own keeps its own entry. Each repo it covers is asked for its one line at its next session.${here}`);
+  return 0;
+}
+
+// `sutarta shared about '<line>'`: this repo's one line in the space that lists it.
+/** @param {Args} args */
+function aboutRepo({ pos }) {
+  if (pos.length > 2) throw new Refusal(2, "sutarta shared about: give the line in quotes: sutarta shared about '<what this repo is>'");
+  const project = projectHere();
+  const store = open(project, { push: 'none' });
+  const key = repoKey(project);
+  if (!store.team || !key) throw new Refusal(2, 'sutarta shared about: no shared space lists this repo (sutarta shared status says why).');
+  if (!store.team.accepted) throw new Refusal(2, `sutarta shared about: the person hasn't said yes to keeping this repo's memory in ${store.team.url} on this machine, so nothing is written there.`);
+  const r = setAbout(store.team, key, pos[1], store.envValues);
+  if (r.error !== undefined) throw new Refusal(r.refused ? 2 : 1, `sutarta shared about: ${r.error}`);
+  out(`Saved this repo's line in ${store.team.url}: "${String(pos[1]).replace(/\s+/g, ' ').trim()}".${store.team.inFolder || r.pushed ? '' : ` The push failed (${r.pushError}); it is retried at the next session start.`}`);
   return 0;
 }
 
@@ -750,15 +798,16 @@ const commands = {
       const r = connect(dataRoot, cfg, project, { name: value('name'), join: value('join'), as: value('as'), team: value('team'), envValues: store.envValues, consent });
       if (r.error !== undefined) throw new Refusal(r.refused ? 2 : 1, `sutarta shared connect: ${r.error}`);
       const others = otherProjects(r.dir, [r.name]);
+      const ask = needsAbout(r, repoKey(project)) ? ` ${ABOUT_ASK}` : '';
       if (r.inFolder) {
-        out(`This project now uses the shared space in ${r.dir} as "${r.name}"${r.already ? ' (it was already listed)' : ''}. Holds, task and moment rules, blocks and notes recorded from now on are kept there, where every agent on this machine reads them, and notes reach the other repos it lists. It stays on this machine. To move one recorded earlier: sutarta move <id> --to shared.${others.length ? ` ${noteHint(others)}` : ''}`);
+        out(`This project now uses the shared space in ${r.dir} as "${r.name}"${r.already ? ' (it was already listed)' : ''}. Holds, task and moment rules, blocks and notes recorded from now on are kept there, where every agent on this machine reads them, and notes reach the other repos it lists. It stays on this machine. To move one recorded earlier: sutarta move <id> --to shared.${others.length ? ` ${noteHint(others)}` : ''}${ask}`);
         return 0;
       }
       markRoomAccepted(dataRoot, r.id);
-      out(`This project is now shared as "${r.name}" with ${r.url}${r.already ? ' (it was already listed; from now on this machine shares too)' : ''}. Holds, task and moment rules and blocks recorded from now on are shared${r.already || r.pushed ? '' : ` (the push failed: ${r.pushError}; it is retried at the next session start)`}. To share one recorded earlier: sutarta move <id> --to shared. Everyone with access to that repo reads them, also people who can't open this project's own repo.${others.length ? ` ${noteHint(others)}` : ''}`);
+      out(`This project is now shared as "${r.name}" with ${r.url}${r.already ? ' (it was already listed; from now on this machine shares too)' : ''}. Holds, task and moment rules and blocks recorded from now on are shared${r.already || r.pushed ? '' : ` (the push failed: ${r.pushError}; it is retried at the next session start)`}. To share one recorded earlier: sutarta move <id> --to shared. Everyone with access to that repo reads them, also people who can't open this project's own repo.${others.length ? ` ${noteHint(others)}` : ''}${ask}`);
       return 0;
     }
-    throw new Refusal(2, 'sutarta shared: use <location>, status, connect, show, accept <name> or remove <name>');
+    throw new Refusal(2, 'sutarta shared: use <location>, cover <host>/<owner>/*, about <line>, status, connect, show, accept <name> or remove <name>');
   },
 
   // sutarta shared status|connect (as team), show, accept <room>, remove <room>.
@@ -766,6 +815,8 @@ const commands = {
     const sub = args.pos[0] || 'status';
     if (sub === 'status' || sub === 'connect') return commands.team(args);
     if (sub === 'use') return useSpace(args);
+    if (sub === 'cover') return coverOwner(args);
+    if (sub === 'about') return aboutRepo(args);
     const all = rooms(dataRoot, host.env);
     const cfg = teamConfig(host.env, { dataRoot });
     if (!cfg || cfg.error !== undefined) throw new Refusal(2, `sutarta shared ${sub}: no shared space is set. ${host.words.teamOff}`);
@@ -835,7 +886,7 @@ const commands = {
       }
       return 0;
     }
-    throw new Refusal(2, 'sutarta shared: use <location>, status, connect, show, accept <name> or remove <name>');
+    throw new Refusal(2, 'sutarta shared: use <location>, cover <host>/<owner>/*, about <line>, status, connect, show, accept <name> or remove <name>');
   },
 
   why({ pos }) {

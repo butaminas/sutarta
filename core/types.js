@@ -163,7 +163,7 @@
 
 // --- shared spaces --------------------------------------------------------------------------------
 
-/** One repo a shared space covers. @typedef {{ match: string[], about?: string }} ReposEntry */
+/** One repo a shared space covers (or a pattern, with a line per repo it covers in abouts). @typedef {{ match: string[], about?: string, abouts?: Record<string, string> }} ReposEntry */
 /** repos.json @typedef {{ version: number, name?: string, repos: Record<string, ReposEntry> }} ReposJson */
 
 /** @typedef {{ kind: 'folder', location: string, path: string, id: string, url: string, warning?: undefined }} FolderLocation */

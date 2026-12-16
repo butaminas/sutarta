@@ -49,7 +49,7 @@ A folder stays on this machine; every agent here reads it, and being listed in i
 2. **A main repo with submodules side by side.** "Make sure all the submodules now use the term member instead of user", said in the main repo, is kept for each submodule. Each places it in its own instruction files at its next session, and until then it applies, also when Claude edits them through the submodule paths.
 3. **An orchestrator repo.** A repo with its own `CLAUDE.md` and helper scripts holds symlinks to the other checkouts (`submodule-a`, `backend`, …) and launches agents in them. "submodule-a must not change its billing calls, because backend is changing the invoice API", said there, is kept for `submodule-a` and stops the edit in a session opened in `submodule-a`, and in the orchestrator session when it edits through the link. The orchestrator itself needs no entry.
 4. **A game split into engine, tools and server.** "Nobody touches the network protocol until the refactor merges" with `--repos all` stops edits to it in all three, and ends when the branch merges.
-5. **All your own repos.** One folder whose `repos.json` matches `github.com/you/*`. "Never run the database reset script, in any of my repos" is a block in every repo you have and every one you start later.
+5. **All your own repos.** One folder whose `repos.json` matches `github.com/you/*` (say "cover all my repos in github.com/you"). "Never run the database reset script, in any of my repos" is a block in every repo you have and every one you start later.
 6. **Client work kept apart.** One folder per client, each matching that client's org. Nothing recorded for one client ever reaches another's repos.
 7. **A team.** A git repo the team owns. A hold one person sets stops a teammate's Claude, with name, date and reason.
 
@@ -66,14 +66,16 @@ A folder stays on this machine; every agent here reads it, and being listed in i
 3. One person, in each other project: ask Claude to share this project's rules. It runs `sutarta shared connect` (through your normal permission prompt), which lists this project in `repos.json`, commits and pushes.
 4. Everyone else: the first session in a listed project says so, and its rules apply from then on. A git URL that reaches the plugin only through an environment variable (`SUTARTA_SHARED`, which a cloned repo's `.claude/settings.json` can set) is not your choice, so your rules are sent there only after you say yes in chat, once per shared space per machine (`sutarta shared accept <name>`). That one yes covers every project the shared space lists, also ones listed later.
 
-**`repos.json`** lists the repos a shared space covers, under the names Claude uses for them. `sutarta shared connect` writes it; edit it by hand for a pattern, a name for the shared space, or a one-line `about` that helps Claude map your words ("the billing repo") to a name:
+**Every repo of an owner.** Say "cover all our repos in acme" (or "every repo in github.com/acme"). Claude says back what that means ("Every repo in github.com/acme now shares rules here, including their own holds and blocks, visible to everyone with access to the space.") and runs `sutarta shared cover github.com/acme/*`, which adds that pattern to `repos.json`, commits and pushes. It runs only for an owner named in your own messages in that session, as `shared use` does. A repo listed on its own keeps its entry, and that entry wins over the pattern.
+
+**`repos.json`** lists the repos a shared space covers, under the names Claude uses for them, and a one-line `about` for each that helps Claude map your words ("the billing repo") to a name. Nobody needs to edit it: `sutarta shared use` and `connect` list a repo, `cover` adds a pattern, and when a repo is connected, or first seen through a pattern, Claude writes its `about` from the repo's README or package description with `sutarta shared about '<line>'` (at most 80 characters, checked for secrets). That line goes on the repo's entry, or under the pattern entry's `abouts`. Hand edits still work, for a name for the shared space or a line of your own; sutarta never writes over an `about` that is already there:
 
 ```json
 { "version": 1, "name": "shared", "repos": {
     "main":        { "match": ["github.com/acme/main"] },
     "submodule-a": { "match": ["github.com/acme/submodule-a"], "about": "the app people open, which runs the others" },
     "submodule-b": { "match": ["github.com/acme/submodule-b"], "about": "billing and member profiles" },
-    "backend":     { "match": ["github.com/acme/*-api"] } } }
+    "acme-all":    { "match": ["github.com/acme/*"], "abouts": { "github.com/acme/deploy": "deploy scripts and environments" } } } }
 ```
 
 In a pattern, `*` is one whole path part and a final `**` any number; a pattern must name the host and the owner. A repo can be listed in several shared spaces; the narrowest entry (an exact one before a pattern) is where its own rules go. A repo none lists keeps its own memory. `--as <name>` on connect says this repo is the listed repo `<name>` under another URL (an ssh host alias); a fork is a repo of its own.
@@ -186,6 +188,8 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta shared status` | The shared spaces, the repos each lists, which this project uses, the last sync, anything waiting to be pushed. |
 | `sutarta shared use <folder or git URL>` | Saves a shared space you named in the option, next to what is there, and puts this project in it. From your own terminal it needs no words. |
 | `sutarta shared connect [--team <url>] [--as <name>]` | Share this project's memory in a shared space. |
+| `sutarta shared cover <host>/<owner>/* [--team <url>]` | Every repo of an owner you named shares rules in the shared space: one pattern in `repos.json`, committed and pushed. From your own messages only, as `use`. |
+| `sutarta shared about '<line>'` | This repo's one line in the shared space that lists it, at most 80 characters, checked for secrets; never over a line already there. |
 | `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared space holds; your yes to one on this machine; moving what the plugin put in a folder to the data folder, or removing this machine's copy of a git one (only on your words). |
 
 

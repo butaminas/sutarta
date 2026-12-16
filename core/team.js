@@ -173,12 +173,19 @@ export function manifest(dir) {
   for (const [name, r] of Object.entries(listed).slice(0, 1000)) {
     if (!/^[a-z0-9._-]{1,40}$/.test(name) || !r || !Array.isArray(r.match)) continue;
     // about: teammates' text, at most a line, hidden characters out (secrets are redacted where it is shown).
-    const { about, match, ...rest } = r;
-    const entry = { ...rest, match: (Array.isArray(match) ? match : []).filter((x) => typeof x === 'string' && x.length <= 200).slice(0, 50) };
-    out.repos[name] = typeof about === 'string' ? { ...entry, about: unhidden(about).replace(/\s+/g, ' ').trim().slice(0, 120) } : entry;
+    const { about, match, abouts, ...rest } = /** @type {{ about?: unknown, match: unknown[], abouts?: unknown }} */ (r);
+    /** @type {ReposEntry} */
+    const entry = { ...rest, match: match.filter((x) => typeof x === 'string' && x.length <= 200).map(String).slice(0, 50) };
+    // abouts: on a pattern entry, one line per repo it covers ({ "github.com/acme/api": "…" }).
+    if (plain(abouts)) entry.abouts = Object.fromEntries(Object.entries(abouts).filter(([k, v]) => k.length <= 200 && typeof v === 'string').slice(0, 1000).map(([k, v]) => [k, oneLine(String(v))]));
+    if (typeof about === 'string') entry.about = oneLine(about);
+    out.repos[name] = entry;
   }
   return out;
 }
+
+/** @param {string} v */
+const oneLine = (v) => unhidden(v).replace(/\s+/g, ' ').trim().slice(0, 120);
 
 // How well one match entry fits a project key, or null. An exact repo beats any pattern; a pattern
 // with more fixed path parts beats a looser one. Patterns go part by part (no regex: repos.json is
@@ -207,15 +214,18 @@ export function fit(entry, key) {
 // The name this project's rules carry in the team, and how well it fits, or null. An exact entry
 // names it (so several URLs of one repo share it); a pattern names it by its own origin, which no
 // edit of repos.json changes. Its rules are found under either name.
-/** @param {string} dir @param {string|null} key @returns {{ name: string, score: number, exact: boolean }|null} */
+// entry: the repos.json entry that matched; about: its line for this repo (an exact entry's about, a
+// pattern entry's abouts[key]), '' when none.
+/** @typedef {{ name: string, score: number, exact: boolean, entry: string, about: string }} RepoMatch */
+/** @param {string} dir @param {string|null} key @returns {RepoMatch|null} */
 export function repoMatch(dir, key) {
   if (!key) return null;
-  /** @type {{ name: string, score: number, exact: boolean }|null} */
+  /** @type {RepoMatch|null} */
   let best = null;
   for (const [name, r] of Object.entries(manifest(dir).repos)) {
     for (const e of r.match || []) {
       const f = fit(e, key);
-      if (f && (!best || f.score > best.score)) best = { name: f.exact ? name : key, score: f.score, exact: !!f.exact };
+      if (f && (!best || f.score > best.score)) best = { name: f.exact ? name : key, score: f.score, exact: !!f.exact, entry: name, about: (f.exact ? r.about : r.abouts?.[key]) || '' };
     }
   }
   return best;
@@ -456,6 +466,110 @@ function addRepo(dir, key, { best, t, name, join, envValues, folder = null }) {
   raw.version = raw.version || 1;
   writeChecked(path.join(dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
   return { name: n };
+}
+
+// `sutarta shared cover <host>/<owner>/*`: every repo of an owner shares rules in the space, by one
+// pattern entry. The pattern as written: github.com/acme/*, github.com/acme, https://github.com/acme,
+// git@github.com:acme/* (a group with subgroups too: gitlab.com/acme/web/*). Returns { pattern, owner }
+// (owner: the last fixed part, which the person must have named) or { error }.
+/** @param {unknown} raw @returns {{ pattern: string, owner: string, error?: undefined } | { error: string }} */
+export function coverPattern(raw) {
+  const x = typeof raw === 'string' ? raw.trim() : '';
+  const usage = 'give the owner as <host>/<owner>/*, for example github.com/acme/*';
+  if (!x) return { error: usage };
+  if (holdsCredential(x)) return { error: 'that holds a password or token. It is not saved and not repeated here. Give the owner as github.com/<owner>/*.' };
+  const parts = (normaliseRemote(x.replace(/(?:\/\*\*?)+$/, '').replace(/\*/g, '\u0000')) || '').split('/').filter(Boolean);
+  if (parts.length < 2 || parts.length > 4 || parts.some((p) => p.includes('\u0000'))) return { error: `${x}: ${usage} (one owner; a * only at the end)` };
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$|^localhost$/.test(parts[0])) return { error: `${x}: "${parts[0]}" is not a host; ${usage}` };
+  if (parts.slice(1).some((p) => !/^[a-z0-9._-]{1,100}$/.test(p))) return { error: `${x}: ${usage}` };
+  return { pattern: `${parts.join('/')}/*`, owner: parts[parts.length - 1] };
+}
+
+// Whether the person named the owner in their own messages (texts): the word itself, in any case,
+// and not taken back ("not acme"). Their latest mention decides. null texts (unreadable): no.
+/** @param {string[]|null} texts @param {string} owner */
+export function ownerSaid(texts, owner) {
+  if (!owner) return false;
+  const esc = owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?<![a-z0-9_.-])${esc}(?![a-z0-9_-])`, 'gi');
+  const refused = (/** @type {string} */ before) => /\b(?:do not|don'?t|never|not|instead of|rather than|avoid|except|but not)\b[^.?!,;]{0,40}$/i.test(before.replace(/’/g, "'"));
+  for (const t of [...(texts || [])].reverse()) {
+    const text = String(t);
+    const hits = [...text.matchAll(re)];
+    if (!hits.length) continue;
+    const last = /** @type {RegExpMatchArray} */ (hits[hits.length - 1]);
+    return !refused(text.slice(0, last.index));
+  }
+  return false;
+}
+
+// The repos.json part of cover, under the lock: { name, already } (the entry that has the pattern).
+/** @param {string} dir @param {string} pattern @param {string} owner @param {EnvValue[]} envValues */
+function addPattern(dir, pattern, owner, envValues) {
+  for (const [name, r] of Object.entries(manifest(dir).repos)) if ((r.match || []).some((e) => e.trim().toLowerCase() === pattern)) return { name, already: true };
+  /** @type {{ version?: number, repos?: Record<string, ReposEntry> }} */
+  let raw = {};
+  try { raw = JSON.parse(fs.readFileSync(path.join(dir, 'repos.json'), 'utf8')); } catch { /* none yet */ }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
+  const repos = raw.repos && typeof raw.repos === 'object' && !Array.isArray(raw.repos) ? raw.repos : {};
+  raw.repos = repos;
+  let n = `${owner}-all`.replace(/[^a-z0-9._-]+/g, '-').slice(0, 40);
+  for (let i = 2; Object.hasOwn(repos, n); i++) n = `${n.replace(/-\d+$/, '')}-${i}`;
+  repos[n] = { match: [pattern] };
+  raw.version = raw.version || 1;
+  writeChecked(path.join(dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
+  return { name: n };
+}
+
+/** @typedef {{ dir: string, id: string, url: string, name: string, already?: boolean, inFolder: boolean, pushed?: boolean, pushError?: string, error?: undefined }} Covered */
+/** @param {string} data @param {TeamConfig} cfg @param {{ pattern: string, owner: string, team?: string|null, envValues?: EnvValue[] }} opts @returns {Covered|{ error: string }} */
+export function cover(data, cfg, { pattern, owner, team = null, envValues = [] }) {
+  const pick = pickTeam(cfg, team);
+  if (!pick.team) return { error: pick.error };
+  const t = pick.team;
+  const transport = transportFor(t, data);
+  const c = transport.ensure({ envValues });
+  if (c.error !== undefined) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the shared space: ${c.error}` };
+  const inFolder = !transport.leavesMachine;
+  const r = dirLock(transport.lockPath, () => addPattern(c.dir, pattern, owner, envValues), { staleMs: transport.lockStaleMs || 10000, tries: 1500 });
+  if (r.already) return { dir: c.dir, id: t.id, url: t.url, name: r.name, already: true, inFolder };
+  const cm = transport.record(`sutarta: cover ${pattern}`, { envValues });
+  if (cm.error) return { error: cm.error };
+  const ps = transport.send({ envValues });
+  return { dir: c.dir, id: t.id, url: t.url, name: r.name, pushed: !ps.error, pushError: ps.error, inFolder };
+}
+
+// `sutarta shared about '<line>'`: this repo's one line in the space that lists it, written where the
+// match is (an exact entry's about, a pattern entry's abouts). Never over one already there: a person
+// may have written it. { name, url } or { error, refused? }.
+export const ABOUT_MAX = 80;
+/** @param {{ dir: string, transport: Transport }} room @param {string} key @param {unknown} text @param {EnvValue[]} [envValues] @returns {{ name: string, pushed?: boolean, pushError?: string, error?: undefined } | { error: string, refused?: boolean }} */
+export function setAbout(room, key, text, envValues = []) {
+  const line = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  if (!line) return { error: "give the line: sutarta shared about '<what this repo is, from its README or package description>'", refused: true };
+  if (line.length > ABOUT_MAX) return { error: `that is ${line.length} characters; keep it to ${ABOUT_MAX} or fewer, one line.`, refused: true };
+  if (unhidden(line) !== line) return { error: 'that line has hidden characters or an HTML comment; write it as plain text.', refused: true };
+  if (findSecrets(line).length || redact(line, { envValues }).text !== line) return { error: 'that line looks like it holds a secret, so it is not saved and not repeated. Describe the repo without it.', refused: true };
+  /** @returns {{ name: string, changed: boolean } | { error: string, refused: boolean }} */
+  const write = () => {
+    const m = repoMatch(room.dir, key);
+    if (!m) return { error: `that shared space doesn't list ${key}.`, refused: true };
+    if (m.about) return { error: `${m.exact ? `"${m.name}"` : key} already has a line there ("${m.about}"); it stays: a person may have written it. To change it, they edit repos.json.`, refused: true };
+    /** @type {{ repos?: Record<string, ReposEntry & { abouts?: Record<string, string> }> }} */
+    const raw = JSON.parse(fs.readFileSync(path.join(room.dir, 'repos.json'), 'utf8'));
+    const e = raw.repos && raw.repos[m.entry];
+    if (!e || typeof e !== 'object') return { error: `that shared space doesn't list ${key}.`, refused: true };
+    if (m.exact) e.about = line;
+    else e.abouts = { ...(plain(e.abouts) ? e.abouts : {}), [key]: line };
+    writeChecked(path.join(room.dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
+    return { name: m.name, changed: true };
+  };
+  const r = dirLock(room.transport.lockPath, write, { staleMs: room.transport.lockStaleMs || 10000, tries: 1500 });
+  if ('error' in r) return r;
+  const cm = room.transport.record(`sutarta: about ${r.name}`, { envValues });
+  if (cm.error) return { error: cm.error };
+  const ps = room.transport.send({ envValues });
+  return { name: r.name, pushed: !ps.error, pushError: ps.error };
 }
 
 // For `sutarta team status`.
