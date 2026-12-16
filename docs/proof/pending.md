@@ -21,14 +21,14 @@ Check usage first (`tests/run-all.sh` stops at `--max-week`). Sonnet only.
 Then:
 
 - Combine run 1 with the out-of-the-box and by-hand arms as in [0.2.8.md](0.2.8.md) (`node tests/lib/rates.mjs`), and score run 2 with the stored out-of-the-box and 0.2.7 arms (`node tests/blind/score.mjs`).
-- Replace the numbers in the README's Proof and in `docs/reference.md` (0.2.8 section) if they moved, and remove the sentence that says the runs predate the index move.
-- Put run 3's table in `docs/reference.md` ("What it costs in tokens") and the README's cost line, in place of the 0.2.7 numbers.
+- Replace the numbers in the README's Proof, [README.md](README.md) here and `docs/reference.md` (0.2.8 section) if they moved, and remove the sentence in [README.md](README.md) that says the runs predate the index move.
+- Put run 3's table in `docs/reference.md` ("What it costs in tokens") and the cost section of [README.md](README.md) here, in place of the 0.2.7 numbers. The main README says "about 350 tokens"; change it only if that moved.
 
 Not needed again: the out-of-the-box arm and the by-hand arm (no plugin in them), the 0.2.7 blind arm, and the offline judge measurement (the judge's question and model are unchanged).
 
 ## Not measured at all yet
 
-- **A long real session.** Every cost number is from short staged sessions. What sutarta adds across the turns of a long session (beyond the context at the start) has no measurement; the README says so and claims nothing about it. A run would need a scenario with many turns in both arms; none exists yet.
+- **A long real session.** Every cost number is from short staged sessions. What sutarta adds across the turns of a long session (beyond the context at the start) has no measurement; [README.md](README.md) here says so, and the main README claims nothing about it. A run would need a scenario with many turns in both arms; none exists yet.
 
 ## Not run in this release
 
