@@ -1,0 +1,49 @@
+# Version and CHANGELOG guards (scripts/release check …). No model is called.
+# - versions: the version is the same in every file that holds it.
+# - changes: runtime files changed (core/, adapters/, scripts/, the manifests) → a notice, and a
+#   line under "## [Unreleased]" in CHANGELOG.md is required unless the change is a new version.
+# - tag: a pushed tag vX.Y.Z is the manifests' version.
+name: release checks
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: scripts/release check versions
+  changes:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Runtime changes need a CHANGELOG line
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: scripts/release check changes "$BASE" HEAD
+  tag:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: scripts/release check tag "$GITHUB_REF_NAME"

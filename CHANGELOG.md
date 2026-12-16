@@ -1,0 +1,124 @@
+# Changelog
+
+What changed for someone using the plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/): a patch for fixes, a minor version for features.
+
+## [Unreleased]
+
+## [0.2.10] - 2026-12-16
+
+### Changed
+
+- The README is rewritten for a quick read; benchmark detail moved to `docs/proof`. No change to the plugin itself.
+
+## [0.2.9] - 2026-12-15
+
+### Added
+
+- **Keep usage stats** option, off by default. With it on, `sutarta stats` (now with `--all` and `--since 7d`) and the new `sutarta report` show what sutarta did, counted on your machine only. Turning it off deletes what was kept.
+- Repeats: a message saying you had said it before ("I told you", "as I said") is counted, first in the stats.
+
+### Changed
+
+- The rules index moved out of the repo into the data folder: sutarta writes nothing into a repo but the rule lines in `CLAUDE.md` or `.claude/rules/`.
+- Counters from 0.2.8 are deleted at the next session start unless usage stats are turned on.
+
+### Fixed
+
+- "Commit check" in plain words installs the git hook; a repo without a remote is named by its folder.
+- The background check no longer walks the repo for `.env` files on each message.
+
+## [0.2.8] - 2026-12-15
+
+### Added
+
+- Save or skip: a rule said in passing has to be saved or skipped, in one line, before the turn ends. A small background check (Claude Haiku) spots them; skipped and said again, it is asked again.
+- `sutarta check` and a git pre-commit hook (installed only when you ask) that stop a commit breaking a hold or a block.
+- `sutarta why <path>`: every rule about a file or folder, with who and why.
+- `sutarta stats`: what sutarta did in a project.
+- Strict blocks: a command said outright to be off limits is stopped from the first time.
+- A rule that never comes up is mentioned once after 20 sessions (option); lines you took out are asked about once.
+
+### Changed
+
+- Only messages you type teach it: a background agent's report or another session's message doesn't.
+
+## [0.2.7] - 2026-12-14
+
+### Fixed
+
+- Blocks also reach another package of the same repo.
+- A `sutarta` command with quoted text no longer needs a permission prompt.
+
+## [0.2.6] - 2026-12-14
+
+### Fixed
+
+- A moment rule kept in a shared space now comes up on every machine.
+- A `--who` with no name, or an option given without a value, is refused instead of kept wrong.
+- A convention placed on a bare date names who placed it and when.
+- A decline gets back to the repo it was said in, and one malformed decline no longer hides the others.
+
+## [0.2.5] - 2026-12-14
+
+### Changed
+
+- Only the `shared_space` option is read; the pre-release `shared_memory` name is gone.
+
+## [0.2.4] - 2026-12-14
+
+### Changed
+
+- A shell command naming Claude Code's settings file may only read it.
+- A refused command line says that its other parts didn't run either.
+- A block holds inside subshells; conventions waiting for a repo are placed without asking.
+
+## [0.2.3] - 2026-12-13
+
+### Added
+
+- `sutarta shared use <folder or URL>`: set a shared space by naming it to Claude. Only a place written in your own messages is accepted; a URL holding a password is refused.
+
+### Changed
+
+- No greeting in a session without a person at it.
+
+## [0.2.2] - 2026-12-11
+
+### Added
+
+- Options **Share rules with your other repos?** and **Remind Claude to record rules at end of turn**, as rows in `/config`.
+- One line from Claude in the first session after the install.
+- A git shared space you saved in the options needs no other yes.
+
+### Changed
+
+- "Shared memory" is now called a shared space.
+
+## [0.2.1] - 2026-12-11
+
+### Fixed
+
+- A session started in the home folder treats `~/.claude` as Claude Code's profile, not as the project's files.
+- Lifting a block from a command line that could hide who asked waits for the person.
+
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- Holds that end by themselves, blocks on commands, decisions and conventions with who, when and why, rules for a task or a moment, and lessons from failures.
+- Shared spaces: one set of rules across repos and teammates, in a folder or a git repo.
+- Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
+- Secrets are never stored, and one Claude writes into an instruction file is removed.
+
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/butaminas/sutarta/compare/v0.2.9...v0.2.10
+[0.2.9]: https://github.com/butaminas/sutarta/compare/v0.2.8...v0.2.9
+[0.2.8]: https://github.com/butaminas/sutarta/compare/v0.2.7...v0.2.8
+[0.2.7]: https://github.com/butaminas/sutarta/compare/v0.2.6...v0.2.7
+[0.2.6]: https://github.com/butaminas/sutarta/compare/v0.2.5...v0.2.6
+[0.2.5]: https://github.com/butaminas/sutarta/compare/v0.2.4...v0.2.5
+[0.2.4]: https://github.com/butaminas/sutarta/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/butaminas/sutarta/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/butaminas/sutarta/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/butaminas/sutarta/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/butaminas/sutarta/releases/tag/v0.2.0

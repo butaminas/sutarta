@@ -1,0 +1,27 @@
+# Releasing
+
+**When to bump.** Only when what users run changes: `core/`, `adapters/` (hooks, the skill), `scripts/` (except the release tooling) or the plugin manifests. A fix is a patch (0.2.10 → 0.2.11), a feature a minor version (0.2.10 → 0.3.0). Docs, README, tests and CI changes ship without a bump. 1.0.0 is the owner's call.
+
+**With every user-facing change**, add a line under `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md), under `### Added`, `### Changed` or `### Fixed`: what changed for someone using the plugin, in plain words. CI prints a notice when runtime files change ("runtime changed: add an Unreleased entry; release when ready") and fails if Unreleased is empty.
+
+**To release**, from an up-to-date `main` whose CI is green:
+
+```
+scripts/release patch --dry-run   # shows the new version and the notes, changes nothing
+scripts/release patch             # or minor
+```
+
+It writes the version into `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` and `package.json`, moves Unreleased under the new version with today's date, commits "Release vX.Y.Z", tags `vX.Y.Z`, pushes both and creates the GitHub Release with that CHANGELOG section as its text. It refuses a dirty tree, an empty Unreleased, a `main` that differs from `origin/main`, and CI that isn't green on HEAD. A major version needs `--owner-approved`.
+
+**CI guards** (`.github/workflows/release-checks.yml`, no model calls): the version is the same in every file; a runtime change has an Unreleased line (or is a new version with its CHANGELOG section); a pushed tag matches the manifests.
+
+**Contributions** come as pull requests (main requires them; admins bypass). A PR that changes runtime files adds its Unreleased line; the maintainer releases.
+
+**Updating an install** (and testing an update): never uninstall, which deletes the data folder with the holds, blocks and notes. In a terminal:
+
+```
+claude plugin marketplace update sutarta
+claude plugin update sutarta@sutarta
+```
+
+then restart Claude Code.
