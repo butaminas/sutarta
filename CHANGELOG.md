@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-16
+
 ### Fixed
 
 - The end-of-turn "save or skip" question no longer shows as "Stop hook reported a problem" with the whole instruction in it. It now shows as a short note from the hook (2–3 lines); the guidance on what to save moved into the remember skill.
@@ -115,7 +117,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.2.11...HEAD
+[0.2.11]: https://github.com/butaminas/sutarta/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/butaminas/sutarta/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/butaminas/sutarta/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/butaminas/sutarta/compare/v0.2.7...v0.2.8
