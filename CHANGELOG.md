@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
 - Say "cover all our repos in acme" and Claude adds `github.com/acme/*` to the shared space with `sutarta shared cover`, after saying back what that shares and with whom. It runs only for an owner you named yourself; a repo listed on its own keeps its entry.
@@ -126,7 +128,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.2.11...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/butaminas/sutarta/compare/v0.2.11...v0.3.0
 [0.2.11]: https://github.com/butaminas/sutarta/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/butaminas/sutarta/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/butaminas/sutarta/compare/v0.2.8...v0.2.9
