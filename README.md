@@ -112,6 +112,15 @@ Then say who a rule is for ("the frontend too", "all the repos") and it comes up
   </picture>
 </p>
 
+**To update**, in a terminal, then restart Claude Code:
+
+```
+claude plugin marketplace update sutarta
+claude plugin update sutarta@sutarta
+```
+
+Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
+
 Five optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
 
 ## Your data
