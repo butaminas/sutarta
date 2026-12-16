@@ -96,7 +96,7 @@ Requires Claude Code, Node.js 22+ and git.
 /plugin install sutarta@sutarta
 ```
 
-That's it. Rules are kept per repo, on your machine.
+Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on your machine and is never committed, so it leaves no stray files in your repo. The only things it writes there are the rule lines you'd want anyway, as edits you see: a line in `CLAUDE.md`, or a `.claude/rules/` file for a rule about one folder.
 
 **Across your repos, or with a team.** Tell Claude where your repos should share rules, in each repo:
 

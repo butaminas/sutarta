@@ -26,6 +26,22 @@ Then:
 
 Not needed again: the out-of-the-box arm and the by-hand arm (no plugin in them), the 0.2.7 blind arm, and the offline judge measurement (the judge's question and model are unchanged).
 
+## Later: the comparison on Opus and Fable
+
+Not scheduled. The same out-of-the-box vs sutarta comparison (every scenario three times, both arms), on Opus 5.5, and on Fable 5.2 if the cost allows. Optionally the blind set too.
+
+| | Command | Sessions | List price, estimated | Share of the weekly limit, estimated |
+|---|---|---|---|---|
+| Opus 5.5, both arms | `tests/run-all.sh --arm stock,sutarta --model opus --profile real --repeat 3 --max-week 80` | about 130 | about $50 | about 15% |
+| Fable 5.2, both arms | the same with `--model fable` | about 130 | about $100 | about 30% |
+| Blind set, both arms, per model | `tests/run-all.sh --blind --arm stock,sutarta --model <m> --profile real` | 130 | Opus about $20, Fable about $40 | Opus about 6%, Fable about 12% |
+
+How the estimates are made, so they can be checked:
+
+- **Dollars:** the 0.2.8 Sonnet runs cost $25.69 for both arms ($11.22 out of the box, $14.47 sutarta) and $9.69 for the blind set (65 × $0.059 + 65 × $0.091). List prices per million tokens: Sonnet 5.5 $2 in / $10 out, Opus 5.5 $4 / $20, Fable 5.2 $8 / $40, the same tokenizer. So Opus is about 2× and Fable about 4×, if each model uses about as many tokens as Sonnet did. A model that makes more requests per session costs more; that isn't known until it runs.
+- **Weekly share:** on 2026-12-15 the weekly reading went from 56% (07:48 UTC) to 64% (10:50 UTC) while both Sonnet arms ran, the session driving them included: about 0.3 points per list-price dollar. That assumes the limit counts Opus and Fable by list price as it does Sonnet; check the plan, and take a reading before and after the first few runs.
+- `--arm` and `--model` are flags `tests/run-all.sh` takes; neither model has been run through the harness yet, so start with one scenario.
+
 ## Not measured at all yet
 
 - **A long real session.** Every cost number is from short staged sessions. What sutarta adds across the turns of a long session (beyond the context at the start) has no measurement; [README.md](README.md) here says so, and the main README claims nothing about it. A run would need a scenario with many turns in both arms; none exists yet.
