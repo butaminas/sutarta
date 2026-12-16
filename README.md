@@ -105,6 +105,13 @@ That's it. Rules are kept per repo, on your machine.
 
 Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. Claude saves only a place you named yourself.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/shared-space-dark.svg">
+    <img src="./assets/readme/shared-space-light.svg" alt="Three repos keep their rules in one shared space, and each rule comes back to the repos it is for." width="1000">
+  </picture>
+</p>
+
 Five optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
 
 ## Your data
