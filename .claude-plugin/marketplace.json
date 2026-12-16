@@ -1,6 +1,6 @@
 {
   "name": "sutarta",
-  "description": "Sutarta: project memory for Claude Code. It remembers the rules you agree on, per repo or in a shared space across repos.",
+  "description": "Sutarta (Lithuanian for \"agreed\"): project memory for Claude Code. It remembers the rules you agree on, per repo or in a shared space across repos.",
   "owner": {
     "name": "Mindaugas Kristutis"
   },

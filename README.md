@@ -7,6 +7,8 @@
 
 <h3 align="center">Tell Claude a rule once, and it holds: in the next session,<br>in your other repos, and for every teammate it is meant for.</h3>
 
+<p align="center"><i>Sutarta is Lithuanian for "agreed", as in "it's agreed": say it once, and it stays agreed.</i></p>
+
 <p align="center">
   <a href="https://github.com/butaminas/sutarta/actions/workflows/test.yml"><img src="https://github.com/butaminas/sutarta/actions/workflows/test.yml/badge.svg?branch=main" alt="CI"></a>
   <a href=".claude-plugin/plugin.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbutaminas%2Fsutarta%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&prefix=v&label=version&color=3546CA" alt="Version"></a>
