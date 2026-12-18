@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { tokens } from '../../core/text.js';
 
-/** A line of the transcript (the fields read here). @typedef {{ type?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
+/** A line of the transcript (the fields read here). @typedef {{ type?: string, sessionId?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
 
 const TAIL = 16 * 1024 * 1024; // the last 16 MB: a long session with large tool output still keeps its earlier messages
 
@@ -19,7 +19,10 @@ const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds 
 // came from. A scheduled prompt that fires has no wrapper either: core knows it by its text.)
 const WRAPPED = /^\s*(?:<(?:task-notification|cross-session-message|agent-message|teammate-message|channel|routine-fire-payload|system-reminder|local-command-|bash-)[\s>a-z-]|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message\b|\/(?:loop|schedule)\b)/;
 /** @param {string} text */
-export const isTyped = (text) => !WRAPPED.test(String(text || ''));
+export const isTyped = (text) => !!bashInput(text) || !WRAPPED.test(String(text || ''));
+// Only the input wrapper represents the person's own ! command. Output is never input.
+/** @param {string} text */
+const bashInput = (text) => /^\s*<bash-input>([\s\S]+)<\/bash-input>\s*$/.exec(text)?.[1].trim();
 // What Claude Code wrote down about a line: a person's has the origin "human" (or none, in older versions
 // and in claude -p); a schedule's, an agent's and another session's say so.
 /** @param {TranscriptLine} e */
@@ -32,9 +35,9 @@ export function typedTurn(transcriptPath, turnId) {
   return null;
 }
 
-// The transcript's user lines, or null when it can't be read.
-/** @param {string|null} transcriptPath @returns {TranscriptLine[]|null} */
-function lines(transcriptPath) {
+// Include assistant lines only when checking whether a directly entered command is still current.
+/** @param {string|null} transcriptPath @param {boolean} [replies] @returns {TranscriptLine[]|null} */
+function lines(transcriptPath, replies = false) {
   if (!transcriptPath) return null;
   let text;
   try {
@@ -50,11 +53,32 @@ function lines(transcriptPath) {
   /** @type {TranscriptLine[]} */
   const out = [];
   for (const line of text.split('\n')) {
-    if (!line.includes('"user"')) continue;
+    if (!line.includes('"user"') && !(replies && line.includes('"assistant"'))) continue;
     try { out.push(JSON.parse(line)); } catch { /* cut off */ }
   }
   return out;
 }
+// The CLI has the transcript path, but no hook input. Match the newest promptId to the
+// hook's prompt_id. Never fall back to an older human prompt after a non-human turn.
+/** @param {string|null} transcriptPath @param {string} sessionId */
+export function currentInput(transcriptPath, sessionId) {
+  let replied = false;
+  for (const e of (lines(transcriptPath, true) || []).reverse()) {
+    if (e.isSidechain) continue;
+    if (e.type === 'assistant') { replied = true; continue; }
+    if (e.type !== 'user') continue;
+    const c = e.message?.content;
+    if (Array.isArray(c) && c.some((part) => part?.type === 'tool_result')) { replied = true; continue; }
+    if (e.message?.role !== 'user' || !byPerson(e) || e.isCompactSummary || !e.promptId || (e.sessionId && e.sessionId !== sessionId)) return null;
+    const text = typeof c === 'string' ? c : c?.find((part) => part?.type === 'text')?.text;
+    if (!text || !isTyped(text) || /^\s*<command-/.test(text)) return null;
+    const command = bashInput(text);
+    if (command && replied) return null;
+    return { id: e.promptId, command };
+  }
+  return null;
+}
+
 // The person's messages in this session, in order, or null when the transcript can't be read. Not what
 // Claude Code puts in a user turn itself: tool results, command output, reminders, agents' reports.
 /** @param {string|null} transcriptPath @returns {string[]|null} */
@@ -66,8 +90,14 @@ export function personTexts(transcriptPath) {
   for (const e of all) {
     if (e.type !== 'user' || !byPerson(e) || e.isSidechain || e.isCompactSummary || e.message?.role !== 'user') continue;
     const c = e.message.content;
+    if (Array.isArray(c) && c.some((part) => part?.type === 'tool_result')) continue;
     const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.flatMap((p) => (p && p.type === 'text' && p.text ? [p.text] : [])) : [];
-    for (const p of parts) if (isTyped(p) && !/^\s*<command-/.test(p)) out.push(String(p));
+    // A previous ! action never gives the agent consent on a later turn.
+    for (const p of parts) {
+      if (!isTyped(p) || /^\s*<command-/.test(p)) continue;
+      const command = bashInput(p);
+      if (!command || e === all.at(-1)) out.push(command || p);
+    }
   }
   return out;
 }

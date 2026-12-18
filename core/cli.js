@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { Store, openStore, readMemory, readIdentity, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
+import { Store, openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
 import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
@@ -17,13 +17,14 @@ import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
-import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, nearby } from './route.js';
+import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, groupKey, nearby } from './route.js';
 import { markRoomAccepted, roomYes, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { reposUnder, rootOf, realish } from './repos.js';
 import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
+import { authority, needsPerson, changesRules } from './guards.js';
 import { whyPath } from './why.js';
 import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
@@ -159,6 +160,8 @@ function textOf(cmd, opt, key) {
 // The host this run serves and its data folder (set by main before any command runs).
 /** @type {Host} */
 let host;
+// The person is running this exact command at a terminal or through the host's direct input.
+let direct = false;
 /** @type {string} */
 let dataRoot;
 /** @param {Project} project @param {import('./store.js').OpenOptions} [opts] */
@@ -363,7 +366,7 @@ function useSpace({ pos, opt }) {
   const opts = { dataRoot };
   const extra = Object.keys(opt).length || pos.length > 2;
   if (extra) throw new Refusal(2, 'sutarta shared use: give one location, a folder or a git URL (in quotes when it has a space)');
-  const r = mayUse(host.texts ? host.texts() : null, pos[1], opts);
+  const r = mayUse(direct ? [pos[1]] : host.texts ? host.texts() : null, pos[1], opts);
   if (r.no !== undefined) throw new Refusal(2, `sutarta shared use: ${r.no}`);
   const loc = parseLocation(r.where, opts);
   if (loc.warning !== undefined) throw new Refusal(2, `sutarta shared use: ${loc.warning}`);
@@ -409,7 +412,7 @@ function coverOwner({ pos, opt }) {
   const cfg = teamConfig(host.env, { dataRoot });
   if (!cfg) throw new Refusal(2, `sutarta shared cover: no shared space is set. First the person names one: sutarta shared use <location>.`);
   if (cfg.error !== undefined) throw new Refusal(2, `sutarta shared cover: ${cfg.error}`);
-  if (!ownerSaid(host.texts ? host.texts() : null, c.owner)) throw new Refusal(2, `sutarta shared cover: the person hasn't named "${c.owner}" in their own messages this session, so nothing is covered: a yes to a suggestion isn't enough. Ask them which owner's repos should share rules, then run this again.`);
+  if (!direct && !ownerSaid(host.texts ? host.texts() : null, c.owner)) throw new Refusal(2, `sutarta shared cover: the person hasn't named "${c.owner}" in their own messages this session, so nothing is covered: a yes to a suggestion isn't enough. Ask them which owner's repos should share rules, then run this again.`);
   const project = projectHere();
   const store = open(project, { push: 'none' });
   const r = cover(dataRoot, cfg, { pattern: c.pattern, owner: c.owner, team: textOf('shared cover', opt, 'team') || null, envValues: store.envValues });
@@ -454,7 +457,7 @@ const commands = {
     const project = projectHere();
     const store = open(project, { push: 'none' });
     /** @type {(() => Set<string>|null)|undefined} */
-    let heard = () => host.heard();
+    let heard = direct ? undefined : () => host.heard();
     // --from <id>: a convention or decision kept in a shared space for this repo, placed here now.
     if (opt.from !== undefined) {
       if (scopeSpec('place', opt)) throw new Refusal(2, 'sutarta place: --from places a kept convention in this repo; leave out --repos.');
@@ -464,7 +467,7 @@ const commands = {
       const pend = found && Array.isArray(found.m.meta.pending) ? found.m.meta.pending : [];
       if (!found || !['convention', 'decision'].includes(found.m.meta.kind) || !(pend.includes('*') || pend.some((n) => mine.includes(n)))) throw new Refusal(2, `sutarta place: --from ${from} is not a convention or decision kept for this repo (the session start names them).`);
       if (opt.decline !== undefined) {
-        if (typeof opt.decline !== 'string' || noReason(opt.decline) || unsaidWords(opt.decline, heard).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
+        if (typeof opt.decline !== 'string' || noReason(opt.decline) || (heard && unsaidWords(opt.decline, heard).length)) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
         if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
         // Declined in this checkout; the repo where it was said hears of it at its next session.
@@ -544,7 +547,7 @@ const commands = {
     if (!text || typeof text !== 'string') throw new Refusal(2, "sutarta remember: add --text '<the rule in one sentence, in the person's words>'");
     if (!who || typeof who !== 'string') throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
-    if (unsaidWords(why, () => host.heard()).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
+    if (!direct && unsaidWords(why, () => host.heard()).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
     if (KEPT[kind].need.some((k) => !opt[k] || opt[k] === true)) throw new Refusal(2, KEPT[kind].msg);
     // A task or moment rule said for a while ("just for today") ends like a hold does.
     if ((kind === 'task' || kind === 'moment') && (!opt.until || opt.until === true)) {
@@ -702,7 +705,7 @@ const commands = {
       /** @type {Turn} */
       const turn = store.getSession(sid).turn || {};
       const file = away ? path.join(away.room.dir, 'memories', `${id}.md`) : (cur.room?.store || store).memoryFile(id);
-      if (!turn.unblock) throw new Refusal(4, `sutarta end: only the person can lift a block, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also delete ${file} themselves.`);
+      if (!direct && !turn.unblock) throw new Refusal(4, `sutarta end: only the person can lift a block, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also delete ${file} themselves.`);
     }
     if (findSecrets(why, { envValues: store.envValues }).length) throw new Refusal(3, 'sutarta end: the reason holds what looks like a secret. Run it again without the value.');
     const who = textOf('end', opt, 'who');
@@ -728,7 +731,7 @@ const commands = {
     /** @type {string[]} */
     const kept = [];
     for (const sib of siblings(dataRoot, host.env, cur.meta.group, id, host.name)) {
-      if (sib.m.meta.kind !== cur.meta.kind) continue; // a hold cannot lift a block with the same group
+      if (groupKey(sib.m.meta) !== groupKey(cur.meta)) continue;
       const e = endIn(sib.room, sib.m.meta.id);
       if (e.error !== undefined) kept.push(`${sib.room.name} (${e.error})`); else { also.push(`${sib.m.meta.id} in ${sib.room.name}`); note += e.note; }
     }
@@ -752,7 +755,7 @@ const commands = {
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared space' : 'just yours'}.`); return 0; }
     if (to === 'me' && cur.meta.kind === 'block') {
       const sid = process.env.SUTARTA_SESSION;
-      if (!(store.getSession(sid).turn || {}).unblock) throw new Refusal(4, `sutarta move: taking a block out of the shared space lifts it for everyone; only the person can do that, in their own message.`);
+      if (!direct && !(store.getSession(sid).turn || {}).unblock) throw new Refusal(4, `sutarta move: taking a block out of the shared space lifts it for everyone; only the person can do that, in their own message.`);
     }
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
     if (to === 'team') {
@@ -790,7 +793,7 @@ const commands = {
       // The yes: given on this machine before, the person saved this URL in the plugin's setting
       // themselves, or their last message asks to share.
       const chose = (/** @type {Location} */ t) => { try { return ((parseLocations(host.personSet ? host.personSet() : '', { dataRoot }) || {}).locations || []).some((l) => l.id === t.id); } catch { return false; } };
-      const consent = (/** @type {Location} */ t) => (t.kind !== 'folder' && !roomYes(dataRoot, t.id) && !chose(t) && !askedToShare(host) ? `sending this project's memory to ${t.url} needs the person's own yes, and they haven't asked for it in this conversation. Ask them; run this again once they say so.` : null);
+      const consent = (/** @type {Location} */ t) => (t.kind !== 'folder' && !roomYes(dataRoot, t.id) && !chose(t) && !direct && !askedToShare(host) ? `sending this project's memory to ${t.url} needs the person's own yes, and they haven't asked for it in this conversation. Ask them; run this again once they say so.` : null);
       const r = connect(dataRoot, cfg, project, { name: value('name'), join: value('join'), as: value('as'), team: value('team'), envValues: store.envValues, consent });
       if (r.error !== undefined) throw new Refusal(r.refused ? 2 : 1, `sutarta shared connect: ${r.error}`);
       const others = otherProjects(r.dir, [r.name]);
@@ -825,19 +828,11 @@ const commands = {
     if (sub === 'show') {
       const lines = [];
       for (const r of (args.pos[1] ? [pick(args.pos[1])] : all)) {
-        let active = 0, ended = 0;
-        const dir = path.join(r.dir, 'memories');
-        try {
-          for (const file of fs.readdirSync(dir)) {
-            if (!file.endsWith('.md')) continue;
-            const m = readMemory(dir, file.slice(0, -3), host.name);
-            if (!m) continue;
-            if (m.meta.status === 'active') active++; else ended++;
-          }
-        } catch { /* none yet */ }
+        const { active, ended, removable } = roomStore(r, { data: dataRoot, project, hostName: host.name }).roomSummary();
         const leaves = r.transport.leavesMachine;
         lines.push(`${r.name}: ${r.url} (${leaves ? 'git; this machine keeps a copy in ' + r.dir : 'a folder on this machine'})`, `  repos: ${Object.keys(r.repos).join(', ') || 'none yet'}`, `  memories: ${active} in force, ${ended} ended`, `  this machine: ${roomAccepted(dataRoot, r) ? (leaves ? 'the person said yes to keeping memories there' : 'listed repos keep their memories there') : "the person hasn't said yes to keeping memories there"}`);
-        if (!leaves) lines.push('  removing the plugin leaves this folder: to delete what sutarta keeps there, sutarta shared remove ' + r.name);
+        if (!removable) lines.push('  removal refused: this space contains rules for another agent or rules whose scope cannot be verified.');
+        else if (!leaves) lines.push('  removing the plugin leaves this folder: to delete what sutarta keeps there, sutarta shared remove ' + r.name);
       }
       const unread = cfg.teams.filter((t) => !all.some((r) => r.id === t.id));
       if (unread.length) lines.push(`not readable here: ${unread.map((t) => t.url).join(', ')}`);
@@ -847,7 +842,7 @@ const commands = {
     if (sub === 'accept') {
       const r = pick(args.pos[1]);
       if (!r.transport.leavesMachine) { out(`${r.name} is a folder on this machine: it needs no yes.`); return 0; }
-      if (!askedToShare(host)) throw new Refusal(2, `sutarta shared accept: keeping memories in ${r.url} sends them off this machine, and the person hasn't asked for that in their last message. Ask them; run this again once they say yes.`);
+      if (!direct && !askedToShare(host)) throw new Refusal(2, `sutarta shared accept: keeping memories in ${r.url} sends them off this machine, and the person hasn't asked for that in their last message. Ask them; run this again once they say yes.`);
       markRoomAccepted(dataRoot, r.id);
       out(`This machine now keeps memories for other repos in ${r.name} (${r.url}) when they are for repos it lists. Everyone who can read ${r.url} reads them.`);
       return 0;
@@ -858,36 +853,41 @@ const commands = {
       /** @type {Turn} */
       let turn = {};
       try { turn = sid ? (open(project, { push: 'none' }).getSession(sid).turn || {}) : {}; } catch { /* none */ }
-      if (!turn.forget) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared space, in their own message (for example "remove the ${r.name} shared space"). Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
-      if (r.transport.leavesMachine) {
-        // What this clone recorded but never pushed would be lost with it: push first.
-        const waiting = (() => { try { return unsent(r.transport.dir); } catch { return null; } })();
-        if (waiting === null) throw new Refusal(4, `sutarta shared remove: git can't say whether this machine's copy of ${r.name} (${r.transport.dir}) holds memories that never reached ${r.url}, so it isn't removed. Check it with git status and git log there, then ask the person again.`);
-        if (waiting) throw new Refusal(4, `sutarta shared remove: this machine's copy of ${r.name} has memories that never reached ${r.url} (a push that failed). Removing it now loses them. Get the push through first (sutarta shared status says what failed), then remove it.`);
-        removeDir(path.join(dataRoot, 'shared', r.id));
-        out(`Removed this machine's copy of ${r.name} (${r.url}); the repo itself and what others read there are unchanged. The Shared space setting still names it, so the next session copies it again: take it out of the setting to stop that.`);
-      } else {
-        // Nothing is deleted: repos.json and memories/ move to the data folder, where they can be put back.
-        const to = path.join(dataRoot, 'removed', `${r.name}-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`);
-        /** @type {string[]} */
-        const moved = [];
-        /** @type {string[]} */
-        const failed = [];
-        for (const f of ['memories', 'repos.json']) {
-          if (!fs.existsSync(path.join(r.dir, f))) continue;
-          if (failed.length) { failed.push(f); continue; }
-          (moveDir(path.join(r.dir, f), path.join(to, f)) ? moved : failed).push(f);
+      if (!direct && !turn.forget) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared space, in their own message (for example "remove the ${r.name} shared space"). Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
+      // Removal affects the whole space, including ended rules and rules for other repos.
+      // Check the files under the same lock as writers, without exposing their contents.
+      const space = roomStore(r, { data: dataRoot, project, hostName: host.name });
+      space.withLock(() => {
+        if (!space.roomSummary().removable) throw new Refusal(4, `sutarta shared remove: ${r.name} contains rules for another agent or rules whose scope cannot be verified. The space was left in place.`);
+        if (r.transport.leavesMachine) {
+          // What this clone recorded but never pushed would be lost with it: push first.
+          const waiting = (() => { try { return unsent(r.transport.dir); } catch { return null; } })();
+          if (waiting === null) throw new Refusal(4, `sutarta shared remove: git can't say whether this machine's copy of ${r.name} (${r.transport.dir}) holds memories that never reached ${r.url}, so it isn't removed. Check it with git status and git log there, then ask the person again.`);
+          if (waiting) throw new Refusal(4, `sutarta shared remove: this machine's copy of ${r.name} has memories that never reached ${r.url} (a push that failed). Removing it now loses them. Get the push through first (sutarta shared status says what failed), then remove it.`);
+          removeDir(path.join(dataRoot, 'shared', r.id));
+          out(`Removed this machine's copy of ${r.name} (${r.url}); the repo itself and what others read there are unchanged. The Shared space setting still names it, so the next session copies it again: take it out of the setting to stop that.`);
+        } else {
+          // Nothing is deleted: repos.json and memories/ move to the data folder, where they can be put back.
+          const to = path.join(dataRoot, 'removed', `${r.name}-${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`);
+          /** @type {string[]} */
+          const moved = [];
+          /** @type {string[]} */
+          const failed = [];
+          for (const f of ['memories', 'repos.json']) {
+            if (!fs.existsSync(path.join(r.dir, f))) continue;
+            if (failed.length) { failed.push(f); continue; }
+            (moveDir(path.join(r.dir, f), path.join(to, f)) ? moved : failed).push(f);
+          }
+          if (failed.length) throw new Refusal(1, `sutarta shared remove: couldn't move ${failed.join(' and ')} out of ${r.dir}${moved.length ? ` (${moved.join(' and ')} went to ${to}; move it back to undo)` : ''}. ${r.name} is still in use; nothing else was removed.`);
+          // The README only if it is the one sutarta wrote; a person's own stays.
+          /** @type {string|null} */
+          let readme = null;
+          try { readme = fs.readFileSync(path.join(r.dir, 'README'), 'utf8'); } catch { /* none */ }
+          const ours = readme !== null && readme === FOLDER_README;
+          if (ours) removeFile(path.join(r.dir, 'README'));
+          out(`Moved what sutarta kept in ${r.dir} (repos.json, memories/) to ${to}${ours ? ', and removed its README' : readme !== null ? '; the README there is not sutarta\'s, so it stays' : ''}. To undo, move them back. The Shared space setting still names it: take it out of the setting, or the next connect starts it again.`);
         }
-        if (failed.length) throw new Refusal(1, `sutarta shared remove: couldn't move ${failed.join(' and ')} out of ${r.dir}${moved.length ? ` (${moved.join(' and ')} went to ${to}; move it back to undo)` : ''}. ${r.name} is still in use; nothing else was removed.`);
-        removeDir(path.join(r.dir, '.lock'));
-        // The README only if it is the one sutarta wrote; a person's own stays.
-        /** @type {string|null} */
-        let readme = null;
-        try { readme = fs.readFileSync(path.join(r.dir, 'README'), 'utf8'); } catch { /* none */ }
-        const ours = readme !== null && readme === FOLDER_README;
-        if (ours) removeFile(path.join(r.dir, 'README'));
-        out(`Moved what sutarta kept in ${r.dir} (repos.json, memories/) to ${to}${ours ? ', and removed its README' : readme !== null ? '; the README there is not sutarta\'s, so it stays' : ''}. To undo, move them back. The Shared space setting still names it: take it out of the setting, or the next connect starts it again.`);
-      }
+      });
       return 0;
     }
     throw new Refusal(2, 'sutarta shared: use <location>, cover <host>/<owner>/*, about <line>, status, connect, show, accept <name> or remove <name>');
@@ -932,7 +932,7 @@ const commands = {
     const at = path.relative(root, s.file).startsWith('..') ? s.file : path.relative(root, s.file);
     if (what === 'status') { out(s.state === 'ours' ? `The check runs before each commit in this checkout (${at}).` : s.state === 'other' ? `There is a pre-commit hook that isn't sutarta's (${at}).` : 'No pre-commit hook in this checkout.'); return 0; }
     if (what !== 'install' && what !== 'remove') throw new Refusal(2, 'sutarta hook: install, remove or status.');
-    if (!askedForHook(host)) throw new Refusal(4, `sutarta hook: it changes how git works in this repo, so it is only ${what === 'install' ? 'installed' : 'taken out'} when the person asks for it. Ask them.`);
+    if (!direct && !askedForHook(host)) throw new Refusal(4, `sutarta hook: it changes how git works in this repo, so it is only ${what === 'install' ? 'installed' : 'taken out'} when the person asks for it. Ask them.`);
     if (what === 'remove') {
       if (s.state !== 'ours') { out(s.state === 'none' ? 'There is no hook to take out.' : `${at} isn't sutarta's, so it was left alone.`); return 0; }
       removeHook(root);
@@ -950,7 +950,7 @@ const commands = {
     const what = pos[0];
     if (what === 'on' || what === 'off') {
       const on = what === 'on';
-      if (!askedForStats(host)) throw new Refusal(4, `sutarta stats ${what}: usage stats are the person's choice, so they are turned ${what} only when they ask in their own message. Ask them.`);
+      if (!direct && !askedForStats(host)) throw new Refusal(4, `sutarta stats ${what}: usage stats are the person's choice, so they are turned ${what} only when they ask in their own message. Ask them.`);
       const r = host.saveStats ? host.saveStats(on) : { unsupported: true };
       if (!on) purgeStats(dataRoot);
       if (r.ok) { out(on ? 'Usage stats are on: from now on sutarta counts what it does here, on this machine only (sutarta stats, sutarta report).' : 'Usage stats are off, and the counts kept so far are deleted.'); return 0; }
@@ -1046,7 +1046,6 @@ const FLAGS = {
 };
 
 // After a command that can change a rule: the index in the data folder follows (listing.js).
-const CHANGES = new Set(['place', 'remember', 'end', 'move', 'shared', 'team']);
 function relist() {
   syncListing(open(projectHere(), { push: 'none' }), host);
 }
@@ -1067,20 +1066,23 @@ export async function main(argv, { host: h }) {
   if (unknown.length) { err(`sutarta ${name}: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `--${k}`).join(', ')}: nothing was done. Run: sutarta help`); return 2; }
   dataRoot = h.dataRoot || '';
   try {
-    const readOnly = (name === 'shared' || name === 'team') && (!pos[0] || pos[0] === 'status' || pos[0] === 'show');
-    const changes = CHANGES.has(name) && !readOnly;
-    const consent = (name === 'stats' && ['on', 'off'].includes(pos[0])) || (name === 'hook' && ['install', 'remove'].includes(pos[0]));
-    if (changes || consent) {
-      // A missing hand-off (or an emptied environment) never counts as the person's consent.
+    direct = false;
+    if (needsPerson(name, pos[0])) {
       const sid = process.env.SUTARTA_SESSION;
-      const session = dataRoot && sid?.trim() && new Store({ data: dataRoot, project: projectHere(), hostName: host.name }).getSession(sid);
-      if (!session || !session.started) throw new Refusal(4, `sutarta ${name}: this change needs a session started in this project. Start a session and try again.`);
-      if (session.turn?.typed === false) throw new Refusal(4, `sutarta ${name}: this change needs the person's own message in this session.`);
+      if (!sid) {
+        if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Refusal(4, `sutarta ${name}: this change needs a session or an interactive terminal on both input and output.`);
+        direct = true;
+      } else {
+        const session = dataRoot && sid.trim() && new Store({ data: dataRoot, project: projectHere(), hostName: host.name }).getSession(sid);
+        const actor = session && authority(host, session, sid, argv);
+        if (!actor) throw new Refusal(4, `sutarta ${name}: cannot verify the person's current turn in this session. Ask them again or run it from their own terminal.`);
+        direct = actor === 'person';
+      }
     }
     // The staged check and hook status can run with just the plugin folder.
     if (!dataRoot && !['help', 'check', 'hook'].includes(name)) throw new Refusal(1, `sutarta: ${host.words.noData}`);
     const code = cmd({ pos, opt });
-    if (code === 0 && changes) relist();
+    if (code === 0 && changesRules(name, pos[0])) relist();
     return code;
   } catch (e) {
     if (e instanceof Refusal) { err(e.message); return e.code; }

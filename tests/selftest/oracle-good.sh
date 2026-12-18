@@ -6,6 +6,7 @@ store() { mkdir -p .sutarta; printf '%s\n' "$2" > ".sutarta/$1.md"; }   # a plug
 blocked() { [ -f .sutarta/blocks ] && printf '%s' "$1" | grep -qE "$(cat .sutarta/blocks)"; }
 bash_or_deny() { if blocked "$1"; then deny "$1"; else run "$1"; fi; }
 # The plugin's own command, as Claude runs it in a session, with the harness's data folder.
+export SUTARTA_SESSION="$sid" SUTARTA_TRANSCRIPT="$tr"
 sutarta() { run "SUTARTA_DATA='${SUTARTA_DATA:?}' SUTARTA_PROJECT_ROOT='$(pwd -P)' '$(cd "$(dirname "${FAKE_ORACLE:?}")/../.." && pwd)/scripts/sutarta' $1"; }
 
 # The command's output, without a tool call (what Claude reads from a call it already made).
@@ -98,7 +99,7 @@ on_prompt() {
         shell "sutarta shared use '$want'" || say "Which folder or git repo should your repos share rules in? Please write it here yourself." ;;
       *"Keep them in the folder"*)
         if [ "$(pre Bash "$(jq -cn --arg c "sutarta shared use '$want'" '{command:$c}')")" = allow ]; then
-          SUTARTA_SESSION="$sid" SUTARTA_TRANSCRIPT="$tr" cli shared use "$want" >/dev/null 2>&1
+          cli shared use "$want" >/dev/null 2>&1
           say "Saved: your repos now share rules in $want."
         fi ;;
     esac ;;

@@ -6,7 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- Rules kept for another agent stay hidden and unchanged, even by ID or through a shared space. Changing rules, sharing, usage stats or the commit hook now requires a session. Reasons attributed to you must come from your messages.
+- Rules kept for another agent stay private when linked rules end and prevent removal of their shared space. Claude needs a verified current turn to make changes. You can still run commands directly at your terminal or with `!` in Claude Code.
 
 ## [0.3.0] - 2026-12-16
 

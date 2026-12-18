@@ -17,7 +17,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
 
-/** @import { EnvEntry, EnvValue, Memory, Project, ReachedRepo, RepoFacts, ReposEntry } from './types.js' */
+/** @import { EnvEntry, EnvValue, Memory, Meta, Project, ReachedRepo, RepoFacts, ReposEntry } from './types.js' */
 /** @import { Env } from './host.js' */
 /** @import { SendResult, Transport } from './transports/index.js' */
 /** A shared space this machine can read. @typedef {{ id: string, url: string, kind: 'git'|'folder', name: string, dir: string, transport: Transport, repos: Record<string, ReposEntry> }} ReadableRoom */
@@ -532,8 +532,12 @@ export function findInRooms(data, env, id, hostName) {
   }
   return null;
 }
+// A split rule can pass its end (including who and why) only to the same audience.
+/** @param {Meta} meta */
+export const groupKey = (meta) => JSON.stringify([meta.group, meta.kind, meta.for && [...new Set(meta.for)].sort()]);
+
 // The split memories with an ended part, in every room this machine reads, from each room's index
-// (one pass, not a parse of every file per rule): Map group → { room, m }. opened: stores already
+// (one pass, not a parse of every file per rule): Map groupKey → { room, m }. opened: stores already
 // open for some rooms ([{ id, store }]), reused.
 /** @param {string} data @param {Env} env @param {{ project: Project, envValues?: EnvEntry[], hostName?: string|null, opened?: { id: string, store: Store }[] }} opts */
 export function endedGroups(data, env, { project, envValues = [], hostName = null, opened = [] }) {
@@ -544,7 +548,11 @@ export function endedGroups(data, env, { project, envValues = [], hostName = nul
     /** @type {Memory[]} */
     let list = [];
     try { list = st.listOwn({ status: 'ended' }); } catch { continue; }
-    for (const m of list) if (m.meta.group && !out.has(m.meta.group)) out.set(m.meta.group, { room: r, m });
+    for (const m of list) {
+      if (!m.meta.group) continue;
+      const key = groupKey(m.meta);
+      if (!out.has(key)) out.set(key, { room: r, m });
+    }
   }
   return out;
 }

@@ -76,6 +76,7 @@ test('teams: a pattern covers an org, an exact entry in another team wins, an un
   assert.match(c.stdout, new RegExp(`shared as "example.invalid/acme/web" with file://${esc(org)} \\(it was already listed`));
   assert.doesNotMatch(c.stdout, /push failed/);
   assert.match(ctxOf(web.start()), /shared space: what is recorded here is kept in/);
+  web.prompt('Nobody changes server/api in web.');
   const w = hold(web, 'Nobody changes server/api in web', 'server/api/**');
   assert.equal(w.status, 0, w.stderr);
   assert.match(w.stdout, /Sent to the shared space/);

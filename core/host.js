@@ -41,6 +41,7 @@
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
+ * @property {(sessionId: string) => { id: string, command?: string }|null} [currentInput]  latest human turn, with the exact command if entered directly
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)
  * @property {(root: string) => ScopedRule[]} [folderRules]  the instruction files that hold for some paths only

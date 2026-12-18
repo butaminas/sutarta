@@ -48,6 +48,7 @@ test('it is written only when a rule changes, and goes when the last rule ends',
   const at = fs.statSync(file).mtimeMs;
   s.prompt('Run the tests.'); s.stop(); s.start();
   assert.equal(fs.statSync(file).mtimeMs, at, 'a session changes nothing');
+  s.prompt('Leave the docs alone.');
   const b = id(hold(s, { text: 'Leave the docs alone', paths: 'docs/**' }));
   assert.ok(index(s).includes(a) && index(s).includes(b));
   s.sutarta('end', b, '--why', 'done');

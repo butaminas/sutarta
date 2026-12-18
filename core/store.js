@@ -521,6 +521,22 @@ export class Store {
   /** @param {string} id */
   hasOwn(id) { return !!readMemory(this.memDir, id, this.hostName); }
 
+  // A filtered listing cannot prove the whole room is ours. Count only visible rules,
+  // but refuse removal if any file is outside this host's scope or cannot be checked.
+  roomSummary() {
+    let active = 0, ended = 0, removable = true;
+    try {
+      for (const f of fs.readdirSync(this.memDir)) {
+        if (!ID_FILE.test(f)) continue;
+        const m = readMemory(this.memDir, f.slice(0, -3), this.hostName);
+        if (!m) removable = false;
+        else if (m.meta.status === 'active') active++;
+        else ended++;
+      }
+    } catch (e) { removable = codeOf(e) === 'ENOENT'; }
+    return { active, ended, removable };
+  }
+
   // A personal memory taken out (it moved to the team).
   /** @param {string} id */
   remove(id) {

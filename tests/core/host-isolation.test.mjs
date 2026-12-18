@@ -7,8 +7,8 @@ import { CORE, gitRepo, tmpdir } from '../helpers.mjs';
 import { beforeTool, context } from '../../core/session.js';
 import { createHost } from '../../adapters/claude-code/host.js';
 import { identify } from '../../core/project.js';
-import { Store, openStore } from '../../core/store.js';
-import { rooms, roomStore, findInRooms, siblings, endedGroups } from '../../core/route.js';
+import { Store, openStore, shortHash } from '../../core/store.js';
+import { rooms, roomStore, findInRooms, siblings, endedGroups, groupKey } from '../../core/route.js';
 
 const hostName = 'claude-code';
 const other = 'codex';
@@ -22,7 +22,9 @@ function fixture() {
   const env = { SUTARTA_SHARED: dir, SUTARTA_PROJECT_ROOT: root, SUTARTA_DATA: data };
   const opts = { data, project, hostName };
   const store = new Store(opts);
-  store.setSession('s1', { started: Date.now(), turn: { unblock: true } });
+  env.SUTARTA_TRANSCRIPT = path.join(data, 'turn.jsonl');
+  fs.writeFileSync(env.SUTARTA_TRANSCRIPT, JSON.stringify({ type: 'user', sessionId: 's1', promptId: 'p1', message: { role: 'user', content: 'Remove the block.' } }) + '\n');
+  store.setSession('s1', { started: Date.now(), turn: { p: shortHash('p1'), typed: true, unblock: true } });
   const room = roomStore(rooms(data, env)[0], { ...opts, hostName: other });
   const cli = (sid, ...args) => spawnSync(process.execPath, [path.join(CORE, 'entry.cjs'), 'cli', ...args], {
     cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_SESSION: sid },
@@ -93,12 +95,12 @@ test('place --from cannot place or decline a hidden pending rule', () => {
 test('ending a split rule skips hidden siblings and ignores hidden ends at session start', () => {
   const { data, env, opts, room, cli } = fixture();
   const part = (group, scope) => room.write({ ...hold, repo: 'main', group, for: scope }, 'split hold').meta.id;
-  const first = part('group-a'), visible = part('group-a', [hostName, other]), hidden = part('group-a', [other]);
+  const first = part('group-a'), visible = part('group-a'), hidden = part('group-a', [other]);
   const ended = part('group-b', [other]);
   room.end(ended, { why: 'private end' });
   assert.deepEqual(siblings(data, env, 'group-a', first, hostName).map(({ m }) => m.meta.id), [visible]);
-  assert.equal(endedGroups(data, env, opts).has('group-b'), false);
-  assert.equal(endedGroups(data, env, { ...opts, hostName: other }).has('group-b'), true);
+  assert.equal(endedGroups(data, env, opts).has(groupKey(room.read(ended).meta)), false);
+  assert.equal(endedGroups(data, env, { ...opts, hostName: other }).has(groupKey(room.read(ended).meta)), true);
   const r = cli('s1', 'end', first, '--why', 'done');
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, new RegExp(hidden));
@@ -108,7 +110,7 @@ test('ending a split rule skips hidden siblings and ignores hidden ends at sessi
 
 test('ending a hold cannot lift a block by group without the person asking', () => {
   const { room, cli, store } = fixture();
-  store.setSession('s1', { started: Date.now(), turn: {} });
+  store.updateSession('s1', (s) => { s.turn.unblock = false; });
   const { id } = room.write({ ...hold, repo: 'main', group: 'group-a' }, 'hold').meta;
   const block = room.write({ kind: 'block', repo: 'main', group: 'group-a', run: ['npm run deploy'] }, 'block').meta;
   const r = cli('s1', 'end', id, '--why', 'done');

@@ -23,18 +23,18 @@ import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
 import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
-import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
+import { checkWrite, checkBash, sutartaSafe, asksFirst, authority, needsPerson } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey, findInRooms } from './route.js';
 import { matches } from './glob.js';
 import { pendingFor } from './pending.js';
 import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
-import { commands } from './shell.js';
+import { commands, words } from './shell.js';
 
 /** @import { Env, Host, ToolCall } from './host.js' */
 /** @import { BadTeamConfig, Memory, Placed, Project, ReachedRepo, Rules, SessionState, TeamConfig, Turn } from './types.js' */
@@ -197,8 +197,8 @@ function endTravelled(store, host) {
   if (!split.length) return;
   const ended = endedGroups(host.dataRoot, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
   for (const m of split) {
-    const e = ended.get(m.meta.group || '');
-    if (!e || e.m.meta.id === m.meta.id || e.m.meta.kind !== m.meta.kind) continue;
+    const e = ended.get(groupKey(m.meta));
+    if (!e || e.m.meta.id === m.meta.id) continue;
     const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
     try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
   }
@@ -545,7 +545,15 @@ export function sessionStart(ctx, { source = null } = {}) {
   store.deep = true; if (store.team) store.team.store.deep = true;
   try { store.saveProject(); } catch { /* a locked or read-only store must not stop the session */ }
   if (source === 'startup') { try { store.pruneSessions(); } catch { /* next time */ } }
-  if (sessionId) { try { store.updateSession(sessionId, (cur) => { cur.started = cur.started || Date.now(); }); } catch { /* optional */ } }
+  if (sessionId) {
+    try {
+      store.updateSession(sessionId, (cur) => {
+        cur.started = cur.started || Date.now();
+        // Resuming an interrupted conversation must not revive the last prompt's consent.
+        if (cur.turn && source !== 'compact') cur.turn.stopped = true;
+      });
+    } catch { /* commands will require a verified turn */ }
+  }
   try { syncKnowledge(store, sessionId, host.knowledgeFiles(project.root), 'baseline'); } catch { /* the guards still apply */ } // nothing written yet
   if (ctx.adopt) ctx.adopt(project, store);
   // The repos this session reaches: their rules are worked out now (each keeps its hot file), and the
@@ -643,6 +651,10 @@ export function prompt(ctx, text) {
       swept = sweep(ctx, t && !t.stopped ? 'sweep' : 'baseline');
     } catch { /* the guards still apply */ }
   }
+  if (sid && !turnId && !store.readOnly) {
+    // An unidentified new prompt also ends the previous turn's authority.
+    store.updateSession(sid, (cur) => { if (cur.turn) cur.turn.stopped = true; });
+  }
   if (sid && turnId && !store.readOnly) {
     const p = shortHash(turnId);
     const job = typed && !nudgeOff(host) ? jobFor(ctx, prompt, p) : null;
@@ -671,7 +683,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
+      cur.turn = { p, typed, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -757,13 +769,18 @@ export function beforeTool(ctx, call) {
     const command = String(call.command || '');
     const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
     if (d) return d;
+    const argv = sutartaSafe(command) ? words(command).slice(1) : null;
+    const change = argv && needsPerson(argv[0], argv[1]);
+    const actor = change && sid && authority(host, session, sid, argv, ctx.turnId || null);
+    if (actor === 'person') return { allow: 'sutarta: command entered by the person' };
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
     const lift = liftsBlock(ctx, command, session);
     if (lift) return lift;
-    // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
-    // go through the person's normal permission flow.
-    if (session.started && session.turn?.typed !== false && sutartaSafe(command) && !asksFirst(command) && !connectsGit(command, host)) {
+    // Recording is approved silently only for the current human turn. Ending a rule and
+    // sending this project's memory to a git repo go through the normal permission flow.
+    if (argv && !asksFirst(command) && !connectsGit(command, host)) {
+      if (change && !actor) return { deny: "sutarta: this change needs the person's current message. Ask them again." };
       return { allow: 'sutarta: recording command' };
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
@@ -1105,7 +1122,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
       if ((t.lesson || t.retry) && !t.learned && !t.setup) parts.push(lessonLine(host.words, !!t.lesson));
       if (parts.length) back.text = decideLine(parts, host);
     }
-    if (back.text) t.blocked = true;
+    if (back.text) { t.blocked = true; t.stopped = false; } // the same turn continues to save or skip
   });
   if (back.text) bump(store, 'asked');
   if (back.text && returning) bump(store, 'returning');

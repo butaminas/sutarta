@@ -160,8 +160,7 @@ test('consent: taking the location out of the setting takes the yes back; unread
 // A session whose person said `texts`, with the command's own view of it.
 function talk(texts, { mode = 'new', root = app(), cfg = tmpdir(), data = tmpdir() } = {}) {
   const probe = session(root, data, { CLAUDE_CONFIG_DIR: cfg });
-  fs.mkdirSync(path.dirname(probe.base.transcript_path), { recursive: true });
-  fs.writeFileSync(probe.base.transcript_path, texts.map((t) => JSON.stringify({ type: 'user', message: { role: 'user', content: t } })).join('\n') + '\n');
+  for (const text of texts) probe.prompt(text);
   const env = { CLAUDE_CONFIG_DIR: cfg, SUTARTA_TRANSCRIPT: probe.base.transcript_path, PATH: `${fakeClaude(mode)}:${process.env.PATH}` };
   const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
   const setting = () => { try { return JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).pluginConfigs['sutarta@sutarta'].options.shared_space; } catch { return undefined; } };

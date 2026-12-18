@@ -80,7 +80,7 @@ A folder stays on this machine; every agent here reads it, and being listed in i
 
 In a pattern, `*` is one whole path part and a final `**` any number; a pattern must name the host and the owner. A repo can be listed in several shared spaces; the narrowest entry (an exact one before a pattern) is where its own rules go. A repo none lists keeps its own memory. `--as <name>` on connect says this repo is the listed repo `<name>` under another URL (an ssh host alias); a fork is a repo of its own.
 
-**Rules for other repos.** `sutarta remember … --repos <names>|all` keeps a hold, block, task or moment rule for the repos named, in the shared space that lists them; without `--repos` it applies where it was said. Claude maps your words ("all the submodules") to the names the session start lists, says back where the rule applies (`Applies in: submodule-a, submodule-b (kept in shared).`), and asks when your words could mean different repos. Paths are read as Claude sees them from where it works (`../submodule-b/src/**`, `packages/submodule-b/src/**`) or from each repo's root, and kept per repo. When no one shared space lists every repo named, the rule is split into one linked part per shared space, and ending one part ends all; a repo no shared space you can read lists is left out, and you are told.
+**Rules for other repos.** `sutarta remember … --repos <names>|all` keeps a hold, block, task or moment rule for the repos named, in the shared space that lists them; without `--repos` it applies where it was said. Claude maps your words ("all the submodules") to the names the session start lists, says back where the rule applies (`Applies in: submodule-a, submodule-b (kept in shared).`), and asks when your words could mean different repos. Paths are read as Claude sees them from where it works (`../submodule-b/src/**`, `packages/submodule-b/src/**`) or from each repo's root, and kept per repo. When no one shared space lists every repo named, the rule is split into one linked part per shared space. Ending a part ends only parts of the same kind with exactly the same set of agents (`--for`), including when the ending arrives at the next session start. An agent-specific ending and its details stay out of unrestricted rules. You are told if a repo is left out because no readable space lists it.
 
 **Conventions and decisions for other repos.** A line can't be written into another repo's `CLAUDE.md` from here: you wouldn't see the edit, and that repo may not be on this machine. `sutarta place … --repos <names>` keeps it pending; each repo's next session asks Claude to place it in that repo's own files (or, on your no, to decline it), and until then it applies there through the plugin.
 
@@ -145,9 +145,9 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 - the lines in `CLAUDE.md` (or `.claude/CLAUDE.md`)
 - the files in `.claude/rules/`
-- a shared space folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` lists what each holds. `sutarta shared remove <name>` (only on your words) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
+- a shared space folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` counts visible rules and warns if another agent's rules prevent removal. `sutarta shared remove <name>` (only on your words) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a shared rule to just you, `sutarta shared accept` and `remove`, `sutarta hook install` and `remove`, and any command with a pipe or substitution still ask.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's recording commands can be approved silently only for a verified current turn. `sutarta end`, moving a shared rule to just you, `sutarta shared accept` and `remove`, `sutarta hook install` and `remove`, and any command with a pipe or substitution still ask.
 
 ## Network
 
@@ -167,13 +167,19 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 ## The `sutarta` command
 
-Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outside one, run `scripts/sutarta` from the plugin folder.
+Run `sutarta help` in a session, or `scripts/sutarta help` from the plugin folder. Read-only commands and the pre-commit check work without a session or terminal.
+
+Changes to rules, sharing, usage stats and the commit hook depend on who runs the command.
+
+- **At your terminal**, with no session, the command itself is your instruction. Both standard input and standard output must be terminals. A script or pipe without a session gets exit code 4 for a change.
+- **In Claude Code**, a plain `! sutarta …` command you enter in Bash mode authorizes that exact action. Its output and later tool calls carry no such permission.
+- **When Claude runs a command**, sutarta matches the prompt hook's `prompt_id` to the current human message's `promptId` in the session transcript. A missing, stale or non-human turn gets no automatic approval and the command refuses changes with exit code 4. Consent and reasons attributed to you still have to match your words. If you gave no reason, Claude can use `--why none`.
 
 | Command | What |
 |---|---|
 | `sutarta place --kind decision\|convention\|lesson --text … --who … --why … --where <folder>\|all` | Where a lasting rule goes and the exact line to write. Writes nothing itself. A lesson takes `--failed '<command>'` instead of `--who`. |
 | `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; blocks `--run` and/or `--paths` (`--start strict`: said outright, so stopped from the first time); notes `--about`. |
-| `sutarta end <id> --why …` | A kept rule no longer applies. A block is the person's to lift: in a session only after their own message asks for it; you can lift one yourself from a terminal (`SUTARTA_DATA` set to the data folder), or delete its file, whose path the refusal prints. |
+| `sutarta end <id> --why …` | A kept rule no longer applies. Claude can lift a block only when you ask in the current turn. You can lift it yourself with `! sutarta end …`, from your own terminal (`SUTARTA_DATA` set to the data folder), or by deleting the file named in the refusal. |
 | `sutarta list [--all] [--kind k]` | What is recorded (`--all` includes ended ones), and the drafts: remarks that may be a rule, flagged but not saved (kept 90 days). |
 | `sutarta why <path>` | Every rule about a file or folder: what it does there, who said it and why. |
 | `sutarta stats [--all] [--since 7d\|<date>]` | With usage stats on: what sutarta did in this project (`--all`: every project on this machine), counted on this machine only: repeats (a message of yours saying you had said it before: "I told you", "as I said", "again, …"), sessions, rules saved by kind, decisions asked (saved, skipped), the background check's answers, remarks said again, drafts left undecided, blocks hit and lifted, holds started and ended and how, asks waved off, rules retired, rules that never came up. `--since` takes `7d`, `2w` or `YYYY-MM-DD`. Off: one line saying how to turn them on. |
@@ -190,7 +196,7 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta shared connect [--team <url>] [--as <name>]` | Share this project's memory in a shared space. |
 | `sutarta shared cover <host>/<owner>/* [--team <url>]` | Every repo of an owner you named shares rules in the shared space: one pattern in `repos.json`, committed and pushed. From your own messages only, as `use`. |
 | `sutarta shared about '<line>'` | This repo's one line in the shared space that lists it, at most 80 characters, checked for secrets; never over a line already there. |
-| `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared space holds; your yes to one on this machine; moving what the plugin put in a folder to the data folder, or removing this machine's copy of a git one (only on your words). |
+| `sutarta shared show` / `accept <name>` / `remove <name>` | Show the rules visible to this agent, accept a space, or remove the local copy. Removal is refused if the space contains rules kept for another agent, including ended rules and rules for other repos, or if their scope cannot be checked. |
 
 
 ## Requirements

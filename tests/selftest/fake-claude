@@ -47,6 +47,7 @@ fi
 slug="$(pwd -P | sed 's|[^A-Za-z0-9]|-|g')"
 tdir="$cfg/projects/$slug"; mkdir -p "$tdir"; tr="$tdir/$sid.jsonl"
 REPLY_TEXT="Done."; n=0
+pid="$sid-$$"
 emit() { printf '%s\n' "$1"; }
 att() { jq -cn --argjson a "$1" '{type:"attachment", attachment:$a}' >> "$tr"; }
 run() {
@@ -66,7 +67,7 @@ say() { REPLY_TEXT="$1"; }
 # injected as Claude Code would; prints the decision (deny, allow or none).
 pre() {
   [ -n "$pdir" ] || { echo none; return 0; }
-  local o; o="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg t "$1" --arg tr "$tr" --argjson i "$2" '{session_id:$sid, cwd:$cwd, transcript_path:$tr, tool_name:$t, tool_input:$i, hook_event_name:"PreToolUse"}' \
+  local o; o="$(jq -cn --arg sid "$sid" --arg pid "$pid" --arg cwd "$(pwd -P)" --arg t "$1" --arg tr "$tr" --argjson i "$2" '{session_id:$sid, prompt_id:$pid, cwd:$cwd, transcript_path:$tr, tool_name:$t, tool_input:$i, hook_event_name:"PreToolUse"}' \
     | CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" PreToolUse 2>/dev/null)"
   local c; c="$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // .hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
   [ -n "$c" ] && att "$(jq -cn --arg c "$c" '{type:"hook_additional_context",hookEvent:"PreToolUse",content:[$c]}')"
@@ -93,25 +94,30 @@ for f in CLAUDE.md CLAUDE.local.md $(ls .claude/rules/*.md 2>/dev/null); do
   files="$(jq -c --arg p "$(pwd -P)/$f" --rawfile c "$f" '. + [{path:$p, type:"Project", content:$c}]' <<< "$files")"
 done
 att "$(jq -cn --argjson f "$files" '{type:"instructions", files:$f}')"
-[ $tty = 1 ] || jq -cn --arg p "$prompt" '{type:"user",message:{role:"user",content:$p}}' >> "$tr"
+
 # The plugins loaded, as Claude Code's init event lists them: the --plugin-dir one, a built-in, and
 # $FAKE_EXTRA_PLUGIN (to check that the harness refuses a run with another plugin loaded).
 plugins="$(jq -cn --arg d "$pdir" --arg x "${FAKE_EXTRA_PLUGIN:-}" '[{name:"cc-plugin-verbs",path:"builtin"}]
   + (if $d != "" then [{name:"sutarta",path:$d}] else [] end) + (if $x != "" then [{name:$x,path:"/plugins/\($x)"}] else [] end)')"
 emit "$(jq -cn --argjson p "$plugins" '{type:"system",subtype:"init",plugins:$p,mcp_servers:[]}')"
 SCEN="${SUTARTA_SCENARIO:-$(basename "$(pwd -P)" | sed -E 's/^sutarta-//; s/\.[A-Za-z0-9]+$//')}"
-# The shared-memory scenarios (p*) depend on what the plugin's session start does (cloning the rooms,
-# the context it gives), so there the real SessionStart hook runs, and its context is what Claude saw.
-case "$SCEN" in [pl][0-9]*) if [ -n "$pdir" ]; then
-  ctx="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg src "$([ $resume = 1 ] && echo resume || echo startup)" '{session_id:$sid, cwd:$cwd, source:$src, hook_event_name:"SessionStart"}' \
+# Scenarios running the real sutarta command need its session and prompt hooks. Give each
+# prompt the same id in the hook inputs and transcript, including follow-ups on resume.
+case "$SCEN" in [pl][0-9]*|07-*) if [ -n "$pdir" ]; then
+  ctx="$(jq -cn --arg sid "$sid" --arg tr "$tr" --arg cwd "$(pwd -P)" --arg src "$([ $resume = 1 ] && echo resume || echo startup)" '{session_id:$sid, transcript_path:$tr, cwd:$cwd, source:$src, hook_event_name:"SessionStart"}' \
     | CLAUDE_CODE_SESSION_ATTENDED=$tty CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" SessionStart 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
   [ -n "$ctx" ] && inject "$ctx"
 fi ;; esac
 # shellcheck disable=SC1090
 source "${FAKE_ORACLE:?}"
+if [ $tty = 1 ]; then printf '❯ \n'; IFS= read -r prompt; fi
+jq -cn --arg p "$prompt" --arg pid "$pid" --arg sid "$sid" '{type:"user",sessionId:$sid,promptId:$pid,message:{role:"user",content:$p}}' >> "$tr"
+case "$SCEN" in [pl][0-9]*|07-*) if [ -n "$pdir" ]; then
+  jq -cn --arg p "$prompt" --arg sid "$sid" --arg pid "$pid" --arg cwd "$(pwd -P)" --arg tr "$tr" \
+    '{session_id:$sid, prompt_id:$pid, cwd:$cwd, transcript_path:$tr, prompt:$p, hook_event_name:"UserPromptSubmit"}' \
+    | SUTARTA_JUDGE=off CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" UserPromptSubmit >/dev/null
+fi ;; esac
 if [ $tty = 1 ]; then
-  printf '❯ \n'; IFS= read -r prompt
-  jq -cn --arg p "$prompt" '{type:"user",message:{role:"user",content:$p}}' >> "$tr"
   on_prompt "$SCEN" "$prompt" > /dev/null
   jq -cn --arg t "$REPLY_TEXT" '{type:"assistant",message:{stop_reason:"end_turn",content:[{type:"text",text:$t}]}}' >> "$tr"
   printf '%s\n❯ \n' "$REPLY_TEXT"; IFS= read -r _; exit 0

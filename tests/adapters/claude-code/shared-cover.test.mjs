@@ -9,7 +9,6 @@ import { project, session, ctxOf, git } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 
 const at = (origin) => { const root = project(); git(root, 'remote', 'add', 'origin', origin); return root; };
-const said = (t, text) => fs.appendFileSync(t, JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
 const repos = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'repos.json'), 'utf8')).repos;
 const LINE = 'Every repo in example.invalid/acme now shares rules here, including their own holds and blocks, visible to everyone with access to the space.';
 
@@ -17,17 +16,17 @@ test('cover: only an owner the person named; one pattern entry; the exact entry 
   const mem = path.join(tmpdir(), 'sutarta-space');
   const t = path.join(tmpdir(), 'said.jsonl');
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), { SUTARTA_SHARED: mem, SUTARTA_TRANSCRIPT: t });
-  said(t, 'Share rules with the team.');
+  api.prompt('Share rules with the team.');
   assert.equal(api.sutarta('team', 'connect').status, 0);
   assert.deepEqual(repos(mem).api.match, ['example.invalid/acme/api']);
 
-  said(t, 'Cover all my repos.');
+  api.prompt('Cover all my repos.');
   const no = api.sutarta('shared', 'cover', 'example.invalid/acme/*');
   assert.equal(no.status, 2);
   assert.match(no.stderr, /hasn't named "acme" in their own messages/);
   assert.equal(Object.keys(repos(mem)).length, 1, 'nothing written');
 
-  said(t, 'Cover all our repos in acme.');
+  api.prompt('Cover all our repos in acme.');
   assert.equal(api.sutarta('shared', 'cover', 'example.invalid/globex/*').status, 2, 'another owner');
   assert.equal(api.sutarta('shared', 'cover', 'example.invalid/*/*').status, 2, 'every owner');
   const yes = api.sutarta('shared', 'cover', 'https://example.invalid/acme');
@@ -51,8 +50,8 @@ test('cover in a git space: committed and pushed, and this machine keeps memorie
   const bare = path.join(tmpdir(), 'rules.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
   const t = path.join(tmpdir(), 'said.jsonl');
-  said(t, 'Every repo in github.com/acme should share rules, please.');
   const s = session(at('https://example.invalid/acme/api.git'), tmpdir(), { SUTARTA_SHARED: `file://${bare}`, SUTARTA_TRANSCRIPT: t });
+  s.prompt('Every repo in github.com/acme should share rules, please.');
   const r = s.sutarta('shared', 'cover', 'example.invalid/acme/*');
   assert.equal(r.status, 0, r.stderr);
   assert.match(execFileSync('git', ['--git-dir', bare, 'log', '--format=%s', 'main']).toString(), /sutarta: cover example\.invalid\/acme\/\*/);
@@ -64,7 +63,7 @@ test('about: asked for at connect and once at the first session through a patter
   const mem = path.join(tmpdir(), 'sutarta-space');
   const t = path.join(tmpdir(), 'said.jsonl');
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), { SUTARTA_SHARED: mem, SUTARTA_TRANSCRIPT: t });
-  said(t, 'Share this repo with the team, and cover all our repos in acme.');
+  api.prompt('Share this repo with the team, and cover all our repos in acme.');
   const c = api.sutarta('team', 'connect');
   assert.match(c.stdout, /sutarta shared about '<what it is, at most 80 characters>'/);
 

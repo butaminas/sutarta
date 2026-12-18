@@ -16,7 +16,7 @@ const P = 'sutarta: ';
 const MAX_RULE_LINES = 15;
 
 /** @import { Host, HostFiles, ToolCall } from './host.js' */
-/** @import { EnvEntry, Turn } from './types.js' */
+/** @import { EnvEntry, SessionState, Turn } from './types.js' */
 /** @import { FileLine } from './lines.js' */
 /** What a check says: a refusal (null: none), and the refuse-once keys it used. @typedef {{ out: { deny: string }|null, keys?: string[] }} Check */
 
@@ -215,6 +215,28 @@ export function checkBash({ host, command, envValues, data, spaces = [] }) {
     return deny(`${P}this command would write what looks like a secret (a key, token or .env value) into an instruction file or memory. Run it again without the value; name the variable instead.`);
   }
   return null;
+}
+
+// Read-only commands (including the staged check) work without a session.
+/** @param {string} name @param {string} [sub] */
+export function changesRules(name, sub) {
+  if (name === 'shared' || name === 'team') return !!sub && sub !== 'status' && sub !== 'show';
+  return ['place', 'remember', 'end', 'move'].includes(name);
+}
+/** @param {string} name @param {string} [sub] */
+export const needsPerson = (name, sub) => changesRules(name, sub) || (name === 'stats' && (sub === 'on' || sub === 'off')) || (name === 'hook' && (sub === 'install' || sub === 'remove'));
+
+// Both the prompt hook and the host's current record must identify the same human turn.
+// A directly entered command authorizes only its own arguments.
+/** @param {Host} host @param {SessionState} session @param {string} sid @param {string[]} argv @param {string|null} [turnId] */
+export function authority(host, session, sid, argv, turnId) {
+  const turn = session.turn;
+  if (!session.started || !turn?.p || !turn.typed || turn.stopped) return null;
+  const input = host.currentInput?.(sid);
+  if (!input || shortHash(input.id) !== turn.p || (turnId !== undefined && turnId !== input.id)) return null;
+  if (!input.command) return 'agent';
+  const [name, ...args] = words(input.command);
+  return sutartaSafe(input.command) && name === 'sutarta' && args.length === argv.length && args.every((v, i) => v === argv[i]) ? 'person' : null;
 }
 
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).

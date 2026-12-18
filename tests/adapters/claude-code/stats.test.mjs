@@ -29,6 +29,7 @@ test('stats on: rules saved, decisions asked and skipped, blocks hit, holds ende
   assert.ok(asked(s.stop()));
   s.stop(true, 'Not saved: it was about this change only.');
   // A block, held back once, then hit.
+  s.prompt('Never wipe the local database. It holds test data.');
   const b = s.sutarta('remember', '--kind', 'block', '--text', 'Never wipe the local database', '--who', 'me', '--why', 'test data', '--run', 'npm run db:fresh');
   assert.equal(b.status, 0, b.stderr);
   s.prompt('Run db:fresh.');
@@ -162,8 +163,7 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
 // A session whose person said `texts`, with a `claude` that saves options as Claude Code does.
 function talk(texts, { cfg = tmpdir(), data = tmpdir(), root = project(), env = {} } = {}) {
   const probe = session(root, data, { CLAUDE_CONFIG_DIR: cfg, ...env });
-  fs.mkdirSync(path.dirname(probe.base.transcript_path), { recursive: true });
-  fs.writeFileSync(probe.base.transcript_path, texts.map((t) => JSON.stringify({ type: 'user', message: { role: 'user', content: t } })).join('\n') + '\n');
+  for (const text of texts) probe.prompt(text);
   const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, CLAUDE_CONFIG_DIR: cfg, SUTARTA_TRANSCRIPT: probe.base.transcript_path, PATH: `${fakeClaude()}:${process.env.PATH}`, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
   const setting = () => { try { return JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).pluginConfigs['sutarta@sutarta'].options.usage_stats; } catch { return undefined; } };
   return { probe, run, setting, root, data, cfg };
