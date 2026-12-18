@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { project, session, fakeClaude, asked, nudgeOf } from './flow.mjs';
-import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { project, session, fakeClaude, asked, nudgeOf, judged } from './flow.mjs';
+import { PLUGIN, REPO, tmpdir } from '../../helpers.mjs';
 import { REPEAT } from '../../../core/text.js';
 
 const ON = { CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' };
@@ -137,6 +137,7 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
   const first = session(root, data, ON);
   first.prompt('I told you, tests sit next to the code.');
   assert.ok(statsFiles(data).length >= 2, statsFiles(data).join());
+  assert.ok(judged(first), 'the background judge of the first session has answered before stats go off');
   // Off: the next session start removes them, and nothing is written again.
   const s = session(root, data);
   assert.deepEqual(statsFiles(data), []);
@@ -196,4 +197,17 @@ test('stats on|off: only on the person\'s word; on is saved and counts at once; 
   later.prompt('I told you, tests sit next to the code.');
   assert.deepEqual(statsFiles(t.data), [], 'off outranks an exported on');
   assert.match(t.run('stats').stdout, OFF_LINE);
+});
+
+test('turning stats off while a background judge is still running: its late count is not written', () => {
+  const root = project(), data = tmpdir();
+  // A judge that answers a second after the message (a real one takes about that long).
+  const slow = { ...ON, SUTARTA_JUDGE: `sleep 1; node '${path.join(REPO, 'tests/fake-judge.mjs')}'` };
+  const first = session(root, data, slow);
+  first.prompt('I told you, tests sit next to the code.');
+  assert.ok(statsFiles(data).length >= 2, statsFiles(data).join());
+  session(root, data); // stats are off now: this start removes what was kept
+  assert.deepEqual(statsFiles(data), []);
+  assert.ok(judged(first), 'the slow judge answered');
+  assert.deepEqual(statsFiles(data), [], 'and its count did not bring the file back');
 });
