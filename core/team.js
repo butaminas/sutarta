@@ -304,7 +304,7 @@ export function pathsFor(paths, names) {
 }
 // A memory recorded for some agents only (`for`) is left out for the others.
 /** @param {Meta} meta @param {string|null} host */
-export const forHost = (meta, host) => !Array.isArray(meta.for) || !host || meta.for.includes(host);
+export const forHost = (meta, host) => meta.for === undefined || (Array.isArray(meta.for) && !!host && meta.for.includes(host));
 
 
 // Session start: every shared space syncs at once (what teammates pushed comes in; what waits goes

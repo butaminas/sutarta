@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- Rules kept for another agent stay hidden and unchanged, even by ID or through a shared space. Changing rules, sharing, usage stats or the commit hook now requires a session. Reasons attributed to you must come from your messages.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { REPO, PLUGIN, tmpdir } from '../../helpers.mjs';
 import { place, resolveWhen, resolveWho } from '../../../core/place.js';
-import { asked, nudgeOf } from './flow.mjs';
+import { asked, nudgeOf, session as withTranscript } from './flow.mjs';
 import { createHost } from '../../../adapters/claude-code/host.js';
 
 const host = createHost({ env: {} });
@@ -127,7 +127,8 @@ test('hooks: "yes, go ahead" carries an unrecorded strong cue', () => {
 
 test('sutarta place and remember mark the turn', () => {
   const root = project();
-  const s = session(root);
+  const s = withTranscript(root, undefined, { SUTARTA_TRANSCRIPT: path.join(tmpdir(), 'said.jsonl') });
+  s.say('Leave the footer alone because she is rewriting it.');
   s.prompt('We agreed: leave the footer alone until the redesign branch is merged.');
   const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'Ana', '--why', 'she is rewriting it', '--until', 'redesign branch merged', '--paths', 'ui/src/components/footer/**');
   assert.equal(r.status, 0, r.stderr);

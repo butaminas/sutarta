@@ -86,7 +86,7 @@ test('only the person lifts a block, in their own words; "this once" is not lift
   assert.equal(s.pre('Bash', { command: 'npm run db:fresh' }), null);
 });
 
-test('a block: refused in a session however the command is spelled; lifted by the person from a terminal', () => {
+test('a block: an empty session cannot bypass the check, even outside the hook', () => {
   const root = project();
   const s = session(root);
   s.prompt('x');
@@ -99,10 +99,10 @@ test('a block: refused in a session however the command is spelled; lifted by th
   }
   const r = s.sutarta('end', id, '--why', 'x');
   assert.match(r.stdout + r.stderr, new RegExp(`delete .*${id}\\.md`), 'the refusal names the file');
-  // The person, in a terminal (no session): lifted.
   const t = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), ['end', id, '--why', 'test data moved'], { cwd: root, encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: root } });
-  assert.equal(t.status, 0, t.stdout + t.stderr);
-  assert.equal(s.pre('Bash', { command: 'npm run db:fresh' }), null);
+  assert.equal(t.status, 4, t.stdout + t.stderr);
+  assert.match(t.stderr, /session/);
+  assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh' })));
 });
 
 test('a block: an end or move whose id is worked out, or that touches SUTARTA_SESSION, waits for the person', () => {

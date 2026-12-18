@@ -42,11 +42,14 @@ export function session(root, data = tmpdir(), extra = {}) {
     start() { return hook('SessionStart', { ...base, source: 'startup' }, env); },
     stop(active = false, reply = undefined) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}) }, env); },
     sutarta(...args) {
-      // Sharing needs the person's yes in their last message: given here, unless the test gives its own transcript.
-      // (Only there: other commands read the transcript only when a test gives one.)
-      const connecting = args[0] === 'team' && args[1] === 'connect' && !extra.SUTARTA_TRANSCRIPT;
+      // Supply the fixture's consent or stated reason. Tests of what was actually said provide
+      // their own transcript (including an explicitly missing one), which we never supplement.
+      const fixture = !Object.hasOwn(extra, 'SUTARTA_TRANSCRIPT');
+      const connecting = fixture && args[0] === 'team' && args[1] === 'connect';
+      const reason = fixture && ['remember', 'place'].includes(args[0]) && args.includes('--why') && args[args.indexOf('--why') + 1];
       if (connecting) say('Yes, share it with the team.');
-      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}) } });
+      if (reason && reason !== 'none') say(reason);
+      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, ...(connecting || reason ? { SUTARTA_TRANSCRIPT: said } : {}) } });
       return r;
     },
   };

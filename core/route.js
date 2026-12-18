@@ -30,8 +30,7 @@ import { transportFor } from './transports/index.js';
 import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
 import { splitCommands, simple, expand, scriptName } from './shell.js';
 import { canonical, covers, spellings } from './rules.js';
-import { Store, roomYes, messageOf } from './store.js';
-import { parse } from './frontmatter.js';
+import { Store, roomYes, messageOf, readMemory } from './store.js';
 import { walkScope } from './walk.js';
 
 // --- rooms ------------------------------------------------------------------------------------------
@@ -525,17 +524,14 @@ export function runIn(cmd, root) {
 }
 
 // A memory by id in any room this machine reads: { room, m } or null.
-/** @param {string|null} data @param {Env} env @param {string} id @returns {{ room: ReadableRoom, m: Memory }|null} */
-export function findInRooms(data, env, id) {
+/** @param {string|null} data @param {Env} env @param {string} id @param {string} hostName @returns {{ room: ReadableRoom, m: Memory }|null} */
+export function findInRooms(data, env, id, hostName) {
   for (const r of rooms(data, env)) {
-    try {
-      const f = path.join(r.dir, 'memories', `${id}.md`);
-      if (fs.existsSync(f)) return { room: r, m: parse(fs.readFileSync(f, 'utf8')) };
-    } catch { /* the next room */ }
+    const m = readMemory(path.join(r.dir, 'memories'), id, hostName);
+    if (m) return { room: r, m };
   }
   return null;
 }
-// The other parts of a split memory (the same group), in every room this machine reads: [{ room, m }].
 // The split memories with an ended part, in every room this machine reads, from each room's index
 // (one pass, not a parse of every file per rule): Map group → { room, m }. opened: stores already
 // open for some rooms ([{ id, store }]), reused.
@@ -544,7 +540,7 @@ export function endedGroups(data, env, { project, envValues = [], hostName = nul
   /** @type {Map<string, { room: ReadableRoom, m: Memory }>} */
   const out = new Map();
   for (const r of rooms(data, env)) {
-    const st = opened.find((o) => o.id === r.id)?.store || roomStore(r, { data, project, envValues, hostName });
+    const st = opened.find((o) => o.id === r.id && o.store.hostName === hostName)?.store || roomStore(r, { data, project, envValues, hostName });
     /** @type {Memory[]} */
     let list = [];
     try { list = st.listOwn({ status: 'ended' }); } catch { continue; }
@@ -552,8 +548,9 @@ export function endedGroups(data, env, { project, envValues = [], hostName = nul
   }
   return out;
 }
-/** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id */
-export function siblings(data, env, group, id) {
+// The other active parts of a split memory that this host can end.
+/** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id @param {string} hostName */
+export function siblings(data, env, group, id, hostName) {
   if (!group) return [];
   /** @type {{ room: ReadableRoom, m: Memory }[]} */
   const out = [];
@@ -563,7 +560,9 @@ export function siblings(data, env, group, id) {
     let names = [];
     try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && f !== `${id}.md`); } catch { continue; }
     for (const f of names) {
-      try { const m = parse(fs.readFileSync(path.join(d, f), 'utf8')); if (m.meta.group === group && m.meta.status === 'active') out.push({ room: r, m }); } catch { /* unreadable */ }
+      const mid = f.slice(0, -3);
+      const m = readMemory(d, mid, hostName);
+      if (m && m.meta.id === mid && m.meta.group === group && m.meta.status === 'active') out.push({ room: r, m });
     }
   }
   return out;

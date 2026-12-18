@@ -198,7 +198,7 @@ function endTravelled(store, host) {
   const ended = endedGroups(host.dataRoot, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
   for (const m of split) {
     const e = ended.get(m.meta.group || '');
-    if (!e || e.m.meta.id === m.meta.id) continue;
+    if (!e || e.m.meta.id === m.meta.id || e.m.meta.kind !== m.meta.kind) continue;
     const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
     try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
   }
@@ -763,7 +763,7 @@ export function beforeTool(ctx, call) {
     if (lift) return lift;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
-    if (sutartaSafe(command) && !asksFirst(command) && !connectsGit(command, host)) {
+    if (session.started && session.turn?.typed !== false && sutartaSafe(command) && !asksFirst(command) && !connectsGit(command, host)) {
       return { allow: 'sutarta: recording command' };
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
@@ -879,10 +879,10 @@ function liftsBlock(ctx, command, session) {
   if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command) || turnOf(session, ctx.turnId).unblock) return null;
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
     let m = null, file = null;
-    try { m = ctx.store.read(id); if (m) file = ctx.store.memoryFile(id); } catch { /* not here */ }
-    if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
+    try { m = ctx.store.read(id); if (m) file = (m.room?.store || ctx.store).memoryFile(id); } catch { /* not here */ }
+    if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id, ctx.host.name); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
-      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: sutarta end ${id} --why '…' in a terminal, or delete ${file}.` };
+      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also delete ${file} themselves.` };
     }
   }
   // An id that isn't written out (worked out by $(...) or a backtick), or the session's variable touched:
@@ -936,9 +936,11 @@ function placedHere(ctx, call) {
   const { placed_from: id, placed_line: line } = t;
   if (!id || !line) return;
   if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
+  const visible = store.rooms.filter((r) => r.store.hasOwn(id));
+  if (!visible.length) return;
   try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ }
-  for (const r of store.rooms) {
-    if (!r.accepted || !r.store.hasOwn(id)) continue;
+  for (const r of visible) {
+    if (!r.accepted) continue;
     try {
       r.store.update(id, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: whoami(project.root), date: new Date().toISOString().slice(0, 10) } } }));
       store.teamChanged(`placed ${id} in ${r.name}`, r);

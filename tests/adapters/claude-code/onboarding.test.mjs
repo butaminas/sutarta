@@ -249,10 +249,13 @@ test('shared use: the spelling saved is the person\'s; without claude plugin con
   assert.equal(old.setting(), undefined);
 });
 
-test('shared use: from the person\'s own terminal, with no session, it needs no words', () => {
+test('shared use: without a session the location is refused', () => {
   const space = path.join(tmpdir(), 'space'), cfg = tmpdir(), root = app();
   const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), ['shared', 'use', space], { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, SUTARTA_DATA: tmpdir(), PATH: `${fakeClaude()}:${process.env.PATH}` } });
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /session/);
+  assert.ok(!fs.existsSync(space));
+  assert.ok(!fs.existsSync(path.join(cfg, 'settings.json')));
 });
 
 test('the setting is changed only through shared use: a direct configure or an edit of it is refused', () => {
