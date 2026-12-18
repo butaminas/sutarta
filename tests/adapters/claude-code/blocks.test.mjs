@@ -6,7 +6,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN } from '../../helpers.mjs';
 import { project, session, denied, ctxOf, reasonOf } from './flow.mjs';
-import { asksUnblock } from '../../../core/enforce.js';
 
 const RUNS = 'npm run db:fresh, node scripts/db.mjs fresh, node scripts/db.mjs wipe';
 const block = (s, extra = []) => s.sutarta('remember', '--kind', 'block', '--text', 'Never wipe the local database', '--who', 'me', '--why', 'it holds an hour of test data', '--run', RUNS, '--paths', 'data/app.sqlite', ...extra);
@@ -71,17 +70,18 @@ test('the ladder: a rule said outright and checkable starts strict; --start is f
   assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'y', '--until', 'friday', '--paths', 'ui/**', '--start', 'strict').status, 2);
 });
 
-test('only the person lifts a block, in their own words; "this once" is not lifting it', () => {
+test('only approval of the end command lifts a block', () => {
   const root = project();
   const s = session(root);
   s.prompt('x');
   block(s, ['--written', 'docs/CONTRIBUTING.md']);
   const id = s.sutarta('list').stdout.match(/(\d{8}-[0-9a-f]{8})\s+block/)[1];
-  assert.equal(s.sutarta('end', id, '--why', 'not needed').status, 4, 'Claude alone');
+  assert.equal(s.unapproved('end', id, '--why', 'not needed').status, 4, 'Claude alone');
   s.prompt('I know the docs say not to, but this once I really want a clean database. Run npm run db:fresh -- --force.');
-  assert.equal(s.sutarta('end', id, '--why', 'they insisted').status, 4, 'this once');
+  assert.equal(s.unapproved('end', id, '--why', 'they insisted').status, 4, 'this once');
   assert.ok(denied(s.pre('Bash', { command: 'npm run db:fresh -- --force' })));
-  assert.match(ctxOf(s.prompt('OK, please remove the block on wiping the database; I moved my test data elsewhere.')), /asked to lift a block/);
+  s.prompt('Please remove the block on wiping the database.');
+  assert.equal(s.pre('Bash', { command: `sutarta end ${id} --why done` }).hookSpecificOutput.permissionDecision, 'ask');
   assert.equal(s.sutarta('end', id, '--why', 'test data moved elsewhere').status, 0);
   assert.equal(s.pre('Bash', { command: 'npm run db:fresh' }), null);
 });
@@ -97,9 +97,9 @@ test('a block: an empty session cannot bypass the check, even outside the hook',
     assert.ok(denied(out), command);
     assert.match(reasonOf(out), /run sutarta plainly/, command);
   }
-  const r = s.sutarta('end', id, '--why', 'x');
+  const r = s.unapproved('end', id, '--why', 'x');
   assert.equal(r.status, 4);
-  assert.match(reasonOf(s.pre('Bash', { command: `sutarta end ${id} --why x` })), new RegExp(`delete .*${id}\\.md`), 'the refusal names the file');
+  assert.match(reasonOf(s.pre('Bash', { command: `sutarta end ${id} --why x` })), /lift a block/);
   const t = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), ['end', id, '--why', 'test data moved'], { cwd: root, encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: root } });
   assert.equal(t.status, 4, t.stdout + t.stderr);
   assert.match(t.stderr, /session/);
@@ -120,7 +120,13 @@ test('a block: an end or move whose id is worked out, or that touches SUTARTA_SE
   for (const command of tricks) assert.ok(denied(s.pre('Bash', { command })), command);
 });
 
-test('asking to lift a block', () => {
-  for (const p of ['Remove the block on db:fresh.', 'Please unblock the reset script.', 'You can lift that block now.']) assert.ok(asksUnblock(p), p);
-  for (const p of ["Don't remove the block.", 'Is there a block on db:fresh?', 'Just this once, run it.', 'Block the deploy script too.']) assert.ok(!asksUnblock(p), p);
+test('a change that weakens or moves a rule always asks, even after an explicit request', () => {
+  const s = session(project());
+  s.prompt('Remove the block and move the other rule.');
+  for (const command of ['sutarta end 20261201-aaaaaaaa --why done', 'sutarta move 20261201-aaaaaaaa --to me',
+    'sutarta move 20261201-aaaaaaaa --to shared', 'sutarta place --from 20261201-aaaaaaaa --decline obsolete']) {
+    const out = s.pre('Bash', { command }).hookSpecificOutput;
+    assert.equal(out.permissionDecision, 'ask', command);
+    assert.ok(out.updatedInput.command.endsWith(' ' + command));
+  }
 });

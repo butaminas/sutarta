@@ -238,7 +238,7 @@ test('only the hook transcript can vouch for a direct command, even with a match
   env.SUTARTA_TRANSCRIPT = fake;
   start();
   prompt('p1', 'Read the backend tests.');
-  assert.equal(pre('p1', 'sutarta hook install'), 'deny');
+  assert.equal(pre('p1', 'sutarta hook install'), 'ask');
   assert.equal(cli('hook', 'install').status, 4);
   assert.ok(!fs.existsSync(path.join(root, '.git/hooks/pre-commit')));
   const set = 'SUTARTA_TRANSCRIPT=' + fake;
@@ -345,7 +345,7 @@ test('Bash must run sutarta plainly, even with current consent', () => {
   }
 });
 
-test('settings require a complete request for this action', () => {
+test('unrelated mentions of settings never skip confirmation', () => {
   const { start, prompt, pre } = fixture();
   start();
   for (const [text, action] of [
@@ -358,7 +358,7 @@ test('settings require a complete request for this action', () => {
     ['Delete the README. Show usage stats.', 'stats off'],
   ]) {
     prompt('p1', text);
-    assert.equal(pre('p1', 'sutarta ' + action), 'deny', text);
+    assert.equal(pre('p1', 'sutarta ' + action), 'ask', text);
   }
 });
 
@@ -373,7 +373,7 @@ test('only the approved Bash call can spend its token, once, in the same turn', 
     env: { ...env, PATH: path.dirname(script) + ':' + env.PATH, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1', SUTARTA_SESSION: 's1' } });
   assert.equal(approve(undefined)?.permissionDecision, 'deny');
   const out = approve('first');
-  assert.equal(out.permissionDecision, undefined, 'keep normal permission checks');
+  assert.equal(out.permissionDecision, 'ask');
   assert.equal(out.updatedInput.timeout, 5000);
   const command = out.updatedInput.command;
   assert.equal(cli('hook', 'install').status, 4, 'session alone');
@@ -390,4 +390,77 @@ test('only the approved Bash call can spend its token, once, in the same turn', 
   const next = approve('next').updatedInput.command;
   prompt('p2', 'Install the commit hook.');
   assert.equal(run(next).status, 4);
+});
+
+test('stats and report cannot purge counts through an environment override', () => {
+  const { root, env, start, room } = fixture();
+  Object.assign(env, { CLAUDECODE: '1', SUTARTA_SESSION: 's1', SUTARTA_STATS: 'on' });
+  start();
+  const counts = path.join(room.data, 'projects', room.project.key, 'state', 'stats.json');
+  fs.mkdirSync(path.dirname(counts), { recursive: true });
+  const times = path.join(room.data, 'timings.log');
+  fs.writeFileSync(counts, '{"sessions":7}\n');
+  fs.writeFileSync(times, 'existing\n');
+  const unchanged = () => {
+    assert.equal(fs.readFileSync(counts, 'utf8'), '{"sessions":7}\n');
+    assert.equal(fs.readFileSync(times, 'utf8'), 'existing\n');
+  };
+  for (const name of ['stats', 'report']) {
+    for (const override of ['false', 'true']) {
+      const r = spawnSync('env', ['CLAUDE_PLUGIN_OPTION_USAGE_STATS=' + override, process.execPath,
+        path.join(PLUGIN, 'core/entry.cjs'), 'cli', name], { cwd: root, env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      unchanged();
+      assert.match(r.stdout, /Usage stats are off/, 'no saved preference');
+    }
+  }
+  env.CLAUDE_PLUGIN_OPTION_USAGE_STATS = 'false';
+  start();
+  unchanged();
+});
+
+function ask(f, command) {
+  const out = hook('PreToolUse', { ...f.base, prompt_id: 'p1', tool_name: 'Bash', tool_use_id: 'call',
+    tool_input: { command, timeout: 5000 } }, f.env)?.hookSpecificOutput;
+  assert.equal(out?.permissionDecision, 'ask', command);
+  assert.equal(out.updatedInput.timeout, 5000);
+  assert.equal(out.updatedInput.command.replace(/^SUTARTA_TOKEN=\S+ /, ''), command);
+  assert.match(out.updatedInput.command, /^SUTARTA_TOKEN=\S+ /);
+  return out.updatedInput.command;
+}
+
+test('negated command on the next line still needs a hook installation prompt', () => {
+  const f = fixture();
+  f.start();
+  f.prompt('p1', 'Do not run this command:\nsutarta hook install');
+  ask(f, 'sutarta hook install');
+  assert.equal(f.cli('hook', 'install').status, 4);
+  assert.ok(!fs.existsSync(path.join(f.root, '.git/hooks/pre-commit')));
+});
+
+test('naming alpha never skips the prompt to remove beta', () => {
+  const f = fixture();
+  const file = path.join(f.dir, 'repos.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), name: 'beta' }));
+  f.start();
+  f.prompt('p1', 'Remove the alpha shared space');
+  const cmd = ask(f, 'sutarta shared remove beta');
+  assert.equal(f.cli('shared', 'remove', 'beta').status, 4);
+  const run = (command) => spawnSync('sh', ['-c', command], { cwd: f.root,
+    env: { ...f.env, SUTARTA_SESSION: 's1', CLAUDECODE: '1', PATH: path.dirname(script) + ':' + f.env.PATH }, encoding: 'utf8' });
+  assert.equal(run(cmd.replace(/beta$/, 'alpha')).status, 4);
+  assert.ok(fs.existsSync(file));
+  const approved = run(cmd);
+  assert.equal(approved.status, 0, approved.stderr);
+  assert.ok(!fs.existsSync(file));
+});
+
+test('a README code block never skips the prompt to end an active block', () => {
+  const f = fixture();
+  const id = f.room.write({ ...block, state: 'active' }, 'Never deploy').meta.id;
+  f.start();
+  f.prompt('p1', 'Remove the code block from the README');
+  ask(f, `sutarta end ${id} --why done`);
+  assert.equal(f.cli('end', id, '--why', 'done').status, 4);
+  assert.equal(f.room.read(id).meta.status, 'active');
 });

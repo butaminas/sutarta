@@ -25,7 +25,7 @@ function fixture() {
   const store = new Store(opts);
   env.SUTARTA_TRANSCRIPT = path.join(data, 'turn.jsonl');
   fs.writeFileSync(env.SUTARTA_TRANSCRIPT, JSON.stringify({ type: 'user', sessionId: 's1', promptId: 'p1', message: { role: 'user', content: 'Remove the block.' } }) + '\n');
-  store.setSession('s1', { started: Date.now(), transcriptPath: env.SUTARTA_TRANSCRIPT, turn: { p: shortHash('p1'), typed: true, unblock: true } });
+  store.setSession('s1', { started: Date.now(), transcriptPath: env.SUTARTA_TRANSCRIPT, turn: { p: shortHash('p1'), typed: true } });
   const room = roomStore(rooms(data, env)[0], { ...opts, hostName: other });
   const cli = (sid, ...args) => spawnSync(process.execPath, [path.join(CORE, 'entry.cjs'), 'cli', ...args], {
     cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_SESSION: sid,
@@ -113,8 +113,7 @@ test('ending a split rule skips hidden siblings and ignores hidden ends at sessi
 });
 
 test('ending a hold cannot lift a block by group without the person asking', () => {
-  const { room, cli, store } = fixture();
-  store.updateSession('s1', (s) => { s.turn.unblock = false; });
+  const { room, cli } = fixture();
   const { id } = room.write({ ...hold, repo: 'main', group: 'group-a' }, 'hold').meta;
   const block = room.write({ kind: 'block', repo: 'main', group: 'group-a', run: ['npm run deploy'] }, 'block').meta;
   const r = cli('s1', 'end', id, '--why', 'done');

@@ -9,7 +9,6 @@ import { shortHash } from './store.js';
 import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
-import { statements } from './text.js';
 import { commands } from './shell.js';
 import { partsBlocked, namesPackage } from './route.js';
 import { unhidden } from './team.js';
@@ -18,7 +17,7 @@ import { cameUp } from './unused.js';
 /** @import { Memory, Meta, Rules, SessionState } from './types.js' */
 /** @import { Store } from './store.js' */
 /** @import { Part } from './route.js' */
-/** What a moment in a session gives back (session.js); null: nothing to say. @typedef {{ deny?: string, allow?: string, token?: string, context?: string, notice?: string, block?: string }} Result */
+/** What a moment in a session gives back (session.js); null: nothing to say. @typedef {{ deny?: string, allow?: string, ask?: string, token?: string, context?: string, notice?: string, block?: string }} Result */
 /** A refusal, and the refuse-once keys to keep. @typedef {{ out: Result, keys?: string[] }} Refused */
 /** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null }} Where */
 
@@ -234,7 +233,7 @@ function blockHit({ rules, root, cwd, command, parts, file }) {
 }
 
 /** @param {Memory} b @param {string} root @param {string} what @param {string|null|undefined} repo */
-const blockedText = (b, root, what, repo) => `${P}stopped before it ran: ${what} breaks ${b.meta.start === 'strict' ? 'a rule of' : 'a rule that was broken before in'} ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')${b.meta.audience === 'team' ? '; that lifts it for everyone who shares it' : ''}.`;
+const blockedText = (b, root, what, repo) => `${P}stopped before it ran: ${what} breaks ${b.meta.start === 'strict' ? 'a rule of' : 'a rule that was broken before in'} ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can approve lifting it (sutarta end ${b.meta.id} --why '<their words>')${b.meta.audience === 'team' ? '; that lifts it for everyone who shares it' : ''}.`;
 /** @param {Memory} b @param {string} root @param {string} what @param {string|null|undefined} repo */
 const watchText = (b, root, what, repo) => `${P}held back: ${what} would break a rule recorded for ${repo || 'this project'}: ${said(b, root)}. Tell the person. If they have changed the rule, record that (sutarta end ${b.meta.id}); running it anyway counts as breaking it again, and from then on it is blocked.`;
 
@@ -259,22 +258,6 @@ export function blockBookkeeping({ rules, root, cwd, command, parts, file, store
 }
 
 // --- a prompt -------------------------------------------------------------------------------------
-
-// The person's own words asking to lift a block. "Just this once" is not lifting it.
-const UNBLOCK = /\bunblock\b|\b(?:remove|lift|drop|delete|end|cancel|undo|clear|take (?:off|away))\b[^.?!\n]{0,40}\bblock(?:s|ed|ing)?\b/i;
-const NOT = /\b(?:don'?t|do not|never|no need to)\b[^.?!\n]{0,20}\b(?:unblock|remove|lift|drop|delete|end|cancel|undo|clear|forget|wipe|erase)\b/i;
-/** @param {string} prompt */
-export function asksUnblock(prompt) {
-  return statements(prompt).some((s) => UNBLOCK.test(s) && !NOT.test(s));
-}
-// The person's own words asking to remove a shared space (what sutarta keeps there).
-const FORGET = /\b(?:remove|delete|forget|wipe|erase|clear|drop)\b[^.?!\n]{0,40}\b(?:shared (?:memor(?:y|ies)|spaces?)|memory folder|sutarta(?:'s)? memor(?:y|ies))\b/i;
-/** @param {string} prompt */
-export function asksForget(prompt) {
-  // "forget to update the shared space" is about doing something, not about forgetting it.
-  return statements(prompt).some((s) => FORGET.test(s) && !NOT.test(s) && !/\bforg[eo]t(?:ting)? to\b/i.test(s));
-}
-export const UNBLOCK_LINE = `${P}the person asked to lift a block. sutarta list --kind block shows the blocks; lift the one they mean with sutarta end <id> --why '<their words>'.`;
 
 // The words of a held path someone would use for it: the last one or two named segments, skipping
 // generic folder names (src, components, ui); a file by its whole name or its name without extension.

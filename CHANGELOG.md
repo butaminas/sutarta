@@ -11,7 +11,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Claude needs a verified current human turn to make changes. Without a session, changes require a terminal on both input and output. Read-only commands and the pre-commit check still work in scripts.
 - A plain `! sutarta …` command you enter in Claude Code counts as your instruction even before it appears in the transcript. Claude cannot reuse that permission.
 - Claude’s Bash calls cannot change sutarta’s session variables or run sutarta through a pretend terminal. Cancelling a tool call ends that turn’s permission to change rules.
-- Earlier mentions of stats or commit hooks no longer authorize changes. Claude needs a current request for the specific action and explicit permission to delete saved counts.
+- Claude Code asks you to approve the exact command before ending, moving or declining a rule, changing sharing, changing usage stats or installing or removing the commit hook.
+- Only your saved preference enables usage stats. Starting a session or viewing a report preserves existing counts. Run `sutarta stats off` to delete counts and timings.
 
 ## [0.3.0] - 2026-12-16
 

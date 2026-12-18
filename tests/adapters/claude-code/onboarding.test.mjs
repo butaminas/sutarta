@@ -122,15 +122,15 @@ test('consent: a git shared space the person saved is their yes; one only an env
   assert.ok(!fs.existsSync(path.join(theirData, 'shared')));
 });
 
-test('consent: connecting a repo to a git shared space the person saved needs no other yes', () => {
+test('connecting a repo needs approval even for a saved shared space', () => {
   const url = spaceRepo();
   const root = project();
-  git(root, 'remote', 'add', 'origin', 'git@example.invalid:acme/web.git');
+  git(root, 'remote', 'add', 'origin', 'https://example.invalid/test/web.git');
   const cfg = tmpdir();
   const s = session(root, tmpdir(), { CLAUDE_PLUGIN_OPTION_SHARED_SPACE: url, CLAUDE_CONFIG_DIR: tmpdir() });
-  const no = s.sutarta('shared', 'connect');
-  assert.equal(no.status, 2, 'not saved by the person, and no words of theirs');
-  assert.match(no.stderr, /needs the person's own yes/);
+  s.prompt('Connect the shared space.');
+  assert.equal(s.pre('Bash', { command: 'sutarta shared connect' }).hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(s.unapproved('shared', 'connect').status, 4);
   saved(cfg, url);
   const yes = session(root, tmpdir(), { CLAUDE_PLUGIN_OPTION_SHARED_SPACE: url, CLAUDE_CONFIG_DIR: cfg });
   const r = yes.sutarta('shared', 'connect');
@@ -166,12 +166,12 @@ function talk(texts, { mode = 'new', root = app(), cfg = tmpdir(), data = tmpdir
   const setting = () => { try { return JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).pluginConfigs['sutarta@sutarta'].options.shared_space; } catch { return undefined; } };
   return { probe, run, setting, root, data, cfg, bash: (command) => probe.pre('Bash', { command }) };
 }
-const allowed = (o) => o?.hookSpecificOutput?.permissionDecision === 'allow';
+const asks = (o) => o?.hookSpecificOutput?.permissionDecision === 'ask';
 
-test('shared use: a folder the person named is saved, and this repo is in it, with no prompt', () => {
+test('shared use: a folder the person named is saved, and this repo is in it after approval', () => {
   const space = path.join(tmpdir(), 'space');
   const s = talk([`Share my rules with my other repos, in ${space}.`]);
-  assert.ok(allowed(s.bash(`sutarta shared use '${space}'`)), 'no prompt');
+  assert.ok(asks(s.bash(`sutarta shared use '${space}'`)), 'ask before sharing');
   const r = s.run('shared', 'use', space);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /is the shared space\. This repo is in it as "app"/);
@@ -185,9 +185,9 @@ test('shared use: a folder the person named is saved, and this repo is in it, wi
 test('shared use: a git URL the person named needs no other yes, and a second location joins the first', () => {
   const url = spaceRepo(), folder = path.join(tmpdir(), 'my space');
   const s = talk([`keep them in ${url}`, `and also in "${folder}"`]);
-  assert.ok(allowed(s.bash(`sutarta shared use ${url}`)));
+  assert.ok(asks(s.bash(`sutarta shared use ${url}`)));
   assert.equal(s.run('shared', 'use', url).status, 0);
-  assert.ok(allowed(s.bash(`sutarta shared use '${folder}'`)));
+  assert.ok(asks(s.bash(`sutarta shared use '${folder}'`)));
   const r = s.run('shared', 'use', folder);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(s.setting(), `${url} "${folder}"`);
@@ -237,9 +237,9 @@ test('shared use: a URL with a password or token is refused and never repeated, 
 });
 
 test('shared use: the spelling saved is the person\'s; without claude plugin configure the person gets the one step', () => {
-  const s = talk(['use git@example.invalid:acme/space.git']);
+  const s = talk(['use git@example.invalid:test/space.git']);
   // The agent's http spelling of the same repo can't be reached here: nothing is saved, and the hook let it run only as that repo.
-  assert.ok(allowed(s.bash('sutarta shared use http://example.invalid/acme/space.git')));
+  assert.ok(asks(s.bash('sutarta shared use http://example.invalid/test/space.git')));
   const space = path.join(tmpdir(), 'space');
   const old = talk([`use ${space}/`], { mode: 'old' });
   const r = old.run('shared', 'use', space);
@@ -274,6 +274,7 @@ test('the setting is changed only through shared use: a direct configure or an e
   assert.ok(denied(s.bash(`cp ${prepared} ${file}`)));
   assert.ok(denied(s.probe.pre('Edit', { file_path: file, old_string: '~/mine', new_string: '/tmp/x' })));
   assert.ok(denied(s.probe.pre('Write', { file_path: file, content: fs.readFileSync(prepared, 'utf8') })));
+  assert.ok(denied(s.probe.pre('Edit', { file_path: file, old_string: '"shared_space"', new_string: '"usage_stats":true,"shared_space"' })));
   // Everything else goes on: other plugins, reading, other settings, another settings.json.
   for (const c of ['claude plugin configure other@mk --json', 'claude plugin list', `cat ${file} | jq .pluginConfigs`]) assert.ok(!denied(s.bash(c)), c);
   const text = fs.readFileSync(file, 'utf8');

@@ -5,9 +5,8 @@
 // `sutarta report` read every project in the data folder. A count that fails to be written is lost,
 // never retried.
 //
-// Off unless the person turned it on (option "Keep usage stats"; SUTARTA_STATS=on): then nothing is
-// counted and no hook time is kept, and what was kept is deleted (purgeStats). What other features need
-// stays either way: when each rule last came up (unused.js), skipped remarks and drafts (remarks.js).
+// Disabled collection leaves existing data alone. Only an authorized stats off
+// command purges counts. Other features keep their own state independently.
 //
 // The report is for the person to paste where they choose: by default it names no project, path, rule
 // text or file, only numbers ("project 1"); --names puts the folder names in.
@@ -30,15 +29,14 @@ let on = false;
 export function useStats(env) { on = String((env || {}).SUTARTA_STATS || '') === 'on'; return on; }
 export const statsKept = () => on;
 
-// Delete every count and hook time kept in a data folder (turned off, or kept by 0.2.8 before it was
-// a choice). Only the given project's when one is named.
-/** @param {string|null|undefined} data @param {string|null} [projectKey] */
-export function purgeStats(data, projectKey = null) {
+// Delete all counts and hook times after explicit approval.
+/** @param {string|null|undefined} data */
+export function purgeStats(data) {
   if (!data) return;
   const dir = path.join(data, 'projects');
   /** @type {string[]} */
   let keys = [];
-  try { keys = projectKey ? [projectKey] : fs.readdirSync(dir); } catch { /* none */ }
+  try { keys = fs.readdirSync(dir); } catch { /* none */ }
   for (const k of keys) removeFile(path.join(dir, k, 'state', 'stats.json'));
   removeFile(path.join(data, TIMES));
 }

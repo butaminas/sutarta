@@ -9,11 +9,6 @@ import { tokens } from '../../core/text.js';
 
 const TAIL = 16 * 1024 * 1024; // the last 16 MB: a long session with large tool output still keeps its earlier messages
 
-// A message that agrees to what was asked ("yes", "ok, go ahead"): its words are stop words, so it is
-// marked with YES_MARK, which no token can be.
-export const YES_MARK = 'yes!';
-const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
-
 // Text Claude Code wraps around a message that no person typed: a background agent's report, another
 // session's message, a teammate's, a channel's, a cloud routine's. And /loop and /schedule: what they
 // hold is for the agent to do later, not a rule. (The hook's input has no field for where a message
@@ -105,7 +100,7 @@ export function currentInput(transcriptPath, sessionId) {
     if (!text || !text.trim() || !isTyped(text) || /^\s*<command-/.test(text)) return null;
     const command = bashInput(text);
     if (command && replied) return null;
-    return { id: e.promptId, command, text };
+    return { id: e.promptId, command };
   }
   return null;
 }
@@ -134,16 +129,14 @@ export function personTexts(transcriptPath) {
 }
 
 // The words (as text.js tokens) of the person's messages, or null when the transcript can't be read.
-// latest: only their last message.
-/** @param {string|null} transcriptPath @param {{ latest?: boolean }} [opts] @returns {Set<string>|null} */
-export function heardWords(transcriptPath, { latest = false } = {}) {
+/** @param {string|null} transcriptPath @returns {Set<string>|null} */
+export function heardWords(transcriptPath) {
   const texts = personTexts(transcriptPath);
   if (!texts || !texts.length) return null;
   /** @type {Set<string>} */
   const out = new Set();
-  for (const p of latest ? texts.slice(-1) : texts) {
+  for (const p of texts) {
     for (const t of tokens(p)) out.add(t);
-    if (AGREE.test(p)) out.add(YES_MARK);
   }
   return out;
 }

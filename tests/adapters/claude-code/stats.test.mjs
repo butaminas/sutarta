@@ -9,19 +9,22 @@ import { project, session, fakeClaude, asked, nudgeOf } from './flow.mjs';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
 import { REPEAT } from '../../../core/text.js';
 
-const ON = { CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' };
+function enabled() {
+  const cfg = tmpdir();
+  fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { usage_stats: true } } } }));
+  return { CLAUDE_CONFIG_DIR: cfg };
+}
 const edit = (root) => ({ file_path: path.join(root, 'server/app.js'), old_string: 'a', new_string: 'b' });
 const statsFiles = (data) => {
   const dir = path.join(data, 'projects');
-  const found = fs.existsSync(path.join(data, 'timings.log')) ? ['timings.log'] : [];
-  for (const k of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (fs.existsSync(path.join(dir, k, 'state', 'stats.json'))) found.push(`${k}/stats.json`);
-  return found;
+  const keys = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  return [path.join(data, 'timings.log'), ...keys.map((k) => path.join(dir, k, 'state', 'stats.json'))].filter((f) => fs.existsSync(f));
 };
 const OFF_LINE = /^Usage stats are off, so nothing is counted\. To keep them \(numbers only, on this machine\): tell Claude "turn on sutarta usage stats", or \/config → sutarta → Keep usage stats\.\n$/;
 
 test('stats on: rules saved, decisions asked and skipped, blocks hit, holds ended, asks waved off', () => {
   const root = project();
-  const s = session(root, undefined, ON);
+  const s = session(root, undefined, enabled());
   assert.match(s.sutarta('stats').stdout, /rules saved\s+0/);
   // Asked, and skipped.
   s.prompt('The export has to stay under two seconds, finance runs it live.');
@@ -57,7 +60,7 @@ test('stats on: rules saved, decisions asked and skipped, blocks hit, holds ende
 
 test('stats on: a repeat is counted from typed messages only; "run it again" is not one', () => {
   const root = project();
-  const s = session(root, undefined, ON);
+  const s = session(root, undefined, enabled());
   s.prompt('Run it again.');
   s.prompt('I told you, tests sit next to the code.');
   s.prompt('As I said yesterday, no deploys on Friday.');
@@ -72,7 +75,7 @@ test('the repeat signal: what counts and what does not', () => {
 
 test('a rule placed and then written counts once', () => {
   const root = project();
-  const s = session(root, undefined, ON);
+  const s = session(root, undefined, enabled());
   s.prompt('We agreed: tests sit next to the code, they get forgotten otherwise.');
   const out = s.sutarta('place', '--kind', 'convention', '--text', 'Tests sit next to the code', '--who', 'me', '--why', 'they get forgotten otherwise', '--where', 'all').stdout;
   const line = /^- Tests sit next to the code.*$/m.exec(out)?.[0];
@@ -85,7 +88,7 @@ test('a rule placed and then written counts once', () => {
 
 test('a placed rule written through the shell counts too', () => {
   const root = project();
-  const s = session(root, undefined, ON);
+  const s = session(root, undefined, enabled());
   s.prompt('We agreed: prices are kept in cents everywhere, rounding broke the totals.');
   const out = s.sutarta('place', '--kind', 'convention', '--text', 'Prices are kept in cents everywhere', '--who', 'me', '--why', 'rounding broke the totals', '--where', 'all').stdout;
   const line = /^- Prices are kept in cents.*$/m.exec(out)?.[0];
@@ -97,8 +100,8 @@ test('a placed rule written through the shell counts too', () => {
 
 test('stats on: --since and --all', () => {
   const a = project(), b = project(), data = tmpdir();
-  const s = session(a, data, ON);
-  session(b, data, ON);
+  const s = session(a, data, enabled());
+  session(b, data, enabled());
   s.prompt('I told you, tests sit next to the code.');
   assert.match(s.sutarta('stats', '--since', '7d').stdout, /since \d{4}-\d{2}-\d{2},[^\n]*\n {2}repeats[^\n]*1\n/);
   assert.match(s.sutarta('stats', '--since', '2099-01-01').stdout, /repeats[^\n]*\s0\n {2}sessions\s+0\n/);
@@ -113,8 +116,8 @@ test('stats on: --since and --all', () => {
 
 test('report: projects by number unless --names; no names, paths or rule text; the notes at the end', () => {
   const a = project(), b = project(), data = tmpdir();
-  const s = session(a, data, ON);
-  session(b, data, ON).prompt('Rename the column.');
+  const s = session(a, data, enabled());
+  session(b, data, enabled()).prompt('Rename the column.');
   s.prompt('I told you: the export has to stay under two seconds.');
   s.sutarta('remember', '--kind', 'block', '--text', 'Never wipe the local database', '--who', 'me', '--why', 'test data', '--run', 'npm run db:fresh');
   const r = s.sutarta('report', '--since', '7d');
@@ -132,32 +135,32 @@ test('report: projects by number unless --names; no names, paths or rule text; t
   assert.ok(!named.includes(a), 'a name, never a path');
 });
 
-test('stats off (the default): nothing kept, the 0.2.8 counts removed, the commands say how to turn them on', () => {
+test('disabled collection preserves previous counts and read commands leave them alone', () => {
   const root = project(), data = tmpdir();
-  // Counts an earlier version kept.
-  const first = session(root, data, ON);
+  // Seed both files without a background verdict racing the snapshot.
+  const first = session(root, data, { ...enabled(), SUTARTA_JUDGE: 'off' });
   first.prompt('I told you, tests sit next to the code.');
-  assert.ok(statsFiles(data).length >= 2, statsFiles(data).join());
-  // Off: the next session start removes them, and nothing is written again.
-  const s = session(root, data);
-  assert.deepEqual(statsFiles(data), []);
+  const snapshot = () => statsFiles(data).map((f) => [f, fs.readFileSync(f, 'utf8')]);
+  const before = snapshot();
+  assert.ok(before.length >= 2);
+  const s = session(root, data, { SUTARTA_STATS: 'on', CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' });
   s.prompt('I told you, tests sit next to the code.');
   s.prompt('The export has to stay under two seconds, finance runs it live.');
   s.post('Edit', edit(root));
   assert.ok(asked(s.stop()), 'what other features need is still kept');
   s.stop(true, 'Not saved: it was about this change only.');
-  assert.deepEqual(statsFiles(data), []);
   for (const cmd of [['stats'], ['stats', '--all'], ['report'], ['report', '--names']]) {
     const r = s.sutarta(...cmd);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, OFF_LINE, cmd.join(' '));
   }
+  assert.deepEqual(snapshot(), before);
   // The skip is still remembered: the same remark isn't asked about as if new.
   const again = session(root, data);
   again.prompt('The export has to stay under two seconds, finance runs it live.');
   again.post('Edit', edit(root));
   assert.match(nudgeOf(again.stop()), /first time|earlier|before/i);
-  assert.deepEqual(statsFiles(data), []);
+  assert.deepEqual(snapshot(), before);
 });
 
 // A session whose person said `texts`, with a `claude` that saves options as Claude Code does.
@@ -169,29 +172,29 @@ function talk(texts, { cfg = tmpdir(), data = tmpdir(), root = project(), env = 
   return { probe, run, setting, root, data, cfg };
 }
 
-test('stats on|off: only on the person\'s word; on is saved and counts at once; off deletes what was kept', () => {
-  const quiet = talk(['Rename the column.']);
-  const no = quiet.run('stats', 'on');
-  assert.equal(no.status, 4);
-  assert.match(no.stderr, /the person's choice/);
-  assert.equal(quiet.setting(), undefined);
-
+test('stats changes need confirmation and only an approved off command purges counts', () => {
   const t = talk(['Turn on sutarta usage stats.']);
+  assert.equal(t.probe.pre('Bash', { command: 'sutarta stats on' }).hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(t.probe.unapproved('stats', 'on').status, 4);
+  assert.equal(t.setting(), undefined);
   const on = t.run('stats', 'on');
   assert.equal(on.status, 0, on.stderr);
   assert.match(on.stdout, /^Usage stats are on/);
   assert.equal(t.setting(), true);
-  assert.equal(t.run('stats', 'off').status, 4, 'enabling stats never requests deletion');
+  assert.equal(t.probe.unapproved('stats', 'off').status, 4, 'enabling stats never requests deletion');
   // Saved setting first: this session counts now, with no option exported.
   t.probe.prompt('I told you, tests sit next to the code.');
-  assert.equal(t.run('stats', 'on').status, 4, 'the previous request to enable stats expired');
+  assert.equal(t.probe.unapproved('stats', 'on').status, 4, 'the previous request to enable stats expired');
   assert.match(t.run('stats').stdout, /repeats[^\n]*1\n/);
   assert.ok(statsFiles(t.data).length >= 1);
 
   for (const message of [null, 'Yes.', 'Show my stats.', 'Turn off usage stats.', "Don't delete my stats."]) {
     if (message) t.probe.prompt(message);
-    assert.equal(t.run('stats', 'off').status, 4, message || 'unrelated turn');
-    assert.equal(t.probe.pre('Bash', { command: 'sutarta stats off' })?.hookSpecificOutput?.permissionDecision, 'deny');
+    assert.equal(t.probe.unapproved('stats', 'off').status, 4, message || 'unrelated turn');
+    const out = t.probe.pre('Bash', { command: 'sutarta stats off' }).hookSpecificOutput;
+    assert.equal(out.permissionDecision, 'ask');
+    assert.match(out.permissionDecisionReason, /delete all saved counts/);
+    assert.match(out.updatedInput.command, /^SUTARTA_TOKEN=\S+ sutarta stats off$/);
     assert.equal(t.setting(), true);
     assert.ok(statsFiles(t.data).length >= 1);
   }
@@ -202,7 +205,7 @@ test('stats on|off: only on the person\'s word; on is saved and counts at once; 
   assert.equal(t.setting(), false);
   assert.deepEqual(statsFiles(t.data), []);
   // What the person saved outranks an exported option.
-  const later = session(t.root, t.data, { CLAUDE_CONFIG_DIR: t.cfg, ...ON });
+  const later = session(t.root, t.data, { CLAUDE_CONFIG_DIR: t.cfg, CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' });
   later.prompt('I told you, tests sit next to the code.');
   assert.deepEqual(statsFiles(t.data), [], 'off outranks an exported on');
   assert.match(t.run('stats').stdout, OFF_LINE);

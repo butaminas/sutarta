@@ -85,9 +85,9 @@ function saveOption(values, saved, env) {
 
 // --- the guard -----------------------------------------------------------------------------------
 
-const DENY = 'sutarta: where this person\'s repos share rules is theirs to choose, so this setting isn\'t changed directly. When they have named a folder or git URL in their own message: sutarta shared use <it>. To take one out, they clear it in /config.';
+const DENY = 'sutarta: this setting isn\'t changed directly. Usage stats need approval through sutarta stats on or off. When they have named a folder or git URL in their own message: sutarta shared use <it>. To take one out, they clear it in /config.';
 const DENY_FILE = 'sutarta: this names Claude Code\'s own settings file, which holds a choice that is the person\'s, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.';
-const NAMES = /pluginConfigs|sutarta@|shared_space/;
+const NAMES = /pluginConfigs|sutarta@|shared_space|usage_stats/;
 const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 // What the settings text says about sutarta, for comparing (null: not readable as settings).
 /** @param {string} text */

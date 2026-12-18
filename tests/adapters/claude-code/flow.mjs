@@ -22,7 +22,8 @@ export function hook(event, input, env) {
   return r.stdout ? JSON.parse(r.stdout) : null;
 }
 
-// Pass the hook's per-call assignment to the real CLI. A refused or missing
+// Simulate the person approving an ask. Pass the updated command's
+// assignment to the real CLI. A refused or missing
 // hook result leaves the CLI to enforce the boundary independently.
 export function toolEnv(base, pid, args, env) {
   const { pos } = parseArgs(args);
@@ -60,14 +61,16 @@ export function session(root, data = tmpdir(), extra = {}) {
     first, // what the first SessionStart (made here) returned
     start() { return hook('SessionStart', { ...base, source: 'startup' }, env); },
     stop(active = false, reply = undefined) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}) }, env); },
+    unapproved(...args) {
+      return spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8',
+        env: { ...process.env, ...extra, CLAUDECODE: '1', SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid } });
+    },
     sutarta(...args) {
-      // Supply the fixture's consent or stated reason. Tests of what was actually said provide
+      // Supply the fixture's stated reason. Tests of what was actually said provide
       // their own transcript (including an explicitly missing one), which we never supplement.
       const fixture = !Object.hasOwn(extra, 'SUTARTA_TRANSCRIPT');
-      const connecting = fixture && args[0] === 'team' && args[1] === 'connect';
       const reason = fixture && ['remember', 'place'].includes(args[0]) && args.includes('--why') && args[args.indexOf('--why') + 1];
       if (fixture && !pid && ['place', 'remember', 'end', 'move', 'shared', 'team'].includes(args[0])) prompt('Continue.');
-      if (connecting) user('Yes, share it with the team.');
       if (reason && reason !== 'none') user(reason);
       const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, ...toolEnv(base, pid, args, env), SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, SUTARTA_TRANSCRIPT: base.transcript_path } });
       return r;

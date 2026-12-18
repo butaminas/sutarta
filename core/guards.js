@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { findSecrets } from './secrets.js';
 import { shortHash } from './store.js';
-import { sentences, TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
+import { TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { words, expand } from './shell.js';
 import { partsOf } from './route.js';
@@ -258,44 +258,6 @@ export function checkIndirect(command, cwd, host) {
   return null;
 }
 
-// Match a complete request. A target followed by "from the README", for
-// example, describes an edit to a document. Separate sentences cannot combine.
-/** @param {string} text @param {string[]} argv @param {Turn} turn */
-function settingRefusal(text, argv, turn) {
-  const { pos: [name, action] } = parseArgs(argv);
-  if (name === 'shared' && action === 'remove' && !turn.forget) {
-    return P + 'only the person can remove a shared space. Ask them to name the space to remove in this turn.';
-  }
-  if (name !== 'stats' && name !== 'hook') return null;
-  const requests = sentences(text).map((s) => s.toLowerCase().replace(/\s+/g, ' ')
-    .replace(/^(?:(?:can|could|would|will) you |(?:please|yes)[, ]+|i(?:'d like| want) you to )+/, '')
-    .replace(/[.!?]+$/, '').replace(/,? please$/, ''));
-  if (name === 'hook') {
-    const verb = action === 'install' ? /^(?:install|add|enable|set up) / : /^(?:remove|uninstall|disable) /;
-    const target = /^(?:(?:the|a|my|our) )?(?:git )?(?:(?:sutarta(?:['’]s)? )?(?:pre-?commit|commit) (?:check|guard|hook)|sutarta(?:['’]s)? hook)(?: (?:in|for|from) this (?:repo|repository|checkout))?$/;
-    const asked = requests.some((s) => s === 'sutarta hook ' + action || (verb.test(s) && target.test(s.replace(verb, ''))));
-    return asked ? null : P + 'only the person can ask to ' + action + ' the commit hook. Ask them in this turn.';
-  }
-  const stats = /^(?:(?:the|all|my|our|saved|stored|sutarta|sutarta['’]s|usage) )*(?:stats|statistics|usage data|usage counts)$/;
-  const asked = requests.some((s) => {
-    if (action === 'on') {
-      const enable = /^(?:enable|start (?:keeping|collecting|tracking|counting)|turn on|switch on) /;
-      return s === 'sutarta stats on' || (enable.test(s) && stats.test(s.replace(enable, ''))) ||
-        (/^(?:turn|switch) .+ on$/.test(s) && stats.test(s.replace(/^\w+ /, '').slice(0, -3)));
-    }
-    const erase = /^(?:delete|erase|clear|wipe|purge) /;
-    if (erase.test(s) && stats.test(s.replace(erase, ''))) return true;
-    const deletion = /,? and (?:delete|erase|clear|wipe|purge) (?:(?:the|all|my|our|saved|stored|usage|existing) )*(?:them|counts|data|stats|statistics|what was kept)$/;
-    if (!deletion.test(s)) return false;
-    const request = s.replace(deletion, '');
-    const off = /^(?:turn off|switch off|disable|stop (?:keeping|collecting|tracking|counting)) /;
-    return request === 'sutarta stats off' || (off.test(request) && stats.test(request.replace(off, ''))) ||
-      (/^(?:turn|switch) .+ off$/.test(request) && stats.test(request.replace(/^\w+ /, '').slice(0, -4)));
-  });
-  return asked ? null : P + "usage stats are the person's choice. Ask them to explicitly " +
-    (action === 'on' ? 'turn on usage stats.' : 'confirm turning off usage stats and deleting the saved counts.');
-}
-
 // Both the prompt hook and the host's current record must identify the same human turn.
 // A directly entered command authorizes only its own arguments.
 /** @param {Host} host @param {SessionState} session @param {string} sid @param {string[]} argv @param {string|null} [turnId] */
@@ -304,10 +266,7 @@ export function authority(host, session, sid, argv, turnId) {
   if (!session.started || !turn?.p || !turn.typed || turn.stopped) return null;
   const input = host.currentInput?.(sid);
   if (!input || shortHash(input.id) !== turn.p || (turnId !== undefined && turnId !== input.id)) return null;
-  if (!input.command) {
-    const refusal = settingRefusal(input.text || '', argv, turn);
-    return refusal ? deny(refusal) : 'agent';
-  }
+  if (!input.command) return 'agent';
   return sameCommand(input.command, argv) ? 'person' : null;
 }
 
@@ -318,7 +277,7 @@ export function sameCommand(command, argv) {
   return name === 'sutarta' && args.length === argv.length && args.every((v, i) => v === argv[i]);
 }
 
-// sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
+// Recognize a single plain invocation. Approval is decided separately below.
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
 // Single-quoted Markdown backticks are literal. Outside quotes accept only
 // ordinary word characters and separators, so globbing and expansions are out.
@@ -342,12 +301,24 @@ export function sutartaSafe(command) {
   }
   return !quote;
 }
-// The ones that wait for the person all the same: ending a rule, taking one out of a shared space or
-// saying yes to one. Read as words, so quotes around one of them change nothing.
+// Default to confirmation for every mutation except adding a rule or
+// preparing a line. Declining a pending rule stops it being offered here.
 /** @param {string} command @param {import('./args.js').Args} [args] */
 export function asksFirst(command, args = parseArgs(words(command).slice(1))) {
   const { pos: [name, sub], opt } = args;
-  return name === 'end' || (name === 'move' && opt.to === 'me')
-    || ((name === 'team' || name === 'shared') && (sub === 'remove' || sub === 'accept'))
-    || (name === 'hook' && (sub === 'install' || sub === 'remove'));
+  return needsPerson(name, sub) && name !== 'remember' && !(name === 'place' && opt.decline === undefined);
+}
+
+/** @param {import('./args.js').Args} args */
+export function confirmation({ pos: [name, sub] }) {
+  if (name === 'stats') return sub === 'off'
+    ? P + 'Turn off usage stats and delete all saved counts and hook timings on this machine?'
+    : P + 'Start collecting usage counts and hook timings on this machine?';
+  if (name === 'hook') return P + (sub === 'install' ? 'Install' : 'Remove') + ' the pre-commit hook in this checkout?';
+  if (name === 'end') return P + 'End this rule, including any linked parts? This can lift a block for everyone who shares it.';
+  if (name === 'move') return P + 'Move this rule? This changes who shares it and can lift a shared block.';
+  if (name === 'place') return P + 'Decline this rule in this checkout?';
+  if (sub === 'remove') return P + 'Remove the specified shared space and its local memories?';
+  if (sub === 'accept' || sub === 'connect') return P + 'Allow sharing with this space? Project memory can be sent to its configured remote.';
+  return P + 'Change this shared space? This can share project memory with everyone who has access.';
 }

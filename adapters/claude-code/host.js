@@ -38,12 +38,10 @@ export function coreEnv(env, transcriptPath = null) {
   const shared = filled(env.CLAUDE_PLUGIN_OPTION_SHARED_SPACE) || filled(personSet(env, transcriptPath)) || filled(env.SUTARTA_SHARED);
   if (shared) out.SUTARTA_SHARED = shared; else delete out.SUTARTA_SHARED;
   if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_STOP_NUDGE || '').trim())) out.SUTARTA_STOP_NUDGE = 'off';
-  // "Keep usage stats" (usage_stats, off unless set): what the person saved comes first, so turning it
-  // on or off during a session counts at once; then the exported option; then SUTARTA_STATS.
-  const kept = (savedOptions(env, transcriptPath) || {}).usage_stats;
-  const exported = String(env.CLAUDE_PLUGIN_OPTION_USAGE_STATS ?? '').trim();
-  const on = typeof kept === 'boolean' ? kept : exported ? !OFF.test(exported) : /^(?:on|1|true|yes)$/i.test(String(env.SUTARTA_STATS || '').trim());
-  if (on) out.SUTARTA_STATS = 'on'; else delete out.SUTARTA_STATS;
+  // The caller can set both option exports and SUTARTA_STATS. Only the
+  // saved user preference enables collection. Missing or unreadable means off.
+  if (savedOptions(env, transcriptPath)?.usage_stats === true) out.SUTARTA_STATS = 'on';
+  else delete out.SUTARTA_STATS;
   // Off in either place is off; a command of the person's own (SUTARTA_JUDGE) comes before the option.
   const judge = String(env.CLAUDE_PLUGIN_OPTION_JUDGE || '').trim();
   if (OFF.test(judge)) out.SUTARTA_JUDGE = 'off'; else if (judge && !filled(env.SUTARTA_JUDGE)) out.SUTARTA_JUDGE = judge;
@@ -115,7 +113,6 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     typedTurn: (turnId) => typedTurn(transcriptPath, turnId),
     judges: () => judges(coreEnv(env, transcriptPath), { root: env.CLAUDE_PROJECT_DIR || process.cwd() }),
     heard: () => heardWords(transcriptPath),
-    lastHeard: () => heardWords(transcriptPath, { latest: true }),
     // The Bash tool's environment has no CLAUDE_PLUGIN_DATA or plugin options, so the session start
     // writes what sutarta needs to CLAUDE_ENV_FILE, and puts scripts/ on PATH. (A plugin bin/ folder
     // would do that, but claude.ai refuses plugins with one.)

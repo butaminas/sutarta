@@ -35,7 +35,7 @@ import { noteTime } from '../../core/stats.js';
  * @property {{ prompt?: string }[]} [session_crons]  Stop: what this session scheduled (a /loop too)
  * @property {string} [agent_type]         SubagentStart
  */
-/** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow', permissionDecisionReason?: string, updatedInput?: ToolInput } }} HookOutput */
+/** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow'|'ask', permissionDecisionReason?: string, updatedInput?: ToolInput } }} HookOutput */
 
 async function readStdin() {
   /** @type {Buffer[]} */
@@ -60,6 +60,7 @@ const extra = (event, text) => ({ hookSpecificOutput: { hookEventName: event, ad
 function render(event, r) {
   if (!r) return null;
   if (r.deny) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: r.deny } };
+  if (r.ask) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: r.ask, additionalContext: r.context } };
   if (r.allow) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'allow', permissionDecisionReason: r.allow } };
   // Stop: non-error feedback ("Stop hook says: …"); Claude keeps working and gets the text. A
   // decision: "block" would show as "Stop hook reported a problem".
@@ -94,8 +95,8 @@ export async function handle(event, input, env = process.env) {
   engine.after(ctx);
   let out = render(event, result);
   if (result?.token && input.tool_input?.command) {
-    // Replace only this call's command. Keep the normal permission flow and
-    // all other tool arguments, including timeout and background execution.
+    // Claude shows the updated command for 'ask' and executes it only on
+    // approval. Never put the token in the reason or additional context.
     out ??= {};
     const specific = out.hookSpecificOutput ??= { hookEventName: event };
     specific.updatedInput = { ...input.tool_input, command: `SUTARTA_TOKEN=${result.token} ${input.tool_input.command}` };

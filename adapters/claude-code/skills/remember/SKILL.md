@@ -10,7 +10,7 @@ Never record a secret (a key, token, password or `.env` value), even when the pe
 If it only matters for the task at hand, or it is already recorded as it stands, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
 `--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. sutarta refuses a reason that isn't in what they said.
 
-Run each `sutarta` command plainly on its own. Use literal arguments and quote patterns such as `'src/**'`. Leave out variables, wrappers, pipelines and redirects. A request to review a commit gives no permission to install or remove the commit hook. Ask for the specific action if it is unclear.
+Run each `sutarta` command plainly on its own. Use literal arguments and quote patterns such as `'src/**'`. Leave out variables, wrappers, pipelines and redirects. Verify the target before asking to change it. Claude Code prompts for approval for changes beyond adding a rule or preparing its placement. If declined, stop. Never copy or reuse a token.
 
 ## 1. Pick the kind
 
@@ -98,7 +98,7 @@ When sutarta asks for a repo's one line (after it is connected, or at its first 
 
 ## Usage stats
 
-Off unless the person turns them on. Run `sutarta stats on` only when the current message asks to enable usage stats. Turning them off deletes the saved counts. If they haven’t explicitly asked for deletion, explain this and ask them to say “Turn off usage stats and delete the saved counts.” Run `sutarta stats off` only with that consent in the current turn. Run either command on its own and tell them in one line what it printed. Never change the setting any other way. When they ask what sutarta did, or for a summary to share: `sutarta stats` (`--all`, `--since 7d`) or `sutarta report`; show what it printed as it stands.
+Usage stats are off by default. When asked, run `sutarta stats on` or `sutarta stats off` on its own and let Claude Code ask for approval. Explain that `off` deletes all saved counts and timings on this machine. To stop counting but keep previous data, the person can turn off collection in `/config`. Never change the setting any other way. For a summary, run `sutarta stats` (`--all`, `--since 7d`) or `sutarta report` and show what it printed.
 
 ## Other repos (with a shared space)
 
@@ -123,7 +123,7 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 - `--paths`: the exact files it protects, not whole folders. Reading or copying them stays allowed.
 - `--start strict`: the person said it outright ("never run …", "never touch …"). It is stopped from the first attempt. Leave it out when you are inferring the rule from an objection to something you did once: then the next attempt is held back once, and a second breach blocks.
 - `--written`: the file that already held the rule (a README, `docs/…`). It was the reminder and it was broken, so the block applies at once.
-- Only the person can lift a block, in their own message. Never lift one for them, and "just this once" is not lifting it.
+- Only the person can approve lifting a block. Explain which block would end and who it affects. “Just this once” leaves the block in force.
 
 ## 5. Replace, never add
 

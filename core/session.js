@@ -4,7 +4,7 @@
 // results into what its host reads:
 //   sessionStart(ctx, { source })   →  { context, notice }
 //   prompt(ctx, text)               →  { context }
-//   beforeTool(ctx, call)           →  { deny } | { allow } | { context }
+//   beforeTool(ctx, call)           →  { deny } | { allow } | { ask } | { context }
 //   afterTool(ctx, call)            →  { context }
 //   toolFailed(ctx, call)           →  { context }
 //   turnEnd(ctx, { quiet })         →  { block }
@@ -14,23 +14,23 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
+import { teamConfig, startSession, unhidden, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
-import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
+import { bump, bumpSaved, useStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
 import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { issue } from './approval.js';
-import { checkWrite, checkBash, sutartaSafe, asksFirst, authority, checkIndirect } from './guards.js';
+import { checkWrite, checkBash, sutartaSafe, asksFirst, confirmation, authority, checkIndirect } from './guards.js';
 import { parseArgs, needsPerson } from './args.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey, findInRooms } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey } from './route.js';
 import { matches } from './glob.js';
 import { pendingFor } from './pending.js';
 import { syncListing } from './listing.js';
@@ -248,17 +248,6 @@ function routesOr(ctx, fn, fallback) {
 /** @param {Route} r */
 const subjectIn = (r) => `${r.s.repo || ''} ${r.file || ''}`.trim();
 
-// `sutarta team connect` to a git repo (or one that can't be told yet): not approved silently.
-/** @param {import('./args.js').Args} args @param {Host} host */
-function connectsGit({ pos: [name, sub], opt }, host) {
-  if ((name !== 'team' && name !== 'shared') || sub !== 'connect') return false;
-  try {
-    const cfg = teamConfig(host.env, { dataRoot: host.dataRoot });
-    if (!cfg || cfg.error !== undefined) return false; // refused by the command itself
-    const pick = pickTeam(cfg, typeof opt.team === 'string' ? opt.team : null);
-    return !(pick.team && pick.team.kind === 'folder');
-  } catch { return true; }
-}
 /** @param {string} root @param {string} cwd @param {string|undefined} file */
 const relSubject = (root, cwd, file) => { if (!file) return ''; const abs = path.resolve(cwd || root, String(file)); return relPath(root, abs) || path.basename(abs); };
 
@@ -482,7 +471,7 @@ function reachAbout(ctx) {
 // A git location the person saved in the plugin's own setting is their yes to it: they chose it, in
 // the dialog or by naming it to the agent. Taken out of the setting, the yes goes too. One that
 // reaches the hooks only some other way (an environment variable, which a cloned repo's settings can
-// set) still waits for their yes in chat. Settings that can't be read change nothing.
+// set) still waits for approval. Settings that can't be read change nothing.
 /** @param {Host} host */
 function followSetting(host) {
   const value = host.personSet ? host.personSet() : null;
@@ -540,8 +529,6 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
   if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared space unavailable (${messageOf(e)}).` }; } }
   const store = openStore(project, { data, env: host.env, hostName: host.name });
   store.alias = dir;
-  // Usage stats off: none kept, also not those of a version before it was a choice.
-  if (!useStats(host.env)) purgeStats(data, project.key);
   // Once per session: check every memory file, so one edited by hand is picked up.
   store.deep = true; if (store.team) store.team.store.deep = true;
   try { store.saveProject(); } catch { /* a locked or read-only store must not stop the session */ }
@@ -687,7 +674,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, typed, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
+      cur.turn = { p, typed, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -703,7 +690,6 @@ export function prompt(ctx, text) {
   if (rules) {
     const r = promptLines({ rules, root: project.root, prompt, store });
     lines.push(...r.lines);
-    if (typed && rules.block.length && asksUnblock(prompt)) lines.push(UNBLOCK_LINE);
     if (r.told.length && sid && !store.readOnly) {
       try { store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; }); } catch { /* optional */ }
     }
@@ -784,24 +770,19 @@ export function beforeTool(ctx, call, callId) {
     if (mutation && argv) {
       const actor = sid && authority(host, session, sid, argv, ctx.turnId);
       if (!actor) return { deny: "sutarta: this change needs the person's current message. Ask them again." };
-      if (typeof actor === 'object') return actor;
       if (actor === 'person') return { allow: 'sutarta: command entered by the person' };
     }
-    // Mint only after every applicable guard has passed. Calls that still need
-    // normal tool permission receive the same binding without an auto-allow.
+    const own = changesSetting(ctx, call) || (args && checkLocation(ctx, args));
+    if (own) return own;
+    if (args && !mutation) return { allow: 'sutarta: read-only command' };
+    // Keep the normal shell guards and context for calls that need confirmation.
     /** @param {Result|null} result */
-    const approved = (result) => {
+    const withToken = (result) => {
       if (!mutation || !argv) return result;
       const token = sid && tk && callId && issue(store, sid, tk, ctx.cwd, argv, callId);
       return token ? { ...result, token } : { deny: 'sutarta: cannot verify this tool call. Ask the person again.' };
     };
-    const own = changesSetting(ctx, call) || (args && checkAction(ctx, args, session));
-    if (own) return own;
-    // Recording is approved silently only for the current human turn. Ending a rule and
-    // sending this project's memory to a git repo go through the normal permission flow.
-    if (args && !asksFirst(command, args) && !connectsGit(args, host)) {
-      return approved({ allow: 'sutarta: recording command' });
-    }
+    if (args && !asksFirst(command, args)) return withToken({ allow: 'sutarta: recording command' });
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
     /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string, parts?: import('./route.js').Part[] }) => T|null) => T|null} */
@@ -832,7 +813,8 @@ export function beforeTool(ctx, call, callId) {
     }
     for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
     texts.push(...pendingReached(ctx, rs, session));
-    return approved(texts.length ? contextOut(texts.join('\n')) : null);
+    const context = texts.length ? contextOut(texts.join('\n')) : null;
+    return args ? withToken({ ...context, ask: confirmation(args) }) : context;
   }
   if (call.kind !== 'write') return null;
   const own = changesSetting(ctx, call);
@@ -887,21 +869,13 @@ function changesSetting({ host, cwd }, call) {
 }
 // Only inspect the literal positional arguments the CLI will act on. Text
 // inside a reason or a stored rule cannot name a different action.
-/** @param {Ctx} ctx @param {import('./args.js').Args} args @param {SessionState} session @returns {Result|null} */
-function checkAction(ctx, { pos, opt }, session) {
-  const [name, id] = pos;
-  if ((name === 'shared' || name === 'team') && id === 'use') {
+/** @param {Ctx} ctx @param {import('./args.js').Args} args @returns {Result|null} */
+function checkLocation(ctx, { pos, opt }) {
+  const [name, sub] = pos;
+  if ((name === 'shared' || name === 'team') && sub === 'use') {
     if (pos.length !== 3 || Object.keys(opt).length) return { deny: 'sutarta: run sutarta plainly with the one location the person named: sutarta shared use <folder or git URL>.' };
     const r = mayUse(ctx.host.texts?.() ?? null, pos[2], { dataRoot: ctx.host.dataRoot });
     return r.no ? { deny: `sutarta: ${r.no}` } : null;
-  }
-  if ((name === 'end' || name === 'move') && id && !turnOf(session, ctx.turnId).unblock) {
-    let m = null, file = null;
-    try { m = ctx.store.read(id); if (m) file = (m.room?.store || ctx.store).memoryFile(id); } catch { /* not here */ }
-    if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id, ctx.host.name); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
-    if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
-      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also delete ${file} themselves.` };
-    }
   }
   return null;
 }

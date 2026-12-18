@@ -31,8 +31,7 @@
  * @property {(abs: string, root: string) => boolean} [isSwept]  a file of a kind the sweep checks once this session
  *                                    writes it (the person's own profile files only then)
  * @property {RegExp} writesKnowledge a shell command that writes into one of those files
- * @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; 'yes!' when a message agreed to what was asked)
- * @property {() => Set<string>|null} [lastHeard]  the same, for the person's last message only
+ * @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens)
  * @property {() => string|null} [personSet]  the shared space locations the person saved in the
  *                                    host's own setting for the plugin, '' when none, null when
  *                                    unreadable (never one a project's settings can set); a git one
@@ -44,7 +43,7 @@
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
- * @property {(sessionId: string) => { id: string, command?: string, text?: string }|null} [currentInput]  latest human turn, with the exact command if entered directly
+ * @property {(sessionId: string) => { id: string, command?: string }|null} [currentInput]  latest human turn, with the exact command if entered directly
  * @property {(sessionId: string) => { command: string, timestamp: number }|null} [pendingCommand]  direct input running before any prompt hook
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)

@@ -94,8 +94,6 @@
  * @property {string|null} [placed_line] a hash of the line it printed
  * @property {string} [placed_from]      the kept convention it was for
  * @property {boolean} [blocked]         the agent was sent back once
- * @property {boolean} [unblock]         the person asked to lift a block
- * @property {boolean} [forget]          the person asked to remove a shared space
  * @property {boolean} [asked]           sutarta said to ask the person
  * @property {boolean} [stopped]
  * @property {Failure[]} [fails]
