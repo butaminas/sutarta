@@ -7,12 +7,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { commands } from '../../core/shell.js';
+import { shellView } from '../../core/shell.js';
 import { codeOf } from '../../core/store.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
-/** @import { Command } from '../../core/types.js' */
+/** @import { Parsed } from '../../core/shell.js' */
 
 const MAX = 1 << 20;
 export const MIN_VERSION = '2.1.285'; // the first Claude Code with `claude plugin configure`
@@ -103,8 +103,8 @@ function ours(text) {
 const READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'less', 'more', 'wc', 'ls', 'stat', 'file', 'diff', 'cmp', 'echo', 'printf', 'test', '[', 'cd', 'pwd', 'true', 'export', 'for']);
 // Git commands that leave the files alone: a path there is read, or is words in a message.
 const GIT = new Set(['log', 'diff', 'show', 'status', 'blame', 'grep', 'add', 'commit', 'tag']);
-/** @param {Command} command */
-function readsOnly({ argv }) {
+/** @param {string[]} argv */
+function readsOnly(argv) {
   const name = path.basename(argv[0] || ''), rest = argv.slice(1);
   if (name === 'jq') return !rest.some((w) => /^(?:-[A-Za-z]*i|--in-?place)/.test(w));
   if (name === 'rg') return !rest.some((w) => /^--pre(?:=|$)/.test(w));
@@ -117,71 +117,90 @@ function readsOnly({ argv }) {
   if (name === 'gh') return /^(?:pr|issue)$/.test(rest[0] || ''); // words in a title or body
   return name === 'sutarta' || READERS.has(name);
 }
-// Is the whole line plainly read-only? Text in quotes runs nothing, unless it holds a $(…).
-/** @param {string} command */
-function plainlyReads(command) {
-  const bare = command
-    .replace(/\$\(cat <<-?\s*(['"])(\w+)\1\n[\s\S]*?\n\s*\2\s*\)/g, 'Q') // a message passed as a quoted heredoc
-    .replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, (m) => {
-      if (m[0] === '\\') return /\s/.test(m[1]) ? (m[1] === '\n' ? ' ' : 'Q') : /\w/.test(m[1]) ? m[1] : 'Q';
-      if (m[0] === '"' && /`|\$\(/.test(m.replace(/\\[\s\S]/g, ''))) return m;
-      return /^[\w@%+=:,./~-]+$/.test(m.slice(1, -1)) ? m.slice(1, -1) : 'Q';
-    })
-    .replace(/(?:\d|&)?>\s*\/dev\/null(?![\w/.])|\d?>&\d/g, ' ');
-  return !/>|`|\$\(|<\(/.test(bare) && commands(bare).every(readsOnly);
+// The same parsed words drive both the reader allowlist and path checks.
+// An expansion can run another program even in a reader's argument.
+/** @param {Parsed} part */
+function plainlyReads(part) {
+  return !part.incomplete && !part.substitution &&
+    part.redirects.every(({ op, target }) => op === '<' || target === '/dev/null' || (op === '>&' && /^\d+$/.test(target))) &&
+    (!part.argv.length || readsOnly(part.argv));
 }
-// Does the line name this settings file: by its path, from the folder it goes to, through ~, $HOME or
-// a variable set in the same line, or joined from the home folder in a one-liner?
-/** @param {string} command @param {string} cwd @param {string} file */
-function namesFile(command, cwd, file) {
+
+const ASK = { ask: 'sutarta: this command may change plugin settings. Review the command and its target before approving.' };
+
+// Resolve known variables and directory changes on parsed arguments. Never
+// parse the joined words as shell source a second time.
+/** @param {Parsed[]} parts @param {string} cwd @param {string} file */
+function fileDecision(parts, cwd, file) {
   const home = os.homedir();
   /** @type {Record<string, string>} */
   const vars = { HOME: home, PWD: path.resolve(cwd || '.'), CLAUDE_CONFIG_DIR: path.dirname(file) };
-  const fill = (/** @type {string} */ text) => {
-    for (let i = 0; i < 3; i++) text = text.replace(/\$(?:\{(\w+)(?::?-([^{}]*))?\}|(\w+))/g, (m, a, or, b) => (Object.hasOwn(vars, a || b) ? vars[a || b] : or ?? m));
-    return text;
-  };
+  const fill = (/** @type {string} */ text) => text.replace(/\$(?:\{(\w+)(?::?-([^{}]*))?\}|(\w+))/g,
+    (m, a, or, b) => Object.hasOwn(vars, a || b) ? vars[a || b] : or ?? m);
   const tilde = (/** @type {string} */ w) => w.replace(/^~(?=\/|$)/, () => home);
-  for (const m of command.matchAll(/(?:^|[;&\n(]|\bexport\s)\s*([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)(?=\s*(?:$|[;&\n]))/g)) {
-    vars[m[1]] = tilde(fill(m[2].replace(/^(["'])([\s\S]*)\1$/, '$2')));
-  }
-  const line = fill(command);
   const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
   const target = fold(real(file));
-  // Written out in full, also with a space in it.
-  const spaced = fold(line.replace(/\\ /g, ' '));
-  for (const p of [fold(file), target]) {
-    for (let i = spaced.indexOf(p); i >= 0; i = spaced.indexOf(p, i + 1)) if (!/^[.-]*\w/.test(spaced.slice(i + p.length))) return true;
-  }
   const bases = [path.resolve(cwd || '.')];
-  for (const { argv } of commands(line)) {
+  let uncertain = false;
+  for (const { tokens, argv, env, dynamic, incomplete, substitution } of parts) {
+    for (const [k, v] of Object.entries(env)) vars[k] = tilde(fill(v));
+    if (argv[0] === 'export') for (const arg of argv.slice(1)) {
+      const match = /^(\w+)=(.*)$/s.exec(arg);
+      if (match) vars[match[1]] = tilde(fill(match[2]));
+    }
     const to = /^(?:cd|pushd)$/.test(argv[0]) ? argv.slice(1).find((w) => !w.startsWith('-')) || home : argv[argv.indexOf('-C', 1) + 1 || argv.length];
-    if (to) bases.push(path.resolve(bases[bases.length - 1], tilde(to)));
+    if (to) bases.push(path.resolve(bases[bases.length - 1], tilde(fill(to))));
+    for (const token of tokens) {
+      const word = fill(token);
+      const settings = /settings\.json/i.test(word);
+      const unresolved = (dynamic && /[$`*?\[]/.test(word)) || incomplete || substitution;
+      if (unresolved && (settings || word.includes(path.dirname(file) + '/') || /\.claude\//.test(word) ||
+          bases.includes(path.dirname(file)) || NAMES.test(word))) uncertain = true;
+      if (!settings) continue;
+      const lower = fold(word);
+      for (const p of [fold(file), target]) {
+        for (let i = lower.indexOf(p); i >= 0; i = lower.indexOf(p, i + 1)) if (!/^[.-]*\w/.test(lower.slice(i + p.length))) return DENY_FILE;
+      }
+      // A path may be an argument, an option value or a literal in inline code.
+      for (const w of [word, ...word.split(/[\s"'`<>|;&()=,{}[\]]+/)]) {
+        const p = tilde(w.replace(/^@/, '').replace(/[.:!?]+$/, ''));
+        if (/(?:^|\/)settings\.json$/i.test(p) && bases.some((b) => fold(real(path.resolve(b, p))) === target)) return DENY_FILE;
+      }
+      if (fold(real(path.join(home, '.claude', 'settings.json'))) === target && /(?:homedir|\bhome|(?<!\$\{?)\bHOME)\W{1,12}\.claude\W{1,8}settings\.json(?![.-]*\w)/.test(word)) return DENY_FILE;
+    }
   }
-  for (const w of line.split(/[\s"'`<>|;&()=,{}[\]]+/)) {
-    const p = tilde(w.replace(/^@/, '').replace(/[.:!?]+$/, ''));
-    if (/(?:^|\/)settings\.json$/i.test(p) && bases.some((b) => fold(real(path.resolve(b, p))) === target)) return true;
-  }
-  return fold(real(path.join(home, '.claude', 'settings.json'))) === target && /(?:homedir|\bhome|(?<!\$\{?)\bHOME)\W{1,12}\.claude\W{1,8}settings\.json(?![.-]*\w)/.test(command);
+  return uncertain ? ASK : null;
 }
 
-// Why a shell command may not run, or null. A script that never names the file isn't seen here.
 /** @param {string} command @param {string} cwd @param {string} file */
 function shellChanges(command, cwd, file) {
-  if (!/settings\.json|configure|--config/i.test(command)) return null;
-  for (const c of commands(command)) {
-    const a = c.argv, rest = a.slice(1).join(' ');
-    // `claude plugin configure sutarta@…`, also by path or through a variable; `install … --config`.
-    const isClaude = path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '');
-    if (isClaude && /\bplugins?\b/.test(rest) && (/\bconfigure\b/.test(rest) || /--config\b/.test(rest)) && /sutarta|[$`]/i.test(rest)) return DENY;
+  const { parts, text } = shellView(command);
+  let uncertain = false;
+  for (const part of parts) {
+    const { argv, tokens, dynamic, incomplete, substitution } = part;
+    const [program, ...args] = argv;
+    const base = path.basename(program || '');
+    const plugin = args.some((w) => w === 'plugin' || w === 'plugins');
+    const config = args.some((w) => w === 'configure' || /^--config(?:=|$)/.test(w));
+    if (base === 'claude' && plugin && config && args.some((w) => /sutarta/i.test(w))) return DENY;
+    // Even when a variable, substitution or unfinished quote hides the
+    // action or target, a possible plugin command must reach the person.
+    if (dynamic || incomplete || substitution) {
+      const line = tokens.join(' ');
+      if ((base === 'claude' && (plugin || config || /[$`*?\[]/.test(args[0] || ''))) ||
+          (plugin && /[$`]/.test(base)) || (!plainlyReads(part) && /\bclaude\s+plugins?\b|SUTARTA_PLUGIN_ID/.test(line))) uncertain = true;
+    }
   }
-  if (!/settings\.json/i.test(command) || plainlyReads(command)) return null;
-  if (NAMES.test(command)) return DENY; // whichever settings.json it is: its path may not resolve here
-  return namesFile(command, cwd, file) ? DENY_FILE : null;
+  if (!parts.every(plainlyReads)) {
+    if (/settings\.json/i.test(text) && NAMES.test(text)) return DENY;
+    const decision = fileDecision(parts, cwd, file);
+    if (decision) return decision;
+  }
+  return uncertain ? ASK : null;
 }
 
 // Why this call may not run (it would change the setting some other way than sutarta shared use), or null.
-/** @param {ToolCall} call @param {{ cwd: string, env: Env, transcriptPath: string|null }} at @returns {string|null} */
+/** @param {ToolCall} call @param {{ cwd: string, env: Env, transcriptPath: string|null }} at @returns {string|{ ask: string }|null} */
 export function guardSetting(call, { cwd, env, transcriptPath }) {
   const file = settingsFile(env, transcriptPath);
   if (call.kind === 'shell') return shellChanges(String(call.command || ''), cwd, file);

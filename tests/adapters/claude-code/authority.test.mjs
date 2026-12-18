@@ -464,3 +464,45 @@ test('a README code block never skips the prompt to end an active block', () => 
   assert.equal(f.cli('end', id, '--why', 'done').status, 4);
   assert.equal(f.room.read(id).meta.status, 'active');
 });
+
+test('Bash treats sutarta mentions in messages and arguments as data', () => {
+  const { start, prompt, pre } = fixture();
+  start();
+  prompt('p1', 'Document the command.');
+  for (const command of [
+    "git commit -m 'Document sutarta end' -m 'Also describe sutarta hook install'",
+    'git commit -F - <<\'MSG\'\nsutarta end\nMSG',
+    'git commit -m "$(cat <<\'EOF\'\nExplain `sutarta end`\nEOF\n)"',
+    'cat <<EOF\nsutarta end\nEOF\ntrue',
+    "cat <<-'TEXT'\n\tsutarta end\n\tTEXT",
+    "printf '%s' 'sutarta end'", 'echo "sutarta end"', "grep -F 'sutarta end' README.md",
+    "echo '$(sutarta end)'", "git commit -m 'sutarta end (example)'",
+    "node -e 'console.log(\"sutarta end\")'", "printf '%s' 'SUTARTA_STATS=on sutarta end'",
+  ]) assert.equal(pre('p1', command), undefined, command);
+});
+
+test('Bash still rejects real sutarta calls alongside or inside message text', () => {
+  const { start, prompt, pre } = fixture();
+  start();
+  prompt('p1', 'Document the command.');
+  for (const command of [
+    "git submodule foreach 'sutarta end x'", "script -c 'suta\"rta\" end x' /dev/null",
+    "bash -c 'sutarta end x'", "eval 'sutarta end x'", "sh -lc 'suta\"rta\" end x'",
+    "git commit -m 'sutarta end' && sutarta end x", 'git commit -m "$(sutarta end x)"',
+    'echo "`sutarta end x`"', 'cat <<EOF\n$(sutarta end x)\nEOF',
+    "cat <<'EOF'\nsutarta end\nEOF\nsutarta end x", "bash <<'EOF'\nsutarta end x\nEOF",
+    "printf '%s' 'sutarta end x' | sh", "env 'sutarta' end x", 'git commit -F <(sutarta end x)',
+  ]) assert.equal(pre('p1', command), 'deny', command);
+});
+
+test('the after-hook does not credit a commit message with changing rules', () => {
+  const { start, prompt, base, env, room } = fixture();
+  start();
+  prompt('p1', 'Document the command.');
+  hook('PostToolUse', { ...base, prompt_id: 'p1', tool_name: 'Bash',
+    tool_input: { command: "git commit -m 'Explain sutarta end and sutarta shared connect'" },
+    tool_response: { stdout: 'done' } }, env);
+  const turn = room.getSession('s1').turn;
+  assert.equal(turn.recorded, false);
+  assert.ok(!turn.setup);
+});

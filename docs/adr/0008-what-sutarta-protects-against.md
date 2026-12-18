@@ -8,9 +8,12 @@ A hook cannot predict every command a shell will execute. An environment variabl
 interactive terminal alone cannot prove who ran a command.
 
 ## Decision
-The before-hook and CLI both enforce the boundary. For Bash calls that name sutarta,
+The before-hook and CLI both enforce the boundary. For Bash calls that run sutarta,
 the hook accepts only one plain command with literal arguments. It rejects wrappers,
-variables, substitutions, redirects and pipelines, even for reads.
+variables, substitutions, redirects and pipelines, even for reads. The guards use the shared
+shell parser to distinguish executable words from message text. They inspect nested
+shells and command substitutions, and request approval when a plugin or settings
+operation cannot be resolved. This prompt carries no sutarta token.
 
 For changes, the hook verifies the current human turn. Only adding a rule or preparing
 its placement can run automatically. For other changes, including ending a block,

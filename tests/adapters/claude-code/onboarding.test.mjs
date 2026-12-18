@@ -257,6 +257,49 @@ test('shared use: without a session the location is refused', () => {
   assert.ok(!fs.existsSync(path.join(cfg, 'settings.json')));
 });
 
+for (const [label, payload, program] of [
+  ['stats', '{"usage_stats":true}', "claude plugin con'figure'"],
+  ['sharing', '{"shared_space":"~/space"}', "claude plugin con'figure'"],
+  ['escaped words', '{"usage_stats":true}', 'clau\\de pl\\ugin confi\\gure'],
+  ['mixed quotes', '{"shared_space":"~/space"}', `cl'a'ude "plu"gin c"on"fi'g'ure`],
+]) test('parsed settings guard rejects ' + label, () => {
+  const s = talk(['Show the settings.']);
+  const command = `printf '%s' '${payload}' | ${program} "$SUTARTA_PLUGIN_ID" --values-stdin`;
+  const out = s.bash(command)?.hookSpecificOutput;
+  assert.equal(out?.permissionDecision, 'deny', command);
+  assert.equal(out.updatedInput, undefined);
+});
+
+test('parsed settings guard asks about unresolved plugin commands without a token', () => {
+  const s = talk(['Show the settings.']);
+  for (const command of [
+    'claude plugin "$action" "$id" --values-stdin',
+    'claude plugin con${suffix} "$id"',
+    'claude plugin configure "$target"',
+    'claude plugin $(cat action) other',
+    'claude plugin "unterminated',
+    'echo "$(claude plugin "$op" "$id")"',
+    'echo x > "$CLAUDE_CONFIG_DIR/$file"',
+  ]) {
+    const out = s.bash(command)?.hookSpecificOutput;
+    assert.equal(out?.permissionDecision, 'ask', command);
+    assert.equal(out.updatedInput, undefined);
+  }
+  for (const command of ['claude pl"ug"in list', 'claude plugin con\\figure other@mk --json', 'echo "claude plugin configure other"']) {
+    assert.equal(s.bash(command)?.hookSpecificOutput?.permissionDecision, undefined, command);
+  }
+});
+
+test('parsed settings guard follows quoted paths, redirects, wrappers and nested shells', () => {
+  const s = talk(['Show the settings.']);
+  for (const command of [
+    `echo x >"${s.cfg}/set"'tings'.json`, `env r"m" ${s.cfg}/sett\\ings.json`,
+    `bash -c 'r"m" "${s.cfg}/set"tings.json'`, `cd "${s.cfg}" && t'e'e set"tings".json`,
+    'claude plug"in" install "$SUTARTA_PLUGIN_ID" --con\\fig usage_stats=true',
+  ]) assert.ok(denied(s.bash(command)), command);
+  assert.ok(!denied(s.bash(`c"a"t "${s.cfg}"/set'tings'.json`)));
+});
+
 test('the setting is changed only through shared use: a direct configure or an edit of it is refused', () => {
   const s = talk(['share my rules']);
   const file = path.join(s.cfg, 'settings.json');

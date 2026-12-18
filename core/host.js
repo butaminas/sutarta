@@ -38,7 +38,7 @@
  *                                    there needs no other yes
  * @property {(value: string) => SaveResult} [saveShared]  save that setting
  * @property {(on: boolean) => SaveResult} [saveStats]  save "Keep usage stats" (usage_stats); env SUTARTA_STATS=on is the setting as read
- * @property {(call: ToolCall, cwd: string) => string|null} [guardSetting]  why a call may not run: it would change that
+ * @property {(call: ToolCall, cwd: string) => string|{ ask: string }|null} [guardSetting]  why a call may not run: it would change that
  *                                    setting some other way
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)

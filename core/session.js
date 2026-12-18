@@ -27,7 +27,7 @@ import { issue } from './approval.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst, confirmation, authority, checkIndirect } from './guards.js';
 import { parseArgs, needsPerson } from './args.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
-import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
+import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey } from './route.js';
@@ -36,7 +36,7 @@ import { pendingFor } from './pending.js';
 import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
-import { commands, words } from './shell.js';
+import { commands, words, shellView } from './shell.js';
 
 /** @import { Env, Host, ToolCall } from './host.js' */
 /** @import { BadTeamConfig, Memory, Placed, Project, ReachedRepo, Rules, SessionState, TeamConfig, Turn } from './types.js' */
@@ -281,7 +281,7 @@ function noteWrites(ctx, files) {
 /** @param {string} command @param {string} cwd */
 function pathsIn(command, cwd) {
   const home = os.homedir();
-  return String(command).split(/[\s'"<>|;&()=]+/).filter((t) => /[/~]/.test(t))
+  return shellView(command).text.split(/[\s'"<>|;&()=]+/).filter((t) => /[/~]/.test(t))
     .map((t) => t.replace(/^~(?=\/|$)/, home).replace(/^\$\{?HOME\}?(?=\/|$)/, home))
     .map((t) => path.resolve(cwd || '.', t));
 }
@@ -761,7 +761,7 @@ export function beforeTool(ctx, call, callId) {
     const indirect = !argv && checkIndirect(command, ctx.cwd, host);
     if (indirect) {
       const setting = changesSetting(ctx, call);
-      return setting ? { deny: indirect.deny + ' ' + setting.deny } : indirect;
+      return setting?.deny ? { deny: indirect.deny + ' ' + setting.deny } : indirect;
     }
     const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
     if (d) return d;
@@ -773,7 +773,7 @@ export function beforeTool(ctx, call, callId) {
       if (actor === 'person') return { allow: 'sutarta: command entered by the person' };
     }
     const own = changesSetting(ctx, call) || (args && checkLocation(ctx, args));
-    if (own) return own;
+    if (own?.deny || (args && own)) return own;
     if (args && !mutation) return { allow: 'sutarta: read-only command' };
     // Keep the normal shell guards and context for calls that need confirmation.
     /** @param {Result|null} result */
@@ -814,6 +814,7 @@ export function beforeTool(ctx, call, callId) {
     for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
     texts.push(...pendingReached(ctx, rs, session));
     const context = texts.length ? contextOut(texts.join('\n')) : null;
+    if (own?.ask) return { ...context, ask: own.ask };
     return args ? withToken({ ...context, ask: confirmation(args) }) : context;
   }
   if (call.kind !== 'write') return null;
@@ -865,7 +866,7 @@ export function beforeTool(ctx, call, callId) {
 /** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 function changesSetting({ host, cwd }, call) {
   const why = host.guardSetting ? host.guardSetting(call, cwd) : null;
-  return why ? { deny: why } : null;
+  return typeof why === 'string' ? { deny: why } : why;
 }
 // Only inspect the literal positional arguments the CLI will act on. Text
 // inside a reason or a stored rule cannot name a different action.
@@ -935,6 +936,15 @@ function placedHere(ctx, call) {
   }
 }
 
+// Only executed commands count as recording a rule or setting up sharing.
+/** @param {string} command */
+function recordedCommands(command) {
+  const { parts, text } = shellView(command);
+  const own = parts.filter(({ argv }) => path.basename(argv[0] || '') === 'sutarta').map(({ argv }) => parseArgs(argv.slice(1)));
+  const setup = own.some(({ pos: [name, sub] }) => (name === 'shared' || name === 'team') && ['use', 'connect', 'accept', 'cover'].includes(sub));
+  return { text, own, setup };
+}
+
 // After a tool call worked.
 /** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function afterTool(ctx, call) {
@@ -952,6 +962,7 @@ export function afterTool(ctx, call) {
   /** @type {string|null} */
   let context = null;
   const c = String(call.command || '');
+  const { text, own, setup } = recordedCommands(c);
   if (call.kind === 'write' && call.notebook) edited = true;
   else if (call.kind === 'write' && call.file) {
     const abs = path.resolve(ctx.cwd || project.root, call.file);
@@ -974,8 +985,9 @@ export function afterTool(ctx, call) {
       else edited = true;
     }
   } else if (shell) {
-    if (host.writesKnowledge.test(c) || /\bsutarta\s+remember\b.*--(?:failed\b|kind[= ]+['"]?lesson)/s.test(c)) learned = true;
-    if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; }
+    const knowledge = host.writesKnowledge.test(text);
+    if (knowledge || own.some(({ pos, opt }) => pos[0] === 'remember' && (opt.failed !== undefined || opt.kind === 'lesson'))) learned = true;
+    if (knowledge || own.some(({ pos }) => pos[0] === 'remember' || pos[0] === 'end')) { recorded = true; inProject = true; }
     else { try { if (bashWrites(c, { root: project.root, cwd: ctx.cwd }).some(codeEdit)) edited = true; } catch { /* not parsed */ } } // sed -i fixes count as edits
     const output = String(call.output || '');
     context = removalLine(project.root, host.files.list, c, output);
@@ -1000,8 +1012,8 @@ export function afterTool(ctx, call) {
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
-    if (turn && shell && SPACE_SETUP.test(c)) turn.setup = true;
-    if (shell && OWN.test(c)) { /* sutarta's own: neither a failure nor a fix */ }
+    if (turn && shell && setup) turn.setup = true;
+    if (shell && own.length) { /* sutarta's own: neither a failure nor a fix */ }
     else if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length || turn.failed) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
@@ -1020,11 +1032,12 @@ export function toolFailed(ctx, call) {
   const { host, store, project, sessionId: sid } = ctx;
   if (!sid || store.readOnly || call.kind !== 'shell') return null;
   const c = String(call.command || '');
+  const { own, setup } = recordedCommands(c);
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // The flag only when a failure was noted (a lesson can follow); a grep with no match notes nothing.
   let noted = false;
-  if (p && SPACE_SETUP.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.setup = true; });
-  if (p && !OWN.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
+  if (p && setup) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.setup = true; });
+  if (p && !own.length) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
   if (noted) setAfterFlag(host.dataRoot, sid, true);
   const context = removalLine(project.root, host.files.list, c, String(call.error || ''));
   return context ? contextOut(context) : null;

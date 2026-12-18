@@ -166,7 +166,8 @@ export function noteSuccess(turn, command) {
 
 // A failure the exit code doesn't show: the command was piped into a filter (… | tail), so the shell
 // reports the filter's success, but the output carries a test runner's or a crash's failure summary.
-const PIPED = /\|\s*(?:tail|head|grep|egrep|rg|less|more|cat|tee|sed|awk|cut|sort|uniq|wc)\b|(?:;|\|\|)\s*(?:echo|printf|true|:)(?:\s|$)/;
+const FILTER = /^(?:tail|head|grep|egrep|rg|less|more|cat|tee|sed|awk|cut|sort|uniq|wc)$/;
+const REPORT = /^(?:echo|printf|true|:)$/;
 // cmd; echo "exit: $?": the code is in the output.
 const CODE_SAID = /\$\?/, CODE_OUT = /^\W*(?:[\w ]*(?:exit|code|status|rc)\b[\w ]*\W{1,3})?[1-9]\d{0,2}\W*$/im;
 const FAILED = [
@@ -185,7 +186,9 @@ const FAILED = [
 /** @param {string} command @param {string} output */
 export function maskedFailure(command, output) {
   const out = String(output || '');
-  return PIPED.test(String(command)) && (FAILED.some((re) => re.test(out)) || (CODE_SAID.test(command) && CODE_OUT.test(out)));
+  const cs = commands(command);
+  const piped = cs.some(({ argv, op }) => (op === '|' && FILTER.test(argv[0])) || ((op === ';' || op === '||') && REPORT.test(argv[0])));
+  return piped && (FAILED.some((re) => re.test(out)) || (cs.some((c) => c.argv.some((w) => CODE_SAID.test(w))) && CODE_OUT.test(out)));
 }
 
 // words: host.words (how the agent records something). sure: the same command worked once run
@@ -194,10 +197,3 @@ export function maskedFailure(command, output) {
 export const lessonLine = (words, sure = true) => sure
   ? 'A command failed, then worked once run differently: a lesson for the next session?'
   : 'A command failed and a different one worked: a lesson for the next session?';
-
-// sutarta's own commands (and a line that runs one) never count as a failure or a fix: their
-// refusals and retries are setup, not how the project works.
-export const OWN = /(?:^|[\s;&|(`'"\/=])sutarta\s+[a-z]/;
-// A turn that set up or joined a shared space: its failures and retries (creating the repo, git
-// access, the setting) are setup too, so the turn asks nothing about lessons.
-export const SPACE_SETUP = /(?:^|[\s;&|(`'"\/=])sutarta\s+(?:shared|team)\s+(?:use|connect|accept|cover)\b/;

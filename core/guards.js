@@ -10,7 +10,7 @@ import { findSecrets } from './secrets.js';
 import { shortHash } from './store.js';
 import { TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
-import { words, expand } from './shell.js';
+import { words, expand, shellView, scanWords, simple } from './shell.js';
 import { partsOf } from './route.js';
 import { needsPerson, parseArgs } from './args.js';
 
@@ -209,11 +209,11 @@ function realParent(abs) {
 // text itself is what lands there, so a secret in it is refused before it runs.
 /** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[] }} input */
 export function checkBash({ host, command, envValues, data, spaces = [] }) {
-  const c = String(command || '');
+  const { text: c } = shellView(command);
   if ((data || spaces.length) && STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces])) {
     return deny(P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }
-  if (host.writesKnowledge.test(c) && findSecrets(c, { envValues }).length) {
+  if (host.writesKnowledge.test(c) && findSecrets(c + '\n' + command, { envValues }).length) {
     return deny(`${P}this command would write what looks like a secret (a key, token or .env value) into an instruction file or memory. Run it again without the value; name the variable instead.`);
   }
   return null;
@@ -222,37 +222,71 @@ export function checkBash({ host, command, envValues, data, spaces = [] }) {
 // Non-plain commands can only be refused here, never authorized. Keep the
 // independent check for edits to the session environment, even without a CLI call.
 const ENV_NAME = /^(?:SUTARTA_\w+|TRANSCRIPT_PATH)$/;
-const CLI_NAME = /\bsutarta(?![\w-])/;
 const PLAIN = 'run sutarta plainly, on its own with literal arguments.';
 
-/** @param {string} flat @param {Host} host */
-function override(flat, host) {
-  // Look at names being set, rather than ordinary reads like echo "$SUTARTA_DATA".
+/** @param {import('./shell.js').Parsed} part @param {Host} host */
+function override({ argv, tokens, env, wrappers, dynamic }, host) {
   const protectedName = (/** @type {string} */ name) => ENV_NAME.test(name) || host.sessionVariables?.includes(name);
-  for (const [, name] of flat.matchAll(/\b(\w+)(?:\+?=|:=)/g)) if (protectedName(name)) return name;
-  for (const [part] of flat.matchAll(/\b(?:(?:export|unset|declare|typeset|local|readonly|read|setenv|unsetenv|printf\s+-v)\b|env\b[^;&|\n]*?(?:-u|--unset)[= ]*)[^;&|\n]*/g)) {
-    for (const w of part.replace(/-u(?=\w)/g, '-u ').split(/\s+|=/)) if (protectedName(w)) return w;
+  for (const name of Object.keys(env)) if (protectedName(name)) return name;
+  if (dynamic) for (const word of tokens) {
+    for (const [, name] of word.matchAll(/\$\{(\w+):?=/g)) if (protectedName(name)) return name;
   }
-  // An unknown name supplied to env/export could be any of the protected variables.
-  if (/\b(?:env|export|unset|declare|typeset|setenv)\s+(?:-\S+\s+)*(?:--unset=|-u)?\$\{?\w+\}?(?:=|\s|$)/.test(flat)) return 'SUTARTA_*';
+  const [cmd, ...args] = argv;
+  const sets = /^(export|unset|declare|typeset|local|readonly|read|setenv|unsetenv)$/.test(cmd) || (cmd === 'printf' && args[0] === '-v');
+  if (sets || wrappers.includes('env')) {
+    for (const w of sets ? args : tokens) {
+      const name = w.replace(/^(?:--unset=|-u)/, '').split(/[+=]/)[0];
+      if (protectedName(name)) return name;
+      if (name.startsWith('$') && (sets || w.includes('=') || tokens.includes('-u'))) return 'SUTARTA_*';
+    }
+  }
   return null;
+}
+
+// Inspect executable positions. Arguments to ordinary programs (including
+// commit messages) are data. The shared parser follows shells and eval.
+/** @param {string[]} argv */
+function invokesCli(argv) {
+  const [program, ...args] = argv;
+  const base = path.basename(program || '');
+  if (base === 'sutarta') return true;
+  if (base === 'node' || base === 'nodejs' || base === 'entry.cjs' || base === 'cli.js') {
+    const i = argv.findIndex((w) => /(?:^|\/)(?:cli\.js|entry\.cjs)$/.test(w));
+    if (i >= 0) {
+      const j = i + (argv[i + 1] === 'cli' ? 2 : 1);
+      if (needsPerson(argv[j], argv[j + 1])) return true;
+    }
+  }
+  // PTY launchers can receive either a program vector or a command string.
+  if (/^(?:script|unbuffer|expect|socat|ssh)$/.test(base) || base.startsWith('$')) {
+    if (args.some((w) => path.basename(w) === 'sutarta')) return true;
+    if (!base.startsWith('$') && args.some((w) => /(?:^|[\s/:=])sutarta(?:\s|$)/.test(w))) return true;
+    if (argv.some((w, i) => w.startsWith('$') && needsPerson(argv[i + 1], argv[i + 2]))) return true;
+  }
+  if (/^(?:python[\d.]*|perl|ruby|node|nodejs)$/.test(base)) {
+    return args.some((w) => /\b(?:spawn|exec|system|run|Popen)\s*\(\s*\[?\s*['"](?:[^'"]*\/)?sutarta\b/.test(w));
+  }
+  return false;
 }
 
 /** @param {string} command @param {string} cwd @param {Host} host */
 export function checkIndirect(command, cwd, host) {
-  const flat = command.replace(/['"\\]/g, '');
-  if (CLI_NAME.test(command) || CLI_NAME.test(flat)) return deny(P + PLAIN);
-  const variable = override(flat, host);
-  if (variable) return deny(P + variable + " isn't set by hand. Run the command with the session environment unchanged.");
-  // Give the same guidance for known entry points and local package scripts.
-  // An unrecognized program still has no token when it reaches the CLI.
-  for (const { text, dir } of partsOf(command, cwd, 0, { data: host.dataRoot })) {
-    for (const c of expand(text, dir)) {
-      if (CLI_NAME.test(c.text) || c.argv.some((w, i, a) =>
-        (/(?:^|\/)(?:cli\.js|entry\.cjs)$/.test(w) || w.startsWith('$')) &&
-        (needsPerson(a[i + 1], a[i + 2]) || (a[i + 1] === 'cli' && needsPerson(a[i + 2], a[i + 3]))))) return deny(P + PLAIN);
-      const name = override(c.text.replace(/['"\\]/g, ''), host);
-      if (name) return deny(P + name + " isn't set by hand. Run the command with the session environment unchanged.");
+  const { parts } = shellView(command);
+  if (parts.some((c) => invokesCli(c.argv))) return deny(P + PLAIN);
+  const changed = (/** @type {string} */ name) => deny(P + name + " isn't set by hand. Run the command with the session environment unchanged.");
+  for (const part of parts) {
+    const name = override(part, host);
+    if (name) return changed(name);
+  }
+  // Resolve package scripts in the directory the shell routes them to.
+  if (parts.some(({ argv }) => /^(?:npm|pnpm|yarn|bun)$/.test(path.basename(argv[0] || '')))) {
+    for (const { text, dir } of partsOf(command, cwd, 0, { data: host.dataRoot })) {
+      for (const c of expand(text, dir)) {
+        if (!c.viaScript) continue;
+        if (invokesCli(c.argv)) return deny(P + PLAIN);
+        const name = override(simple(c.text), host);
+        if (name) return changed(name);
+      }
     }
   }
   return null;
@@ -281,25 +315,11 @@ export function sameCommand(command, argv) {
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
 // Single-quoted Markdown backticks are literal. Outside quotes accept only
 // ordinary word characters and separators, so globbing and expansions are out.
-const SUTARTA_HEAD = /^[ \t]*sutarta[ \t]+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook|stats|report)(?=[ \t]|$)/;
+const SUBCOMMANDS = new Set(['place', 'remember', 'end', 'list', 'status', 'help', 'move', 'team', 'shared', 'why', 'check', 'hook', 'stats', 'report']);
 /** @param {string} command */
 export function sutartaSafe(command) {
-  const s = String(command);
-  if (!SUTARTA_HEAD.test(s) || /[$\r\n]/.test(s)) return false;
-  let quote = '';
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === '`' && quote !== "'") return false;
-    if (quote) {
-      if (quote === '"' && c === '\\') {
-        if (!/["\\]/.test(s[++i])) return false;
-      } else if (c === quote) quote = '';
-    } else if (c === '\\') {
-      if (++i >= s.length || /[;&|<>()]/.test(s[i])) return false;
-    } else if (c === "'" || c === '"') quote = c;
-    else if (!/[a-zA-Z0-9_.,:/@%=+ \t-]/.test(c)) return false;
-  }
-  return !quote;
+  const { argv, literalInvocation } = scanWords(command);
+  return literalInvocation && argv[0] === 'sutarta' && SUBCOMMANDS.has(argv[1]);
 }
 // Default to confirmation for every mutation except adding a rule or
 // preparing a line. Declining a pending rule stops it being offered here.

@@ -108,8 +108,9 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
     const at = frames[frames.length - 1];
     const go = (/** @type {Place|undefined} */ dir) => { if (dir) { at.prev = at.dir; at.dir = dir; } };
     const where = at.dir, here = where.at;
-    const { argv } = simple(seg.text);
-    if (!argv.length) continue;
+    const { argv, redirects } = simple(seg.text);
+    if (!argv.length && !redirects.length) continue;
+    if (!argv.length) argv.push(':');
     if (argv[0] === 'cd' || argv[0] === 'pushd') {
       // A folder that can't be read stays unknown until an absolute one: `cd $X && cd src` is anywhere.
       const to = argv.slice(1).find((x) => x === '-' || !x.startsWith('-'));
@@ -204,8 +205,8 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
     const home = chainOf(dir)[0] || null;
     /** @type {Map<string, [string, string][]>} */
     const elsewhere = new Map();
-    a.forEach((raw) => {
-      const x = raw.replace(/^(?:\d*>>?|&>>?|<)|^--?[\w-]+=/, '');
+    [...a, ...redirects.map((r) => r.target)].forEach((raw) => {
+      const x = raw.replace(/^--?[\w-]+=/, '');
       if (!x.includes('/') || /^-|^[a-z]+:\/\//i.test(x)) return;
       const abs = path.resolve(dir, x);
       const r = chainOf(abs)[0];

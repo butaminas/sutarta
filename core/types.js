@@ -208,6 +208,9 @@
 /**
  * One simple command of a command line.
  * @typedef {object} Command
+ * @property {string[]} wrappers
+ * @property {string[]} tokens             parsed words before removing wrappers, assignments and redirects
+ * @property {{ op: string, target: string }[]} redirects
  * @property {string[]} argv
  * @property {Record<string, string>} env   its leading VAR=value
  * @property {string} text

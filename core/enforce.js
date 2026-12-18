@@ -215,7 +215,10 @@ export function checkTaskTrigger({ rules, root, command, session, repo = null })
 const EVERYTHING = /^(?:\.\/?|\*+(?:\/\*+)*)$/;
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null }} input @returns {{ b: Memory, what: string }|null} */
 function blockHit({ rules, root, cwd, command, parts, file }) {
-  if (command && /^\s*sutarta\b/.test(command)) return null; // the plugin's own command: never blockable
+  if (command && rules.block.length) {
+    const cs = commands(command);
+    if (cs.length === 1 && cs[0].argv[0] === 'sutarta' && !cs[0].redirects.length) return null;
+  }
   for (const b of rules.block) {
     const runs = runsOf(b);
     const paths = (b.meta.paths || []).filter((g) => typeof g === 'string' && !EVERYTHING.test(g.trim()));
