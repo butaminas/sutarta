@@ -662,6 +662,14 @@ export function hitsPath(written, globs, root) {
   return globs.find((g) => matches(g, written) || expandBraces(g).some((x) => x.replace(/\/\*\*$/, '').startsWith(written + '/'))) || null;
 }
 
+// A moment or task rule given --files applies only when the working tree has a change in them (staged,
+// unstaged or new). No files, or git can't say: it applies.
+/** @param {Partial<Meta>} meta @param {string} root */
+export function touchesFiles(meta, root) {
+  const files = (meta.files || []).filter((g) => typeof g === 'string');
+  return !files.length || files.some((g) => dirty(root, g, false));
+}
+
 /** @param {string} root @param {string} glob @param {boolean} ignored */
 function dirty(root, glob, ignored) {
   const out = git(root, ['status', '--porcelain', '--untracked-files=all', ...(ignored ? ['--ignored'] : []), '--', ...pathspecs([glob])]);

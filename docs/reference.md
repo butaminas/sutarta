@@ -172,7 +172,7 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | Command | What |
 |---|---|
 | `sutarta place --kind decision\|convention\|lesson --text … --who … --why … --where <folder>\|all` | Where a lasting rule goes and the exact line to write. Writes nothing itself. A lesson takes `--failed '<command>'` instead of `--who`. |
-| `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; blocks `--run` and/or `--paths` (`--start strict`: said outright, so stopped from the first time); notes `--about`. |
+| `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; both take `--files` to apply only when a change touches those files; blocks `--run` and/or `--paths` (`--start strict`: said outright, so stopped from the first time); notes `--about`. |
 | `sutarta end <id> --why …` | A kept rule no longer applies. A block is the person's to lift: in a session only after their own message asks for it; you can lift one yourself from a terminal (`SUTARTA_DATA` set to the data folder), or delete its file, whose path the refusal prints. |
 | `sutarta list [--all] [--kind k]` | What is recorded (`--all` includes ended ones), and the drafts: remarks that may be a rule, flagged but not saved (kept 90 days). |
 | `sutarta why <path>` | Every rule about a file or folder: what it does there, who said it and why. |

@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that touches none of them. `sutarta list` shows the files.
+
 ### Fixed
 
 - The end-of-turn "save or skip" question asks for one short line and never to repeat the answer (in a headless run it asked for the whole answer again, doubling the output). It is no longer asked of a turn that changed nothing when the message only set terms for that task ("read-only, do not edit", a bare "never write X"), and one message is no longer asked about twice, the second time as "an earlier message".

@@ -57,6 +57,7 @@ sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<c
 - `--paths`: the files or folders it covers (globs, comma-separated; a single file is fine).
 - `--task`, `--also`: a request gets the rule when it has every word of `--task` or of one `--also` wording ("cut a release" / "ship, publish a version, tag a version").
 - `--before`: the command itself (`git commit`, not "any commit"); `--run` may chain steps with `&&`, and all of them must run.
+- `--files '<globs>'` (moment or task): when the rule applies only to a change that touches some files ("before a commit that touches the migrations" → `--files 'db/migrations/**'`). A change that touches none of them is not stopped. Leave it out when the rule is for every change.
 
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.
 When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids).

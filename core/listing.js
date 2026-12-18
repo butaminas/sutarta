@@ -58,6 +58,7 @@ function entryLines(m) {
     f.push(['stops', meta.state === 'active' ? 'every time' : 'held back the first time, stopped from the second']);
   }
   if (meta.kind === 'moment') f.push(['before', codes([meta.before || ''])], ['run first', codes([String(meta.run || '')])]);
+  if ((meta.kind === 'moment' || meta.kind === 'task') && (meta.files || []).length) f.push(['only when it changes', codes(meta.files)]);
   if (meta.kind === 'task') { f.push(['task', line(meta.task)]); if (meta.trigger) f.push(['commands', codes(String(meta.trigger).split(',').map((x) => x.trim()))]); }
   if (meta.kind === 'note') { f.push(['about', line(meta.about)]); if ((meta.files || []).length) f.push(['files', codes(meta.files)]); }
   if (meta.until || meta.kind === 'hold') f.push(['until', line(meta.until || 'someone lifts it')]);
