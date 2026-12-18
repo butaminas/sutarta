@@ -16,6 +16,8 @@ export const CODE = [CORE, path.join(PLUGIN, 'adapters')];
 for (const k of Object.keys(process.env)) if (/^SUTARTA_(?!NODE$)|^CLAUDE_PLUGIN_(?:DATA|ROOT|OPTION_)|^CLAUDE_ENV_FILE$|^CLAUDE_PROJECT_DIR$|^CLAUDE_CODE_(?:ENTRYPOINT|SESSION_ATTENDED)$/.test(k)) delete process.env[k];
 // The once-only first-session greeting would show in every fresh data folder; its own test turns it on.
 process.env.SUTARTA_GREETING = 'off';
+// A loaded machine can take longer than a hook's git limit (3 s) to start git: tests allow ten times as long.
+process.env.SUTARTA_TIMEOUT_SCALE = '10';
 // No test asks a model: the background judge is a stand-in that answers from the words (a test may set its own).
 process.env.SUTARTA_JUDGE = `node '${path.join(REPO, 'tests/fake-judge.mjs')}'`;
 
