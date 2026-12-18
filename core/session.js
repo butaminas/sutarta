@@ -628,8 +628,8 @@ export function prompt(ctx, text) {
   // scheduled prompt still gets the rules it needs, but it starts nothing that could record, lift or count one.
   const typed = isTyped(ctx, prompt);
   let level = typed ? cue(prompt) : 'none';
-  // Only terms for this task (a bare "never", "read-only, do not edit"), no decision or correction in it.
-  const plain = typed && (level === 'strong' ? cue(prompt, { bare: false }) !== 'strong' : isBrief(prompt));
+  // Only terms for this task ("read-only task, do not edit or commit, never write X"), no decision or correction in it.
+  const plain = typed && isBrief(prompt);
   const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
   /** @type {(typeof plugin)[number]|undefined} */
   let touched;

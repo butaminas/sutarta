@@ -11,6 +11,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
+- When a package script was renamed, the stale-instruction note at session start says what it was renamed to (from the commit or the uncommitted change), and tells Claude to run the new name, never the old one, and rewrite the line in place before it finishes. A command that fails with "Missing script" while `CLAUDE.md` still recommends it now points at that line and the new name.
 - A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
 
 ### Fixed
