@@ -111,7 +111,9 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 The plugin itself edits instruction and memory files (these, Claude's auto memory for the project, and your own `~/.claude` files this session wrote) only to replace a secret added during the turn with `[removed]`, and it says each one (file and line). It never edits a settings file; `.claude/settings.local.json` is where Claude may put a key you ask it to.
 
-**It reads, and never keeps,** this session's transcript (its last 16 MB, your own messages only), so that a reason Claude records for a rule is one you actually gave. A reason whose words you never used is refused; Claude records your words, or no reason.
+**Checking your words.** Sutarta reads the last 16 MB of the session transcript in memory. Only your messages count as evidence for a reason. Claude can record your words or give no reason.
+
+In an interactive Claude Code session, a `!` command can run before it appears in the transcript. For changes, sutarta also checks the last entry in Claude Code’s `history.jsonl` (reading at most 16 KB). It must match this session and the exact command, be at most ten seconds old and be newer than the transcript and the last input sutarta handled. Sutarta keeps only the timestamp to prevent reuse. History never supplies words for Claude’s own commands.
 
 **What it looks at in your project:** the instruction files (`CLAUDE.md` four folders down, `.claude/rules`), the `.env` files (four folders down, not in dot folders such as `.ssh` or `.config`), and repos linked into it. In a git repo it reads at most 5,000 folders for these and never crosses into another disk or a network volume. In the home folder, at `/`, or in a folder that isn't in a git repo, it looks only at the folder itself, so starting Claude in `~` doesn't walk your disk. What it finds is kept for the session and looked for again when the folder changes.
 
@@ -173,7 +175,7 @@ Changes to rules, sharing, usage stats and the commit hook depend on who runs th
 
 - **At your terminal**, with no session, the command itself is your instruction. Both standard input and standard output must be terminals. A script or pipe without a session gets exit code 4 for a change.
 - **In Claude Code**, a plain `! sutarta …` command you enter in Bash mode authorizes that exact action. Its output and later tool calls carry no such permission.
-- **When Claude runs a command**, sutarta matches the prompt hook's `prompt_id` to the current human message's `promptId` in the session transcript. A missing, stale or non-human turn gets no automatic approval and the command refuses changes with exit code 4. Consent and reasons attributed to you still have to match your words. If you gave no reason, Claude can use `--why none`.
+- **When Claude runs a command**, sutarta matches the prompt hook's `prompt_id` to the current human message's `promptId` in the session transcript. A missing, stale, interrupted or non-human turn gets no automatic approval and the command refuses changes with exit code 4. Consent and reasons attributed to you still have to match your words. If you gave no reason, Claude can use `--why none`.
 
 | Command | What |
 |---|---|
@@ -214,7 +216,7 @@ Sutarta is split into a host-agnostic core and one adapter per agent host. Claud
 ```
 core/                    what sutarta does, whatever the agent
   session.js             the session engine: session start, prompt, before and after a tool call, turn end
-  cli.js                 the sutarta command
+  cli.js, args.js        the sutarta command and the arguments its hooks check
   guards.js, enforce.js  write checks, holds, blocks, moment and task rules
   place.js, learn.js     where a rule goes; lessons and stale lines
   store.js, team.js      the store on disk; the shared spaces a repo is listed in

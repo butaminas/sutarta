@@ -15,7 +15,9 @@ const block = { kind: 'block', repo: 'main', run: ['npm run deploy'], decided_by
 const remember = ['remember', '--kind', 'hold', '--text', 'Leave backend alone', '--who', 'me', '--until', 'review', '--paths', 'backend/**', '--why', 'none'];
 
 function fixture() {
-  const root = tmpdir(), data = tmpdir(), dir = tmpdir(), transcript = path.join(tmpdir(), 'session.jsonl');
+  const root = tmpdir(), data = tmpdir(), dir = tmpdir(), config = tmpdir();
+  const transcript = path.join(config, 'projects', 'main', 's1.jsonl');
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
   gitRepo(root)('remote', 'add', 'origin', 'https://example.invalid/acme/main.git');
   fs.writeFileSync(path.join(dir, 'repos.json'), JSON.stringify({ version: 1, name: 'shared', repos: { main: { match: ['example.invalid/acme/main'] } } }));
   const env = { ...process.env, SUTARTA_DATA: data, SUTARTA_SHARED: dir, SUTARTA_PROJECT_ROOT: root, SUTARTA_JUDGE: 'off', SUTARTA_TRANSCRIPT: transcript };
@@ -28,9 +30,9 @@ function fixture() {
     user(id, text, extra);
     hook('UserPromptSubmit', { ...base, prompt_id: id, prompt: text }, env);
   }
-  const pre = (id) => hook('PreToolUse', { ...base, prompt_id: id, tool_name: 'Bash', tool_input: { command: 'sutarta remember --kind hold' } }, env)?.hookSpecificOutput?.permissionDecision;
+  const pre = (id, command = 'sutarta remember --kind hold') => hook('PreToolUse', { ...base, prompt_id: id, tool_name: 'Bash', tool_input: { command } }, env)?.hookSpecificOutput?.permissionDecision;
   const cli = (...args) => spawnSync(script, args, { cwd: root, env: { ...env, SUTARTA_SESSION: 's1' }, encoding: 'utf8' });
-  return { root, dir, env, room, base, start, append, user, prompt, pre, cli };
+  return { root, dir, config, env, room, base, start, append, user, prompt, pre, cli };
 }
 
 test('session start propagates an ending only to siblings with the same host scope', () => {
@@ -118,6 +120,7 @@ test('a human ! command authorizes only the command entered, never output or a s
   assert.equal(cli(...remember).status, 4);
   const r = cli(...end);
   assert.equal(r.status, 0, r.stderr);
+  assert.equal(cli(...end).status, 4, 'the same input cannot authorize a second invocation');
   assert.equal(room.read(id).meta.status, 'ended');
   prompt('p2', '<bash-input>sutarta shared remove shared</bash-input>');
   append({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash' }] } });
@@ -139,6 +142,41 @@ test('a later agent command cannot reuse consent from a human ! action', () => {
   assert.equal(cli('hook', 'remove').status, 4);
 });
 
+test('Bash mode before transcript flush accepts exactly one fresh command in its own session', () => {
+  const { config, env, start, cli, pre, room, append, base } = fixture();
+  Object.assign(env, { CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_SESSION_ATTENDED: '1' });
+  const history = (display, sessionId = 's1', timestamp = Date.now()) =>
+    fs.appendFileSync(path.join(config, 'history.jsonl'), JSON.stringify({ display, sessionId, timestamp }) + '\n');
+  const command = "! sutarta remember --kind hold --text 'Leave backend alone' --who me --until review --paths 'backend/**' --why 'pending review'";
+  const args = [...remember.slice(0, -1), 'pending review'];
+  history(command);
+  assert.equal(cli(...args).status, 4, 'no SessionStart');
+  start();
+  history(command, 's1', Date.now() - 60000);
+  assert.equal(cli(...args).status, 4, 'stale');
+  history(command);
+  history(command, 's2');
+  assert.equal(cli(...args).status, 4, 'another session');
+  history(command);
+  assert.notEqual(pre('p1'), 'allow', 'no permission for a tool call');
+  assert.equal(cli(...remember).status, 4, 'different reason');
+  const r = cli(...args);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(cli(...args).status, 4, 'already consumed');
+  assert.equal(room.listOwn().length, 1);
+  const id = room.listOwn()[0].meta.id;
+  const end = ['end', id, '--why', 'done'];
+  history('!sutarta ' + end.join(' '));
+  append({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash' }] } });
+  const replyTime = new Date(Date.now() + 1);
+  fs.utimesSync(base.transcript_path, replyTime, replyTime);
+  assert.equal(cli(...end).status, 4, 'a reply has already arrived');
+  assert.equal(room.read(id).meta.status, 'active');
+  history('!sutarta ' + end.join(' '));
+  assert.equal(cli(...end).status, 0);
+  assert.equal(room.read(id).meta.status, 'ended');
+});
+
 test('stale prompt IDs fail independently at the hook and CLI', () => {
   const { start, prompt, user, pre, cli } = fixture();
   start();
@@ -149,6 +187,33 @@ test('stale prompt IDs fail independently at the hook and CLI', () => {
   user('p2', 'Another turn.');
   assert.notEqual(pre('p1'), 'allow');
   assert.equal(cli(...remember).status, 4);
+});
+
+test('options before the subcommand cannot hide a change from the approval check', () => {
+  const { start, prompt, pre, dir } = fixture();
+  start();
+  assert.notEqual(pre('missing', 'sutarta stats --all on'), 'allow');
+  assert.equal(pre('missing', 'sutarta stats --all'), 'allow');
+  prompt('p1', 'Remove the shared space.');
+  assert.notEqual(pre('p1', "sutarta shared --team '" + dir + "' remove shared"), 'allow');
+});
+
+test('a later tool result, interruption or unidentified stop cannot keep an earlier turn open', () => {
+  const { start, prompt, user, pre, cli, base, env } = fixture();
+  start();
+  const refuse = () => {
+    assert.notEqual(pre('p1'), 'allow');
+    assert.equal(cli(...remember).status, 4);
+  };
+  prompt('p1', 'Leave backend alone.');
+  user('p2', [{ type: 'tool_result', content: 'output' }]);
+  refuse();
+  prompt('p1', 'Leave backend alone.');
+  user('p1', [{ type: 'text', text: '[Request interrupted by user]' }], { interruptedByCancel: true });
+  refuse();
+  prompt('p1', 'Leave backend alone.');
+  hook('Stop', { ...base, stop_hook_active: true }, env);
+  refuse();
 });
 
 test('missing, non-human and stopped turns cannot approve or mutate', () => {

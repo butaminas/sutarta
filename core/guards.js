@@ -11,6 +11,7 @@ import { shortHash } from './store.js';
 import { TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { words } from './shell.js';
+import { parseArgs } from './args.js';
 
 const P = 'sutarta: ';
 const MAX_RULE_LINES = 15;
@@ -217,15 +218,6 @@ export function checkBash({ host, command, envValues, data, spaces = [] }) {
   return null;
 }
 
-// Read-only commands (including the staged check) work without a session.
-/** @param {string} name @param {string} [sub] */
-export function changesRules(name, sub) {
-  if (name === 'shared' || name === 'team') return !!sub && sub !== 'status' && sub !== 'show';
-  return ['place', 'remember', 'end', 'move'].includes(name);
-}
-/** @param {string} name @param {string} [sub] */
-export const needsPerson = (name, sub) => changesRules(name, sub) || (name === 'stats' && (sub === 'on' || sub === 'off')) || (name === 'hook' && (sub === 'install' || sub === 'remove'));
-
 // Both the prompt hook and the host's current record must identify the same human turn.
 // A directly entered command authorizes only its own arguments.
 /** @param {Host} host @param {SessionState} session @param {string} sid @param {string[]} argv @param {string|null} [turnId] */
@@ -235,8 +227,14 @@ export function authority(host, session, sid, argv, turnId) {
   const input = host.currentInput?.(sid);
   if (!input || shortHash(input.id) !== turn.p || (turnId !== undefined && turnId !== input.id)) return null;
   if (!input.command) return 'agent';
-  const [name, ...args] = words(input.command);
-  return sutartaSafe(input.command) && name === 'sutarta' && args.length === argv.length && args.every((v, i) => v === argv[i]) ? 'person' : null;
+  return sameCommand(input.command, argv) ? 'person' : null;
+}
+
+/** @param {string} command @param {string[]} argv */
+export function sameCommand(command, argv) {
+  if (!sutartaSafe(command)) return false;
+  const [name, ...args] = words(command);
+  return name === 'sutarta' && args.length === argv.length && args.every((v, i) => v === argv[i]);
 }
 
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
@@ -262,6 +260,10 @@ export function sutartaSafe(command) {
 }
 // The ones that wait for the person all the same: ending a rule, taking one out of a shared space or
 // saying yes to one. Read as words, so quotes around one of them change nothing.
-/** @param {string} command */
-export const asksFirst = (command) => /^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b|hook\s+(?:install|remove)\b)/.test(words(command).join(' '));
-
+/** @param {string} command @param {import('./args.js').Args} [args] */
+export function asksFirst(command, args = parseArgs(words(command).slice(1))) {
+  const { pos: [name, sub], opt } = args;
+  return name === 'end' || (name === 'move' && opt.to === 'me')
+    || ((name === 'team' || name === 'shared') && (sub === 'remove' || sub === 'accept'))
+    || (name === 'hook' && (sub === 'install' || sub === 'remove'));
+}

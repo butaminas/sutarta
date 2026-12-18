@@ -116,6 +116,7 @@
 /**
  * @typedef {object} SessionState
  * @property {number} [started]
+ * @property {number} [inputAt]          latest session start, prompt or direct command, to prevent replay
  * @property {Turn} [turn]
  * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean }} [prev]
  * @property {Turn} [last]               the last typed turn, while turns nobody typed come after it

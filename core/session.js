@@ -23,7 +23,8 @@ import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
 import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
-import { checkWrite, checkBash, sutartaSafe, asksFirst, authority, needsPerson } from './guards.js';
+import { checkWrite, checkBash, sutartaSafe, asksFirst, authority } from './guards.js';
+import { parseArgs, needsPerson } from './args.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
@@ -247,14 +248,13 @@ function routesOr(ctx, fn, fallback) {
 const subjectIn = (r) => `${r.s.repo || ''} ${r.file || ''}`.trim();
 
 // `sutarta team connect` to a git repo (or one that can't be told yet): not approved silently.
-/** @param {string} command @param {Host} host */
-function connectsGit(command, host) {
-  if (!/^\s*sutarta\s+(?:team|shared)\s+connect\b/.test(command)) return false;
+/** @param {import('./args.js').Args} args @param {Host} host */
+function connectsGit({ pos: [name, sub], opt }, host) {
+  if ((name !== 'team' && name !== 'shared') || sub !== 'connect') return false;
   try {
     const cfg = teamConfig(host.env, { dataRoot: host.dataRoot });
     if (!cfg || cfg.error !== undefined) return false; // refused by the command itself
-    const want = /--team[=\s]+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(command);
-    const pick = pickTeam(cfg, want ? want[1] ?? want[2] ?? want[3] : null);
+    const pick = pickTeam(cfg, typeof opt.team === 'string' ? opt.team : null);
     return !(pick.team && pick.team.kind === 'folder');
   } catch { return true; }
 }
@@ -549,6 +549,7 @@ export function sessionStart(ctx, { source = null } = {}) {
     try {
       store.updateSession(sessionId, (cur) => {
         cur.started = cur.started || Date.now();
+        cur.inputAt = Date.now();
         // Resuming an interrupted conversation must not revive the last prompt's consent.
         if (cur.turn && source !== 'compact') cur.turn.stopped = true;
       });
@@ -653,7 +654,7 @@ export function prompt(ctx, text) {
   }
   if (sid && !turnId && !store.readOnly) {
     // An unidentified new prompt also ends the previous turn's authority.
-    store.updateSession(sid, (cur) => { if (cur.turn) cur.turn.stopped = true; });
+    store.updateSession(sid, (cur) => { cur.inputAt = Date.now(); if (cur.turn) cur.turn.stopped = true; });
   }
   if (sid && turnId && !store.readOnly) {
     const p = shortHash(turnId);
@@ -663,6 +664,7 @@ export function prompt(ctx, text) {
     let undecided = null;
     let waved = false;
     store.updateSession(sid, (cur) => {
+      cur.inputAt = Date.now();
       // Turns nobody typed don't come between a question and the person's answer.
       const prev = (cur.turn && cur.turn.typed === false ? cur.last : cur.turn) || {};
       if (!typed) {
@@ -770,8 +772,9 @@ export function beforeTool(ctx, call) {
     const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
     if (d) return d;
     const argv = sutartaSafe(command) ? words(command).slice(1) : null;
-    const change = argv && needsPerson(argv[0], argv[1]);
-    const actor = change && sid && authority(host, session, sid, argv, ctx.turnId || null);
+    const args = argv && parseArgs(argv);
+    const change = args && needsPerson(args.pos[0], args.pos[1]);
+    const actor = argv && change && sid && authority(host, session, sid, argv, ctx.turnId || null);
     if (actor === 'person') return { allow: 'sutarta: command entered by the person' };
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
@@ -779,7 +782,7 @@ export function beforeTool(ctx, call) {
     if (lift) return lift;
     // Recording is approved silently only for the current human turn. Ending a rule and
     // sending this project's memory to a git repo go through the normal permission flow.
-    if (argv && !asksFirst(command) && !connectsGit(command, host)) {
+    if (args && !asksFirst(command, args) && !connectsGit(args, host)) {
       if (change && !actor) return { deny: "sutarta: this change needs the person's current message. Ask them again." };
       return { allow: 'sutarta: recording command' };
     }
@@ -1078,7 +1081,10 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   if (store.readOnly) return said(null);
   try { settleWritten(store, sid); } catch { /* looked at next time */ }
   listRules(ctx);
-  if (turnId) {
+  if (!turnId) {
+    // A stop without an id cannot leave the previous turn open for commands.
+    try { store.updateSession(sid, (cur) => { if (cur.turn) cur.turn.stopped = true; }); } catch { /* optional */ }
+  } else {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }
     try { settleRemark(store, sid, turnOf(store.getSession(sid), turnId), reply); } catch { /* it stays a draft */ }

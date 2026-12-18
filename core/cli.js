@@ -24,7 +24,8 @@ import { README as FOLDER_README } from './transports/folder.js';
 import { reposUnder, rootOf, realish } from './repos.js';
 import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
-import { authority, needsPerson, changesRules } from './guards.js';
+import { authority, sameCommand } from './guards.js';
+import { parseArgs, needsPerson, changesRules } from './args.js';
 import { whyPath } from './why.js';
 import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
@@ -33,7 +34,7 @@ import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, us
 /** @import { Location, Memory, Meta, MetaDraft, Project, SessionState, Turn } from './types.js' */
 /** @import { Options } from './place.js' */
 /** @import { Plan, PlanPart, ReadableRoom, ReposSpec } from './route.js' */
-/** What a command is given. @typedef {{ pos: string[], opt: Options }} Args */
+/** @import { Args } from './args.js' */
 
 // A program name that resolves: a path to a file, or a name found on PATH.
 /** @param {string} prog */
@@ -113,8 +114,6 @@ const HELP = (/** @type {string} */ title) => `${title}
   sutarta shared show | accept <name> | remove <name>   what each holds; the person's yes to one; removing one (only on their words)
 `;
 
-const BOOLEAN = new Set(['all', 'as-is', 'json', 'staged']);
-
 // After a change to the team clone: push it now, and say what happened.
 /** @param {Store} store @param {{ ended?: boolean }} [opts] */
 function shareNote(store, { ended = false } = {}) {
@@ -124,28 +123,6 @@ function shareNote(store, { ended = false } = {}) {
   if (c && c.error) return ` Not shared: ${c.error}.`;
   const p = store.team.transport.send({ envValues: store.envValues });
   return p.error ? ` Saved in the shared space; the push failed (${p.error}) and is retried at the next session start.` : ' Sent to the shared space.';
-}
-
-// --flag value, --flag=value; boolean flags never take a value (so `--all hold` keeps `hold`).
-/** @param {string[]} argv @returns {Args} */
-export function parseArgs(argv) {
-  /** @type {string[]} */
-  const pos = [];
-  /** @type {Options} */
-  const opt = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a.startsWith('--')) {
-      const [k, v] = a.slice(2).split(/=(.*)/s);
-      if (BOOLEAN.has(k)) opt[k] = v === undefined ? true : !/^(0|false|no)$/i.test(v);
-      else {
-        const val = v !== undefined ? v : i + 1 < argv.length && !argv[i + 1].startsWith('--') ? argv[++i] : true;
-        // --room can be given more than once (one per tie): the names add up.
-        opt[k] = k === 'room' && typeof opt.room === 'string' && typeof val === 'string' ? `${opt.room},${val}` : val;
-      }
-    } else pos.push(a);
-  }
-  return { pos, opt };
 }
 
 // An option's text, or undefined when it wasn't given. Given without a value, it is refused: it would
@@ -179,7 +156,7 @@ function projectHere(env = process.env) {
 /** @param {Store} store @param {Turn} patch */
 function markTurn(store, patch) {
   const sid = process.env.SUTARTA_SESSION;
-  if (!sid) return;
+  if (!sid || direct) return;
   try { store.updateSession(sid, (cur) => { cur.turn = { ...(cur.turn || {}), ...patch }; }); } catch { /* best effort */ }
 }
 
@@ -1050,6 +1027,35 @@ function relist() {
   syncListing(open(projectHere(), { push: 'none' }), host);
 }
 
+// Only the CLI can consume a pending direct command. It authorizes one invocation,
+// never a tool approval or the next command in the session.
+/** @param {string} sid @param {string[]} argv */
+function sessionActor(sid, argv) {
+  if (!dataRoot || !sid.trim()) return null;
+  const store = new Store({ data: dataRoot, project: projectHere(), hostName: host.name });
+  const session = store.getSession(sid);
+  if (!session.started) return null;
+  const pending = host.pendingCommand?.(sid);
+  if (pending) {
+    if (!sameCommand(pending.command, argv)) return null;
+  } else {
+    const actor = authority(host, session, sid, argv);
+    if (actor !== 'person') return actor;
+  }
+  if (store.readOnly) return null;
+  let claimed = false;
+  store.updateSession(sid, (cur) => {
+    if (!cur.started) return;
+    if (pending) {
+      if (pending.timestamp <= (cur.inputAt || cur.started)) return;
+      cur.inputAt = pending.timestamp;
+    } else if (!cur.turn || cur.turn.stopped || cur.turn.p !== session.turn?.p) return;
+    if (cur.turn) cur.turn.stopped = true;
+    claimed = true;
+  });
+  return claimed ? 'person' : null;
+}
+
 // host: the host object (core/host.js) the adapter built for this run.
 /** @param {string[]} argv @param {{ host: Host }} run */
 export async function main(argv, { host: h }) {
@@ -1073,8 +1079,7 @@ export async function main(argv, { host: h }) {
         if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Refusal(4, `sutarta ${name}: this change needs a session or an interactive terminal on both input and output.`);
         direct = true;
       } else {
-        const session = dataRoot && sid.trim() && new Store({ data: dataRoot, project: projectHere(), hostName: host.name }).getSession(sid);
-        const actor = session && authority(host, session, sid, argv);
+        const actor = sessionActor(sid, argv);
         if (!actor) throw new Refusal(4, `sutarta ${name}: cannot verify the person's current turn in this session. Ask them again or run it from their own terminal.`);
         direct = actor === 'person';
       }
@@ -1091,4 +1096,4 @@ export async function main(argv, { host: h }) {
   }
 }
 
-export { localDate };
+export { localDate, parseArgs };

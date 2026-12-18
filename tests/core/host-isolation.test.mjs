@@ -134,7 +134,13 @@ test('changes require a started session, even for --why none and sharing aliases
   for (const sid of ['', ' ', 'unknown']) assert.equal(cli(sid, 'end', id, '--why', 'done').status, 4);
   assert.equal(store.read(id).meta.status, 'active');
   assert.equal(room.listOwn().length, 0);
-  for (const args of [['list'], ['team'], ['shared', 'status'], ['shared', 'show']]) assert.equal(cli(undefined, ...args).status, 0);
+  for (const args of [
+    ['list'], ['team'], ['shared', 'status'], ['shared', 'show'], ['status'], ['why', 'backend/index.js'],
+    ['report'], ['stats'], ['stats', '--all'], ['check', '--staged'], ['hook', 'status'],
+  ]) {
+    const r = cli(undefined, ...args);
+    assert.equal(r.status, 0, args.join(' ') + r.stderr);
+  }
   assert.equal(cli('s1', 'end', id, '--why', 'done').status, 0);
 });
 
