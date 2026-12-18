@@ -38,8 +38,8 @@ export function refresh(store, root, now = new Date()) {
     if (m.meta.kind === 'hold' || (m.meta.until && (m.meta.kind === 'task' || m.meta.kind === 'moment'))) {
       // A branch lives in one repo (ends_in): elsewhere only the date part of the end is checked; the
       // rule ends there once that repo sees the merge.
-      const away = m.meta.branch && m.meta.ends_in && !(m.room ? m.room.names : [store.team?.name || '']).includes(m.meta.ends_in);
-      const done = conditionMet(away ? { ...m.meta, branch: null } : m.meta, { root, now, cache });
+      const away = (m.meta.branch || m.meta.tag) && m.meta.ends_in && !(m.room ? m.room.names : [store.team?.name || '']).includes(m.meta.ends_in);
+      const done = conditionMet(away ? { ...m.meta, branch: null, tag: null } : m.meta, { root, now, cache });
       if (done) {
         if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
         continue;

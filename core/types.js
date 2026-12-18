@@ -30,6 +30,7 @@
  * @property {string[]} [files]        a note's globs
  * @property {string|null} [until]     a hold's condition, in words
  * @property {string|null} [branch]    the branch whose merge ends a hold
+ * @property {string|null} [tag]       the tag whose appearing ends a hold
  * @property {string|null} [into]      and the branch it merges into
  * @property {string|null} [base]
  * @property {string|null} [branch_tip]

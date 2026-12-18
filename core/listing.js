@@ -42,6 +42,7 @@ const codes = (/** @type {string[]|undefined} */ list) => (list || []).map((x) =
 function endsOf(m) {
   const parts = [];
   if (m.branch && m.into) parts.push(`when ${code(m.branch)} (${m.branch_tip ? `at ${code(m.branch_tip)}` : 'not seen'}${m.ahead === false ? ', nothing on it yet' : ''}) is merged into ${code(m.into)}`);
+  if (m.tag) parts.push(`when the tag ${code(m.tag)} exists`);
   if (m.last_day) parts.push(`after ${m.last_day}`);
   return parts.join(', or ');
 }

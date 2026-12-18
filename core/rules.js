@@ -56,8 +56,21 @@ const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /** @param {string} d */
 const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
 
+// An end that is an event in git, said without the thing git could check (a branch, a tag): it could
+// never be seen to happen. Merge and tag only; "until Jonas sends the wording" is a person's to lift.
+export const MERGE_WORD = /\bmerg/i;
+export const TAG_WORD = /\b(?:tag(?:ged|ging)?|releas(?:e|ed|es|ing))\b/i;
+// The tag a phrase names: a quoted or backticked name, else a version (v2.0.0, 2.1.0, v3.0.0-rc.1).
+/** @param {string} until */
+function tagNamed(until) {
+  const quoted = /[`'"]([\w.+/-]*[\w][\w.+/-]*)[`'"]/.exec(until);
+  if (quoted && !/^(?:tag|tagged|release|released)$/i.test(quoted[1]) && (/\d/.test(quoted[1]) || /\btag/i.test(until))) return quoted[1];
+  const version = /(?<![\w./-])(v?\d+(?:\.\d+){1,3}(?:-[\w.]+)?)(?![\w/-]|\.\d)/.exec(until);
+  return version ? version[1] : null;
+}
+
 // What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
-/** When something ends, read from words. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'> & { invalid?: string }} End */
+/** When something ends, read from words. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'|'tag'> & { invalid?: string }} End */
 /** @param {string} until @param {{ root: string, now?: Date }} opts @returns {End} */
 export function parseUntil(until, { root, now = new Date() }) {
   const u = String(until || '');
@@ -85,6 +98,11 @@ export function parseUntil(until, { root, now = new Date() }) {
         out.ahead = !isAncestor(root, tip, intoTip);
       }
     }
+  }
+  // A tag: "until v2.0.0 is tagged", "we tag 2.1.0", "after the v3 release". It need not exist yet.
+  if (!out.branch && TAG_WORD.test(u)) {
+    const name = tagNamed(u);
+    if (name && git(root, ['check-ref-format', `refs/tags/${name}`]) !== null) out.tag = name;
   }
   // A last day.
   let m;
@@ -166,6 +184,7 @@ function branchMerged(meta, root, cache) {
 /** @param {Partial<Meta>} meta @param {{ root: string, now?: Date, cache?: BranchCache|null }} opts */
 export function conditionMet(meta, { root, now = new Date(), cache = null }) {
   if (meta.last_day && localDate(now) > meta.last_day) return `the day it was for (${meta.last_day}) is over`;
+  if (meta.tag && git(root, ['rev-parse', '--verify', '-q', `refs/tags/${meta.tag}`]) !== null) return `the tag ${meta.tag} exists`;
   if (meta.branch) return branchMerged({ ...meta, branch: meta.branch }, root, cache);
   return null;
 }

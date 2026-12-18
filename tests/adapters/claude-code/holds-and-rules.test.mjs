@@ -114,6 +114,7 @@ test('a hold on a hyphenated folder (app-footer) comes up when the prompt says "
   fs.mkdirSync(path.join(root, 'ui/src/layout/app-footer'), { recursive: true });
   fs.writeFileSync(path.join(root, 'ui/src/layout/app-footer/Extra.vue'), '<template/>\n');
   git(root, 'add', '-A'); git(root, 'commit', '-qm', 'footer');
+  git(root, 'branch', 'redesign');
   const s = session(root);
   s.prompt("Don't touch ui/src/layout/app-footer/ until the redesign branch is merged.");
   assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', "Don't touch the footer", '--who', 'me', '--why', 'rewrite', '--until', 'the redesign branch is merged', '--paths', 'ui/src/layout/app-footer/**').status, 0);

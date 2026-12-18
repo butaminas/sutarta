@@ -13,7 +13,7 @@ import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
 import { findSecrets, envNamesIn } from './secrets.js';
 import { PROV, rulePart, normLine } from './text.js';
-import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
+import { parseUntil, conditionMet, taskWords, noteTopics, MERGE_WORD, TAG_WORD } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
@@ -190,6 +190,7 @@ function markTurn(store, patch) {
 function endsWhen(meta) {
   if (meta.status === 'ended') return `ended ${String(meta.ended_at || '').slice(0, 10)}`;
   if (meta.branch) return `ends when ${meta.branch} is merged into ${meta.into}${meta.last_day ? ` or after ${meta.last_day}` : ''}`;
+  if (meta.tag) return `ends when the tag ${meta.tag} exists${meta.last_day ? ` or after ${meta.last_day}` : ''}`;
   if (meta.last_day) return `ends by itself after ${meta.last_day}`;
   return 'ends only with sutarta end';
 }
@@ -352,7 +353,7 @@ function writeRouted(project, store, plan, meta, text, { pending = false } = {})
     const m = { ...meta, ...(p.home ? { repo: p.home } : {}), ...(pending ? { pending: p.names } : { repos: p.names }), ...(group ? { group } : {}) };
     if (meta.paths) m.paths = globsFor(meta.paths, p.names);
     if (meta.files) m.files = globsFor(meta.files, p.names);
-    if (meta.branch && !meta.ends_in) m.ends_in = p.home;
+    if ((meta.branch || meta.tag) && !meta.ends_in) m.ends_in = p.home;
     const rs = roomStore(p.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
     const r = rs.write(m, text);
     metas.push(r.meta);
@@ -625,7 +626,13 @@ const commands = {
       }
       if (parsed.invalid) throw new Refusal(2, `sutarta remember: ${parsed.invalid} is not a date. Write it as YYYY-MM-DD.`);
       Object.assign(meta, parsed);
+      // An end that names a merge or a tag, with no branch or tag git can check and no day: it could never be seen to happen.
+      if (!parsed.branch && !parsed.tag && !parsed.last_day) {
+        if (MERGE_WORD.test(until)) throw new Refusal(2, `sutarta remember: "${until}" names no branch this repo has, so its merge could never be seen. Give the branch as git knows it (git branch -a) in --until, e.g. 'the new-header branch is merged'. If it doesn't exist yet, or the person will say when, leave the merge out of --until ('someone lifts it') and lift the rule later with sutarta end.`);
+        if (TAG_WORD.test(until)) throw new Refusal(2, `sutarta remember: "${until}" names no tag, so it could never be seen to happen. Name the tag it will have in --until, e.g. 'v2.0.0 is tagged'. If you don't know its name, leave the tag out ('someone lifts it') and lift the rule later with sutarta end.`);
+      }
       ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${meta.last_day ? ` or after ${meta.last_day}` : ''}.`
+        : meta.tag ? ` It ends by itself once the tag ${meta.tag} exists${meta.last_day ? ` or after ${meta.last_day}` : ''}.`
         : meta.last_day ? ` It ends by itself after ${meta.last_day}.`
         : ` I can't tell when "${until}" is over, so it stays until: sutarta end <id> --why '…'.`;
       // The branch is in this repo, but no repo in scope is this one: nothing there can see the merge.
@@ -672,7 +679,7 @@ const commands = {
         : ' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.';
     }
     if (plan) {
-      const r = writeRouted(project, store, plan, { ...meta, ...(meta.branch ? { ends_in: endsIn } : {}), audience: opt.audience === 'me' ? 'me' : 'team' }, text);
+      const r = writeRouted(project, store, plan, { ...meta, ...(meta.branch || meta.tag ? { ends_in: endsIn } : {}), audience: opt.audience === 'me' ? 'me' : 'team' }, text);
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
       out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}`);

@@ -53,7 +53,7 @@ sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the k
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '<when it ends>']
 ```
 
-- `--until`: what ends it (a hold always has one; a task or moment rule only when it was said for a while: "just for today" → `--until 'end of today'`), in plain words, with the branch name as git knows it ("the new-header branch is merged") or the day ("end of today", "until friday").
+- `--until`: what ends it (a hold always has one; a task or moment rule only when it was said for a while: "just for today" → `--until 'end of today'`), in plain words, with the branch name as git knows it ("the new-header branch is merged"), the tag it will get ("v2.0.0 is tagged"), or the day ("end of today", "until friday"). A merge or a tag with no branch or tag named is refused: name it, or leave it out and lift the rule later with `sutarta end`.
 - `--paths`: the files or folders it covers (globs, comma-separated; a single file is fine).
 - `--task`, `--also`: a request gets the rule when it has every word of `--task` or of one `--also` wording ("cut a release" / "ship, publish a version, tag a version").
 - `--before`: the command itself (`git commit`, not "any commit"); `--run` may chain steps with `&&`, and all of them must run.

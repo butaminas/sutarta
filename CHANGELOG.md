@@ -6,7 +6,12 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
+- A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so.
 - A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that touches none of them. `sutarta list` shows the files.
+
+### Changed
+
+- A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
 
 ### Fixed
 

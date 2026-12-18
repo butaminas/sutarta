@@ -127,6 +127,7 @@ test('hooks: "yes, go ahead" carries an unrecorded strong cue', () => {
 
 test('sutarta place and remember mark the turn', () => {
   const root = project();
+  execFileSync('git', ['branch', 'redesign'], { cwd: root });
   const s = session(root);
   s.prompt('We agreed: leave the footer alone until the redesign branch is merged.');
   const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'Ana', '--why', 'she is rewriting it', '--until', 'redesign branch merged', '--paths', 'ui/src/components/footer/**');
