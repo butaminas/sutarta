@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { REPO, PLUGIN, tmpdir } from '../../helpers.mjs';
+import { execFileSync } from 'node:child_process';
+import { REPO, tmpdir } from '../../helpers.mjs';
 import { place, resolveWhen, resolveWho } from '../../../core/place.js';
-import { asked, nudgeOf } from './flow.mjs';
+import { asked, nudgeOf, session } from './flow.mjs';
 import { createHost } from '../../../adapters/claude-code/host.js';
 
 const host = createHost({ env: {} });
@@ -19,32 +19,6 @@ function project() {
   const g = (...a) => execFileSync('git', a, { cwd: d, env, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
   g('init', '-q', '-b', 'main'); g('config', 'user.name', 'Dev One'); g('add', '-A'); g('commit', '-qm', 'init');
   return d;
-}
-
-function hook(event, input, env) {
-  const r = spawnSync('sh', [path.join(PLUGIN, 'adapters/claude-code/run.sh'), event], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, ...env } });
-  assert.equal(r.status, 0, r.stderr);
-  return r.stdout ? JSON.parse(r.stdout) : null;
-}
-
-function session(root) {
-  const data = tmpdir();
-  const env = { CLAUDE_PLUGIN_DATA: data, CLAUDE_PROJECT_DIR: root, CLAUDE_ENV_FILE: path.join(tmpdir(), 'env') };
-  const sid = crypto.randomUUID();
-  const base = { session_id: sid, cwd: root, transcript_path: path.join(tmpdir(), 'projects/x', sid + '.jsonl') };
-  hook('SessionStart', { ...base, source: 'startup' }, env);
-  let pid;
-  return {
-    data, env, base,
-    prompt(text) { pid = crypto.randomUUID(); return hook('UserPromptSubmit', { ...base, prompt: text, prompt_id: pid }, env); },
-    pre(tool, input) { return hook('PreToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input }, env); },
-    post(tool, input) { return hook('PostToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input, tool_response: {} }, env); },
-    stop(active = false) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active }, env); },
-    sutarta(...args) {
-      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid } });
-      return r;
-    },
-  };
 }
 
 const denied = (o) => o?.hookSpecificOutput?.permissionDecision === 'deny';
@@ -127,7 +101,8 @@ test('hooks: "yes, go ahead" carries an unrecorded strong cue', () => {
 
 test('sutarta place and remember mark the turn', () => {
   const root = project();
-  const s = session(root);
+  const s = session(root, undefined, { SUTARTA_TRANSCRIPT: path.join(tmpdir(), 'said.jsonl') });
+  s.say('Leave the footer alone because she is rewriting it.');
   s.prompt('We agreed: leave the footer alone until the redesign branch is merged.');
   const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'Ana', '--why', 'she is rewriting it', '--until', 'redesign branch merged', '--paths', 'ui/src/components/footer/**');
   assert.equal(r.status, 0, r.stderr);
@@ -213,9 +188,10 @@ test('guards: auto memory twin is refused once after a strong cue, firmly after 
 test('sutarta commands are approved without a prompt; anything with a pipe or substitution is not', () => {
   const root = project();
   const s = session(root);
+  s.prompt('Use fetch in the UI.');
   assert.equal(s.pre('Bash', { command: "sutarta place --kind decision --text 'Use fetch' --who me --why none --where ui" }).hookSpecificOutput.permissionDecision, 'allow');
-  assert.equal(s.pre('Bash', { command: 'sutarta list; rm -rf /' }), null);
-  assert.equal(s.pre('Bash', { command: 'sutarta list $(whoami)' }), null);
+  assert.ok(denied(s.pre('Bash', { command: 'sutarta list; rm -rf /' })));
+  assert.ok(denied(s.pre('Bash', { command: 'sutarta list $(whoami)' })));
 });
 
 test('the why cue appears once there are recorded lines', () => {

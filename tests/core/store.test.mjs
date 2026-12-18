@@ -42,6 +42,8 @@ test('session scratch and state go through the filter too', () => {
   const s = store();
   s.setSession('sess-1', { lastCommand: `curl -H "Authorization: Bearer ${tok}" x` });
   s.setState('flags', { shown: [tok] });
+  s.setSession('sess-2', { transcriptPath: path.join(tmpdir(), tok, 's2.jsonl') });
+  assert.equal(s.getSession('sess-2').transcriptPath, undefined);
   const all = fs.readdirSync(s.dir, { recursive: true }).map((f) => path.join(s.dir, f)).filter((f) => fs.statSync(f).isFile());
   for (const f of all) assert.ok(!fs.readFileSync(f, 'utf8').includes(tok.slice(4, 20)), f);
   assert.ok(s.getSession('sess-1').lastCommand.includes('[removed]'));

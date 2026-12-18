@@ -13,7 +13,7 @@ export const CODE = [CORE, path.join(PLUGIN, 'adapters')];
 
 // A test never inherits a session's sutarta settings: inside a Claude Code session with the plugin
 // on, SUTARTA_DATA is the real data folder, and it overrides the temp one a test gives the hooks.
-for (const k of Object.keys(process.env)) if (/^SUTARTA_(?!NODE$)|^CLAUDE_PLUGIN_(?:DATA|ROOT|OPTION_)|^CLAUDE_ENV_FILE$|^CLAUDE_PROJECT_DIR$|^CLAUDE_CODE_(?:ENTRYPOINT|SESSION_ATTENDED)$/.test(k)) delete process.env[k];
+for (const k of Object.keys(process.env)) if (/^SUTARTA_(?!NODE$)|^CLAUDE_PLUGIN_(?:DATA|ROOT|OPTION_)|^CLAUDE_ENV_FILE$|^CLAUDE_PROJECT_DIR$|^CLAUDECODE$|^CLAUDE_PID$|^CLAUDE_CODE_(?:ENTRYPOINT|SESSION_ATTENDED|SESSION_ID|CHILD_SESSION)$/.test(k)) delete process.env[k];
 // The once-only first-session greeting would show in every fresh data folder; its own test turns it on.
 process.env.SUTARTA_GREETING = 'off';
 // No test asks a model: the background judge is a stand-in that answers from the words (a test may set its own).

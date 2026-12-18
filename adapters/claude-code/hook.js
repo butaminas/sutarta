@@ -35,7 +35,7 @@ import { noteTime } from '../../core/stats.js';
  * @property {{ prompt?: string }[]} [session_crons]  Stop: what this session scheduled (a /loop too)
  * @property {string} [agent_type]         SubagentStart
  */
-/** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow', permissionDecisionReason?: string } }} HookOutput */
+/** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow'|'ask', permissionDecisionReason?: string, updatedInput?: ToolInput } }} HookOutput */
 
 async function readStdin() {
   /** @type {Buffer[]} */
@@ -60,6 +60,7 @@ const extra = (event, text) => ({ hookSpecificOutput: { hookEventName: event, ad
 function render(event, r) {
   if (!r) return null;
   if (r.deny) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: r.deny } };
+  if (r.ask) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: r.ask, additionalContext: r.context } };
   if (r.allow) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'allow', permissionDecisionReason: r.allow } };
   // Stop: non-error feedback ("Stop hook says: …"); Claude keeps working and gets the text. A
   // decision: "block" would show as "Stop hook reported a problem".
@@ -74,9 +75,9 @@ function render(event, r) {
 
 /** @type {Record<string, (ctx: Ctx, input: HookInput) => Result|null>} */
 export const handlers = {
-  SessionStart: (ctx, input) => engine.sessionStart(ctx, { source: input.source || null }),
+  SessionStart: (ctx, input) => engine.sessionStart(ctx, { source: input.source || null, transcriptPath: input.transcript_path || null }),
   UserPromptSubmit: (ctx, input) => engine.prompt(ctx, input.prompt || ''),
-  PreToolUse: (ctx, input) => engine.beforeTool(ctx, beforeCall(input.tool_name, input.tool_input || {}, (f) => path.resolve(ctx.cwd, f))),
+  PreToolUse: (ctx, input) => engine.beforeTool(ctx, beforeCall(input.tool_name, input.tool_input || {}, (f) => path.resolve(ctx.cwd, f)), input.tool_use_id),
   PostToolUse: (ctx, input) => engine.afterTool(ctx, afterCall(input.tool_name, input.tool_input || {}, input.tool_response)),
   PostToolUseFailure: (ctx, input) => engine.toolFailed(ctx, failedCall(input.tool_name, input.tool_input || {}, input.error, input.is_interrupt)),
   Stop: (ctx, input) => engine.turnEnd(ctx, { quiet: input.stop_hook_active === true || input.permission_mode === 'plan', reply: input.last_assistant_message, scheduled: (input.session_crons || []).flatMap((c) => (c && c.prompt ? [c.prompt] : [])) }),
@@ -92,7 +93,14 @@ export async function handle(event, input, env = process.env) {
   const ctx = context(input, env);
   const result = await handler(ctx, input);
   engine.after(ctx);
-  const out = render(event, result);
+  let out = render(event, result);
+  if (result?.token && input.tool_input?.command) {
+    // Claude shows the updated command for 'ask' and executes it only on
+    // approval. Never put the token in the reason or additional context.
+    out ??= {};
+    const specific = out.hookSpecificOutput ??= { hookEventName: event };
+    specific.updatedInput = { ...input.tool_input, command: `SUTARTA_TOKEN=${result.token} ${input.tool_input.command}` };
+  }
   // With usage stats on: how long this hook has taken, from Node's start (stats.js).
   noteTime(ctx.host.dataRoot, event === 'PreToolUse' || event === 'PostToolUse' ? `${event}:${String(input.tool_name || '').replace(/[^A-Za-z]/g, '').slice(0, 20)}` : event, performance.now());
   return out;

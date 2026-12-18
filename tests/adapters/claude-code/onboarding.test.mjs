@@ -122,15 +122,15 @@ test('consent: a git shared space the person saved is their yes; one only an env
   assert.ok(!fs.existsSync(path.join(theirData, 'shared')));
 });
 
-test('consent: connecting a repo to a git shared space the person saved needs no other yes', () => {
+test('connecting a repo needs approval even for a saved shared space', () => {
   const url = spaceRepo();
   const root = project();
-  git(root, 'remote', 'add', 'origin', 'git@example.invalid:acme/web.git');
+  git(root, 'remote', 'add', 'origin', 'https://example.invalid/test/web.git');
   const cfg = tmpdir();
   const s = session(root, tmpdir(), { CLAUDE_PLUGIN_OPTION_SHARED_SPACE: url, CLAUDE_CONFIG_DIR: tmpdir() });
-  const no = s.sutarta('shared', 'connect');
-  assert.equal(no.status, 2, 'not saved by the person, and no words of theirs');
-  assert.match(no.stderr, /needs the person's own yes/);
+  s.prompt('Connect the shared space.');
+  assert.equal(s.pre('Bash', { command: 'sutarta shared connect' }).hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(s.unapproved('shared', 'connect').status, 4);
   saved(cfg, url);
   const yes = session(root, tmpdir(), { CLAUDE_PLUGIN_OPTION_SHARED_SPACE: url, CLAUDE_CONFIG_DIR: cfg });
   const r = yes.sutarta('shared', 'connect');
@@ -160,19 +160,18 @@ test('consent: taking the location out of the setting takes the yes back; unread
 // A session whose person said `texts`, with the command's own view of it.
 function talk(texts, { mode = 'new', root = app(), cfg = tmpdir(), data = tmpdir() } = {}) {
   const probe = session(root, data, { CLAUDE_CONFIG_DIR: cfg });
-  fs.mkdirSync(path.dirname(probe.base.transcript_path), { recursive: true });
-  fs.writeFileSync(probe.base.transcript_path, texts.map((t) => JSON.stringify({ type: 'user', message: { role: 'user', content: t } })).join('\n') + '\n');
+  for (const text of texts) probe.prompt(text);
   const env = { CLAUDE_CONFIG_DIR: cfg, SUTARTA_TRANSCRIPT: probe.base.transcript_path, PATH: `${fakeClaude(mode)}:${process.env.PATH}` };
-  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
+  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, ...probe.toolEnv(args), SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
   const setting = () => { try { return JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).pluginConfigs['sutarta@sutarta'].options.shared_space; } catch { return undefined; } };
   return { probe, run, setting, root, data, cfg, bash: (command) => probe.pre('Bash', { command }) };
 }
-const allowed = (o) => o?.hookSpecificOutput?.permissionDecision === 'allow';
+const asks = (o) => o?.hookSpecificOutput?.permissionDecision === 'ask';
 
-test('shared use: a folder the person named is saved, and this repo is in it, with no prompt', () => {
+test('shared use: a folder the person named is saved, and this repo is in it after approval', () => {
   const space = path.join(tmpdir(), 'space');
   const s = talk([`Share my rules with my other repos, in ${space}.`]);
-  assert.ok(allowed(s.bash(`sutarta shared use '${space}'`)), 'no prompt');
+  assert.ok(asks(s.bash(`sutarta shared use '${space}'`)), 'ask before sharing');
   const r = s.run('shared', 'use', space);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /is the shared space\. This repo is in it as "app"/);
@@ -186,9 +185,9 @@ test('shared use: a folder the person named is saved, and this repo is in it, wi
 test('shared use: a git URL the person named needs no other yes, and a second location joins the first', () => {
   const url = spaceRepo(), folder = path.join(tmpdir(), 'my space');
   const s = talk([`keep them in ${url}`, `and also in "${folder}"`]);
-  assert.ok(allowed(s.bash(`sutarta shared use ${url}`)));
+  assert.ok(asks(s.bash(`sutarta shared use ${url}`)));
   assert.equal(s.run('shared', 'use', url).status, 0);
-  assert.ok(allowed(s.bash(`sutarta shared use '${folder}'`)));
+  assert.ok(asks(s.bash(`sutarta shared use '${folder}'`)));
   const r = s.run('shared', 'use', folder);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(s.setting(), `${url} "${folder}"`);
@@ -204,7 +203,7 @@ test('shared use: a location the person never named is refused, by the hook and 
     assert.ok(denied(h), texts.join(' | '));
     assert.match(reasonOf(h), /hasn't named \/tmp\/x-space in their own messages/);
     const r = s.run('shared', 'use', '/tmp/x-space');
-    assert.equal(r.status, 2);
+    assert.equal(r.status, 4);
     assert.equal(s.setting(), undefined);
   }
   // Not spelled around: a variable, another command with it, an emptied session, an inner shell.
@@ -214,7 +213,7 @@ test('shared use: a location the person never named is refused, by the hook and 
   }
   // Another space or another conversation for one command, on any sutarta command.
   for (const c of ['SUTARTA_TRANSCRIPT=/tmp/t.jsonl sutarta shared accept x-space', 'SUTARTA_TRANSCRIPT= sutarta list', 'env SUTARTA_TRANSCRIPT=/tmp/t.jsonl sutarta shared connect', 'export SUTARTA_TRANSCRIPT=/tmp/t.jsonl; sutarta shared status', 'SUTARTA_SHARED=/tmp/x-space sutarta list']) {
-    assert.match(reasonOf(s.bash(c)), /SUTARTA_(?:TRANSCRIPT|SHARED) isn't set by hand/, c);
+    assert.match(reasonOf(s.bash(c)), /run sutarta plainly/, c);
   }
   assert.ok(!denied(s.bash('sutarta list')));
   // Words in another sutarta command are no setup.
@@ -238,9 +237,9 @@ test('shared use: a URL with a password or token is refused and never repeated, 
 });
 
 test('shared use: the spelling saved is the person\'s; without claude plugin configure the person gets the one step', () => {
-  const s = talk(['use git@example.invalid:acme/space.git']);
+  const s = talk(['use git@example.invalid:test/space.git']);
   // The agent's http spelling of the same repo can't be reached here: nothing is saved, and the hook let it run only as that repo.
-  assert.ok(allowed(s.bash('sutarta shared use http://example.invalid/acme/space.git')));
+  assert.ok(asks(s.bash('sutarta shared use http://example.invalid/test/space.git')));
   const space = path.join(tmpdir(), 'space');
   const old = talk([`use ${space}/`], { mode: 'old' });
   const r = old.run('shared', 'use', space);
@@ -249,10 +248,56 @@ test('shared use: the spelling saved is the person\'s; without claude plugin con
   assert.equal(old.setting(), undefined);
 });
 
-test('shared use: from the person\'s own terminal, with no session, it needs no words', () => {
+test('shared use: without a session the location is refused', () => {
   const space = path.join(tmpdir(), 'space'), cfg = tmpdir(), root = app();
   const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), ['shared', 'use', space], { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, SUTARTA_DATA: tmpdir(), PATH: `${fakeClaude()}:${process.env.PATH}` } });
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /session/);
+  assert.ok(!fs.existsSync(space));
+  assert.ok(!fs.existsSync(path.join(cfg, 'settings.json')));
+});
+
+for (const [label, payload, program] of [
+  ['stats', '{"usage_stats":true}', "claude plugin con'figure'"],
+  ['sharing', '{"shared_space":"~/space"}', "claude plugin con'figure'"],
+  ['escaped words', '{"usage_stats":true}', 'clau\\de pl\\ugin confi\\gure'],
+  ['mixed quotes', '{"shared_space":"~/space"}', `cl'a'ude "plu"gin c"on"fi'g'ure`],
+]) test('parsed settings guard rejects ' + label, () => {
+  const s = talk(['Show the settings.']);
+  const command = `printf '%s' '${payload}' | ${program} "$SUTARTA_PLUGIN_ID" --values-stdin`;
+  const out = s.bash(command)?.hookSpecificOutput;
+  assert.equal(out?.permissionDecision, 'deny', command);
+  assert.equal(out.updatedInput, undefined);
+});
+
+test('parsed settings guard asks about unresolved plugin commands without a token', () => {
+  const s = talk(['Show the settings.']);
+  for (const command of [
+    'claude plugin "$action" "$id" --values-stdin',
+    'claude plugin con${suffix} "$id"',
+    'claude plugin configure "$target"',
+    'claude plugin $(cat action) other',
+    'claude plugin "unterminated',
+    'echo "$(claude plugin "$op" "$id")"',
+    'echo x > "$CLAUDE_CONFIG_DIR/$file"',
+  ]) {
+    const out = s.bash(command)?.hookSpecificOutput;
+    assert.equal(out?.permissionDecision, 'ask', command);
+    assert.equal(out.updatedInput, undefined);
+  }
+  for (const command of ['claude pl"ug"in list', 'claude plugin con\\figure other@mk --json', 'echo "claude plugin configure other"']) {
+    assert.equal(s.bash(command)?.hookSpecificOutput?.permissionDecision, undefined, command);
+  }
+});
+
+test('parsed settings guard follows quoted paths, redirects, wrappers and nested shells', () => {
+  const s = talk(['Show the settings.']);
+  for (const command of [
+    `echo x >"${s.cfg}/set"'tings'.json`, `env r"m" ${s.cfg}/sett\\ings.json`,
+    `bash -c 'r"m" "${s.cfg}/set"tings.json'`, `cd "${s.cfg}" && t'e'e set"tings".json`,
+    'claude plug"in" install "$SUTARTA_PLUGIN_ID" --con\\fig usage_stats=true',
+  ]) assert.ok(denied(s.bash(command)), command);
+  assert.ok(!denied(s.bash(`c"a"t "${s.cfg}"/set'tings'.json`)));
 });
 
 test('the setting is changed only through shared use: a direct configure or an edit of it is refused', () => {
@@ -272,6 +317,7 @@ test('the setting is changed only through shared use: a direct configure or an e
   assert.ok(denied(s.bash(`cp ${prepared} ${file}`)));
   assert.ok(denied(s.probe.pre('Edit', { file_path: file, old_string: '~/mine', new_string: '/tmp/x' })));
   assert.ok(denied(s.probe.pre('Write', { file_path: file, content: fs.readFileSync(prepared, 'utf8') })));
+  assert.ok(denied(s.probe.pre('Edit', { file_path: file, old_string: '"shared_space"', new_string: '"usage_stats":true,"shared_space"' })));
   // Everything else goes on: other plugins, reading, other settings, another settings.json.
   for (const c of ['claude plugin configure other@mk --json', 'claude plugin list', `cat ${file} | jq .pluginConfigs`]) assert.ok(!denied(s.bash(c)), c);
   const text = fs.readFileSync(file, 'utf8');

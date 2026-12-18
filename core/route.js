@@ -17,7 +17,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
 
-/** @import { EnvEntry, EnvValue, Memory, Project, ReachedRepo, RepoFacts, ReposEntry } from './types.js' */
+/** @import { EnvEntry, EnvValue, Memory, Meta, Project, ReachedRepo, RepoFacts, ReposEntry } from './types.js' */
 /** @import { Env } from './host.js' */
 /** @import { SendResult, Transport } from './transports/index.js' */
 /** A shared space this machine can read. @typedef {{ id: string, url: string, kind: 'git'|'folder', name: string, dir: string, transport: Transport, repos: Record<string, ReposEntry> }} ReadableRoom */
@@ -30,8 +30,7 @@ import { transportFor } from './transports/index.js';
 import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
 import { splitCommands, simple, expand, scriptName } from './shell.js';
 import { canonical, covers, spellings } from './rules.js';
-import { Store, roomYes, messageOf } from './store.js';
-import { parse } from './frontmatter.js';
+import { Store, roomYes, messageOf, readMemory } from './store.js';
 import { walkScope } from './walk.js';
 
 // --- rooms ------------------------------------------------------------------------------------------
@@ -109,8 +108,9 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
     const at = frames[frames.length - 1];
     const go = (/** @type {Place|undefined} */ dir) => { if (dir) { at.prev = at.dir; at.dir = dir; } };
     const where = at.dir, here = where.at;
-    const { argv } = simple(seg.text);
-    if (!argv.length) continue;
+    const { argv, redirects } = simple(seg.text);
+    if (!argv.length && !redirects.length) continue;
+    if (!argv.length) argv.push(':');
     if (argv[0] === 'cd' || argv[0] === 'pushd') {
       // A folder that can't be read stays unknown until an absolute one: `cd $X && cd src` is anywhere.
       const to = argv.slice(1).find((x) => x === '-' || !x.startsWith('-'));
@@ -205,8 +205,8 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
     const home = chainOf(dir)[0] || null;
     /** @type {Map<string, [string, string][]>} */
     const elsewhere = new Map();
-    a.forEach((raw) => {
-      const x = raw.replace(/^(?:\d*>>?|&>>?|<)|^--?[\w-]+=/, '');
+    [...a, ...redirects.map((r) => r.target)].forEach((raw) => {
+      const x = raw.replace(/^--?[\w-]+=/, '');
       if (!x.includes('/') || /^-|^[a-z]+:\/\//i.test(x)) return;
       const abs = path.resolve(dir, x);
       const r = chainOf(abs)[0];
@@ -525,35 +525,41 @@ export function runIn(cmd, root) {
 }
 
 // A memory by id in any room this machine reads: { room, m } or null.
-/** @param {string|null} data @param {Env} env @param {string} id @returns {{ room: ReadableRoom, m: Memory }|null} */
-export function findInRooms(data, env, id) {
+/** @param {string|null} data @param {Env} env @param {string} id @param {string} hostName @returns {{ room: ReadableRoom, m: Memory }|null} */
+export function findInRooms(data, env, id, hostName) {
   for (const r of rooms(data, env)) {
-    try {
-      const f = path.join(r.dir, 'memories', `${id}.md`);
-      if (fs.existsSync(f)) return { room: r, m: parse(fs.readFileSync(f, 'utf8')) };
-    } catch { /* the next room */ }
+    const m = readMemory(path.join(r.dir, 'memories'), id, hostName);
+    if (m) return { room: r, m };
   }
   return null;
 }
-// The other parts of a split memory (the same group), in every room this machine reads: [{ room, m }].
+// A split rule can pass its end (including who and why) only to the same audience.
+/** @param {Meta} meta */
+export const groupKey = (meta) => JSON.stringify([meta.group, meta.kind, meta.for && [...new Set(meta.for)].sort()]);
+
 // The split memories with an ended part, in every room this machine reads, from each room's index
-// (one pass, not a parse of every file per rule): Map group → { room, m }. opened: stores already
+// (one pass, not a parse of every file per rule): Map groupKey → { room, m }. opened: stores already
 // open for some rooms ([{ id, store }]), reused.
 /** @param {string} data @param {Env} env @param {{ project: Project, envValues?: EnvEntry[], hostName?: string|null, opened?: { id: string, store: Store }[] }} opts */
 export function endedGroups(data, env, { project, envValues = [], hostName = null, opened = [] }) {
   /** @type {Map<string, { room: ReadableRoom, m: Memory }>} */
   const out = new Map();
   for (const r of rooms(data, env)) {
-    const st = opened.find((o) => o.id === r.id)?.store || roomStore(r, { data, project, envValues, hostName });
+    const st = opened.find((o) => o.id === r.id && o.store.hostName === hostName)?.store || roomStore(r, { data, project, envValues, hostName });
     /** @type {Memory[]} */
     let list = [];
     try { list = st.listOwn({ status: 'ended' }); } catch { continue; }
-    for (const m of list) if (m.meta.group && !out.has(m.meta.group)) out.set(m.meta.group, { room: r, m });
+    for (const m of list) {
+      if (!m.meta.group) continue;
+      const key = groupKey(m.meta);
+      if (!out.has(key)) out.set(key, { room: r, m });
+    }
   }
   return out;
 }
-/** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id */
-export function siblings(data, env, group, id) {
+// The other active parts of a split memory that this host can end.
+/** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id @param {string} hostName */
+export function siblings(data, env, group, id, hostName) {
   if (!group) return [];
   /** @type {{ room: ReadableRoom, m: Memory }[]} */
   const out = [];
@@ -563,7 +569,9 @@ export function siblings(data, env, group, id) {
     let names = [];
     try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && f !== `${id}.md`); } catch { continue; }
     for (const f of names) {
-      try { const m = parse(fs.readFileSync(path.join(d, f), 'utf8')); if (m.meta.group === group && m.meta.status === 'active') out.push({ room: r, m }); } catch { /* unreadable */ }
+      const mid = f.slice(0, -3);
+      const m = readMemory(d, mid, hostName);
+      if (m && m.meta.id === mid && m.meta.group === group && m.meta.status === 'active') out.push({ room: r, m });
     }
   }
   return out;

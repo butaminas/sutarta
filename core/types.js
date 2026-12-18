@@ -84,6 +84,7 @@
 /**
  * The turn the person's last message started.
  * @typedef {object} Turn
+ * @property {Record<string, string>} [grants]  tool call hash to approval digest, empty once spent
  * @property {string} [p]                a hash of the host's id for it
  * @property {'strong'|'soft'|'none'} [cue]
  * @property {boolean} [carried]         the cue came from the message before
@@ -93,8 +94,6 @@
  * @property {string|null} [placed_line] a hash of the line it printed
  * @property {string} [placed_from]      the kept convention it was for
  * @property {boolean} [blocked]         the agent was sent back once
- * @property {boolean} [unblock]         the person asked to lift a block
- * @property {boolean} [forget]          the person asked to remove a shared space
  * @property {boolean} [asked]           sutarta said to ask the person
  * @property {boolean} [stopped]
  * @property {Failure[]} [fails]
@@ -116,6 +115,8 @@
 /**
  * @typedef {object} SessionState
  * @property {number} [started]
+ * @property {string|null} [transcriptPath]  supplied by the session-start hook
+ * @property {number} [inputAt]          latest session start, prompt or direct command, to prevent replay
  * @property {Turn} [turn]
  * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean }} [prev]
  * @property {Turn} [last]               the last typed turn, while turns nobody typed come after it
@@ -207,6 +208,9 @@
 /**
  * One simple command of a command line.
  * @typedef {object} Command
+ * @property {string[]} wrappers
+ * @property {string[]} tokens             parsed words before removing wrappers, assignments and redirects
+ * @property {{ op: string, target: string }[]} redirects
  * @property {string[]} argv
  * @property {Record<string, string>} env   its leading VAR=value
  * @property {string} text

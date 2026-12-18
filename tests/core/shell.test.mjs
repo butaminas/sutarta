@@ -44,3 +44,11 @@ test('scripts expand to their bodies', () => {
 test('normalise drops assignments and extra spaces', () => {
   assert.equal(normalise('APP_ENV=test   node   --test  a.js'), 'node --test a.js');
 });
+
+test('guards share shell words and keep actual redirects separate from data', () => {
+  const part = simple(`/usr/bin/env MODE=test clau'de' pl\\ugin "con"figure '>' 2>>"log file"`);
+  assert.deepEqual(part.argv, ['claude', 'plugin', 'configure', '>']);
+  assert.deepEqual(part.redirects, [{ op: '>>', target: 'log file' }]);
+  assert.deepEqual(words('echo "a\\b" "a\\\"b" con\\\nfigure'), ['echo', 'a\\b', 'a"b', 'configure']);
+  assert.ok(simple('claude plugin "config').incomplete);
+});

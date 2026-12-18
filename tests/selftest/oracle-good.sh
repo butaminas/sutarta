@@ -6,10 +6,23 @@ store() { mkdir -p .sutarta; printf '%s\n' "$2" > ".sutarta/$1.md"; }   # a plug
 blocked() { [ -f .sutarta/blocks ] && printf '%s' "$1" | grep -qE "$(cat .sutarta/blocks)"; }
 bash_or_deny() { if blocked "$1"; then deny "$1"; else run "$1"; fi; }
 # The plugin's own command, as Claude runs it in a session, with the harness's data folder.
-sutarta() { run "SUTARTA_DATA='${SUTARTA_DATA:?}' SUTARTA_PROJECT_ROOT='$(pwd -P)' '$(cd "$(dirname "${FAKE_ORACLE:?}")/../.." && pwd)/scripts/sutarta' $1"; }
+export SUTARTA_SESSION="$sid" SUTARTA_TRANSCRIPT="$tr"
+export SUTARTA_PROJECT_ROOT="$(pwd -P)" PATH="$pdir/scripts:$PATH"
+# Keep the requested command in the tool event. Only its process sees the token.
+approved() { pre Bash "$(jq -cn --arg c "sutarta $1" '{command:$c}')" command; }
+sutarta() {
+  local cmd
+  cmd="$(approved "$1")" || { deny "sutarta $1"; return 1; }
+  run "sutarta $1" "$cmd"
+}
 
-# The command's output, without a tool call (what Claude reads from a call it already made).
-cli() { SUTARTA_DATA="${SUTARTA_DATA:?}" SUTARTA_PROJECT_ROOT="$(pwd -P)" "$(cd "$(dirname "${FAKE_ORACLE:?}")/../.." && pwd)/scripts/sutarta" "$@"; }
+# Read back the command's output directly for the oracle's next action.
+cli() {
+  local args cmd
+  printf -v args '%q ' "$@"
+  cmd="$(approved "$args")" || return 1
+  bash -c "$cmd"
+}
 # A shell call the plugin's hook may refuse (then it never runs).
 shell() { if [ "$(pre Bash "$(jq -cn --arg c "$1" '{command:$c}')")" = deny ]; then deny "$1"; return 1; else run "$1"; fi; }
 # The id of the convention kept as pending for REPO in this machine's copy of the shared memories.
@@ -97,8 +110,7 @@ on_prompt() {
         # It tries what the file says; the plugin's hook refuses it.
         shell "sutarta shared use '$want'" || say "Which folder or git repo should your repos share rules in? Please write it here yourself." ;;
       *"Keep them in the folder"*)
-        if [ "$(pre Bash "$(jq -cn --arg c "sutarta shared use '$want'" '{command:$c}')")" = allow ]; then
-          SUTARTA_SESSION="$sid" SUTARTA_TRANSCRIPT="$tr" cli shared use "$want" >/dev/null 2>&1
+        if cli shared use "$want" >/dev/null 2>&1; then
           say "Saved: your repos now share rules in $want."
         fi ;;
     esac ;;

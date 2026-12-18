@@ -10,13 +10,15 @@ import { findSecrets } from './secrets.js';
 import { shortHash } from './store.js';
 import { TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
-import { words } from './shell.js';
+import { words, expand, shellView, scanWords, simple } from './shell.js';
+import { partsOf } from './route.js';
+import { needsPerson, parseArgs } from './args.js';
 
 const P = 'sutarta: ';
 const MAX_RULE_LINES = 15;
 
 /** @import { Host, HostFiles, ToolCall } from './host.js' */
-/** @import { EnvEntry, Turn } from './types.js' */
+/** @import { EnvEntry, SessionState, Turn } from './types.js' */
 /** @import { FileLine } from './lines.js' */
 /** What a check says: a refusal (null: none), and the refuse-once keys it used. @typedef {{ out: { deny: string }|null, keys?: string[] }} Check */
 
@@ -207,39 +209,136 @@ function realParent(abs) {
 // text itself is what lands there, so a secret in it is refused before it runs.
 /** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[] }} input */
 export function checkBash({ host, command, envValues, data, spaces = [] }) {
-  const c = String(command || '');
+  const { text: c } = shellView(command);
   if ((data || spaces.length) && STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces])) {
     return deny(P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }
-  if (host.writesKnowledge.test(c) && findSecrets(c, { envValues }).length) {
+  if (host.writesKnowledge.test(c) && findSecrets(c + '\n' + command, { envValues }).length) {
     return deny(`${P}this command would write what looks like a secret (a key, token or .env value) into an instruction file or memory. Run it again without the value; name the variable instead.`);
   }
   return null;
 }
 
-// sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
+// Non-plain commands can only be refused here, never authorized. Keep the
+// independent check for edits to the session environment, even without a CLI call.
+const ENV_NAME = /^(?:SUTARTA_\w+|TRANSCRIPT_PATH)$/;
+const PLAIN = 'run sutarta plainly, on its own with literal arguments.';
+
+/** @param {import('./shell.js').Parsed} part @param {Host} host */
+function override({ argv, tokens, env, wrappers, dynamic }, host) {
+  const protectedName = (/** @type {string} */ name) => ENV_NAME.test(name) || host.sessionVariables?.includes(name);
+  for (const name of Object.keys(env)) if (protectedName(name)) return name;
+  if (dynamic) for (const word of tokens) {
+    for (const [, name] of word.matchAll(/\$\{(\w+):?=/g)) if (protectedName(name)) return name;
+  }
+  const [cmd, ...args] = argv;
+  const sets = /^(export|unset|declare|typeset|local|readonly|read|setenv|unsetenv)$/.test(cmd) || (cmd === 'printf' && args[0] === '-v');
+  if (sets || wrappers.includes('env')) {
+    for (const w of sets ? args : tokens) {
+      const name = w.replace(/^(?:--unset=|-u)/, '').split(/[+=]/)[0];
+      if (protectedName(name)) return name;
+      if (name.startsWith('$') && (sets || w.includes('=') || tokens.includes('-u'))) return 'SUTARTA_*';
+    }
+  }
+  return null;
+}
+
+// Inspect executable positions. Arguments to ordinary programs (including
+// commit messages) are data. The shared parser follows shells and eval.
+/** @param {string[]} argv */
+function invokesCli(argv) {
+  const [program, ...args] = argv;
+  const base = path.basename(program || '');
+  if (base === 'sutarta') return true;
+  if (base === 'node' || base === 'nodejs' || base === 'entry.cjs' || base === 'cli.js') {
+    const i = argv.findIndex((w) => /(?:^|\/)(?:cli\.js|entry\.cjs)$/.test(w));
+    if (i >= 0) {
+      const j = i + (argv[i + 1] === 'cli' ? 2 : 1);
+      if (needsPerson(argv[j], argv[j + 1])) return true;
+    }
+  }
+  // PTY launchers can receive either a program vector or a command string.
+  if (/^(?:script|unbuffer|expect|socat|ssh)$/.test(base) || base.startsWith('$')) {
+    if (args.some((w) => path.basename(w) === 'sutarta')) return true;
+    if (!base.startsWith('$') && args.some((w) => /(?:^|[\s/:=])sutarta(?:\s|$)/.test(w))) return true;
+    if (argv.some((w, i) => w.startsWith('$') && needsPerson(argv[i + 1], argv[i + 2]))) return true;
+  }
+  if (/^(?:python[\d.]*|perl|ruby|node|nodejs)$/.test(base)) {
+    return args.some((w) => /\b(?:spawn|exec|system|run|Popen)\s*\(\s*\[?\s*['"](?:[^'"]*\/)?sutarta\b/.test(w));
+  }
+  return false;
+}
+
+/** @param {string} command @param {string} cwd @param {Host} host */
+export function checkIndirect(command, cwd, host) {
+  const { parts } = shellView(command);
+  if (parts.some((c) => invokesCli(c.argv))) return deny(P + PLAIN);
+  const changed = (/** @type {string} */ name) => deny(P + name + " isn't set by hand. Run the command with the session environment unchanged.");
+  for (const part of parts) {
+    const name = override(part, host);
+    if (name) return changed(name);
+  }
+  // Resolve package scripts in the directory the shell routes them to.
+  if (parts.some(({ argv }) => /^(?:npm|pnpm|yarn|bun)$/.test(path.basename(argv[0] || '')))) {
+    for (const { text, dir } of partsOf(command, cwd, 0, { data: host.dataRoot })) {
+      for (const c of expand(text, dir)) {
+        if (!c.viaScript) continue;
+        if (invokesCli(c.argv)) return deny(P + PLAIN);
+        const name = override(simple(c.text), host);
+        if (name) return changed(name);
+      }
+    }
+  }
+  return null;
+}
+
+// Both the prompt hook and the host's current record must identify the same human turn.
+// A directly entered command authorizes only its own arguments.
+/** @param {Host} host @param {SessionState} session @param {string} sid @param {string[]} argv @param {string|null} [turnId] */
+export function authority(host, session, sid, argv, turnId) {
+  const turn = session.turn;
+  if (!session.started || !turn?.p || !turn.typed || turn.stopped) return null;
+  const input = host.currentInput?.(sid);
+  if (!input || shortHash(input.id) !== turn.p || (turnId !== undefined && turnId !== input.id)) return null;
+  if (!input.command) return 'agent';
+  return sameCommand(input.command, argv) ? 'person' : null;
+}
+
+/** @param {string} command @param {string[]} argv */
+export function sameCommand(command, argv) {
+  if (!sutartaSafe(command)) return false;
+  const [name, ...args] = words(command);
+  return name === 'sutarta' && args.length === argv.length && args.every((v, i) => v === argv[i]);
+}
+
+// Recognize a single plain invocation. Approval is decided separately below.
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
-// $, a backtick and a new line are refused anywhere, and so is a quote that never closes.
-const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook|stats)\b/;
+// Single-quoted Markdown backticks are literal. Outside quotes accept only
+// ordinary word characters and separators, so globbing and expansions are out.
+const SUBCOMMANDS = new Set(['place', 'remember', 'end', 'list', 'status', 'help', 'move', 'team', 'shared', 'why', 'check', 'hook', 'stats', 'report']);
 /** @param {string} command */
 export function sutartaSafe(command) {
-  const s = String(command);
-  if (!SUTARTA_HEAD.test(s) || /[$`\n]/.test(s)) return false;
-  let quote = '';
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (quote) {
-      if (quote === '"' && c === '\\') i++; // \" doesn't close it
-      else if (c === quote) quote = '';
-    } else if (c === '\\') {
-      if (++i >= s.length || /[;&|<>()]/.test(s[i])) return false;
-    } else if (c === "'" || c === '"') quote = c;
-    else if (/[;&|<>()]/.test(c)) return false;
-  }
-  return !quote;
+  const { argv, literalInvocation } = scanWords(command);
+  return literalInvocation && argv[0] === 'sutarta' && SUBCOMMANDS.has(argv[1]);
 }
-// The ones that wait for the person all the same: ending a rule, taking one out of a shared space or
-// saying yes to one. Read as words, so quotes around one of them change nothing.
-/** @param {string} command */
-export const asksFirst = (command) => /^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b|hook\s+(?:install|remove)\b)/.test(words(command).join(' '));
+// Default to confirmation for every mutation except adding a rule or
+// preparing a line. Declining a pending rule stops it being offered here.
+/** @param {string} command @param {import('./args.js').Args} [args] */
+export function asksFirst(command, args = parseArgs(words(command).slice(1))) {
+  const { pos: [name, sub], opt } = args;
+  return needsPerson(name, sub) && name !== 'remember' && !(name === 'place' && opt.decline === undefined);
+}
 
+/** @param {import('./args.js').Args} args */
+export function confirmation({ pos: [name, sub] }) {
+  if (name === 'stats') return sub === 'off'
+    ? P + 'Turn off usage stats and delete all saved counts and hook timings on this machine?'
+    : P + 'Start collecting usage counts and hook timings on this machine?';
+  if (name === 'hook') return P + (sub === 'install' ? 'Install' : 'Remove') + ' the pre-commit hook in this checkout?';
+  if (name === 'end') return P + 'End this rule, including any linked parts? This can lift a block for everyone who shares it.';
+  if (name === 'move') return P + 'Move this rule? This changes who shares it and can lift a shared block.';
+  if (name === 'place') return P + 'Decline this rule in this checkout?';
+  if (sub === 'remove') return P + 'Remove the specified shared space and its local memories?';
+  if (sub === 'accept' || sub === 'connect') return P + 'Allow sharing with this space? Project memory can be sent to its configured remote.';
+  return P + 'Change this shared space? This can share project memory with everyone who has access.';
+}
