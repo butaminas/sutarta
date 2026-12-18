@@ -162,7 +162,7 @@ function talk(texts, { mode = 'new', root = app(), cfg = tmpdir(), data = tmpdir
   const probe = session(root, data, { CLAUDE_CONFIG_DIR: cfg });
   for (const text of texts) probe.prompt(text);
   const env = { CLAUDE_CONFIG_DIR: cfg, SUTARTA_TRANSCRIPT: probe.base.transcript_path, PATH: `${fakeClaude(mode)}:${process.env.PATH}` };
-  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
+  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, ...probe.toolEnv(args), SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
   const setting = () => { try { return JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).pluginConfigs['sutarta@sutarta'].options.shared_space; } catch { return undefined; } };
   return { probe, run, setting, root, data, cfg, bash: (command) => probe.pre('Bash', { command }) };
 }
@@ -203,7 +203,7 @@ test('shared use: a location the person never named is refused, by the hook and 
     assert.ok(denied(h), texts.join(' | '));
     assert.match(reasonOf(h), /hasn't named \/tmp\/x-space in their own messages/);
     const r = s.run('shared', 'use', '/tmp/x-space');
-    assert.equal(r.status, 2);
+    assert.equal(r.status, 4);
     assert.equal(s.setting(), undefined);
   }
   // Not spelled around: a variable, another command with it, an emptied session, an inner shell.
@@ -213,7 +213,7 @@ test('shared use: a location the person never named is refused, by the hook and 
   }
   // Another space or another conversation for one command, on any sutarta command.
   for (const c of ['SUTARTA_TRANSCRIPT=/tmp/t.jsonl sutarta shared accept x-space', 'SUTARTA_TRANSCRIPT= sutarta list', 'env SUTARTA_TRANSCRIPT=/tmp/t.jsonl sutarta shared connect', 'export SUTARTA_TRANSCRIPT=/tmp/t.jsonl; sutarta shared status', 'SUTARTA_SHARED=/tmp/x-space sutarta list']) {
-    assert.match(reasonOf(s.bash(c)), /SUTARTA_(?:TRANSCRIPT|SHARED) isn't set by hand/, c);
+    assert.match(reasonOf(s.bash(c)), /run sutarta plainly/, c);
   }
   assert.ok(!denied(s.bash('sutarta list')));
   // Words in another sutarta command are no setup.

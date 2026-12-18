@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { needsPerson, parseArgs } from '../../../core/args.js';
 import { REPO, PLUGIN, tmpdir } from '../../helpers.mjs';
 
 export function project() {
@@ -19,6 +20,18 @@ export function hook(event, input, env) {
   const r = spawnSync('sh', [path.join(PLUGIN, 'adapters/claude-code/run.sh'), event], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, ...env } });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout ? JSON.parse(r.stdout) : null;
+}
+
+// Pass the hook's per-call assignment to the real CLI. A refused or missing
+// hook result leaves the CLI to enforce the boundary independently.
+export function toolEnv(base, pid, args, env) {
+  const { pos } = parseArgs(args);
+  if (!needsPerson(pos[0], pos[1])) return {};
+  const quote = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
+  const command = ['sutarta', args[0], ...args.slice(1).map(quote)].join(' ');
+  const out = hook('PreToolUse', { ...base, prompt_id: pid, tool_name: 'Bash', tool_use_id: crypto.randomUUID(), tool_input: { command } }, env);
+  const token = /^SUTARTA_TOKEN=(\S+) /.exec(out?.hookSpecificOutput?.updatedInput?.command)?.[1];
+  return { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: base.session_id, SUTARTA_TOKEN: token };
 }
 
 export function session(root, data = tmpdir(), extra = {}) {
@@ -40,7 +53,8 @@ export function session(root, data = tmpdir(), extra = {}) {
   }
   return {
     data, env, base, prompt, say: prompt,
-    pre(tool, input) { return hook('PreToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input }, env); },
+    toolEnv: (args) => toolEnv(base, pid, args, env),
+    pre(tool, input) { return hook('PreToolUse', { ...base, prompt_id: pid, tool_use_id: crypto.randomUUID(), tool_name: tool, tool_input: input }, env); },
     post(tool, input, response = {}) { return hook('PostToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input, tool_response: response }, env); },
     fail(command, error) { return hook('PostToolUseFailure', { ...base, prompt_id: pid, tool_name: 'Bash', tool_input: { command }, error }, env); },
     first, // what the first SessionStart (made here) returned
@@ -55,7 +69,7 @@ export function session(root, data = tmpdir(), extra = {}) {
       if (fixture && !pid && ['place', 'remember', 'end', 'move', 'shared', 'team'].includes(args[0])) prompt('Continue.');
       if (connecting) user('Yes, share it with the team.');
       if (reason && reason !== 'none') user(reason);
-      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, SUTARTA_TRANSCRIPT: base.transcript_path } });
+      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, ...toolEnv(base, pid, args, env), SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, SUTARTA_TRANSCRIPT: base.transcript_path } });
       return r;
     },
   };

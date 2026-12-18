@@ -6,6 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
+- Claude must run sutarta plainly. Each change needs approval for that exact call, which expires after one use or when the turn ends. Reviewing a commit or editing documentation cannot authorize hook installation or deletion of usage stats.
 - Rules kept for another agent stay private even when looked up by ID or when linked rules end. They also prevent removal of their shared space.
 - Claude needs a verified current human turn to make changes. Without a session, changes require a terminal on both input and output. Read-only commands and the pre-commit check still work in scripts.
 - A plain `! sutarta …` command you enter in Claude Code counts as your instruction even before it appears in the transcript. Claude cannot reuse that permission.

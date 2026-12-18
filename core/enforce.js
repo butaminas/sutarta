@@ -18,7 +18,7 @@ import { cameUp } from './unused.js';
 /** @import { Memory, Meta, Rules, SessionState } from './types.js' */
 /** @import { Store } from './store.js' */
 /** @import { Part } from './route.js' */
-/** What a moment in a session gives back (session.js); null: nothing to say. @typedef {{ deny?: string, allow?: string, context?: string, notice?: string, block?: string }} Result */
+/** What a moment in a session gives back (session.js); null: nothing to say. @typedef {{ deny?: string, allow?: string, token?: string, context?: string, notice?: string, block?: string }} Result */
 /** A refusal, and the refuse-once keys to keep. @typedef {{ out: Result, keys?: string[] }} Refused */
 /** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null }} Where */
 

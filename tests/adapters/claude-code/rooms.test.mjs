@@ -356,7 +356,7 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.equal(no.status, 4);
   assert.match(no.stderr, /only the person can remove a shared space/);
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
-  assert.ok(!m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'never approved by itself');
+  assert.equal(m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'deny');
   m.prompt('Please remove the restricted shared space, we are done with it.');
   // A move that fails is said as one, and nothing else is removed.
   fs.writeFileSync(path.join(data, 'removed'), 'a file in the way');

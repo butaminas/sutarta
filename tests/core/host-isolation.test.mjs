@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { toolEnv } from '../adapters/claude-code/flow.mjs';
 import { CORE, gitRepo, tmpdir } from '../helpers.mjs';
 import { beforeTool, context } from '../../core/session.js';
 import { createHost } from '../../adapters/claude-code/host.js';
@@ -27,7 +28,8 @@ function fixture() {
   store.setSession('s1', { started: Date.now(), transcriptPath: env.SUTARTA_TRANSCRIPT, turn: { p: shortHash('p1'), typed: true, unblock: true } });
   const room = roomStore(rooms(data, env)[0], { ...opts, hostName: other });
   const cli = (sid, ...args) => spawnSync(process.execPath, [path.join(CORE, 'entry.cjs'), 'cli', ...args], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_SESSION: sid },
+    cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_SESSION: sid,
+      ...sid && toolEnv({ session_id: sid, cwd: root, transcript_path: env.SUTARTA_TRANSCRIPT }, 'p1', args, env) },
   });
   return { data, env, opts, store, room, cli };
 }

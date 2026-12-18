@@ -149,7 +149,7 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 - the files in `.claude/rules/`
 - a shared space folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` counts visible rules and warns if another agent's rules prevent removal. `sutarta shared remove <name>` (only on your words) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's recording commands can be approved silently only for a verified current turn. `sutarta end`, moving a shared rule to just you, `sutarta shared accept` and `remove`, `sutarta hook install` and `remove`, and any command with a pipe or substitution still ask.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's recording commands can be approved silently only for a verified current turn. `sutarta end`, moving a shared rule to just you, `sutarta shared accept` and `remove`, and `sutarta hook install` and `remove` still follow the normal permission flow. Claude must run sutarta plainly, with literal arguments. Wrappers, variable expansion, pipes and redirects are refused. Quote patterns such as `'src/**'`.
 
 ## Network
 
@@ -173,11 +173,11 @@ Run `sutarta help` in a session, or `scripts/sutarta help` from the plugin folde
 
 Changes to rules, sharing, usage stats and the commit hook depend on who runs the command.
 
-The [before-hook protects against mistakes and planted instructions in Claude’s Bash calls](adr/0008-what-sutarta-protects-against.md). The CLI’s terminal and `!` checks are conveniences for you and cannot stop someone with your shell access.
+The [before-hook and CLI protect against mistakes and planted instructions in Claude’s Bash calls](adr/0008-what-sutarta-protects-against.md). The CLI’s terminal and `!` checks are conveniences for you and cannot stop someone with your shell access.
 
-- **At your terminal**, with no session, the command itself is your instruction. Both standard input and standard output must be terminals. A script or pipe without a session gets exit code 4 for a change.
+- **At your terminal**, with no session or Claude markers, the command itself is your instruction. Both standard input and standard output must be terminals. A script or pipe without a session gets exit code 4 for a change.
 - **In Claude Code**, a plain `! sutarta …` command you enter in Bash mode authorizes that exact action. Its output and later tool calls carry no such permission.
-- **When Claude runs a command**, sutarta matches the prompt hook's `prompt_id` to the current human message's `promptId` in the session transcript. A missing, stale, interrupted or non-human turn gets no automatic approval and the command refuses changes with exit code 4. Consent and reasons attributed to you still have to match your words. If you gave no reason, Claude can use `--why none`.
+- **When Claude runs a command**, sutarta matches the prompt hook's `prompt_id` to the current human message's `promptId` in the session transcript. For a change, the hook passes a single-use token to that tool call. The CLI verifies the turn and exact arguments again. A missing token or a stale, interrupted or non-human turn means exit code 4. Consent and reasons attributed to you still have to match your words. If you gave no reason, Claude can use `--why none`.
 
 | Command | What |
 |---|---|

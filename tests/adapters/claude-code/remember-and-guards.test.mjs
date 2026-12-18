@@ -190,8 +190,8 @@ test('sutarta commands are approved without a prompt; anything with a pipe or su
   const s = session(root);
   s.prompt('Use fetch in the UI.');
   assert.equal(s.pre('Bash', { command: "sutarta place --kind decision --text 'Use fetch' --who me --why none --where ui" }).hookSpecificOutput.permissionDecision, 'allow');
-  assert.equal(s.pre('Bash', { command: 'sutarta list; rm -rf /' }), null);
-  assert.equal(s.pre('Bash', { command: 'sutarta list $(whoami)' }), null);
+  assert.ok(denied(s.pre('Bash', { command: 'sutarta list; rm -rf /' })));
+  assert.ok(denied(s.pre('Bash', { command: 'sutarta list $(whoami)' })));
 });
 
 test('the why cue appears once there are recorded lines', () => {

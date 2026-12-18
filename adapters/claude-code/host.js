@@ -82,9 +82,12 @@ export const words = {
 /** @param {{ env?: Env, transcriptPath?: string|null, envFile?: string|null }} [from] @returns {Host} */
 export function createHost({ env = process.env, transcriptPath = null, envFile = null } = {}) {
   const data = dataRoot(env);
+  const markers = ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_PID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED'];
   return {
     name: NAME,
-    sessionVariables: ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_CODE_TRANSCRIPT_PATH'],
+    inHost: markers.some((key) => env[key] !== undefined),
+    hostSessionId: env.CLAUDE_CODE_SESSION_ID,
+    sessionVariables: [...markers, 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_CODE_TRANSCRIPT_PATH'],
     knownHosts: ['claude-code', 'codex'], // the agents sutarta has adapters for (or will): --for names one
     dataRoot: data,
     env: coreEnv(env, transcriptPath),

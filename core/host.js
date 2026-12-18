@@ -15,6 +15,8 @@
  * @property {string|null} dataRoot   where sutarta keeps its store; null when unknown (core never
  *                                    picks a default)
  * @property {Env} env
+ * @property {boolean} [inHost]  a host marker rules out the standalone terminal shortcut
+ * @property {string} [hostSessionId]  session reported independently by the host
  * @property {string[]} [sessionVariables]  host variables a shell call must leave alone
  * @property {HostFiles} files        the host's instruction files
  * @property {(abs: string, root: string, afterText?: string|null) => WriteKind} writeKind

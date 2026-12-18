@@ -132,6 +132,8 @@ test('the git hook: installed only when the person asks, stops a real commit, ne
   s.say('Please remove the pre-commit hook.');
   assert.equal(s.sutarta('hook', 'remove').status, 0);
   s.say('Can you check our commits against the rules before they go in?');
+  assert.equal(s.sutarta('hook', 'install').status, 4);
+  s.say('Please install the pre-commit hook.');
   assert.match(ok(s.sutarta('hook', 'install')), /Installed/);
   s.say("Ana said: don't touch the billing folder until the audit is done.");
   id(hold(s));

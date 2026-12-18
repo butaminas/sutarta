@@ -84,6 +84,7 @@
 /**
  * The turn the person's last message started.
  * @typedef {object} Turn
+ * @property {Record<string, string>} [grants]  tool call hash to approval digest, empty once spent
  * @property {string} [p]                a hash of the host's id for it
  * @property {'strong'|'soft'|'none'} [cue]
  * @property {boolean} [carried]         the cue came from the message before

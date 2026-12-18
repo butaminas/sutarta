@@ -24,6 +24,7 @@ import { README as FOLDER_README } from './transports/folder.js';
 import { reposUnder, rootOf, realish } from './repos.js';
 import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
+import { consume } from './approval.js';
 import { authority, sameCommand } from './guards.js';
 import { parseArgs, needsPerson, changesRules } from './args.js';
 import { whyPath } from './why.js';
@@ -1011,7 +1012,7 @@ function relist() {
 // never a tool approval or the next command in the session.
 /** @param {string} sid @param {string[]} argv */
 function sessionActor(sid, argv) {
-  if (!dataRoot || !sid.trim()) return null;
+  if (!dataRoot || !sid.trim() || (host.hostSessionId !== undefined && host.hostSessionId !== sid)) return null;
   const store = new Store({ data: dataRoot, project: projectHere(), hostName: host.name });
   const session = store.getSession(sid);
   if (!session.started) return null;
@@ -1021,7 +1022,10 @@ function sessionActor(sid, argv) {
   } else {
     const actor = authority(host, session, sid, argv);
     if (actor && typeof actor === 'object') throw new Refusal(4, actor.deny);
-    if (actor !== 'person') return actor;
+    if (actor === 'agent') {
+      return consume(store, sid, session.turn?.p, argv, host.env.SUTARTA_TOKEN) ? 'agent' : null;
+    }
+    if (actor !== 'person') return null;
   }
   if (store.readOnly) return null;
   let claimed = false;
@@ -1057,11 +1061,11 @@ export async function main(argv, { host: h }) {
     if (needsPerson(name, pos[0])) {
       const sid = process.env.SUTARTA_SESSION;
       if (!sid) {
-        if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Refusal(4, `sutarta ${name}: this change needs a session or an interactive terminal on both input and output.`);
+        if (host.inHost || !process.stdin.isTTY || !process.stdout.isTTY) throw new Refusal(4, `sutarta ${name}: this change needs a session or an interactive terminal on both input and output.`);
         direct = true;
       } else {
         const actor = sessionActor(sid, argv);
-        if (!actor) throw new Refusal(4, `sutarta ${name}: cannot verify the person's current turn in this session. Ask them again or run it from their own terminal.`);
+        if (!actor) throw new Refusal(4, `sutarta ${name}: cannot verify the current turn and approval for this call. Ask the person again or run sutarta plainly.`);
         direct = actor === 'person';
       }
     }

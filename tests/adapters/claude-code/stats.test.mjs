@@ -164,7 +164,7 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
 function talk(texts, { cfg = tmpdir(), data = tmpdir(), root = project(), env = {} } = {}) {
   const probe = session(root, data, { CLAUDE_CONFIG_DIR: cfg, ...env });
   for (const text of texts) probe.prompt(text);
-  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, CLAUDE_CONFIG_DIR: cfg, SUTARTA_TRANSCRIPT: probe.base.transcript_path, PATH: `${fakeClaude()}:${process.env.PATH}`, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
+  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, ...probe.toolEnv(args), CLAUDE_CONFIG_DIR: cfg, SUTARTA_TRANSCRIPT: probe.base.transcript_path, PATH: `${fakeClaude()}:${process.env.PATH}`, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
   const setting = () => { try { return JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).pluginConfigs['sutarta@sutarta'].options.usage_stats; } catch { return undefined; } };
   return { probe, run, setting, root, data, cfg };
 }

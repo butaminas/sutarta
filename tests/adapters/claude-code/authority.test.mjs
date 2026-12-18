@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { gitRepo, PLUGIN, tmpdir } from '../../helpers.mjs';
 import { identify } from '../../../core/project.js';
 import { Store } from '../../../core/store.js';
-import { hook } from './flow.mjs';
+import { hook, toolEnv } from './flow.mjs';
 
 const script = path.join(PLUGIN, 'scripts/sutarta');
 const hold = { kind: 'hold', repo: 'main', paths: ['backend/**'], until: 'review', decided_by: ['me'] };
@@ -26,13 +26,16 @@ function fixture() {
   const start = () => hook('SessionStart', { ...base, source: 'startup' }, env);
   const append = (row) => fs.appendFileSync(transcript, JSON.stringify(row) + '\n');
   const user = (id, text, extra = {}) => append({ type: 'user', sessionId: 's1', promptId: id, message: { role: 'user', content: text }, ...extra });
+  let pid, call = 0;
   function prompt(id, text, extra) {
+    pid = id;
     user(id, text, extra);
     hook('UserPromptSubmit', { ...base, prompt_id: id, prompt: text }, env);
   }
-  const pre = (id, command = 'sutarta remember --kind hold') => hook('PreToolUse', { ...base, prompt_id: id, tool_name: 'Bash', tool_input: { command } }, env)?.hookSpecificOutput?.permissionDecision;
+  const pre = (id, command = 'sutarta remember --kind hold') => hook('PreToolUse', { ...base, prompt_id: id, tool_use_id: String(++call), tool_name: 'Bash', tool_input: { command } }, env)?.hookSpecificOutput?.permissionDecision;
   const cli = (...args) => spawnSync(script, args, { cwd: root, env: { ...env, SUTARTA_SESSION: 's1' }, encoding: 'utf8' });
-  return { root, dir, config, env, room, base, start, append, user, prompt, pre, cli };
+  const tool = (...args) => spawnSync(script, args, { cwd: root, env: { ...env, ...toolEnv(base, pid, args, env), SUTARTA_SESSION: 's1' }, encoding: 'utf8' });
+  return { root, dir, config, env, room, base, start, append, user, prompt, pre, cli, tool };
 }
 
 test('session start propagates an ending only to siblings with the same host scope', () => {
@@ -56,12 +59,12 @@ test('session start propagates an ending only to siblings with the same host sco
 });
 
 test('ending by ID never passes a restricted reason to an unrestricted sibling', () => {
-  const { start, prompt, cli, room } = fixture();
+  const { start, prompt, tool, room } = fixture();
   const id = room.write({ ...hold, group: 'split', for: ['claude-code'] }, 'Private').meta.id;
   const open = room.write({ ...hold, group: 'split' }, 'Public').meta.id;
   start();
   prompt('p1', 'The review is done.');
-  const r = cli('end', id, '--why', 'private review');
+  const r = tool('end', id, '--why', 'private review');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(room.read(id).meta.status, 'ended');
   assert.equal(room.read(open).meta.status, 'active');
@@ -69,7 +72,7 @@ test('ending by ID never passes a restricted reason to an unrestricted sibling',
 });
 
 test('shared remove leaves a mixed-host folder intact, even for an ended rule in another repo', () => {
-  const { dir, room, start, prompt, cli } = fixture();
+  const { dir, room, start, prompt, cli, tool } = fixture();
   const own = room.write(hold, 'Visible').meta.id;
   const other = room.write({ ...hold, repo: 'frontend', for: ['codex'] }, 'Private rule').meta.id;
   start();
@@ -79,7 +82,7 @@ test('shared remove leaves a mixed-host folder intact, even for an ended rule in
     const show = cli('shared', 'show');
     assert.match(show.stdout, /1 in force, 0 ended/);
     assert.doesNotMatch(show.stdout, new RegExp(other + '|Private rule'));
-    const result = cli('shared', 'remove', 'shared');
+    const result = tool('shared', 'remove', 'shared');
     assert.equal(result.status, 4, result.stderr);
     assert.match(result.stderr, /another agent/);
     assert.doesNotMatch(result.stderr, new RegExp(other + '|Private rule'));
@@ -104,6 +107,12 @@ sys.exit(r.returncode)
     assert.match(r.stderr, /session/);
     assert.equal(room.read(id).meta.status, 'active');
   }
+  for (const key of ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID']) {
+    env[key] = '1';
+    assert.equal(run('io').status, 4, key);
+    assert.equal(room.read(id).meta.status, 'active');
+    delete env[key];
+  }
   const r = run('io');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(room.read(id).meta.status, 'ended');
@@ -114,6 +123,7 @@ test('a human ! command authorizes only the command entered, never output or a s
   const id = room.write(block, 'Never deploy').meta.id;
   start();
   const end = ['end', id, '--why', 'done'];
+  Object.assign(env, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1' });
   prompt('p1', '<bash-input>sutarta end ' + id + ' --why done</bash-input>');
   const pre = hook('PreToolUse', { ...base, prompt_id: 'p1', tool_name: 'Bash', tool_input: { command: 'sutarta end ' + id + ' --why done' } }, env);
   assert.equal(pre?.hookSpecificOutput?.permissionDecision, 'allow');
@@ -292,7 +302,7 @@ test('a stale turn denies mutations even when wrapped or normally sent to the pe
 });
 
 test('missing, non-human and stopped turns cannot approve or mutate', () => {
-  const { start, pre, prompt, cli, env, base, room, append } = fixture();
+  const { start, pre, prompt, cli, tool, env, base, room, append } = fixture();
   start();
   const refuse = (id) => {
     assert.notEqual(pre(id), 'allow');
@@ -315,5 +325,69 @@ test('missing, non-human and stopped turns cannot approve or mutate', () => {
   refuse('interrupted');
   prompt('p5', 'Leave backend alone.');
   append({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'output' }] } });
-  assert.equal(cli(...remember).status, 0);
+  assert.equal(tool(...remember).status, 0);
+});
+
+test('Bash must run sutarta plainly, even with current consent', () => {
+  const { start, prompt, env, base } = fixture();
+  start();
+  prompt('p1', 'Turn on sutarta usage stats.');
+  for (const command of [
+    'sh -c \'k=SUTARTA_; export "${k}SESSION=other"; sutarta list\'',
+    'p=script; "$p" -q /dev/null sutarta stats on',
+    'sutarta stats on>/dev/null', 'op=on; sutarta stats "$op"',
+    'env sutarta list', 'sutarta list | cat', 'sutarta list *', 'sutarta stats {on,off}',
+  ]) {
+    const out = hook('PreToolUse', { ...base, prompt_id: 'p1', tool_use_id: 'call', tool_name: 'Bash', tool_input: { command } }, env)?.hookSpecificOutput;
+    assert.equal(out?.permissionDecision, 'deny', command);
+    assert.match(out.permissionDecisionReason, /run sutarta plainly/, command);
+    assert.equal(out.updatedInput, undefined);
+  }
+});
+
+test('settings require a complete request for this action', () => {
+  const { start, prompt, pre } = fixture();
+  start();
+  for (const [text, action] of [
+    ['Check my commit for typos.', 'hook install'],
+    ['Install the commit hook example in the README.', 'hook install'],
+    ['Remove the commit hook section.', 'hook remove'],
+    ['Delete stats from the README.', 'stats off'],
+    ['Turn on stats in the example.', 'stats on'],
+    ['Turn off stats and delete the saved counts from the README.', 'stats off'],
+    ['Delete the README. Show usage stats.', 'stats off'],
+  ]) {
+    prompt('p1', text);
+    assert.equal(pre('p1', 'sutarta ' + action), 'deny', text);
+  }
+});
+
+test('only the approved Bash call can spend its token, once, in the same turn', () => {
+  const { root, start, prompt, env, base, cli } = fixture();
+  start();
+  prompt('p1', 'Install the commit hook.');
+  const approve = (id) => hook('PreToolUse', { ...base, prompt_id: 'p1', tool_name: 'Bash', tool_use_id: id,
+    tool_input: { command: 'sutarta hook install', timeout: 5000 } }, env)?.hookSpecificOutput;
+  const file = path.join(root, '.git/hooks/pre-commit');
+  const run = (command) => spawnSync('sh', ['-c', command], { cwd: root, encoding: 'utf8',
+    env: { ...env, PATH: path.dirname(script) + ':' + env.PATH, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1', SUTARTA_SESSION: 's1' } });
+  assert.equal(approve(undefined)?.permissionDecision, 'deny');
+  const out = approve('first');
+  assert.equal(out.permissionDecision, undefined, 'keep normal permission checks');
+  assert.equal(out.updatedInput.timeout, 5000);
+  const command = out.updatedInput.command;
+  assert.equal(cli('hook', 'install').status, 4, 'session alone');
+  assert.equal(run('a=sutar; "${a}ta" hook install').status, 4, 'even invisible to the hook');
+  assert.equal(run(command + ' extra').status, 4);
+  assert.equal(run('CLAUDE_CODE_SESSION_ID=other ' + command).status, 4);
+  assert.equal(run('cd .git && ' + command).status, 4);
+  assert.ok(!fs.existsSync(file));
+  const race = run(`${command} >/dev/null & first=$!; ${command} >/dev/null; second=$?; wait "$first"; echo "$? $second"`);
+  assert.match(race.stdout.trim(), /^(0 4|4 0)$/, race.stderr);
+  assert.ok(fs.existsSync(file));
+  assert.equal(run(command).status, 4);
+  assert.equal(approve('first')?.permissionDecision, 'deny');
+  const next = approve('next').updatedInput.command;
+  prompt('p2', 'Install the commit hook.');
+  assert.equal(run(next).status, 4);
 });

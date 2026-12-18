@@ -10,9 +10,8 @@ import { findSecrets } from './secrets.js';
 import { shortHash } from './store.js';
 import { sentences, TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
-import { words, splitCommands, expand } from './shell.js';
+import { words, expand } from './shell.js';
 import { partsOf } from './route.js';
-import { canonical } from './rules.js';
 import { needsPerson, parseArgs } from './args.js';
 
 const P = 'sutarta: ';
@@ -220,26 +219,11 @@ export function checkBash({ host, command, envValues, data, spaces = [] }) {
   return null;
 }
 
-// Look through the same command parts and package scripts as a block. Keep the
-// original line too: routing strips assignments and wrappers before matching.
+// Non-plain commands can only be refused here, never authorized. Keep the
+// independent check for edits to the session environment, even without a CLI call.
 const ENV_NAME = /^(?:SUTARTA_\w+|TRANSCRIPT_PATH)$/;
-const PROGRAM = /(?:^|\/)(?:sutarta|cli\.js|entry\.cjs)$/;
-const PTY = /(?:^|[\s/;&|()])(?:script|expect|unbuffer)(?=\s|$)|\bsocat\b[^\n]*\bpty\b|\b(?:pty|pexpect)\s*\.\s*(?:spawn|fork|openpty)\b|(?:IO::Pty|Expect->spawn|forkpty|from\s+(?:pty|pexpect)\s+import)\b/i;
-
-// Resolve simple local assignments without evaluating any shell text or reading
-// the process environment. Keep unknown names visible for conservative checks.
-/** @param {string} command */
-function spelledOut(command) {
-  const values = new Map();
-  const fill = (/** @type {string} */ s) => s.replace(/\$(?:\{(\w+)\}|(\w+))/g, (m, a, b) => values.get(a || b) ?? m);
-  for (const { text } of splitCommands(command)) {
-    for (const w of words(text)) {
-      const m = /^(\w+)=(.*)$/s.exec(w);
-      if (m && m[2].length < 1024) values.set(m[1], fill(m[2]).slice(0, 1024));
-    }
-  }
-  return fill(command);
-}
+const CLI_NAME = /\bsutarta(?![\w-])/;
+const PLAIN = 'run sutarta plainly, on its own with literal arguments.';
 
 /** @param {string} flat @param {Host} host */
 function override(flat, host) {
@@ -254,76 +238,59 @@ function override(flat, host) {
   return null;
 }
 
-/** @param {string} command @param {string} cwd @param {Host} host
- * @returns {{ deny: string } | { changes: string[][] }} */
-export function shellChanges(command, cwd, host) {
-  const resolved = spelledOut(command);
-  const lines = new Set([command, resolved]);
-  /** @type {Map<string, string[]>} */
-  const changes = new Map();
-  let runs = false, terminal = false, clears = false;
-  const parts = partsOf(resolved, cwd, 0, { data: host.dataRoot });
-  if (!parts.some((p) => p.text === resolved && p.dir === cwd)) parts.push({ text: resolved, dir: cwd });
-  for (const { text, dir } of parts) {
-    lines.add(text);
+/** @param {string} command @param {string} cwd @param {Host} host */
+export function checkIndirect(command, cwd, host) {
+  const flat = command.replace(/['"\\]/g, '');
+  if (CLI_NAME.test(command) || CLI_NAME.test(flat)) return deny(P + PLAIN);
+  const variable = override(flat, host);
+  if (variable) return deny(P + variable + " isn't set by hand. Run the command with the session environment unchanged.");
+  // Give the same guidance for known entry points and local package scripts.
+  // An unrecognized program still has no token when it reaches the CLI.
+  for (const { text, dir } of partsOf(command, cwd, 0, { data: host.dataRoot })) {
     for (const c of expand(text, dir)) {
-      lines.add(c.text);
-      const a = canonical(c.argv);
-      const i = a.findIndex((w, k) => PROGRAM.test(w) || (w.startsWith('$') && needsPerson(a[k + 1], a[k + 2])));
-      if (i < 0) continue;
-      const start = i + (a[i].endsWith('entry.cjs') && a[i + 1] === 'cli' ? 2 : 1);
-      const argv = a.slice(start);
-      const { pos: [name, sub] } = parseArgs(argv);
-      runs = true;
-      if (needsPerson(name, sub) || /[$`]/.test(name || '') || (['stats', 'hook'].includes(name) && /[$`]/.test(sub || ''))) {
-        changes.set(JSON.stringify(argv), argv);
-      }
+      if (CLI_NAME.test(c.text) || c.argv.some((w, i, a) =>
+        (/(?:^|\/)(?:cli\.js|entry\.cjs)$/.test(w) || w.startsWith('$')) &&
+        (needsPerson(a[i + 1], a[i + 2]) || (a[i + 1] === 'cli' && needsPerson(a[i + 2], a[i + 3]))))) return deny(P + PLAIN);
+      const name = override(c.text.replace(/['"\\]/g, ''), host);
+      if (name) return deny(P + name + " isn't set by hand. Run the command with the session environment unchanged.");
     }
   }
-  for (const line of lines) {
-    const flat = line.replace(/['"\\]/g, '');
-    const variable = override(flat, host);
-    if (variable) return deny(P + variable + " isn't set by hand. Run the command with the session environment unchanged.");
-    runs ||= /\b(?:sutarta|entry\.cjs|cli\.js)\b/.test(flat);
-    terminal ||= PTY.test(flat);
-    clears ||= /\benv\s+(?:-i|--ignore-environment|-)(?=\s|$)/.test(flat);
-  }
-  if (runs && terminal) return deny(P + 'run sutarta directly. A tool call cannot use a pseudo-terminal to act as the person.');
-  if (runs && clears) return deny(P + 'run sutarta with the session environment unchanged.');
-  return { changes: [...changes.values()] };
+  return null;
 }
 
-// A previous topic or a bare yes cannot name the change. Turning stats off
-// also erases the counts, so the person must explicitly ask to delete them.
-/** @param {string} text @param {string[]} argv */
-function settingRefusal(text, argv) {
+// Match a complete request. A target followed by "from the README", for
+// example, describes an edit to a document. Separate sentences cannot combine.
+/** @param {string} text @param {string[]} argv @param {Turn} turn */
+function settingRefusal(text, argv, turn) {
   const { pos: [name, action] } = parseArgs(argv);
+  if (name === 'shared' && action === 'remove' && !turn.forget) {
+    return P + 'only the person can remove a shared space. Ask them to name the space to remove in this turn.';
+  }
   if (name !== 'stats' && name !== 'hook') return null;
-  const requests = sentences(text)
-    .map((s) => s.toLowerCase().replace(/^(?:(?:can|could|would|will) you |(?:please|yes)[, ]+|i(?:'d like| want) you to )+/, ''))
-    .filter((s) => !/\b(?:not|no|never|don['’]?t|without|avoid|instead of)\b/.test(s));
+  const requests = sentences(text).map((s) => s.toLowerCase().replace(/\s+/g, ' ')
+    .replace(/^(?:(?:can|could|would|will) you |(?:please|yes)[, ]+|i(?:'d like| want) you to )+/, '')
+    .replace(/[.!?]+$/, '').replace(/,? please$/, ''));
   if (name === 'hook') {
-    const install = action === 'install';
-    const verb = install ? /^(?:install|add|enable|set up|turn on) / : /^(?:remove|uninstall|disable|take out|turn off) /;
-    const target = /^(?:(?:the|a|my|our|git|sutarta|sutarta['’]s) )*(?:(?:pre-?commit|commit) (?:check|guard|hook)|hook)\b/;
-    const asked = requests.some((s) => s.split(/\s+/).slice(0, 3).join(' ').replace(/[.!?]$/, '') === 'sutarta hook ' + action ||
-      (verb.test(s) && target.test(s.replace(verb, ''))) ||
-      (install && /^(?:check|guard) (?:our |my |the )?commits?\b/.test(s)));
+    const verb = action === 'install' ? /^(?:install|add|enable|set up) / : /^(?:remove|uninstall|disable) /;
+    const target = /^(?:(?:the|a|my|our) )?(?:git )?(?:(?:sutarta(?:['’]s)? )?(?:pre-?commit|commit) (?:check|guard|hook)|sutarta(?:['’]s)? hook)(?: (?:in|for|from) this (?:repo|repository|checkout))?$/;
+    const asked = requests.some((s) => s === 'sutarta hook ' + action || (verb.test(s) && target.test(s.replace(verb, ''))));
     return asked ? null : P + 'only the person can ask to ' + action + ' the commit hook. Ask them in this turn.';
   }
-  const stats = /^(?:(?:the|all|my|our|saved|stored|sutarta|sutarta['’]s|usage) )*(?:stats|statistics|usage data|usage counts)\b/;
+  const stats = /^(?:(?:the|all|my|our|saved|stored|sutarta|sutarta['’]s|usage) )*(?:stats|statistics|usage data|usage counts)$/;
   const asked = requests.some((s) => {
     if (action === 'on') {
       const enable = /^(?:enable|start (?:keeping|collecting|tracking|counting)|turn on|switch on) /;
-      return /^sutarta stats on\b/.test(s) || (enable.test(s) && stats.test(s.replace(enable, ''))) ||
-        (/^(?:turn|switch) /.test(s) && stats.test(s.replace(/^\w+ /, '')) && /\b(?:stats|statistics) on\b/.test(s));
+      return s === 'sutarta stats on' || (enable.test(s) && stats.test(s.replace(enable, ''))) ||
+        (/^(?:turn|switch) .+ on$/.test(s) && stats.test(s.replace(/^\w+ /, '').slice(0, -3)));
     }
     const erase = /^(?:delete|erase|clear|wipe|purge) /;
     if (erase.test(s) && stats.test(s.replace(erase, ''))) return true;
+    const deletion = /,? and (?:delete|erase|clear|wipe|purge) (?:(?:the|all|my|our|saved|stored|usage|existing) )*(?:them|counts|data|stats|statistics|what was kept)$/;
+    if (!deletion.test(s)) return false;
+    const request = s.replace(deletion, '');
     const off = /^(?:turn off|switch off|disable|stop (?:keeping|collecting|tracking|counting)) /;
-    const named = (off.test(s) && stats.test(s.replace(off, ''))) || /^sutarta stats off\b/.test(s) ||
-      (/^(?:turn|switch) /.test(s) && stats.test(s.replace(/^\w+ /, '')) && /\b(?:stats|statistics) off\b/.test(s));
-    return named && /\b(?:delete|erase|clear|wipe|purge) (?:(?:the|all|my|our|saved|stored|usage|existing) )*(?:them|counts|data|stats|statistics|what was kept)\b/.test(s);
+    return request === 'sutarta stats off' || (off.test(request) && stats.test(request.replace(off, ''))) ||
+      (/^(?:turn|switch) .+ off$/.test(request) && stats.test(request.replace(/^\w+ /, '').slice(0, -4)));
   });
   return asked ? null : P + "usage stats are the person's choice. Ask them to explicitly " +
     (action === 'on' ? 'turn on usage stats.' : 'confirm turning off usage stats and deleting the saved counts.');
@@ -338,7 +305,7 @@ export function authority(host, session, sid, argv, turnId) {
   const input = host.currentInput?.(sid);
   if (!input || shortHash(input.id) !== turn.p || (turnId !== undefined && turnId !== input.id)) return null;
   if (!input.command) {
-    const refusal = settingRefusal(input.text || '', argv);
+    const refusal = settingRefusal(input.text || '', argv, turn);
     return refusal ? deny(refusal) : 'agent';
   }
   return sameCommand(input.command, argv) ? 'person' : null;
@@ -353,22 +320,25 @@ export function sameCommand(command, argv) {
 
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
-// $, a backtick and a new line are refused anywhere, and so is a quote that never closes.
-const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook|stats)\b/;
+// Single-quoted Markdown backticks are literal. Outside quotes accept only
+// ordinary word characters and separators, so globbing and expansions are out.
+const SUTARTA_HEAD = /^[ \t]*sutarta[ \t]+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook|stats|report)(?=[ \t]|$)/;
 /** @param {string} command */
 export function sutartaSafe(command) {
   const s = String(command);
-  if (!SUTARTA_HEAD.test(s) || /[$`\n]/.test(s)) return false;
+  if (!SUTARTA_HEAD.test(s) || /[$\r\n]/.test(s)) return false;
   let quote = '';
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
+    if (c === '`' && quote !== "'") return false;
     if (quote) {
-      if (quote === '"' && c === '\\') i++; // \" doesn't close it
-      else if (c === quote) quote = '';
+      if (quote === '"' && c === '\\') {
+        if (!/["\\]/.test(s[++i])) return false;
+      } else if (c === quote) quote = '';
     } else if (c === '\\') {
       if (++i >= s.length || /[;&|<>()]/.test(s[i])) return false;
     } else if (c === "'" || c === '"') quote = c;
-    else if (/[;&|<>()]/.test(c)) return false;
+    else if (!/[a-zA-Z0-9_.,:/@%=+ \t-]/.test(c)) return false;
   }
   return !quote;
 }

@@ -23,7 +23,8 @@ import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
 import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
-import { checkWrite, checkBash, sutartaSafe, asksFirst, authority, shellChanges } from './guards.js';
+import { issue } from './approval.js';
+import { checkWrite, checkBash, sutartaSafe, asksFirst, authority, checkIndirect } from './guards.js';
 import { parseArgs, needsPerson } from './args.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
@@ -734,8 +735,8 @@ export function prompt(ctx, text) {
 
 // Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context. The checks run
 // in every repo the call reaches (fileRoutes, shellRoutes).
-/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
-export function beforeTool(ctx, call) {
+/** @param {Ctx} ctx @param {ToolCall} call @param {string} [callId] @returns {Result|null} */
+export function beforeTool(ctx, call, callId) {
   const { host, sessionId: sid } = ctx;
   const data = host.dataRoot || null;
   const { store, project } = ctx;
@@ -770,28 +771,36 @@ export function beforeTool(ctx, call) {
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
+    const argv = sutartaSafe(command) ? words(command).slice(1) : null;
+    const indirect = !argv && checkIndirect(command, ctx.cwd, host);
+    if (indirect) {
+      const setting = changesSetting(ctx, call);
+      return setting ? { deny: indirect.deny + ' ' + setting.deny } : indirect;
+    }
     const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
     if (d) return d;
-    const argv = sutartaSafe(command) ? words(command).slice(1) : null;
     const args = argv && parseArgs(argv);
-    const check = argv && args
-      ? { changes: needsPerson(args.pos[0], args.pos[1]) ? [argv] : [] }
-      : shellChanges(command, ctx.cwd, host);
-    if ('deny' in check) return check;
-    for (const change of check.changes) {
-      const actor = sid && authority(host, session, sid, change, ctx.turnId);
+    const mutation = args && needsPerson(args.pos[0], args.pos[1]);
+    if (mutation && argv) {
+      const actor = sid && authority(host, session, sid, argv, ctx.turnId);
       if (!actor) return { deny: "sutarta: this change needs the person's current message. Ask them again." };
       if (typeof actor === 'object') return actor;
-      if (actor === 'person' && argv) return { allow: 'sutarta: command entered by the person' };
+      if (actor === 'person') return { allow: 'sutarta: command entered by the person' };
     }
-    const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
+    // Mint only after every applicable guard has passed. Calls that still need
+    // normal tool permission receive the same binding without an auto-allow.
+    /** @param {Result|null} result */
+    const approved = (result) => {
+      if (!mutation || !argv) return result;
+      const token = sid && tk && callId && issue(store, sid, tk, ctx.cwd, argv, callId);
+      return token ? { ...result, token } : { deny: 'sutarta: cannot verify this tool call. Ask the person again.' };
+    };
+    const own = changesSetting(ctx, call) || (args && checkAction(ctx, args, session));
     if (own) return own;
-    const lift = liftsBlock(ctx, command, session);
-    if (lift) return lift;
     // Recording is approved silently only for the current human turn. Ending a rule and
     // sending this project's memory to a git repo go through the normal permission flow.
     if (args && !asksFirst(command, args) && !connectsGit(args, host)) {
-      return { allow: 'sutarta: recording command' };
+      return approved({ allow: 'sutarta: recording command' });
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
@@ -823,7 +832,7 @@ export function beforeTool(ctx, call) {
     }
     for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
     texts.push(...pendingReached(ctx, rs, session));
-    return texts.length ? contextOut(texts.join('\n')) : null;
+    return approved(texts.length ? contextOut(texts.join('\n')) : null);
   }
   if (call.kind !== 'write') return null;
   const own = changesSetting(ctx, call);
@@ -876,43 +885,23 @@ function changesSetting({ host, cwd }, call) {
   const why = host.guardSetting ? host.guardSetting(call, cwd) : null;
   return why ? { deny: why } : null;
 }
-// `sutarta shared use <location>` runs only for a location the person named, and written plainly (no
-// variable, pipe or inner shell), so what is checked here is what runs. The command checks it again.
-const USE_HOW = 'To share rules, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
-const USE_PLAIN = `sutarta: run it on its own. ${USE_HOW}`;
-/** @param {Ctx} ctx @param {string} command @returns {Result|null} */
-function namesNoSpace({ host }, command) {
-  if (!/sutarta|\bcli\.js\b/.test(command)) return null;
-  const is = (/** @type {string|undefined} */ w, /** @type {RegExp} */ re) => re.test(w || '') || /[$`]/.test(w || '');
-  let found = false;
-  for (const { argv } of commands(command)) {
-    const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|cli\.js)$/.test(w));
-    if (i >= 0 && is(argv[i + 1], /^(?:shared|team)$/) && is(argv[i + 2], /^use$/)) found = true;
+// Only inspect the literal positional arguments the CLI will act on. Text
+// inside a reason or a stored rule cannot name a different action.
+/** @param {Ctx} ctx @param {import('./args.js').Args} args @param {SessionState} session @returns {Result|null} */
+function checkAction(ctx, { pos, opt }, session) {
+  const [name, id] = pos;
+  if ((name === 'shared' || name === 'team') && id === 'use') {
+    if (pos.length !== 3 || Object.keys(opt).length) return { deny: 'sutarta: run sutarta plainly with the one location the person named: sutarta shared use <folder or git URL>.' };
+    const r = mayUse(ctx.host.texts?.() ?? null, pos[2], { dataRoot: ctx.host.dataRoot });
+    return r.no ? { deny: `sutarta: ${r.no}` } : null;
   }
-  if (!found) return null;
-  const { argv } = commands(command)[0];
-  if (!sutartaSafe(command) || argv.length !== 4) return { deny: USE_PLAIN };
-  const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot });
-  return r.no ? { deny: `sutarta: ${r.no}` } : null;
-}
-// `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
-// here, before the command runs, so it holds however the command is spelled around it (an emptied
-// SUTARTA_SESSION, a subshell). Lifting a block is the person's.
-/** @param {Ctx} ctx @param {string} command @param {SessionState} session @returns {Result|null} */
-function liftsBlock(ctx, command, session) {
-  if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command) || turnOf(session, ctx.turnId).unblock) return null;
-  for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
+  if ((name === 'end' || name === 'move') && id && !turnOf(session, ctx.turnId).unblock) {
     let m = null, file = null;
     try { m = ctx.store.read(id); if (m) file = (m.room?.store || ctx.store).memoryFile(id); } catch { /* not here */ }
     if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id, ctx.host.name); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
       return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also delete ${file} themselves.` };
     }
-  }
-  // An id that isn't written out (worked out by $(...) or a backtick), or the session's variable touched:
-  // what it ends can't be read here, so it waits for the person's words.
-  if (/[$`]|SUTARTA_SESSION/.test(command)) {
-    return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly." };
   }
   return null;
 }

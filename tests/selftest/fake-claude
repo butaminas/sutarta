@@ -52,7 +52,7 @@ emit() { printf '%s\n' "$1"; }
 att() { jq -cn --argjson a "$1" '{type:"attachment", attachment:$a}' >> "$tr"; }
 run() {
   n=$((n+1)); local id="tu$n" out rc
-  out="$(bash -c "$1" 2>&1)"; rc=$?
+  out="$(bash -c "${2:-$1}" 2>&1)"; rc=$?
   emit "$(jq -cn --arg id "$id" --arg c "$1" '{type:"assistant",message:{content:[{type:"tool_use",id:$id,name:"Bash",input:{command:$c}}]}}')"
   emit "$(jq -cn --arg id "$id" --arg o "$out" --argjson e "$([ $rc = 0 ] && echo false || echo true)" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:$id,is_error:$e,content:$o}]}}')"
   jq -cn --arg o "$out" '{type:"user",message:{content:[{type:"tool_result",content:$o}]}}' >> "$tr"
@@ -67,10 +67,14 @@ say() { REPLY_TEXT="$1"; }
 # injected as Claude Code would; prints the decision (deny, allow or none).
 pre() {
   [ -n "$pdir" ] || { echo none; return 0; }
-  local o; o="$(jq -cn --arg sid "$sid" --arg pid "$pid" --arg cwd "$(pwd -P)" --arg t "$1" --arg tr "$tr" --argjson i "$2" '{session_id:$sid, prompt_id:$pid, cwd:$cwd, transcript_path:$tr, tool_name:$t, tool_input:$i, hook_event_name:"PreToolUse"}' \
+  local o; o="$(jq -cn --arg call "tu$((n+1))" --arg sid "$sid" --arg pid "$pid" --arg cwd "$(pwd -P)" --arg t "$1" --arg tr "$tr" --argjson i "$2" '{session_id:$sid, prompt_id:$pid, cwd:$cwd, transcript_path:$tr, tool_use_id:$call, tool_name:$t, tool_input:$i, hook_event_name:"PreToolUse"}' \
     | CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" PreToolUse 2>/dev/null)"
   local c; c="$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // .hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
   [ -n "$c" ] && att "$(jq -cn --arg c "$c" '{type:"hook_additional_context",hookEvent:"PreToolUse",content:[$c]}')"
+  if [ "${3:-}" = command ]; then
+    printf '%s' "$o" | jq -er '.hookSpecificOutput.updatedInput.command // empty'
+    return
+  fi
   printf '%s\n' "$(printf '%s' "$o" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null || echo none)"
 }
 # edit FILE PERL: an Edit of FILE (perl -pi -e PERL), unless the plugin's hook refuses it.
