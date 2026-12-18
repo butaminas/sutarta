@@ -10,8 +10,8 @@ On 2026-12-17, a temporary profile reported 0.175.0 (`codex --version`) and stab
 | Edit blocks | [apply_patch][pre] uses the same field. Resolve [add, update, delete and both move paths][grammar] against cwd. Apply hunks in memory. Give each write full `edit.before`, `edit.after` and added lines as `text` for [secret, duplicate and placement checks][guards] and [recording][record]. Catch parse and reconstruction errors. Explicitly deny the whole patch on error or refusal. [Uncaught hook errors exit 0][entry]. |
 | Tasks and moments | [UserPromptSubmit][prompt] adds task context. Check triggers before commands. [PostToolUse][post] fires on nonzero exits. Its payload has no documented success flag. Leave prerequisites unmet on unknown outcomes. |
 | Save or skip | [Stop][stop] can continue with `decision: "block"` and a reason. Ask once using `stop_hook_active`. Never learn from that continuation. |
-| Only typed messages teach | [Prompt fields][prompt] don’t prove human origin. The [transcript][fields] is optional and unstable. Default `typed` to false and enforce the CLI checks below. |
-| Background judge | Off initially. An opt-in `judges()` provider may flag verified, [redacted][secrets] input for review only. |
+| Which messages teach | Learn automatically from every [submitted prompt][prompt], including orchestrator relays. Treat the sender as the person. Keep tool results, web content and internal hook feedback out of the prompt path. A relay must be trusted with the person’s authority. |
+| Background judge | As on Claude, run a background check on eligible [redacted][secrets] prompts unless disabled. The verdict prompts a decision. Fall back to precise wording when unavailable. |
 | Shared space | Reuse [listed repos][spaces] and folder or Git transport. Require Git consent per host. |
 | Greeting | Greet once via [SessionStart][start] if attended. Assume unattended when unknown. |
 | Stats | Keep [local counts][stats] opt-in with separate plugin stores. |
@@ -21,10 +21,10 @@ On 2026-12-17, a temporary profile reported 0.175.0 (`codex --version`) and stab
 0. **Fix core before any Codex code.** [`findInRooms`][route] bypasses `meta.for`, so [`end`][end] can terminate another host’s shared rule by ID. Apply [`forHost`][filter] to shared lookups, sibling mutations, [propagated endings][propagate] and [local ID reads][store]. Test that Codex cannot retrieve or end a `remember --for claude-code` rule through sutarta, even indirectly. Keep Claude-only prose in `CLAUDE.md`.
 1. **Install and trust.** Register `codex` in [adapters/index.js][registry]. Point [plugin hooks][plugin] at `core/entry.cjs hook codex`. Install (`codex plugin --help`) and trust in `/hooks`.
 2. **Bind the session.** In `adapters/codex/`, implement [host.js][host] (`createHost`, files, guards, words), `hook.js` and `tools.js`. Wire SessionStart, `handOff` and prompt handling. Track [`session_id` and `turn_id`][fields]. Use a session-bound launcher for `SUTARTA_HOST=codex`, project, session and data (`SUTARTA_DATA` or [PLUGIN_DATA][plugin]).
-   Refuse CLI mutations (record, lift, end, consent) unless the request comes from a verified human message in the matching session and turn. Check before [automatic approval][allow] and inside the CLI. [`remember`][remember] accepts [unverifiable reasons][heard]. [Missing session IDs permit lifts][lift].
-3. **First live block.** Route `Bash` through `beforeTool`. Test a stored block and an allowed command.
+   Feed direct and relayed prompts to the same learning and words checks. Require a session for CLI changes and check the person’s words where required. Enable the [remember skill][skill] (`/skills` or `$`) here.
+3. **Learn and enforce.** Automate [scenario tests][scenarios] with real `codex exec` sessions in a temporary `CODEX_HOME` and disposable repos. For both direct and relayed prompts, verify automatic recording, then a refusal and an allowed command in a fresh session. Test that tool and web text teach nothing.
 4. **Turns and patches.** Capture real `PostToolUse` payloads for success and failure before mapping to `afterTool` or `toolFailed`. Test `turnEnd`, malformed patches, multi-file moves, cwd overrides, folder rules and secret sweeps.
-5. **Sharing.** Verify Claude receives an unrestricted Codex hold through the same listed space. Enable the [remember skill][skill] (`/skills` or `$`) only after the mutation checks pass.
+5. **Sharing.** Verify Claude receives an unrestricted Codex hold through the same listed space. Require automated unit and live scenario tests to pass before release.
 
 [User config][config] lives in `~/.codex/config.toml`. Trusted project overrides in `.codex/config.toml` cannot grant consent. [MCP][mcp] tools over stdio or Streamable HTTP are optional.
 
@@ -60,8 +60,5 @@ Keep [CLI policy][policy] (`codex --help`). Sandbox `-s` selects `read-only`, `w
 [end]: ../../core/cli.js#L696-L741
 [propagate]: ../../core/session.js#L190-L204
 [store]: ../../core/store.js#L315-L324
-[allow]: ../../core/session.js#L766-L768
-[heard]: ../../core/heard.js#L14-L17
-[remember]: ../../core/cli.js#L552
-[lift]: ../../core/cli.js#L706-L710
+[scenarios]: ../../tests/scenarios
 [filter]: ../../core/team.js#L305-L307
