@@ -78,13 +78,13 @@ export const words = {
   setByHand: (where) => `This Claude Code can't save the setting from here (that needs ${MIN_VERSION} or newer). Tell the person this one step: run /plugin configure sutarta@sutarta, put ${where} in "Share rules with your other repos?", save, and start a new session.`,
 };
 
-// env: the process environment; transcriptPath: the session transcript (hook input, or
-// SUTARTA_TRANSCRIPT for the command); envFile: where the session start hands things to the Bash tool.
+// transcriptPath comes from hook input, including for commands run later in the session.
 /** @param {{ env?: Env, transcriptPath?: string|null, envFile?: string|null }} [from] @returns {Host} */
 export function createHost({ env = process.env, transcriptPath = null, envFile = null } = {}) {
   const data = dataRoot(env);
   return {
     name: NAME,
+    sessionVariables: ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_CODE_TRANSCRIPT_PATH'],
     knownHosts: ['claude-code', 'codex'], // the agents sutarta has adapters for (or will): --for names one
     dataRoot: data,
     env: coreEnv(env, transcriptPath),
@@ -122,7 +122,6 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
         SUTARTA_DATA: data,
         SUTARTA_PROJECT_ROOT: project.root,
         SUTARTA_SESSION: sessionId || null,
-        SUTARTA_TRANSCRIPT: transcriptPath || null, // read by sutarta to check a reason was said; never written
         ...(team && team.error === undefined ? { SUTARTA_SHARED: team.url } : {}),
         SUTARTA_HOST: NAME,
         SUTARTA_PLUGIN_ID: pluginId(env),

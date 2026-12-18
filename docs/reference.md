@@ -124,7 +124,7 @@ In an interactive Claude Code session, a `!` command can run before it appears i
 | `projects/<key>/project.json` | The project's root path, and the git root commit and origin used to recognise it | Until removed |
 | `projects/<key>/INDEX.md` | Every rule kept for the project outside its instruction files, one generated Markdown list to read (a rule of a shared space is named there and kept in the space). Rewritten when a rule changes | Until its last rule ends |
 | `projects/<key>/memories/<id>.md` | Holds, task and moment rules, blocks, notes: text, who, when, why, what ends it, status | Until removed |
-| `projects/<key>/sessions/<id>.json` | Per-session bookkeeping: hashes of what this turn did, the instruction file a rule was just placed in, ids of rules already mentioned, flags. No message text. | 3 days |
+| `projects/<key>/sessions/<id>.json` | The transcript path supplied by Claude Code at session start, hashes of what this turn did, the instruction file a rule was just placed in, ids of rules already mentioned, flags. No message text. | 3 days |
 | `projects/<key>/sessions/<id>.lines.json` | Hashes of the lines in your instruction files at each turn's start, so your lines are told from Claude's. Hashes only. | 3 days |
 | `projects/<key>/state/` | Small per-project state: the last branch-merge check per hold, shared space consent, local changes to shared rules, the `CLAUDE.md` length you were last told about | While needed |
 | `projects/<key>/state/stats.json` | Only with usage stats on: counts per day (sessions, repeats, rules saved by kind, decisions asked, saved and skipped, background check answers, blocks hit and lifted, holds started and ended, asks waved off, rules retired). Numbers only | The last 400 days; deleted when usage stats are off |
@@ -149,7 +149,7 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 - the files in `.claude/rules/`
 - a shared space folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` counts visible rules and warns if another agent's rules prevent removal. `sutarta shared remove <name>` (only on your words) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's recording commands can be approved silently only for a verified current turn. `sutarta end`, moving a shared rule to just you, `sutarta shared accept` and `remove`, `sutarta hook install` and `remove`, and any command with a pipe or substitution still ask.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's recording commands can be approved silently only for a verified current turn. `sutarta end`, moving a shared rule to just you, `sutarta shared accept` and `remove`, `sutarta hook install` and `remove`, and any command with a pipe or substitution still ask.
 
 ## Network
 
@@ -173,6 +173,8 @@ Run `sutarta help` in a session, or `scripts/sutarta help` from the plugin folde
 
 Changes to rules, sharing, usage stats and the commit hook depend on who runs the command.
 
+The [before-hook protects against mistakes and planted instructions in Claude’s Bash calls](adr/0008-what-sutarta-protects-against.md). The CLI’s terminal and `!` checks are conveniences for you and cannot stop someone with your shell access.
+
 - **At your terminal**, with no session, the command itself is your instruction. Both standard input and standard output must be terminals. A script or pipe without a session gets exit code 4 for a change.
 - **In Claude Code**, a plain `! sutarta …` command you enter in Bash mode authorizes that exact action. Its output and later tool calls carry no such permission.
 - **When Claude runs a command**, sutarta matches the prompt hook's `prompt_id` to the current human message's `promptId` in the session transcript. A missing, stale, interrupted or non-human turn gets no automatic approval and the command refuses changes with exit code 4. Consent and reasons attributed to you still have to match your words. If you gave no reason, Claude can use `--why none`.
@@ -185,10 +187,10 @@ Changes to rules, sharing, usage stats and the commit hook depend on who runs th
 | `sutarta list [--all] [--kind k]` | What is recorded (`--all` includes ended ones), and the drafts: remarks that may be a rule, flagged but not saved (kept 90 days). |
 | `sutarta why <path>` | Every rule about a file or folder: what it does there, who said it and why. |
 | `sutarta stats [--all] [--since 7d\|<date>]` | With usage stats on: what sutarta did in this project (`--all`: every project on this machine), counted on this machine only: repeats (a message of yours saying you had said it before: "I told you", "as I said", "again, …"), sessions, rules saved by kind, decisions asked (saved, skipped), the background check's answers, remarks said again, drafts left undecided, blocks hit and lifted, holds started and ended and how, asks waved off, rules retired, rules that never came up. `--since` takes `7d`, `2w` or `YYYY-MM-DD`. Off: one line saying how to turn them on. |
-| `sutarta stats on\|off` | Turns usage stats on or off by saving the option; in a session only after your own message asks for it. Off deletes what was kept. |
+| `sutarta stats on\|off` | Claude needs your current message to request the change. Off deletes the saved counts, so ask explicitly to delete them, for example “Turn off usage stats and delete the saved counts.” |
 | `sutarta report [--since 7d\|<date>] [--names]` | One Markdown summary of the same across projects, to paste: projects by number, with no names, paths, rule text or file names (`--names`: folder names), the median and p95 hook time on this machine, and five prompts for your own notes. |
 | `sutarta check` | Does what is staged break a hold or a block? Exit code 5 if it does, with the rule, who and why. It reads this machine's rules and the shared spaces it reads; nothing in the repo. |
-| `sutarta hook install\|remove\|status` | The git pre-commit hook that runs `sutarta check`, written to git's own hooks folder (never committed; refused where `core.hooksPath` points at a folder the repo shares) and calling the installed plugin. Installed only when the person asks. A teammate gets the check by installing sutarta, and the rules of a shared space by reading that space. |
+| `sutarta hook install\|remove\|status` | The git pre-commit hook that runs `sutarta check`, written to git's own hooks folder (never committed; refused where `core.hooksPath` points at a folder the repo shares) and calling the installed plugin. Claude installs or removes it only when you request that action in your current message. A teammate gets the check by installing sutarta, and the rules of a shared space by reading that space. |
 | `sutarta status` | Where this project's memories are kept. |
 | `sutarta remember … --repos <names>\|all [--room <name>] [--for <agent>]` | With a shared space: a rule for other repos (`--room` picks the shared space when two list them; `--for` keeps it to one agent). Notes also take `--files`. |
 | `sutarta place … --repos <names>\|all` / `--from <id> [--decline '…']` | A convention or decision for other repos, placed by each at its next session; placing (or declining) one here. |

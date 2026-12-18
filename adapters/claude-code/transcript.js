@@ -94,7 +94,7 @@ export function currentInput(transcriptPath, sessionId) {
   for (const e of (lines(transcriptPath, true) || []).reverse()) {
     if (e.isSidechain) continue;
     if (e.type !== 'user' && e.type !== 'assistant') continue;
-    if (e.sessionId && e.sessionId !== sessionId) return null;
+    if (e.interruptedByCancel || (e.sessionId && e.sessionId !== sessionId)) return null;
     if (e.promptId && latest && latest !== e.promptId) return null;
     latest ||= e.promptId;
     if (e.type === 'assistant') { replied = true; continue; }
@@ -105,7 +105,7 @@ export function currentInput(transcriptPath, sessionId) {
     if (!text || !text.trim() || !isTyped(text) || /^\s*<command-/.test(text)) return null;
     const command = bashInput(text);
     if (command && replied) return null;
-    return { id: e.promptId, command };
+    return { id: e.promptId, command, text };
   }
   return null;
 }

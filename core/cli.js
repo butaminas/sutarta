@@ -12,7 +12,7 @@ import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
 import { findSecrets, envNamesIn } from './secrets.js';
-import { PROV, rulePart, normLine } from './text.js';
+import { TEMP, PROV, rulePart, normLine } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
@@ -62,24 +62,6 @@ function askedToShare(host) {
 function sinceOf(name, opt) {
   try { return sinceDay(opt.since); } catch (e) { throw new Refusal(2, `sutarta ${name}: ${e instanceof Error ? e.message : e}.`); }
 }
-// Usage stats on or off: only when the person spoke of it themselves.
-/** @param {Host} host */
-function askedForStats(host) {
-  try {
-    if (host.lastHeard && host.lastHeard()?.has('yes!')) return true;
-    return (host.texts ? host.texts() || [] : []).some((t) => /\bstat(?:s|istics)\b|\busage\b|\bcount(?:s|ing|ers?)\b|\breport\b/i.test(t));
-  } catch { return false; }
-}
-// The git hook: only when the person spoke of it themselves, or said yes to the offer.
-/** @param {Host} host */
-function askedForHook(host) {
-  try {
-    if (host.lastHeard && host.lastHeard()?.has('yes!')) return true;
-    return (host.texts ? host.texts() || [] : []).some((t) => /\bhooks?\b|\b(?:before|on|at)\b[^.?!\n]{0,40}\bcommit(?:s|ting)?\b/i.test(t) || COMMIT_ASK.test(t));
-  } catch { return false; }
-}
-import { TEMP, COMMIT_ASK } from './text.js';
-
 const HELP = (/** @type {string} */ title) => `${title}
 
   sutarta place --kind decision|convention|lesson --text '…' --who '…' [--when '…'] --why '…' --where <folder>|all
@@ -909,7 +891,6 @@ const commands = {
     const at = path.relative(root, s.file).startsWith('..') ? s.file : path.relative(root, s.file);
     if (what === 'status') { out(s.state === 'ours' ? `The check runs before each commit in this checkout (${at}).` : s.state === 'other' ? `There is a pre-commit hook that isn't sutarta's (${at}).` : 'No pre-commit hook in this checkout.'); return 0; }
     if (what !== 'install' && what !== 'remove') throw new Refusal(2, 'sutarta hook: install, remove or status.');
-    if (!direct && !askedForHook(host)) throw new Refusal(4, `sutarta hook: it changes how git works in this repo, so it is only ${what === 'install' ? 'installed' : 'taken out'} when the person asks for it. Ask them.`);
     if (what === 'remove') {
       if (s.state !== 'ours') { out(s.state === 'none' ? 'There is no hook to take out.' : `${at} isn't sutarta's, so it was left alone.`); return 0; }
       removeHook(root);
@@ -927,7 +908,6 @@ const commands = {
     const what = pos[0];
     if (what === 'on' || what === 'off') {
       const on = what === 'on';
-      if (!direct && !askedForStats(host)) throw new Refusal(4, `sutarta stats ${what}: usage stats are the person's choice, so they are turned ${what} only when they ask in their own message. Ask them.`);
       const r = host.saveStats ? host.saveStats(on) : { unsupported: true };
       if (!on) purgeStats(dataRoot);
       if (r.ok) { out(on ? 'Usage stats are on: from now on sutarta counts what it does here, on this machine only (sutarta stats, sutarta report).' : 'Usage stats are off, and the counts kept so far are deleted.'); return 0; }
@@ -1040,6 +1020,7 @@ function sessionActor(sid, argv) {
     if (!sameCommand(pending.command, argv)) return null;
   } else {
     const actor = authority(host, session, sid, argv);
+    if (actor && typeof actor === 'object') throw new Refusal(4, actor.deny);
     if (actor !== 'person') return actor;
   }
   if (store.readOnly) return null;

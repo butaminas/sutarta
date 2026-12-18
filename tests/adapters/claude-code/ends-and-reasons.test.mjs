@@ -64,11 +64,11 @@ test('a reason the person never said is refused; theirs, or none, is kept', () =
   assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', "Don't touch the footer", '--who', 'me', '--why', 'the redesign branch is not merged yet', '--until', 'the redesign branch is merged', '--paths', 'ui/src/components/footer/**').status, 0);
 });
 
-test('session start hands sutarta the transcript path, so the reason check runs in a real session', () => {
+test('session start keeps the transcript path out of shell configuration', () => {
   const root = project();
   const s = session(root);
   const envFile = fs.readFileSync(s.env.CLAUDE_ENV_FILE, 'utf8');
-  assert.ok(envFile.includes(`SUTARTA_TRANSCRIPT=`) && envFile.includes(s.base.transcript_path), envFile);
+  assert.ok(!envFile.includes('SUTARTA_TRANSCRIPT') && !envFile.includes(s.base.transcript_path), envFile);
 });
 
 test('sutarta refuses a block, a moment and a lesson whose command carries a .env password glued to a flag', () => {

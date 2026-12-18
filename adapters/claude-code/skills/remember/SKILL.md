@@ -96,7 +96,7 @@ When sutarta asks for a repo's one line (after it is connected, or at its first 
 
 ## Usage stats
 
-Off unless the person turns them on. When they ask to turn sutarta's usage stats on or off: `sutarta stats on` or `sutarta stats off`, on its own, and tell them in one line what it printed. Never change the setting any other way. When they ask what sutarta did, or for a summary to share: `sutarta stats` (`--all`, `--since 7d`) or `sutarta report`; show what it printed as it stands.
+Off unless the person turns them on. Run `sutarta stats on` only when the current message asks to enable usage stats. Turning them off deletes the saved counts. If they haven’t explicitly asked for deletion, explain this and ask them to say “Turn off usage stats and delete the saved counts.” Run `sutarta stats off` only with that consent in the current turn. Run either command on its own and tell them in one line what it printed. Never change the setting any other way. When they ask what sutarta did, or for a summary to share: `sutarta stats` (`--all`, `--since 7d`) or `sutarta report`; show what it printed as it stands.
 
 ## Other repos (with a shared space)
 

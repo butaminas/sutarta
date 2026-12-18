@@ -23,7 +23,7 @@ import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
 import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
-import { checkWrite, checkBash, sutartaSafe, asksFirst, authority } from './guards.js';
+import { checkWrite, checkBash, sutartaSafe, asksFirst, authority, shellChanges } from './guards.js';
 import { parseArgs, needsPerson } from './args.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
@@ -524,8 +524,8 @@ function aboutLine(store, project) {
 // A session starts (source: 'startup', 'resume', 'clear' or 'compact'). First the host gets what
 // the sutarta command needs (host.handOff): without it the command is not reachable and the plugin is
 // off for the session.
-/** @param {Ctx} ctx @param {{ source?: string|null }} [event] @returns {Result|null} */
-export function sessionStart(ctx, { source = null } = {}) {
+/** @param {Ctx} ctx @param {{ source?: string|null, transcriptPath?: string|null }} [event] @returns {Result|null} */
+export function sessionStart(ctx, { source = null, transcriptPath = null } = {}) {
   const { host, dir, sessionId } = ctx;
   const data = host.dataRoot;
   if (!data) throw new Error('the data folder is unknown');
@@ -549,6 +549,7 @@ export function sessionStart(ctx, { source = null } = {}) {
     try {
       store.updateSession(sessionId, (cur) => {
         cur.started = cur.started || Date.now();
+        cur.transcriptPath = transcriptPath;
         cur.inputAt = Date.now();
         // Resuming an interrupted conversation must not revive the last prompt's consent.
         if (cur.turn && source !== 'compact') cur.turn.stopped = true;
@@ -773,9 +774,16 @@ export function beforeTool(ctx, call) {
     if (d) return d;
     const argv = sutartaSafe(command) ? words(command).slice(1) : null;
     const args = argv && parseArgs(argv);
-    const change = args && needsPerson(args.pos[0], args.pos[1]);
-    const actor = argv && change && sid && authority(host, session, sid, argv, ctx.turnId || null);
-    if (actor === 'person') return { allow: 'sutarta: command entered by the person' };
+    const check = argv && args
+      ? { changes: needsPerson(args.pos[0], args.pos[1]) ? [argv] : [] }
+      : shellChanges(command, ctx.cwd, host);
+    if ('deny' in check) return check;
+    for (const change of check.changes) {
+      const actor = sid && authority(host, session, sid, change, ctx.turnId);
+      if (!actor) return { deny: "sutarta: this change needs the person's current message. Ask them again." };
+      if (typeof actor === 'object') return actor;
+      if (actor === 'person' && argv) return { allow: 'sutarta: command entered by the person' };
+    }
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
     const lift = liftsBlock(ctx, command, session);
@@ -783,7 +791,6 @@ export function beforeTool(ctx, call) {
     // Recording is approved silently only for the current human turn. Ending a rule and
     // sending this project's memory to a git repo go through the normal permission flow.
     if (args && !asksFirst(command, args) && !connectsGit(args, host)) {
-      if (change && !actor) return { deny: "sutarta: this change needs the person's current message. Ask them again." };
       return { allow: 'sutarta: recording command' };
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
@@ -876,9 +883,6 @@ const USE_PLAIN = `sutarta: run it on its own. ${USE_HOW}`;
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function namesNoSpace({ host }, command) {
   if (!/sutarta|\bcli\.js\b/.test(command)) return null;
-  // Another space, or another conversation to take the person's words from, for one command.
-  const set = /\bSUTARTA_(SHARED|TRANSCRIPT)=/.exec(command);
-  if (set) return { deny: `sutarta: SUTARTA_${set[1]} isn't set by hand. Run the sutarta command on its own, without it. ${USE_HOW}` };
   const is = (/** @type {string|undefined} */ w, /** @type {RegExp} */ re) => re.test(w || '') || /[$`]/.test(w || '');
   let found = false;
   for (const { argv } of commands(command)) {

@@ -15,6 +15,7 @@
  * @property {string|null} dataRoot   where sutarta keeps its store; null when unknown (core never
  *                                    picks a default)
  * @property {Env} env
+ * @property {string[]} [sessionVariables]  host variables a shell call must leave alone
  * @property {HostFiles} files        the host's instruction files
  * @property {(abs: string, root: string, afterText?: string|null) => WriteKind} writeKind
  *                                    what a write to abs is: 'automem' (the agent's own memory),
@@ -41,7 +42,7 @@
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
- * @property {(sessionId: string) => { id: string, command?: string }|null} [currentInput]  latest human turn, with the exact command if entered directly
+ * @property {(sessionId: string) => { id: string, command?: string, text?: string }|null} [currentInput]  latest human turn, with the exact command if entered directly
  * @property {(sessionId: string) => { command: string, timestamp: number }|null} [pendingCommand]  direct input running before any prompt hook
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)

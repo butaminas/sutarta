@@ -181,11 +181,21 @@ test('stats on|off: only on the person\'s word; on is saved and counts at once; 
   assert.equal(on.status, 0, on.stderr);
   assert.match(on.stdout, /^Usage stats are on/);
   assert.equal(t.setting(), true);
+  assert.equal(t.run('stats', 'off').status, 4, 'enabling stats never requests deletion');
   // Saved setting first: this session counts now, with no option exported.
   t.probe.prompt('I told you, tests sit next to the code.');
+  assert.equal(t.run('stats', 'on').status, 4, 'the previous request to enable stats expired');
   assert.match(t.run('stats').stdout, /repeats[^\n]*1\n/);
   assert.ok(statsFiles(t.data).length >= 1);
 
+  for (const message of [null, 'Yes.', 'Show my stats.', 'Turn off usage stats.', "Don't delete my stats."]) {
+    if (message) t.probe.prompt(message);
+    assert.equal(t.run('stats', 'off').status, 4, message || 'unrelated turn');
+    assert.equal(t.probe.pre('Bash', { command: 'sutarta stats off' })?.hookSpecificOutput?.permissionDecision, 'deny');
+    assert.equal(t.setting(), true);
+    assert.ok(statsFiles(t.data).length >= 1);
+  }
+  t.probe.prompt('Turn off usage stats and delete the saved counts.');
   const off = t.run('stats', 'off');
   assert.equal(off.status, 0, off.stderr);
   assert.match(off.stdout, /^Usage stats are off, and the counts kept so far/);

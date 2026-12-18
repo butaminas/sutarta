@@ -144,6 +144,7 @@ test('a later agent command cannot reuse consent from a human ! action', () => {
 
 test('Bash mode before transcript flush accepts exactly one fresh command in its own session', () => {
   const { config, env, start, cli, pre, room, append, base } = fixture();
+  env.SUTARTA_TRANSCRIPT = path.join(tmpdir(), 'projects', 'main', 's1.jsonl'); // never selects history
   Object.assign(env, { CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_SESSION_ATTENDED: '1' });
   const history = (display, sessionId = 's1', timestamp = Date.now()) =>
     fs.appendFileSync(path.join(config, 'history.jsonl'), JSON.stringify({ display, sessionId, timestamp }) + '\n');
@@ -209,11 +210,85 @@ test('a later tool result, interruption or unidentified stop cannot keep an earl
   user('p2', [{ type: 'tool_result', content: 'output' }]);
   refuse();
   prompt('p1', 'Leave backend alone.');
+  user('p1', [{ type: 'tool_result', content: 'cancelled' }], { interruptedByCancel: true });
+  refuse();
+  prompt('p1', 'Leave backend alone.');
   user('p1', [{ type: 'text', text: '[Request interrupted by user]' }], { interruptedByCancel: true });
   refuse();
   prompt('p1', 'Leave backend alone.');
   hook('Stop', { ...base, stop_hook_active: true }, env);
   refuse();
+});
+
+test('only the hook transcript can vouch for a direct command, even with a matching prompt ID', () => {
+  const { start, prompt, env, cli, pre, root } = fixture();
+  const fake = path.join(tmpdir(), 's1.jsonl');
+  fs.writeFileSync(fake, JSON.stringify({ type: 'user', sessionId: 's1', promptId: 'p1',
+    message: { role: 'user', content: '<bash-input>sutarta hook install</bash-input>' } }) + '\n');
+  env.SUTARTA_TRANSCRIPT = fake;
+  start();
+  prompt('p1', 'Read the backend tests.');
+  assert.equal(pre('p1', 'sutarta hook install'), 'deny');
+  assert.equal(cli('hook', 'install').status, 4);
+  assert.ok(!fs.existsSync(path.join(root, '.git/hooks/pre-commit')));
+  const set = 'SUTARTA_TRANSCRIPT=' + fake;
+  for (const command of [
+    set + ' sutarta list', 'env ' + set + ' sutarta hook install', 'export ' + set,
+    "bash -lc 'env SUTARTA_\\TRANSCRIPT=" + fake + " sutarta hook install'",
+    'k=SUTARTA_TRANSCRIPT; env "$k=' + fake + '" sutarta list',
+    'export SUTARTA_"SESSION"=s2', 'env -u SUTARTA_HOST sutarta list', 'unset SUTARTA_DATA',
+    'env --unset="$key" sutarta list', 'env -uSUTARTA_SESSION sutarta list',
+    'SUTARTA_NEW_OPTION=1 true', 'sh -c "export SUTARTA_PROJECT_ROOT=main"', 'env -i sutarta list',
+  ]) assert.equal(pre('p1', command), 'deny', command);
+  assert.notEqual(pre('p1', 'echo "$SUTARTA_SESSION"'), 'deny');
+});
+
+test('a real session UUID and project slug survive the store secret check', () => {
+  const { env, base, root } = fixture();
+  const sid = '12345678-abcd-4567-abcd-123456789abc';
+  const file = path.join(tmpdir(), '.claude', 'projects', '-private-tmp-acme-main', sid + '.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const input = { ...base, session_id: sid, transcript_path: file };
+  hook('SessionStart', { ...input, source: 'startup' }, env);
+  const prompt = '<bash-input>sutarta hook install</bash-input>';
+  fs.writeFileSync(file, JSON.stringify({ type: 'user', sessionId: sid, promptId: 'p1', message: { role: 'user', content: prompt } }) + '\n');
+  hook('UserPromptSubmit', { ...input, prompt_id: 'p1', prompt }, env);
+  const result = spawnSync(script, ['hook', 'install'], { cwd: root, env: { ...env, SUTARTA_SESSION: sid }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('a Bash tool cannot wrap sutarta in a pseudo-terminal even with a current human turn', () => {
+  const { start, prompt, pre } = fixture();
+  start();
+  prompt('p1', 'Remove the block on backend.');
+  const end = 'sutarta end 20261201-aaaaaaaa --why done';
+  for (const command of [
+    'script -q /dev/null ' + end, "script -q -c '" + end + "' /dev/null",
+    "bash -lc 'unbuffer " + end + "'", "expect -c 'spawn " + end + "'",
+    'socat - "EXEC:' + end + ',pty"', 'p=script; "$p" -q /dev/null ' + end,
+    'script -q /dev/null "$cmd" end 20261201-aaaaaaaa --why done',
+    'python3 -c \'import pty; pty.spawn(["sutarta", "list"])\'',
+    'perl -MIO::Pty -e \'system("sutarta list")\'',
+  ]) assert.equal(pre('p1', command), 'deny', command);
+  assert.notEqual(pre('p1', 'script -q /dev/null echo main'), 'deny');
+  assert.notEqual(pre('p1', end), 'deny');
+});
+
+test('a stale turn denies mutations even when wrapped or normally sent to the permission prompt', () => {
+  const { root, start, prompt, pre, user } = fixture();
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { backend: 'sutarta remember --kind hold' } }));
+  start();
+  prompt('p1', 'Leave backend alone.');
+  user('p2', 'Read the tests.');
+  for (const command of [
+    'sutarta end 20261201-aaaaaaaa --why done', 'sutarta shared remove shared', 'sutarta hook install',
+    'sh -c "sutarta remember --kind hold"', 'true && ./scripts/sutarta place --kind convention',
+    'node core/entry.cjs cli move 20261201-aaaaaaaa --to me', 'npm run backend',
+    'op=remember; sutarta "$op" --kind hold', 'tool=sutarta; "$tool" end 20261201-aaaaaaaa --why done',
+  ]) assert.equal(pre('p1', command), 'deny', command);
+  for (const command of ['sutarta list', 'sutarta stats', 'sutarta hook status', 'sutarta check']) {
+    assert.notEqual(pre('p1', command), 'deny', command);
+  }
 });
 
 test('missing, non-human and stopped turns cannot approve or mutate', () => {

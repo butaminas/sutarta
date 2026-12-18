@@ -125,6 +125,11 @@ test('the git hook: installed only when the person asks, stops a real commit, ne
   assert.ok(!fs.existsSync(h));
   s.say('Install the sutarta commit check in this repo, please.');
   assert.match(ok(s.sutarta('hook', 'install')), /Installed/, 'said as "commit check"');
+  assert.equal(s.sutarta('hook', 'remove').status, 4, 'installation is not removal');
+  s.say('Read the backend tests.');
+  assert.equal(s.sutarta('hook', 'remove').status, 4, 'unrelated turn');
+  assert.equal(s.sutarta('hook', 'install').status, 4, 'previous consent expired');
+  s.say('Please remove the pre-commit hook.');
   assert.equal(s.sutarta('hook', 'remove').status, 0);
   s.say('Can you check our commits against the rules before they go in?');
   assert.match(ok(s.sutarta('hook', 'install')), /Installed/);
@@ -141,9 +146,11 @@ test('the git hook: installed only when the person asks, stops a real commit, ne
   const gone = commit(root);
   assert.equal(gone.status, 0);
   assert.match(gone.stderr, /skipped/);
+  s.say('Remove the sutarta hook.');
   assert.match(ok(s.sutarta('hook', 'remove')), /Taken out/);
   // Another tool's hook is never overwritten.
   fs.writeFileSync(h, '#!/bin/sh\nexit 0\n');
+  s.say('Install the commit check.');
   const other = s.sutarta('hook', 'install');
   assert.equal(other.status, 2);
   assert.match(other.stderr, /left as it is[\s\S]*check \|\| exit 1/);

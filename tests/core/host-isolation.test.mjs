@@ -24,7 +24,7 @@ function fixture() {
   const store = new Store(opts);
   env.SUTARTA_TRANSCRIPT = path.join(data, 'turn.jsonl');
   fs.writeFileSync(env.SUTARTA_TRANSCRIPT, JSON.stringify({ type: 'user', sessionId: 's1', promptId: 'p1', message: { role: 'user', content: 'Remove the block.' } }) + '\n');
-  store.setSession('s1', { started: Date.now(), turn: { p: shortHash('p1'), typed: true, unblock: true } });
+  store.setSession('s1', { started: Date.now(), transcriptPath: env.SUTARTA_TRANSCRIPT, turn: { p: shortHash('p1'), typed: true, unblock: true } });
   const room = roomStore(rooms(data, env)[0], { ...opts, hostName: other });
   const cli = (sid, ...args) => spawnSync(process.execPath, [path.join(CORE, 'entry.cjs'), 'cli', ...args], {
     cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_SESSION: sid },
@@ -75,7 +75,9 @@ test('the shell guard cannot reveal a block for another host or approve a sessio
   for (const target of [store, room]) {
     const { id } = target.write({ kind: 'block', repo: 'main', for: [hostName], run: ['npm run deploy'] }, 'private block').meta;
     assert.equal(ctx.store.read(id), null);
-    assert.ok(!shell(`sutarta end ${id} --why done`)?.deny);
+    const denial = shell(`sutarta end ${id} --why done`)?.deny;
+    assert.match(denial, /current message/);
+    assert.doesNotMatch(denial, /block|private/);
   }
   assert.ok(!shell('sutarta remember --kind hold')?.allow);
 });

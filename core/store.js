@@ -645,7 +645,15 @@ export class Store {
   }
   /** @param {string|null|undefined} sessionId @param {SessionState} value */
   setSession(sessionId, value) {
-    this.safeWrite(this.sessionFile(sessionId), JSON.stringify(this.clean(value)) + '\n');
+    if (this.readOnly) return;
+    // As in appendTrace, a host-generated transcript path can look random. Keep
+    // the other secret checks on it and the full filter on every other field.
+    const { transcriptPath, ...other } = value;
+    const clean = this.clean(other);
+    this.assertClean(JSON.stringify(clean));
+    const valid = typeof transcriptPath === 'string' && path.isAbsolute(transcriptPath)
+      && !findSecrets(transcriptPath, { envValues: this.envValues, kinds: ['env', 'shape', 'assignment', 'said'] }).length;
+    atomicWrite(this.sessionFile(sessionId), JSON.stringify(valid ? { ...clean, transcriptPath } : clean) + '\n');
   }
   /** @param {string|null|undefined} sessionId @param {(cur: SessionState) => SessionState|void} fn */
   updateSession(sessionId, fn) {

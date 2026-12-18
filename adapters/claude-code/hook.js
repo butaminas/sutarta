@@ -74,7 +74,7 @@ function render(event, r) {
 
 /** @type {Record<string, (ctx: Ctx, input: HookInput) => Result|null>} */
 export const handlers = {
-  SessionStart: (ctx, input) => engine.sessionStart(ctx, { source: input.source || null }),
+  SessionStart: (ctx, input) => engine.sessionStart(ctx, { source: input.source || null, transcriptPath: input.transcript_path || null }),
   UserPromptSubmit: (ctx, input) => engine.prompt(ctx, input.prompt || ''),
   PreToolUse: (ctx, input) => engine.beforeTool(ctx, beforeCall(input.tool_name, input.tool_input || {}, (f) => path.resolve(ctx.cwd, f))),
   PostToolUse: (ctx, input) => engine.afterTool(ctx, afterCall(input.tool_name, input.tool_input || {}, input.tool_response)),
