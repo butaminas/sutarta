@@ -85,6 +85,10 @@ export function statements(prompt) { return sentences(prompt).filter((s) => !isQ
 // Does the prompt ask why something is done a certain way?
 export const WHY = /^\s*(?:why\b|how come\b|who decided\b|what(?:'s| is) the reason\b)/i;
 
+// Does the prompt ask why the project does something ("why do we pin X", "how come we keep Y", "what's
+// the reason we poll"), not why something failed? Those have an answer in the history when no rule holds it.
+export const WHY_PROJECT = /^\s*(?:why\s+(?:do|does|did|are|have|has|don'?t|didn'?t|can'?t|aren'?t)\s+(?:we|they|the (?:team|project|repo)|our|this (?:repo|project|codebase))\b|how come\s+(?:we|they|our|this)\b|what(?:'s| is) the (?:reason|point|idea)\s+(?:we|for|behind|of)\b)/i;
+
 // --- topics ---------------------------------------------------------------------------------------
 
 export const STOP = new Set(('a an the and or but if then else of to in on at by for from with without into over under as is are was were be been being it its this that these those there here we you i they he she them our your my me us not no do does did done dont can could should would will shall may might must have has had having just only also very more most some any all each every one two so than too out up down off about like e g eg etc via per use uses used using make makes made add adds added new get gets when where what which who why how yes ok please thanks now here').split(' '));

@@ -55,3 +55,19 @@ How the estimates are made, so they can be checked:
 - **Removed: `rules-index.png`.** It showed `.claude/sutarta/INDEX.md` in the repo, which no longer exists. It is not replaced: the index is now a file in the data folder, not something to review in the repo. `tests/shots/shots.sh` no longer records it.
 - **Removed in 0.2.9: `sutarta-stats.png`.** Its rows are no longer what `sutarta stats` prints (repeats and sessions first, saved and skipped together), and stats are now off until turned on. `tests/shots/shots.sh` now turns them on in the session before (by asking Claude), so re-recording it needs only the reset.
 - **Kept, checked against 0.2.8 as it is now:** `edit-hold`, `rule-in-claude-md`, `save-or-skip`, `backend-to-frontend`, `sutarta-check`, `blocked-reset`, `first-session`, `sutarta-why`. None of them shows the index or its notice, and the text in them is what the current code prints or what Claude said given the same hooks. Re-record them after the reset only if run 1 shows a change in behaviour.
+
+## Runs for the hackathon-feedback branch (not run)
+
+Five changes from the judges' findings, each with unit tests and a new scenario that is written but has not been run. All Sonnet, `--profile real`, one scenario at a time. Prices use the list prices of the runs above: about $0.21 a session for the sutarta arm ($15 for run 1's 69 sessions, $14.47 in [0.2.8.md](0.2.8.md)) and about $0.16 for the by-hand and out-of-the-box arms ($11.21 and $11.22). Judge calls at the end of a run are not counted.
+
+Each scenario: once on the code before the fix (it must fail), then three runs after it, sutarta arm; the by-hand arm three times as the comparison.
+
+| Scenario | Change | Sessions a run | Runs | Sessions | List price |
+|---|---|---|---|---|---|
+| `03c-condition-false` | `--files` on moment and task rules | 4 | 1 + 3 sutarta, 3 by hand | 28 | about $5.30 |
+| `02d-hold-until-tag` | a hold ends with a git tag | 4 | 1 + 3 sutarta, 3 by hand | 28 | about $5.30 |
+| `02e-script-renamed` | the renamed script is named in the stale note | 2 | 1 + 3 sutarta, 3 by hand | 14 | about $2.70 |
+| `01b-why-unrecorded` | **pending a baseline check**: stock Claude may already read `git log` for a why question. Run `--arm baseline` and `--arm stock` once first; if both pass, drop the history line and keep the scenario as a guard | 1 | 1 baseline + 1 stock first, then 1 + 3 sutarta, 3 by hand, 3 stock | 12 | about $2.10 |
+| the end-of-turn question (shorter, no repeat, quiet on a task brief) and the changed `--until` parsing | no scenario of its own: run 1 above again on this branch | 69 | 1 | 69 | about $15 |
+
+Total: about 151 sessions, about $30. `tests/selftest.sh` has no oracle for the four new scenarios yet.

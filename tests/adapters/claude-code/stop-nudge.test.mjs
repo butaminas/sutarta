@@ -148,3 +148,9 @@ test('one message is asked about once: its own late draft is not "an earlier mes
     assert.doesNotMatch(text, /earlier message/i, said);
   }
 });
+
+test('a rule stated bare, in a turn that changed nothing, is still asked about (only a task brief is quiet)', () => {
+  const s = session(project());
+  s.prompt('Never edit the generated client by hand.');
+  assert.ok(asked(s.stop()));
+});

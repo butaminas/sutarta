@@ -132,4 +132,4 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 - Don't copy the rule to a second place (another file, auto memory, a code comment).
 - A missing flag makes `sutarta` print exactly what to add. Run it again with that.
 
-When asked why something is done a certain way, answer from the recorded line: who decided it, the date and the reason. `<who>` is everyone who made the decision ("Ana and I agreed" → both), not who typed it.
+When asked why something is done a certain way, answer from the recorded line: who decided it, the date and the reason. If no recorded line holds the reason, look in the project's git history and docs, say where the reason came from, and if there is none say that no reason is recorded: never record what you found there as a person's reason. `<who>` is everyone who made the decision ("Ana and I agreed" → both), not who typed it.

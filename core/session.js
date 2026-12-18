@@ -21,7 +21,7 @@ import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId } from './remarks.js';
-import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
+import { cue, isBrief, statements, touches, WHY, WHY_PROJECT, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { git } from './git.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
@@ -82,6 +82,8 @@ const DRAFT = (/** @type {import('./remarks.js').Remark} */ r) => `An earlier me
 // Two or three short lines: what to decide on, and how to answer. How to record it is in the skill.
 const decideLine = (/** @type {string[]} */ parts, /** @type {Host} */ host) => `${P}before you finish, decide: save or skip. ${parts.join(' ')}
 Save it with the ${host.words.remember}, or add one short line: "Not saved: <why>". Don't repeat your answer.`;
+// A question about why the project does something, when no recorded rule may hold the answer.
+const WHY_HISTORY = `${P}if no recorded rule gives the reason, look in the project's own history before you answer: git log -S'<the thing>' or git blame for the commit that introduced it, then the README, docs/ or an ADR. Give the reason as found there and say where (the commit and its date, or the document). If nothing gives one, say that no reason is recorded: never invent one, and never credit it to a person.`;
 const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place gave a line for ${file} that wasn't written in this turn. Write it as printed, or say in one line why not.`;
 // "Why can't I touch the footer?", "who locked package.json?"
 const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not allowed|mustn'?t|may not|won'?t let|block(?:s|ed|ing)?|lock(?:s|ed)|frozen|froze|on hold|off[- ]limits|protected|stop(?:s|ped|ping)? (?:me|us|you))\b|\b(?:which|what|any) rules?\b[^.?!\n]{0,40}\b(?:apply|applies|for|about|on|cover)\b/i;
@@ -714,6 +716,7 @@ export function prompt(ctx, text) {
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
+  if (typed && WHY_PROJECT.test(prompt) && !(level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length)) lines.push(WHY_HISTORY);
   /** @type {Result} */
   const out = lines.length ? contextOut(lines.join('\n')) : {};
   if (swept) out.notice = swept;
