@@ -93,7 +93,6 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     agentCommit: /^\s*Co-Authored-By:.*(?:\bClaude\b|@anthropic\.com)|Generated with \[?Claude Code/im,
     pluginDir: path.resolve(HERE, '../..'),
     version: pluginVersion(),
-    lastOnly: !attended(env), // claude -p prints the last message only
     files,
     writeKind: (abs, root, afterText) => writeKind(abs, root, afterText, transcriptPath),
     isAgentMemory: (abs) => isAutoMemory(abs, transcriptPath),

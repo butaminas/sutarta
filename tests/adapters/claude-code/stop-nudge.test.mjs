@@ -2,7 +2,8 @@
 // per turn; and never about sutarta's own commands or a turn that set up a shared space.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { project, session, nudgeOf, asked } from './flow.mjs';
+import path from 'node:path';
+import { project, session, nudgeOf, asked, write } from './flow.mjs';
 
 test('the question is Stop feedback (additionalContext), not a block: short, and once per turn', () => {
   const s = session(project());
@@ -15,7 +16,7 @@ test('the question is Stop feedback (additionalContext), not a block: short, and
   assert.equal(out.decision, undefined);
   assert.equal(out.reason, undefined);
   const text = nudgeOf(out);
-  assert.equal(text, 'sutarta: before you finish, decide: save or skip. A command failed, then worked once run differently: a lesson for the next session?\nSave it with the sutarta:remember skill, or say in one line "Not saved: <why>".');
+  assert.equal(text, 'sutarta: before you finish, decide: save or skip. A command failed, then worked once run differently: a lesson for the next session?\nSave it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.');
   assert.ok(text.split('\n').length <= 3);
   assert.equal(s.stop(), null, 'asked once per turn');
 });
@@ -66,4 +67,84 @@ test('a turn with only sutarta commands, failing and working, never asks', () =>
     if (ok) s.post('Bash', { command: cmd }); else s.fail(cmd, 'Exit code 2');
   }
   assert.equal(s.stop(), null);
+});
+
+// --- the question stays short, and is not asked of a turn that changed nothing ---------------------
+
+const everyAsk = () => {
+  // Each kind of question the end of a turn can put: a rule, a failure then a fix, an earlier draft.
+  const out = [];
+  const a = session(project());
+  a.prompt('From now on every release gets a tag. Rename the column.');
+  out.push(['a rule', nudgeOf(a.stop())]);
+  const b = session(project());
+  b.prompt('Run the tests.');
+  b.fail('npm test', 'Exit code 1');
+  b.post('Bash', { command: 'npm run build && npm test' });
+  out.push(['a lesson', nudgeOf(b.stop())]);
+  const c = session(project(), undefined, { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_CODE_SESSION_ATTENDED: '' });
+  c.prompt('From now on every release gets a tag.');
+  out.push(['a headless run', nudgeOf(c.stop())]);
+  return out;
+};
+
+test('the question never asks the agent to repeat or restate its answer', () => {
+  for (const [what, text] of everyAsk()) {
+    assert.notEqual(text, '', what);
+    assert.doesNotMatch(text, /answer again|then give|restate|re-?send|say it again/i, what);
+    assert.match(text, /don't repeat your answer/i, what);
+  }
+});
+
+test('the question asks for one short line at most', () => {
+  for (const [what, text] of everyAsk()) {
+    assert.match(text, /one short line/i, what);
+    assert.ok(text.split('\n').length <= 3, `${what}: ${text.split('\n').length} lines`);
+    assert.ok(text.length < 420, `${what}: ${text.length} characters`);
+  }
+});
+
+test('a read-only turn with a task brief ("never write X", "do not edit") is not asked about', () => {
+  const brief = 'Read-only task in this repo. Do not edit or commit anything. Never write a real company name anywhere. Explain how the hooks decide.';
+  const s = session(project());
+  s.prompt(brief);
+  s.post('Read', { file_path: '/x/y.js' });
+  s.post('Bash', { command: 'grep -rn "hook" core' });
+  assert.equal(s.stop(), null);
+  // Not even with the host's own end-of-turn call coming twice, or no tool call at all.
+  const t = session(project());
+  t.prompt(brief);
+  assert.equal(t.stop(), null);
+});
+
+test('a turn that changed nothing is still asked about when the person decided, corrected or gave a failure', () => {
+  for (const said of ['We agreed on that: every release gets a tag.', 'From now on, squash every merge.', 'You missed the changelog line: it must always be added.', 'Remember that the export has to stay under 2 seconds.']) {
+    const s = session(project());
+    s.prompt(said);
+    assert.ok(asked(s.stop()), said);
+  }
+  const f = session(project());
+  f.prompt('Check the build.');
+  f.fail('npm test', 'Exit code 1');
+  f.post('Bash', { command: 'npm run build && npm test' });
+  assert.ok(asked(f.stop()), 'a failure then a fix');
+});
+
+test('the same bare "always/never" with a change in the turn is still asked about', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Never edit the generated client by hand. Rename the column.');
+  write(root, 'server/app.js', '// the column is renamed\n');
+  s.post('Edit', { file_path: path.join(root, 'server/app.js'), old_string: 'a', new_string: 'b' });
+  assert.ok(asked(s.stop()));
+});
+
+test('one message is asked about once: its own late draft is not "an earlier message"', () => {
+  for (const said of ['From now on every release gets a tag. Rename the column.', 'We agreed on that: every release gets a tag.']) {
+    const s = session(project());
+    s.prompt(said);
+    const text = nudgeOf(s.stop());
+    assert.notEqual(text, '');
+    assert.doesNotMatch(text, /earlier message/i, said);
+  }
 });

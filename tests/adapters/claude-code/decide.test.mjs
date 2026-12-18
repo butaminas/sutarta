@@ -105,11 +105,11 @@ test('the option and the variable switch it off; a planning turn is never sent b
   }
 });
 
-test('a headless run shows only the last message: the answer is asked for again', () => {
+test('a headless run is asked the same short question: never to give the answer again', () => {
   const root = project();
-  for (const [entry, again] of [['sdk-cli', true], ['cli', false]]) {
+  for (const entry of ['sdk-cli', 'cli']) {
     const s = session(root, undefined, { CLAUDE_CODE_ENTRYPOINT: entry, CLAUDE_CODE_SESSION_ATTENDED: '' });
     s.prompt('We always squash.');
-    assert.equal(/give your answer again/.test(nudgeOf(s.stop())), again, entry);
+    assert.doesNotMatch(nudgeOf(s.stop()), /answer again|then give|restate|re-?send/i, entry);
   }
 });

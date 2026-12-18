@@ -56,18 +56,27 @@ export const REPEAT = /\b(?:i(?:'ve| have)? (?:already |just )?(?:told|said|aske
 
 // 'strong' | 'soft' | 'none'. Questions record nothing; a bare "don't" (a task instruction) matches
 // nothing; a prohibition only counts with a limit ("until", "for today") or as a soft cue.
-/** @param {string} prompt @returns {'strong'|'soft'|'none'} */
-export function cue(prompt) {
+// bare: false leaves out the bare "always/never" imperative ("Never write X"): in a brief it is as often
+// a limit on this task as a rule, so on its own it isn't a decision or a correction.
+const BARE = STRONG[7];
+/** @param {string} prompt @param {{ bare?: boolean }} [opts] @returns {'strong'|'soft'|'none'} */
+export function cue(prompt, { bare = true } = {}) {
   /** @type {'soft'|'none'} */
   let level = 'none';
   for (const s of sentences(prompt)) {
     if (isQuestion(s)) continue;
-    if (STRONG.some((re) => re.test(s))) return 'strong';
+    if (STRONG.some((re) => (bare || re !== BARE) && re.test(s))) return 'strong';
     if (HOLD_VERB.test(s)) { if (HOLD_LIMIT.test(s)) return 'strong'; level = 'soft'; continue; }
     if (SOFT.some((re) => re.test(s))) level = 'soft';
   }
   return level;
 }
+
+// The message sets the terms of this task ("read-only task", "do not edit or commit"), and says nothing
+// that would last beyond it (no decision, no correction).
+const BRIEF = /\bread-only\b|\b(?:for|in) this (?:task|run|session|turn|review)\b|\bdo(?:n'?t| not) (?:edit|change|modify|write|commit|push)\b/i;
+/** @param {string} prompt */
+export const isBrief = (prompt) => BRIEF.test(prompt) && cue(prompt, { bare: false }) !== 'strong';
 
 // The non-question sentences of a prompt (for matching against recorded lines).
 /** @param {string} prompt */

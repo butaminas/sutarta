@@ -93,6 +93,9 @@
  * @property {string|null} [placed_line] a hash of the line it printed
  * @property {string} [placed_from]      the kept convention it was for
  * @property {boolean} [blocked]         the agent was sent back once
+ * @property {boolean} [plain]           the message held only terms for this task (a bare always/never, a brief with no decision in it)
+ * @property {string} [tree]             a plain turn's working tree at its start (treeKey)
+ * @property {boolean} [changed]         a plain turn left the working tree different
  * @property {boolean} [unblock]         the person asked to lift a block
  * @property {boolean} [forget]          the person asked to remove a shared space
  * @property {boolean} [asked]           sutarta said to ask the person

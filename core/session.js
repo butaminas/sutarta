@@ -20,8 +20,9 @@ import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
-import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
-import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
+import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId } from './remarks.js';
+import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
+import { git } from './git.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
@@ -80,7 +81,7 @@ const RETURNING = (/** @type {import('./remarks.js').Remark} */ r) => `The perso
 const DRAFT = (/** @type {import('./remarks.js').Remark} */ r) => `An earlier message was neither saved nor skipped (${quoted(r)}).`;
 // Two or three short lines: what to decide on, and how to answer. How to record it is in the skill.
 const decideLine = (/** @type {string[]} */ parts, /** @type {Host} */ host) => `${P}before you finish, decide: save or skip. ${parts.join(' ')}
-Save it with the ${host.words.remember}, or say in one line "Not saved: <why>".${host.lastOnly ? '\nThen give your answer again: only your last message is shown in this run.' : ''}`;
+Save it with the ${host.words.remember}, or add one short line: "Not saved: <why>". Don't repeat your answer.`;
 const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place gave a line for ${file} that wasn't written in this turn. Write it as printed, or say in one line why not.`;
 // "Why can't I touch the footer?", "who locked package.json?"
 const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not allowed|mustn'?t|may not|won'?t let|block(?:s|ed|ing)?|lock(?:s|ed)|frozen|froze|on hold|off[- ]limits|protected|stop(?:s|ped|ping)? (?:me|us|you))\b|\b(?:which|what|any) rules?\b[^.?!\n]{0,40}\b(?:apply|applies|for|about|on|cover)\b/i;
@@ -627,6 +628,8 @@ export function prompt(ctx, text) {
   // scheduled prompt still gets the rules it needs, but it starts nothing that could record, lift or count one.
   const typed = isTyped(ctx, prompt);
   let level = typed ? cue(prompt) : 'none';
+  // Only terms for this task (a bare "never", "read-only, do not edit"), no decision or correction in it.
+  const plain = typed && (level === 'strong' ? cue(prompt, { bare: false }) !== 'strong' : isBrief(prompt));
   const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
   /** @type {(typeof plugin)[number]|undefined} */
   let touched;
@@ -671,7 +674,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
+      cur.turn = { p, cue: level, carried, ...(plain && !carried ? { plain: true, tree: treeKey(project.root) } : {}), said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -1041,9 +1044,14 @@ export function toolFailed(ctx, call) {
   return context ? contextOut(context) : null;
 }
 
+// What the working tree holds right now: the commit, what git status lists and what differs from it. Only
+// asked of a turn whose message held nothing but terms for the task (a quiet turn), at its start and its end.
+/** @param {string} root */
+const treeKey = (root) => shortHash([git(root, ['rev-parse', 'HEAD']), git(root, ['status', '--porcelain']), git(root, ['diff', 'HEAD'], { timeout: 2000 })].join('\n'), 12);
+
 // Does this turn's message seem to hold a rule? The judge's verdict says; without one, precise wording does.
 /** @param {Turn} t */
-const mayHoldRule = (t) => t.typed !== false && (!!t.carried || (t.verdict && t.verdict.v !== 'no answer' ? flagged(t.verdict) : t.cue === 'strong'));
+const mayHoldRule = (t) => t.typed !== false && !(t.plain && !t.changed) && (!!t.carried || (t.verdict && t.verdict.v !== 'no answer' ? flagged(t.verdict) : t.cue === 'strong'));
 
 // The agent ends its turn. { block } sends it back once with the text (the host shows it as feedback, not an error). quiet: the host says not to
 // (already sent back once, or a planning mode). reply: its last message; scheduled: the prompts this
@@ -1074,6 +1082,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   const back = { text: '' }; // what sends it back
   let returning = false;
   const now = turnOf(store.getSession(sid), turnId);
+  if (now.plain && now.tree && !now.changed && treeKey(project.root) !== now.tree) now.changed = true;
   let holds = false;
   /** @type {import('./remarks.js').Remark|undefined} */
   let before;
@@ -1086,7 +1095,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     holds = mayHoldRule(t) && !(host.typedTurn && host.typedTurn(turnId) === false);
     const all = known(store);
     if (holds && v && v.v === 'returning') before = all.find((r) => r.id === v.id);
-    if (now.typed !== false) late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id);
+    if (now.typed !== false) { const mine = remarkId(store, now.said || ''); late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id && r.id !== mine && r.id !== now.verdict?.id); }
   }
   store.updateSession(sid, (cur) => {
     const t = cur.turn;
