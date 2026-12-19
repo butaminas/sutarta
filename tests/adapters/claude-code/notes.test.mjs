@@ -51,7 +51,7 @@ test('notes: a fact said in the API reaches Claude in the UI when the work touch
   web2.prompt('Tidy up the form spacing.');
   assert.match(ctxOf(web2.pre('Read', { file_path: path.join(webRoot, 'src/pages/auth/LoginForm.vue') })) || '', /quick logouts/);
   // It is listed where it applies.
-  assert.match(web2.sutarta('list').stdout, /note .*about: login, logout, user session, auth; from api/);
+  assert.match(web2.sutarta('list').stdout, /note .*said in api\).*about: login, logout, user session, auth/);
 });
 
 test('notes: a DevOps fact reaches the back end through a command or a config file', () => {

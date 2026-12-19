@@ -23,7 +23,7 @@ import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { reposUnder, rootOf, realish } from './repos.js';
 import { syncListing } from './listing.js';
-import { sharedRules } from './shared-rules.js';
+import { sharedRules, reach } from './shared-rules.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { consume } from './approval.js';
 import { authority, sameCommand } from './guards.js';
@@ -933,15 +933,18 @@ const commands = {
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
     if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
-    for (const { meta, body } of items) {
+    for (const { meta, body, room } of items) {
       const until = meta.until ? `; until: ${meta.until} (${endsWhen(meta)})` : '';
       const extra = meta.kind === 'hold' ? ` covers ${(meta.paths || []).join(', ')}${until}`
         : meta.kind === 'task' ? ` for: ${meta.task}${onFiles(meta)}${until}`
         : meta.kind === 'moment' ? ` before: ${meta.before}${onFiles(meta)}${until}`
-        : meta.kind === 'note' ? ` about: ${meta.about}${meta.repo ? `; from ${meta.repo}` : ''}`
+        : meta.kind === 'note' ? ` about: ${meta.about}`
         : meta.kind === 'block' ? ` ${meta.state === 'active' ? 'blocks' : 'watches'}: ${[...(meta.run || []), ...(meta.paths || [])].join(', ')}` : '';
       const who = store.team ? (meta.audience === 'team' ? '  [team]' : '  [just you]') : '';
-      const scope = where.has(meta.id) ? `  (in ${where.get(meta.id)})` : Array.isArray(meta.repos) ? `  (applies in ${meta.repos.join(', ')})` : '';
+      // In a shared space, where it applies and where it was said are both shown.
+      const { applies, said } = reach(meta);
+      const kept = room || Array.isArray(meta.repos) || Array.isArray(meta.pending) || (store.team && meta.audience === 'team');
+      const scope = where.has(meta.id) ? `  (in ${where.get(meta.id)})` : kept && applies ? `  (applies in ${applies}${said ? `; said in ${said}` : ''})` : '';
       out(`${meta.id}  ${meta.kind}${meta.status === 'ended' ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
     }
     if (native.length) {

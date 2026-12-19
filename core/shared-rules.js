@@ -46,6 +46,15 @@ export function sharedRules(store, root, host) {
   return out.sort((a, b) => (newestFirst(a) < newestFirst(b) ? 1 : -1));
 }
 
+// Where a kept rule applies and where it was said: not the same thing, and shown as two.
+/** @param {Meta} meta @returns {{ applies: string, said: string }} */
+export function reach(meta) {
+  const said = meta.repo ? String(meta.repo).split('/').pop() || '' : '';
+  const repos = Array.isArray(meta.pending) ? meta.pending : Array.isArray(meta.repos) ? meta.repos : null;
+  const all = repos ? repos.includes('*') : meta.kind === 'note';
+  return { applies: all ? 'every repo of the shared space' : repos ? repos.join(', ') : said, said };
+}
+
 // Whether a kept rule reaches more than the repo it was said in.
 /** @param {Meta} meta */
 export const spreads = (meta) => Array.isArray(meta.repos) && !(meta.repos.length === 1 && meta.repos[0] === meta.repo);

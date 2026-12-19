@@ -462,7 +462,11 @@ export function appliesLine(plan) {
   const said = (/** @type {PlanPart} */ p) => (p.home && !Object.hasOwn(p.room.repos || {}, p.home) ? `, which will show it was said in ${String(p.home).split('/').pop()}` : '');
   const where = plan.parts.map((p) => `${p.names.includes('*') ? `every repo ${p.room.name} lists` : p.names.join(', ')}${plan.parts.length > 1 || p.room ? ` (kept in ${p.room.name}${said(p)})` : ''}`);
   const left = plan.left.length ? ` Left out: ${plan.left.join(', ')} (no shared space you can read lists ${plan.left.length > 1 ? 'them' : 'it'}).` : '';
-  return `Applies in: ${where.join('; ')}.${left}`;
+  // Where it was said, when that isn't simply where it applies (and not said above already).
+  const home = plan.parts.find((p) => p.home)?.home;
+  const from = home ? String(home).split('/').pop() || '' : '';
+  const plain = from && !plan.parts.some((p) => said(p)) && !(plan.parts.length === 1 && plan.parts[0].names.join() === from);
+  return `Applies in: ${where.join('; ')}.${plain ? ` Said in: ${from}.` : ''}${left}`;
 }
 
 // --- writing to a room --------------------------------------------------------------------------------

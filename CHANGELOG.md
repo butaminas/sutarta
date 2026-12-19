@@ -12,6 +12,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
+A rule from a shared space now shows where it applies and, separately, where it was said (`sutarta list`, `sutarta why`, the rules index, and after saving).
 The end-of-turn question is asked less: a remark skipped twice, or skipped as already recorded, is left alone; after two skips in a session with nothing recorded, only a repeat or clear rule wording is asked; the background check is told that instructions about work at hand are not rules. `sutarta stats` says what raised each ask and how many were skipped.
 - Conventions that an earlier version left waiting to be placed in each repo are now simply in force there: Claude is no longer asked to add them to instruction files. Lines already written stay.
 - A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.

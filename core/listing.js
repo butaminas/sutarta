@@ -11,7 +11,7 @@ import path from 'node:path';
 import { removeFile, SecretError, shortHash } from './store.js';
 import { findSecrets } from './secrets.js';
 import { unhidden } from './team.js';
-import { sharedRules } from './shared-rules.js';
+import { sharedRules, reach } from './shared-rules.js';
 
 /** @import { Memory, Meta, Kind } from './types.js' */
 /** @import { Store } from './store.js' */
@@ -68,6 +68,8 @@ function entryLines(m) {
   f.push(['who', `${line(names.join(' and '))}, ${meta.said_at || String(meta.recorded_at || '').slice(0, 10)}`]);
   f.push(['why', meta.why ? line(meta.why) : 'no reason given']);
   if (m.room) f.push(['from', `the shared space ${code(line(m.room.name || m.room.id))}`]);
+  const { applies, said } = reach(meta);
+  if ((m.room || Array.isArray(meta.repos)) && applies) { f.push(['applies in', line(applies)]); if (said) f.push(['said in', line(said)]); }
   return [`- **${line(m.body.split('\n')[0])}** \`${meta.id}\``, ...f.map(([k, v]) => `  - ${k}: ${v}`)];
 }
 
