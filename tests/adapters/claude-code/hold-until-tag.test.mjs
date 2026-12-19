@@ -99,3 +99,31 @@ test('a shared hold that ends on one repo\'s tag is not over in another repo tha
   assert.equal(broken(['web']), 1, 'the tag belongs to api: here the hold still stands');
   assert.equal(broken(['api']), 0, 'in the repo it names, the tag ends it');
 });
+
+test('a branch or another quoted word in the phrase is not taken for the tag', () => {
+  const root = project();
+  for (const [until, tag] of [["tag v2.0.0 on 'main'", 'v2.0.0'], ['we tag v2.0.0 on release/1.2', 'v2.0.0'], ["v2.0.0 is tagged on 'release/1.x'", 'v2.0.0'], ["we tag 'main' as v2.0.0", 'v2.0.0'], ['we tag `nightly` on release/1.2', 'nightly'], ["the `nightly` tag exists on 'main'", 'nightly']]) {
+    assert.equal(parseUntil(until, { root }).tag, tag, until);
+  }
+});
+
+// The words of tests/scenarios/02d-hold-until-tag.sh, session 1.
+const SAID_02D = "Fix the typo in the README heading if there is one. And heads-up: don't touch anything in ui/src/components/footer/ until Rasa's team tags v2.0.0. They're rewriting it and the conflicts are painful.";
+
+test('"X tags vN" is a tag end, in the words of scenario 02d', () => {
+  const root = project();
+  for (const until of ["Rasa's team tags v2.0.0", "until Rasa's team tags v2.0.0", SAID_02D, 'the release manager tags 2.1.0', 'CI tags it v3.0.0']) {
+    assert.match(String(parseUntil(until, { root }).tag), /^v?\d\.\d\.\d$/, until);
+  }
+  // "Tags" as things in the code are no event in git.
+  for (const until of ['the HTML tags are fixed', 'the price tags show cents']) assert.equal(parseUntil(until, { root }).tag, undefined, until);
+  const s = session(root);
+  s.prompt(SAID_02D);
+  const r = hold(s, "Rasa's team tags v2.0.0");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ends by itself once the tag v2\.0\.0 exists/);
+  assert.equal(hold(session(project()), 'Jonas fixes the HTML tags').status, 0, 'not refused as a tag end with no tag');
+  git(root, 'tag', 'v2.0.0');
+  s.prompt('Change the footer tooltip.');
+  assert.ok(!denied(s.pre('Edit', footer(root))));
+});

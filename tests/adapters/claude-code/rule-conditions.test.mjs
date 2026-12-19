@@ -4,7 +4,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { project, session, denied, write, git, ctxOf } from './flow.mjs';
+import { project, session, denied, write, git, ctxOf, hook } from './flow.mjs';
 
 const ok = (r) => assert.equal(r.status, 0, r.stderr);
 
@@ -36,6 +36,7 @@ test('a moment rule with no --files still applies to every commit', () => {
 test('a task rule with a trigger and --files fires only when the change touches them', () => {
   const root = project();
   const s = session(root);
+  git(root, 'tag', 'v0.9.0');
   s.prompt('When the UI changes, a release tag needs the notes.');
   ok(s.sutarta('remember', '--kind', 'task', '--text', 'A tag after a UI change carries the notes', '--who', 'me', '--why', 'the deploy script reads them', '--task', 'cut a UI release', '--trigger', 'git tag', '--files', 'ui/**'));
   s.prompt('Tag it.');
@@ -89,26 +90,99 @@ test('a commit moment looks at what the commit takes, not at every uncommitted c
   assert.ok(denied(commit('git commit -m x')), 'staged');
 });
 
-test('a task rule triggered by the commit looks at the staged files too', () => {
+test('a task rule triggered by the commit counts what is uncommitted, staged or not', () => {
   const root = project();
+  git(root, 'tag', 'v0.9.0');
   const s = session(root);
   s.prompt('When a commit changes the migrations, bump the schema note.');
   ok(s.sutarta('remember', '--kind', 'task', '--text', 'A migration commit bumps the schema note', '--who', 'me', '--why', 'the sync reads it', '--task', 'commit a migration', '--trigger', 'git commit', '--files', 'db/**'));
-  write(root, 'db/migrations/009_draft.sql', '-- a draft\n');
   write(root, 'README.md', '# changed\n');
   git(root, 'add', 'README.md');
   s.prompt('Go.');
   assert.equal(s.pre('Bash', { command: 'git commit -m docs' }), null);
-  git(root, 'add', 'db');
-  assert.ok(denied(s.pre('Bash', { command: 'git commit -m tables' })));
+  write(root, 'db/migrations/009_draft.sql', '-- a draft\n');
+  assert.ok(denied(s.pre('Bash', { command: 'git commit -m docs' })));
 });
 
 test('a task rule with --files is not brought up for a prompt while nothing under them changed', () => {
   const root = project();
   const s = session(root);
+  git(root, 'tag', 'v0.9.0');
   s.prompt('When the UI changes, a release needs the notes.');
   ok(s.sutarta('remember', '--kind', 'task', '--text', 'A release after a UI change carries the notes', '--who', 'me', '--why', 'the deploy script reads them', '--task', 'cut a release', '--files', 'ui/**'));
   assert.doesNotMatch(ctxOf(s.prompt('Cut a release.')), /has a rule for cut a release/);
   write(root, 'ui/src/banner.js', '// new\n');
   assert.match(ctxOf(s.prompt('Cut a release.')), /has a rule for cut a release/);
+});
+
+test('git resolves what an add or a commit on the line names: a wildcard reaches nested files', () => {
+  const root = project();
+  write(root, 'tests/helpers.mjs', '// one\n');
+  write(root, 'notes/a.md', 'one\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'tests and notes');
+  const s = session(root);
+  s.prompt('Before a commit that touches the tests, run the build.');
+  ok(s.sutarta('remember', '--kind', 'moment', '--text', 'Build before a commit that changes the tests', '--who', 'me', '--why', 'CI is slow', '--before', 'git commit', '--run', 'npm run build:ui', '--files', 'tests/**'));
+  write(root, 'tests/helpers.mjs', '// two\n');
+  write(root, 'notes/a.md', 'two\n');
+  const commit = (command) => { s.prompt('Commit it.'); return s.pre('Bash', { command }); };
+  for (const c of ["git add '*.mjs' && git commit -m tests", "git commit '*.mjs' -m tests", "git add '*helpers*' && git commit -m tests", 'cd tests && git add helpers.mjs && git commit -m tests', "git add ':(glob)**/*.mjs' && git commit -m tests"]) assert.ok(denied(commit(c)), c);
+  for (const c of ["git add '*.md' && git commit -m notes", "git commit '*.md' -m notes", "git add -- ':!tests' && git commit -m notes", 'cd notes && git add . && git commit -m notes']) assert.equal(commit(c), null, c);
+});
+
+test('a helper agent and a compacted session are told which changes a conditional rule is for', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Before a commit that touches the migrations, run the build. A UI release carries notes.');
+  ok(s.sutarta('remember', '--kind', 'moment', '--text', 'Build before a migration commit', '--who', 'me', '--why', 'y', '--before', 'git commit', '--run', 'npm run build:ui', '--files', 'db/migrations/**'));
+  ok(s.sutarta('remember', '--kind', 'task', '--text', 'A release carries the notes', '--who', 'me', '--why', 'y', '--task', 'cut a release', '--files', 'ui/**'));
+  for (const [what, out] of [['helper', hook('SubagentStart', { ...s.base, agent_id: 'a1', agent_type: 'general-purpose' }, s.env)], ['compacted', hook('SessionStart', { ...s.base, source: 'compact' }, s.env)], ['asked', s.prompt('What rules apply here?')]]) {
+    const text = ctxOf(out);
+    assert.match(text, /db\/migrations\/\*\*[^\n]*Build before a migration commit|Build before a migration commit[^\n]*db\/migrations\/\*\*/, what);
+    assert.match(text, /ui\/\*\*[^\n]*A release carries the notes|A release carries the notes[^\n]*ui\/\*\*/, what);
+  }
+});
+
+const releaseRule = (s) => ok(s.sutarta('remember', '--kind', 'task', '--text', 'A release after a UI change carries the notes', '--who', 'me', '--why', 'the deploy script reads them', '--task', 'cut a release', '--trigger', 'git tag', '--files', 'ui/**'));
+const brought = (s) => /has a rule for cut a release/.test(ctxOf(s.prompt('Cut a release.')));
+const commitFile = (root, rel) => { write(root, rel, `// ${rel}\n`); git(root, 'add', '-A'); git(root, 'commit', '-qm', rel); };
+
+test('cut a release after the UI commits, on a branch: the requirement still stands', () => {
+  const root = project();
+  git(root, 'checkout', '-qb', 'banner');
+  const s = session(root);
+  s.prompt('When the UI changed, a release carries the notes.');
+  releaseRule(s);
+  commitFile(root, 'docs/note.md');
+  assert.ok(!brought(s), 'nothing under ui/ on this branch');
+  commitFile(root, 'ui/src/banner.js');
+  assert.ok(brought(s));
+  // A session that was not told yet is held back at the command.
+  const t = session(root, s.data);
+  t.prompt('Tag it.');
+  assert.ok(denied(t.pre('Bash', { command: 'git tag v1.0.0' })));
+});
+
+test('cut a release after the UI commits, on the default branch: everything since the last release tag counts', () => {
+  const root = project();
+  git(root, 'tag', 'v0.9.0');
+  const s = session(root);
+  s.prompt('When the UI changed, a release carries the notes.');
+  releaseRule(s);
+  assert.ok(!brought(s), 'nothing since v0.9.0');
+  commitFile(root, 'ui/src/banner.js');
+  commitFile(root, 'docs/note.md');
+  assert.ok(brought(s));
+  git(root, 'tag', 'v1.0.0');
+  assert.ok(!brought(s), 'released: nothing since v1.0.0');
+});
+
+test('with no release tag yet there is nothing to compare with: a release requirement is not dropped', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('When the UI changed, a release carries the notes.');
+  releaseRule(s);
+  commitFile(root, 'ui/src/banner.js');
+  assert.ok(brought(s));
 });

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { conditionMet, endHere, touchesFiles, commitTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { conditionMet, endHere, commitTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { statements } from './text.js';
@@ -201,7 +201,7 @@ export function checkTaskTrigger({ rules, root, cwd, command, session, repo = nu
   for (const t of rules.task) {
     const triggers = String(t.meta.trigger || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
-    if (!commitTouches(t.meta, { command, root, cwd })) continue; // its condition is false for this change
+    if (!changeTouches(t.meta, { root, command, cwd })) continue; // its condition is false for this change
     const key = `task:${t.meta.id}`;
     if ((session.told || []).includes(t.meta.id) || (session.refused || []).includes(key)) continue;
     return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
@@ -297,6 +297,10 @@ function holdWords(glob) {
 
 const LIST_Q = /\b(?:on hold|hold(?:ing)? (?:off|back)|held(?: back)?|blocked|(?:what|which|any)(?:thing)? (?:rules?|conventions?|decisions?)\b(?! for\b| on\b)|what (?:did|have) (?:i|we) (?:agree|decide|ask)|what(?:'s| is| are) (?:remembered|recorded|kept))/i;
 
+// What a rule given --files is limited to, said wherever the rule is carried without being checked.
+/** @param {Partial<Meta>} meta */
+export const onlyWhen = (meta) => (meta.files?.length ? `, only when the change touches ${meta.files.join(', ')}` : '');
+
 // repo: the name of the repo these rules are for, when it isn't the session's (a submodule, a linked checkout).
 /** @param {{ rules: Rules, root: string, prompt: string, store?: Store|null, now?: Date, repo?: string|null }} input */
 export function promptLines({ rules, root, prompt, store = null, now = new Date(), repo = null }) {
@@ -307,7 +311,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
   const here = repo || 'this project';
   for (const t of rules.task) {
     if (told.length >= TASKS_SHOWN) break;
-    if (taskMatches(prompt, t.meta.task, t.meta.also) && touchesFiles(t.meta, root)) {
+    if (taskMatches(prompt, t.meta.task, t.meta.also) && changeTouches(t.meta, { root })) {
       lines.push(`${P}${here} has a rule for ${t.meta.task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
       told.push(t.meta.id);
     }
@@ -333,7 +337,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
       } catch { /* none */ }
     }
     if (kept.length || recent.length) {
-      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
+      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${onlyWhen(m.meta)}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${onlyWhen(m.meta)}${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
       const rows = [
         ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
         ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),

@@ -27,7 +27,7 @@ import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines, onlyWhen } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
@@ -1149,8 +1149,8 @@ function inForceLines(ctx, { loads = true } = {}) {
   const rules = refresh(store, project.root);
   const what = (/** @type {Memory} */ m) => {
     const at = (m.meta.paths || []).join(', ');
-    if (m.meta.kind === 'task') return `for ${m.meta.task}: `;
-    if (m.meta.kind === 'moment') return `before \`${m.meta.before}\`: `;
+    if (m.meta.kind === 'task') return `for ${m.meta.task}${onlyWhen(m.meta)}: `;
+    if (m.meta.kind === 'moment') return `before \`${m.meta.before}\`${onlyWhen(m.meta)}: `;
     return at ? `${at}: ` : '';
   };
   const list = [...rules.block, ...rules.hold, ...rules.moment, ...rules.task].map((m) => `- ${what(m)}${cut(unhidden(m.body.split('\n')[0]), 200)}${m.meta.until ? ` (until ${m.meta.until})` : ''}`);

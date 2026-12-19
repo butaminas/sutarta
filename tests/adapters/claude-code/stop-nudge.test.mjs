@@ -179,3 +179,14 @@ test('a correction, or a standing "never", is not taken for a task brief', () =>
     assert.ok(asked(s.stop()), said);
   }
 });
+
+// The question sends the agent back into the same turn: what it records then must still be taken.
+test('what is saved after the question, in the same turn, is kept', () => {
+  const s = session(project());
+  s.prompt('Nobody touches the footer until Friday, the redesign is in flight.');
+  assert.ok(asked(s.stop()));
+  const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'me', '--why', 'the redesign is in flight', '--until', 'friday', '--paths', 'ui/src/components/footer/**');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(s.stop(true), null);
+  assert.match(s.sutarta('list').stdout, /Leave the footer alone/);
+});
