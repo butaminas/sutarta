@@ -113,6 +113,8 @@
  * @property {boolean} [setup]           a shared space was set up or joined in this turn: no lesson is asked about
  * @property {boolean} [typed]           false: nobody typed this turn's message (a background agent's report, another session, a schedule)
  * @property {string} [said]             the start of the message, secrets taken out (remarks.js)
+ * @property {string} [saidId]           the id of the whole message
+ * @property {string[]} [ruled]          its sentences that read like a rule
  * @property {number} [judged]           when the background check of the message began (judge.js)
  * @property {Verdict} [verdict]
  * @property {string|null} [remark]      the remark kept for this turn (remarks.js)

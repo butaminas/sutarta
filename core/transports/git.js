@@ -202,22 +202,26 @@ export function pull(dir, { timeout = 3000, wait = true } = {}) {
   }, wait);
 }
 
-// Commit memories/ and repos.json, after one more secret scan of the added lines: a file that fails
-// it stays out of the commit (and out of the push), the rest goes in.
-/** @param {string} dir @param {string} message @param {{ envValues?: EnvValue[], wait?: boolean }} [opts] @returns {Done} */
-export function commit(dir, message, { envValues = [], wait = true } = {}) {
+// Commit memories/ and repos.json (or only `paths`), after one more secret scan of the added lines: a
+// file that fails it stays out of the commit (and out of the push), the rest goes in. The files are
+// named to git, so anything else staged in the clone stays staged.
+/** @param {string} dir @param {string} message @param {{ envValues?: EnvValue[], wait?: boolean, paths?: string[]|null }} [opts] @returns {Done} */
+export function commit(dir, message, { envValues = [], wait = true, paths = null } = {}) {
   return memLock(dir, () => {
     if (fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD'))) run(dir, ['merge', '--abort']); // left by a crash
-    for (const p of ['memories', 'repos.json']) if (fs.existsSync(path.join(dir, p))) run(dir, ['add', '-A', '--', p]);
-    const names = run(dir, ['diff', '--cached', '--name-only']).out.split('\n').filter(Boolean);
+    const scope = paths || ['memories', 'repos.json'];
+    for (const p of scope) if (paths || fs.existsSync(path.join(dir, p))) run(dir, ['add', '-A', '--', p]);
+    const names = run(dir, ['diff', '--cached', '--name-only', '--no-renames', '--', ...scope]).out.split('\n').filter(Boolean);
     if (!names.length) return { ok: true, nothing: true };
     let refused = 0;
+    /** @type {string[]} */
+    const take = [];
     for (const f of names) {
       const added = run(dir, ['diff', '--cached', '--no-color', '-U0', '--', f]).out.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
-      if (findSecrets(added, { envValues }).length) { run(dir, ['reset', '-q', '--', f]); refused++; }
+      if (findSecrets(added, { envValues }).length) { run(dir, ['reset', '-q', '--', f]); refused++; } else take.push(f);
     }
     if (refused === names.length) return { error: 'refused: a staged line looks like a secret' };
-    const c = run(dir, ['commit', '--quiet', '-m', message], { env: identity(dir) });
+    const c = run(dir, ['commit', '--quiet', '-m', message, '--', ...take], { env: identity(dir) });
     return c.ok ? { ok: true, refused } : { error: why(c) };
   }, wait);
 }

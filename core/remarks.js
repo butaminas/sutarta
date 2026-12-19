@@ -8,6 +8,7 @@
 // They are not rules: nothing is enforced or brought up from them, and they go to no index or shared space.
 import { shortHash } from './store.js';
 import { redact, findSecrets } from './secrets.js';
+import { cue, sentences, tokens } from './text.js';
 
 /** @import { Store } from './store.js' */
 /** @import { Verdict } from './types.js' */
@@ -34,17 +35,28 @@ export function known(store) {
 /** @param {Store} store @param {(list: Remark[]) => Remark[]} fn */
 const change = (store, fn) => { if (!store.readOnly) store.updateState('remarks', () => { const l = fn(known(store)); return l.slice(-MAX); }, /** @type {Remark[]} */ ([])); };
 
-// The id a remark is kept under (the same message always has the same one).
+// The id a remark is kept under: of the whole message, so one with more written after it is another.
 /** @param {Store} store @param {string} text */
-export const remarkId = (store, text) => shortHash(squeeze(cleanSaid(store, text)), 8);
+export const remarkId = (store, text) => shortHash(cleanSaid(store, text).replace(/\s+/g, ' ').trim(), 8);
+
+// The sentences of a message that read like a rule, cut to what a turn keeps.
+/** @param {string} clean */
+export const ruleWording = (clean) => sentences(clean).filter((s) => cue(s) !== 'none').slice(0, 12).map((s) => s.slice(0, 300));
+// Whether one of them says something an earlier remark doesn't: then muting that one mustn't quiet it.
+/** @param {string[]} wording @param {string} earlier */
+export function addsRule(wording, earlier) {
+  const had = tokens(earlier);
+  return wording.some((s) => { const t = tokens(s); return t.size > 0 && [...t].filter((w) => had.has(w)).length / t.size < 0.7; });
+}
 
 // A flagged remark, kept as a draft. id: the earlier remark it says again (that one is kept, as it was
 // first said). Returns its id.
-/** @param {Store} store @param {{ text: string, id?: string|null, sid?: string|null, asked?: boolean }} remark @returns {string|null} */
-export function keepRemark(store, { text, id = null, sid = null, asked = false }) {
+// key: the whole message's own id, when text is only its start.
+/** @param {Store} store @param {{ text: string, id?: string|null, key?: string|null, sid?: string|null, asked?: boolean }} remark @returns {string|null} */
+export function keepRemark(store, { text, id = null, key = null, sid = null, asked = false }) {
   const said = squeeze(cleanSaid(store, text));
   if (!said || store.readOnly) return null;
-  const rid = id || shortHash(said, 8);
+  const rid = id || key || remarkId(store, text);
   change(store, (l) => {
     const was = l.find((r) => r.id === rid);
     if (was) { if (asked) was.asked = true; return l; }

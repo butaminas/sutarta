@@ -15,6 +15,7 @@
 // Ordinary values such as DB_PATH=data/app.sqlite or PORT=3000 are not secrets and stay usable.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { walkTree, walkScope, cachedList } from './walk.js';
 
@@ -186,21 +187,60 @@ export function parseEnv(text) {
 const ENV_SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'venv', 'target']);
 
 const ENV_NAME = /^(?:\.env(?:\..+)?|.+\.env|\.envrc)$/;
+/** @param {string} name */
+const isEnvName = (name) => ENV_NAME.test(name) && !/\.(example|sample|template|dist)$/.test(name) && !/^\.env\.(example|sample|template)/.test(name);
+/** @param {string} p */
+const statOf = (p) => { try { return fs.statSync(p); } catch { return null; } };
+/** @param {string} p */
+const realOf = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+/** @param {string} name */
+const entered = (name) => !ENV_SKIP.has(name) && !name.startsWith('.');
+
 // The project's env files: four levels down, not into dot folders (~/.ssh, ~/.aws, .git, .venv), bounded
-// and kept for the session (core/walk.js); outside a git work tree, only the folder's own.
+// and kept for the session (core/walk.js); outside a git work tree, only the folder's own. Links are
+// followed: a .env that is one, and a linked folder or checkout (an orchestrator's repos).
 /** @param {string} root */
 function envFiles(root) {
   return cachedList('env', root, () => {
     /** @type {string[]} */
     const out = [];
-    walkTree(root, {
-      maxDepth: walkScope(root) === 'tree' ? 4 : 0,
-      enter: (e) => !ENV_SKIP.has(e.name) && !e.name.startsWith('.'),
-      file: (e, rel) => {
-        if (e.isFile() && ENV_NAME.test(e.name) && !/\.(example|sample|template|dist)$/.test(e.name) && !/^\.env\.(example|sample|template)/.test(e.name)) out.push(rel);
-        return out.length < 40;
-      },
-    });
+    /** @type {string[]} */
+    const linked = [];
+    const top = realOf(root), home = realOf(os.homedir());
+    // Home and / are never walked, and nothing is followed from them.
+    const wide = (/** @type {string} */ p) => p === home || path.dirname(p) === p;
+    const tree = walkScope(root) === 'tree';
+    /** @param {string} base @param {number} maxDepth */
+    const walk = (base, maxDepth) => {
+      const cap = out.length + 40;
+      walkTree(base ? path.join(root, base) : root, {
+        maxDepth,
+        enter: (e) => entered(e.name),
+        file: (e, rel) => {
+          const at = base ? `${base}/${rel}` : rel;
+          if (e.isSymbolicLink()) {
+            const st = statOf(path.join(root, at));
+            if (st?.isFile() && isEnvName(e.name)) out.push(at);
+            else if (!base && st?.isDirectory() && entered(e.name)) linked.push(at);
+          } else if (e.isFile() && isEnvName(e.name)) out.push(at);
+          return out.length < cap;
+        },
+      });
+    };
+    walk('', tree ? 4 : 0);
+    if (!wide(top)) {
+      // Outside a git work tree, only a checkout inside the folder is looked into, linked or not.
+      if (!tree) { try { for (const e of fs.readdirSync(root, { withFileTypes: true })) if ((e.isDirectory() || e.isSymbolicLink()) && entered(e.name)) linked.push(e.name); } catch { /* none */ } }
+      const seen = new Set();
+      for (const rel of [...new Set(linked)].slice(0, 30)) {
+        const real = realOf(path.join(root, rel));
+        if (seen.has(real) || wide(real) || top === real || top.startsWith(real + path.sep)) continue;
+        if (statOf(real)?.dev !== statOf(top)?.dev) continue; // never onto another disk
+        if (!tree && !statOf(path.join(real, '.git'))) continue;
+        seen.add(real);
+        walk(rel, 2);
+      }
+    }
     return out;
   });
 }

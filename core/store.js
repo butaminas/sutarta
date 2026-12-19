@@ -537,28 +537,50 @@ export class Store {
     return { active, ended, removable };
   }
 
-  // A memory taken out: a personal one that moved to the team, or an ended one (ended.js), which `to`
-  // keeps as a file where there is no history to keep it.
-  /** @param {string} id @param {string|null} [to] a folder */
-  remove(id, to = null) {
-    if (this.readOnly) return;
-    this.withLock(() => {
-      if (!this.hasOwn(id)) return;
-      if (!to) { fs.rmSync(this.memoryFile(id), { force: true }); return; }
-      fs.mkdirSync(to, { recursive: true });
-      fs.renameSync(this.memoryFile(id), path.join(to, `${id}.md`));
+  // Ended memories by file name: cleanup goes by the file, never by the id written inside it, which a
+  // copied file can share with a rule still in force.
+  /** @returns {{ file: string, meta: Meta }[]} */
+  endedFiles() {
+    /** @type {{ file: string, meta: Meta }[]} */
+    const out = [];
+    for (const f of fs.readdirSync(this.memDir)) {
+      if (!ID_FILE.test(f)) continue;
+      const file = f.slice(0, -3), m = readMemory(this.memDir, file, this.hostName);
+      if (m && m.meta.status === 'ended') out.push({ file, meta: m.meta });
+    }
+    return out;
+  }
+  // One of those files taken out (to `to`, or for good), only if, read again under the lock, it is
+  // still ended and still due.
+  /** @param {string} file @param {(meta: Meta) => boolean} due @param {string|null} [to] @returns {boolean} */
+  removeEnded(file, due, to = null) {
+    if (this.readOnly) return false;
+    return this.withLock(() => {
+      const m = readMemory(this.memDir, file, this.hostName);
+      if (!m || m.meta.status !== 'ended' || !due(m.meta)) return false;
+      if (!to) fs.rmSync(this.memoryFile(file), { force: true });
+      else { fs.mkdirSync(to, { recursive: true }); fs.renameSync(this.memoryFile(file), path.join(to, `${file}.md`)); }
+      return true;
     });
   }
 
+  // A memory taken out: a personal one that moved to the team.
+  /** @param {string} id */
+  remove(id) {
+    if (this.readOnly) return;
+    this.withLock(() => { if (this.hasOwn(id)) fs.rmSync(this.memoryFile(id), { force: true }); });
+  }
+
   // Record a change in the shared space (git: a commit); send it in the background unless the caller sends it itself.
-  /** wait: for the lock, though the send itself is left to the background. @param {string} what @param {Room|null} [room] @param {boolean} [wait] @returns {SendResult} */
-  teamChanged(what, room = this.team, wait = false) {
+  /** wait: for the lock, though the send itself is left to the background. paths: commit only these files.
+   * @param {string} what @param {Room|null} [room] @param {boolean} [wait] @param {string[]|null} [paths] @returns {SendResult} */
+  teamChanged(what, room = this.team, wait = false, paths = null) {
     if (!room) return { error: 'no shared space lists this project' };
     /** @type {SendResult} */
     let r;
     // Busy (a sync in progress) or failing: the file stays in memories/ and the next sync commits it.
     const t = room.transport;
-    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: wait || room.push !== 'later' }); } catch (e) { r = { error: messageOf(e) }; }
+    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: wait || room.push !== 'later', ...(paths ? { paths } : {}) }); } catch (e) { r = { error: messageOf(e) }; }
     if (r.error && room.push === 'later') t.sendLater();
     room.lastCommit = r;
     if (!r.error && !r.nothing && room.push === 'later') t.sendLater();

@@ -19,7 +19,7 @@
  * @property {(opts?: { source?: string|null }) => BeginResult} begin    session start
  * @property {(opts?: { left?: number, source?: string|null }) => SyncResult} prepare  begin, waiting up to `left` ms for it
  * @property {(opts?: { envValues?: EnvValue[] }) => EnsureResult} ensure   before a project is added
- * @property {(message: string, opts?: { envValues?: EnvValue[], wait?: boolean }) => SendResult} record  after the store wrote under dir
+ * @property {(message: string, opts?: { envValues?: EnvValue[], wait?: boolean, paths?: string[]|null }) => SendResult} record  after the store wrote under dir
  * @property {(opts?: { envValues?: EnvValue[], timeout?: number }) => SendResult} send   send what was recorded now
  * @property {() => void} sendLater    send it in the background
  * @property {() => string[]} status   lines for the status command

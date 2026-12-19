@@ -11,7 +11,7 @@ import { walkSession } from './walk.js';
 import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
-import { findSecrets, envNamesIn } from './secrets.js';
+import { findSecrets, envNamesIn, storeSecrets, guardSecrets } from './secrets.js';
 import { TEMP, PROV, rulePart, normLine } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics, MERGE_WORD, TAG_WORD } from './rules.js';
 import { commands as shellCommands } from './shell.js';
@@ -33,6 +33,7 @@ import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
 /** @import { Host } from './host.js' */
+/** @import { EnvEntry } from './types.js' */
 /** @import { Memory, Meta, MetaDraft, Project, SessionState, Turn } from './types.js' */
 /** @import { Options } from './place.js' */
 /** @import { Plan, PlanPart, ReadableRoom, ReposSpec } from './route.js' */
@@ -119,8 +120,42 @@ let dataRoot;
 /** @param {Project} project @param {import('./store.js').OpenOptions} [opts] */
 const open = (project, opts) => {
   walkSession({ data: dataRoot, sid: process.env.SUTARTA_SESSION || null, save: saveWalks }); // the session's walks
-  return openStore(project, { data: dataRoot, env: host.env, hostName: host.name, ...opts });
+  return reachSecrets(openStore(project, { data: dataRoot, env: host.env, hostName: host.name, ...opts }), project);
 };
+
+// What is written from here can be a rule for other repos of a shared space, so their .env values are
+// secrets here too: the repos this session reaches, and every checkout sutarta has seen on this machine
+// that a readable space lists.
+// Read once per command (it opens a store for each reached repo it lists).
+/** @type {{ env: EnvEntry[], guard: EnvEntry[] }|null} */
+let reached = null;
+/** @param {Project} project */
+function reachedValues(project) {
+  const roots = new Set();
+  try {
+    const listed = dataRoot ? rooms(dataRoot, host.env) : [];
+    if (dataRoot && listed.length) {
+      for (const n of nearby(project.root, dataRoot, 100)) roots.add(n.root);
+      for (const p of projectsIn(dataRoot)) {
+        const key = repoKey(p.store.project);
+        if (key && p.store.project.root && listed.some((r) => repoMatch(r.dir, key))) roots.add(p.store.project.root);
+      }
+    }
+  } catch { /* this repo's own are still checked */ }
+  return { env: [...roots].flatMap((r) => storeSecrets(r)), guard: [...roots].flatMap((r) => guardSecrets(r)) };
+}
+/** @param {Store} store @param {Project} project @returns {Store} */
+function reachSecrets(store, project) {
+  reached = reached || reachedValues(project);
+  const more = (/** @type {EnvEntry[]} */ have, /** @type {EnvEntry[]} */ found) => {
+    const values = new Map(have.map((e) => [e.value, e]));
+    for (const e of found) if (!values.has(e.value)) values.set(e.value, e);
+    return [...values.values()];
+  };
+  const envValues = more(store.envValues, reached.env), guardValues = more(store.guardValues, reached.guard);
+  for (const s of [store, ...store.rooms.map((r) => r.store)]) { s.envValues = envValues; s.guardValues = guardValues; }
+  return store;
+}
 
 function projectHere(env = process.env) {
   const dir = env.SUTARTA_PROJECT_ROOT || process.cwd();

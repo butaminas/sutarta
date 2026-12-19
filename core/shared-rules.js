@@ -1,6 +1,6 @@
 // @ts-check
 import { provenanceLines } from './lines.js';
-import { normLine } from './text.js';
+import { rulePart } from './text.js';
 import { appliesIn, unhidden } from './team.js';
 
 /** @import { Memory, Meta } from './types.js' */
@@ -26,9 +26,9 @@ const newestFirst = (m) => String(m.meta.recorded_at || m.meta.said_at || '');
 export function sharedRules(store, root, host) {
   /** @type {Memory[]} */
   const out = [];
-  /** @type {string[]|null} */
+  /** @type {{ text: string, said: string }[]|null} */
   let lines = null;
-  const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => normLine(l.text)));
+  const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => ({ text: l.text, said: saidAs(rulePart(l.text)) })));
   const here = hereOf(store, root);
   for (const r of store.rooms) {
     /** @type {Memory[]} */
@@ -37,14 +37,20 @@ export function sharedRules(store, root, host) {
     for (const m of list) {
       if (!covers(m.meta, r.names) || here[m.meta.id] || r.names.some((n) => m.meta.declined?.[n])) continue;
       const c = store.fromRoom(r, m, { scoped: false });
-      if (!c) continue;
-      const text = normLine(c.body.split('\n')[0]);
-      if (text && have().some((l) => l.includes(text))) continue;
+      // Ended on this machine only (a space it hasn't said yes to): over, though the file there isn't.
+      if (!c || c.meta.status !== 'active') continue;
+      // Written in the files already: the same words, or the rule's id. A line that only contains them
+      // ("Never use npm" around "Use npm") is another rule.
+      const text = saidAs(c.body);
+      if (have().some((l) => l.text.includes(c.meta.id) || (text && l.said === text))) continue;
       out.push(c);
     }
   }
   return out.sort((a, b) => (newestFirst(a) < newestFirst(b) ? 1 : -1));
 }
+
+/** A rule's words, for telling whether two say the same. @param {string} t */
+const saidAs = (t) => String(t).toLowerCase().replace(/[`*]+/g, '').replace(/\s+/g, ' ').replace(/[\s.;,!]+$/, '').trim();
 
 // Where a kept rule applies and where it was said: not the same thing, and shown as two.
 /** @param {Meta} meta @returns {{ applies: string, said: string }} */
@@ -79,17 +85,21 @@ export function ruleLine(m) {
 // The rules under a heading, whole ones only, up to about SHARED_MAX characters; what doesn't fit is
 // counted, never cut in the middle.
 export const SHARED_MAX = 2000;
-/** @param {Memory[]} list @param {string} head */
-export function ruleBlock(list, head) {
-  if (!list.length) return '';
+// shown: the rules in the text; only those count as given.
+/** @param {Memory[]} list @param {string} head @param {number} [max] @returns {{ text: string, shown: Memory[] }} */
+export function ruleBlock(list, head, max = SHARED_MAX) {
   /** @type {string[]} */
+  const lines = [];
+  /** @type {Memory[]} */
   const shown = [];
   let size = 0;
-  for (const line of list.map(ruleLine)) {
-    if (shown.length && size + line.length + 1 > SHARED_MAX) continue;
-    shown.push(line);
+  for (const m of list) {
+    const line = ruleLine(m);
+    if (lines.length && size + line.length + 1 > max) continue;
+    lines.push(line);
+    shown.push(m);
     size += line.length + 1;
   }
   const left = list.length - shown.length;
-  return [head, ...shown, ...(left ? [`(${left} more not shown: sutarta list)`] : [])].join('\n');
+  return { text: list.length ? [head, ...lines, ...(left ? [`(${left} more not shown: sutarta list)`] : [])].join('\n') : '', shown };
 }

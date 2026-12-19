@@ -21,7 +21,7 @@ import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats } from './stats.js';
 import { clearEnded } from './ended.js';
-import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId } from './remarks.js';
+import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId, ruleWording, addsRule } from './remarks.js';
 import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { git } from './git.js';
 import { provenanceLines, rel as relPath } from './lines.js';
@@ -32,9 +32,9 @@ import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines, onlyWhen } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey, roomAccepted } from './route.js';
 import { matches } from './glob.js';
-import { sharedRules, sharedTriggers, ruleBlock } from './shared-rules.js';
+import { sharedRules, sharedTriggers, ruleBlock, SHARED_MAX } from './shared-rules.js';
 import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
@@ -197,15 +197,30 @@ export function fileRoutes(ctx, file) {
 // machine that reads both.
 /** @param {Store} store @param {Host} host */
 function endTravelled(store, host) {
-  if (store.readOnly || !host.dataRoot) return;
-  const split = store.list({ kind: ['hold', 'task', 'moment', 'block'] }).filter((m) => m.room && m.meta.group);
-  if (!split.length) return;
-  const ended = endedGroups(host.dataRoot, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
-  for (const m of split) {
-    const e = ended.get(groupKey(m.meta));
-    if (!e || e.m.meta.id === m.meta.id) continue;
+  const data = host.dataRoot;
+  if (store.readOnly || !data) return;
+  const ended = endedGroups(data, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
+  if (!ended.size) return;
+  const kinds = ['hold', 'task', 'moment', 'block', 'convention', 'decision'];
+  /** @param {Memory} m @param {Store} at */
+  const over = (m, at) => {
+    const e = m.meta.group ? ended.get(groupKey(m.meta)) : null;
+    if (!e || e.m.meta.id === m.meta.id) return false;
     const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
-    try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
+    try { at.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); return true; } catch { return false; /* next time */ }
+  };
+  // In the spaces of this repo (in one not said yes to: ended here only, over its copy).
+  for (const m of store.list({ kind: kinds })) if (m.room) over(m, store);
+  // And in every space this machine reads and may write: the parts for repos this one isn't.
+  for (const room of rooms(data, host.env)) {
+    if (!roomAccepted(data, room)) continue;
+    try {
+      const at = store.rooms.find((r) => r.id === room.id)?.store || roomStore(room, { data, project: store.project, envValues: store.envValues, hostName: host.name });
+      const done = at.listOwn({ kind: kinds }).filter((m) => over(m, at));
+      if (!done.length) continue;
+      room.transport.record('sutarta: end the other part of a rule ended elsewhere', { envValues: store.envValues, wait: false, paths: done.map((m) => `memories/${m.meta.id}.md`) });
+      room.transport.sendLater();
+    } catch { /* next time */ }
   }
 }
 // [{ s, cwd, command }] for a shell command: the repos around the folder it runs in get the line as
@@ -316,7 +331,8 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null,
 
 // --- rules kept in a shared space (shared-rules.js), as the session gives them ------------------------
 const SHARED_HEAD = `${P}rules from a shared space, in force in this repo (follow them; don't copy them into instruction files; to change one: sutarta end <id>, then record the new one):`;
-const EVERY_HEAD = `${P}rules from a shared space for every repo, also those you reach from here (follow them; don't copy them into instruction files):`;
+// A rule for every repo of a space is for the repos that space lists, so the ones reached are named.
+const REACHED_HEAD = (/** @type {string[]} */ repos) => `${P}rules from a shared space for work in ${repos.join(', ')} only (follow them there; don't copy them into instruction files):`;
 const THERE_HEAD = (/** @type {string|null} */ repo) => `${P}${repo} has rules from the shared space, in force for work there (follow them; don't copy them into its files):`;
 /** @param {string} t */
 const cut = (t, n = 120) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
@@ -334,26 +350,44 @@ function keepTold(ctx, list) {
 /** @param {Ctx} ctx @param {{ triggers?: boolean }} [opts] @returns {{ text: string, list: Memory[] }} */
 function sharedStart(ctx, { triggers = true } = {}) {
   const { store, project, host } = ctx;
-  let head = SHARED_HEAD;
+  /** @type {string[]} */
+  const texts = [];
   /** @type {Memory[]} */
-  let list = [];
+  const list = [];
+  let used = 0;
+  const give = (/** @type {Memory[]} */ rules, /** @type {string} */ head) => {
+    const block = ruleBlock(rules, head, SHARED_MAX - used);
+    used += block.text.length;
+    if (block.text) texts.push(block.text);
+    list.push(...block.shown);
+  };
   try {
-    if (store.rooms.length) list = [...sharedRules(store, project.root, host), ...(triggers ? sharedTriggers(store) : [])];
+    if (store.rooms.length) give([...sharedRules(store, project.root, host), ...(triggers ? sharedTriggers(store) : [])], SHARED_HEAD);
     else {
-      head = EVERY_HEAD;
-      /** @type {Map<string, Memory>} */
+      /** @type {Map<string, { m: Memory, repos: string[] }>} */
       const found = new Map();
       for (const n of reachable(ctx)) {
         if (n.root === project.root) continue;
         const sc = scopeOf(ctx, n.root);
         for (const m of [...sharedRules(sc.store, sc.root, host), ...(triggers ? sharedTriggers(sc.store) : [])]) {
-          if ((m.meta.repos || m.meta.pending || []).includes('*')) found.set(m.meta.id, m);
+          if (!(m.meta.repos || m.meta.pending || []).includes('*')) continue;
+          const at = found.get(m.meta.id) || { m, repos: /** @type {string[]} */ ([]) };
+          if (sc.repo && !at.repos.includes(sc.repo)) at.repos.push(sc.repo);
+          found.set(m.meta.id, at);
         }
       }
-      list = [...found.values()];
+      /** @type {Map<string, { repos: string[], rules: Memory[] }>} */
+      const by = new Map();
+      for (const { m, repos } of found.values()) {
+        const key = repos.slice().sort().join(', ');
+        const g = by.get(key) || { repos: repos.slice().sort(), rules: /** @type {Memory[]} */ ([]) };
+        g.rules.push(m);
+        by.set(key, g);
+      }
+      for (const g of by.values()) give(g.rules, REACHED_HEAD(g.repos));
     }
   } catch { /* each repo still gets its own */ }
-  return { text: ruleBlock(list, head), list };
+  return { text: texts.join('\n'), list };
 }
 
 // Declines of what was said in this repo, from the repos it was for: once each.
@@ -690,8 +724,11 @@ export function prompt(ctx, text) {
   if (sid && turnId && !store.readOnly) {
     const p = shortHash(turnId);
     const job = typed && !nudgeOff(host) ? jobFor(ctx, prompt, p) : null;
-    const said = typed ? cleanSaid(store, prompt).slice(0, 400) : '';
-    /** @type {{ text: string, id: string|null }|null} */
+    const clean = typed ? cleanSaid(store, prompt) : '';
+    const said = clean.slice(0, 400);
+    // Of the whole message, for what is muted.
+    const whole = typed ? { saidId: remarkId(store, prompt), ruled: ruleWording(clean) } : {};
+    /** @type {{ text: string, id: string|null, key?: string|null }|null} */
     let undecided = null;
     let waved = false;
     store.updateSession(sid, (cur) => {
@@ -715,13 +752,13 @@ export function prompt(ctx, text) {
       cur.prev = { ...(prev.p ? { p: prev.p } : {}), cue: prev.cue || 'none', recorded: !!prev.recorded, blocked: !!prev.blocked };
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
-      if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, typed, cue: level, carried, ...(plain && !carried ? { plain: true, tree: treeKey(project.root) } : {}), said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
+      if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null, key: prev.saidId || null };
+      cur.turn = { p, typed, cue: level, carried, ...(plain && !carried ? { plain: true, tree: treeKey(project.root) } : {}), said: carried ? prev.said : said, ...(carried ? { saidId: prev.saidId, ruled: prev.ruled } : whole), remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
     if (typed && REPEAT.test(prompt)) bump(store, 'repeats');
-    const u = /** @type {{ text: string, id: string|null }|null} */ (undecided); if (u) { try { keepRemark(store, { text: u.text, id: u.id, sid }); } catch { /* not kept */ } }
+    const u = /** @type {{ text: string, id: string|null, key?: string|null }|null} */ (undecided); if (u) { try { keepRemark(store, { text: u.text, id: u.id, key: u.key, sid }); } catch { /* not kept */ } }
   }
   if (typed && sid && !store.readOnly && !store.getSession(sid).counted) {
     try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); bump(store, 'sessions'); } catch { /* not counted */ }
@@ -959,9 +996,10 @@ function rulesReached(ctx, rs, session) {
       const had = session.shared || [];
       const due = sharedRules(r.s.store, r.s.root, host).filter((m) => !had.includes(told(ctx, m)));
       if (!due.length) continue;
-      texts.push(ruleBlock(due, THERE_HEAD(r.s.repo)));
-      keepTold(ctx, due);
-      session.shared = [...had, ...due.map((m) => told(ctx, m))];
+      const block = ruleBlock(due, THERE_HEAD(r.s.repo));
+      texts.push(block.text);
+      keepTold(ctx, block.shown);
+      session.shared = [...had, ...block.shown.map((m) => told(ctx, m))];
     } catch { /* optional */ }
   }
   return texts;
@@ -1168,14 +1206,17 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     holds = mayHoldRule(t) && !(host.typedTurn && host.typedTurn(turnId) === false);
     const all = known(store);
     if (holds && v && v.v === 'returning') before = all.find((r) => r.id === v.id);
-    const mine = remarkId(store, now.said || '');
-    if (holds && (before?.muted || all.some((r) => r.muted && r.id === mine))) { holds = false; before = undefined; }
+    const mine = now.saidId || remarkId(store, now.said || '');
+    const muted = all.some((r) => r.muted && r.id === mine);
+    // Said again in other words, the muted one stays quiet; with a rule of its own added, it is asked.
+    if (before?.muted && !muted && addsRule(now.ruled || [], before.text)) before = undefined;
+    if (holds && (muted || before?.muted)) { holds = false; before = undefined; }
     if (now.typed !== false) late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id && r.id !== mine && r.id !== now.verdict?.id);
     from = before ? 'repeat' : !t.carried && t.verdict && t.verdict.v !== 'no answer' ? 'judge' : 'wording';
     if (tired) {
       late = undefined;
       // Not asked now, but kept, so that saying it again is noticed.
-      if (holds && !before && t.cue !== 'strong') { holds = false; try { keepRemark(store, { text: now.said || '', sid, asked: true }); } catch { /* not kept */ } }
+      if (holds && !before && t.cue !== 'strong') { holds = false; try { keepRemark(store, { text: now.said || '', key: now.saidId, sid, asked: true }); } catch { /* not kept */ } }
     }
   }
   /** @type {string[]} */
@@ -1202,7 +1243,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   // Kept until it is recorded or skipped: an interrupted turn leaves it as a draft.
   if (back.text && (holds || late)) {
     try {
-      const id = holds ? now.remark || keepRemark(store, { text: now.said || '', id: before?.id, sid, asked: true }) : null;
+      const id = holds ? now.remark || keepRemark(store, { text: now.said || '', id: before?.id, key: now.saidId, sid, asked: true }) : null;
       if (late) keepRemark(store, { text: late.text, id: late.id, asked: true });
       store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.remark = id || late?.id || null; });
     } catch { /* not kept */ }

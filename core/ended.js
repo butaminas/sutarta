@@ -3,7 +3,10 @@
 // out, at a session start. A git space records the removal (its history keeps the file); a folder has no
 // history, so the file is moved to removed/ beside memories/.
 import path from 'node:path';
-import { siblings } from './route.js';
+import { otherParts, roomAccepted, roomStore } from './route.js';
+
+/** @import { Meta } from './types.js' */
+/** @import { Room } from './types.js' */
 
 /** @import { Store } from './store.js' */
 /** @import { Host } from './host.js' */
@@ -23,24 +26,44 @@ export function clearEnded(store, host, now = Date.now()) {
   const env = host.env || {}, data = host.dataRoot;
   const days = keptDays(env);
   if (!days || store.readOnly) return;
+  const old = (/** @type {Meta} */ meta) => meta.status === 'ended' && now - Date.parse(meta.ended_at || '') > days * 864e5;
+  // All chosen before any is removed: whether a part of a split rule may go depends on the other parts.
+  /** @type {Map<string, { room: Room, files: Set<string> }>} */
+  const chosen = new Map();
+  const choose = (/** @type {Room} */ room, /** @type {string} */ file) => {
+    const at = chosen.get(room.id) || { room, files: new Set() };
+    at.files.add(file);
+    chosen.set(room.id, at);
+  };
   for (const room of store.rooms) {
-    if (!room.accepted) continue;
-    let ended;
-    try { ended = room.store.listOwn({ status: 'ended' }); } catch { continue; }
-    const old = ended.filter(({ meta }) => now - Date.parse(meta.ended_at || '') > days * 864e5);
-    if (!old.length) continue;
-    // Whatever is still uncommitted here goes in its own commit first: the removal is one of its own.
-    store.teamChanged('changes made on this machine', room, true);
-    let gone = 0;
-    for (const { meta } of old) {
-      // One part of a split rule stays while another this machine reads is still in force: the end has
-      // to reach that one first (endTravelled).
-      if (meta.group && data && siblings(data, env, meta.group, meta.id, host.name).length) continue;
-      try {
-        room.store.remove(meta.id, room.transport.leavesMachine ? null : path.join(room.dir, 'removed'));
-        gone++;
-      } catch { /* next time */ }
+    if (!room.accepted) continue; // nothing is changed in a space the person hasn't said yes to
+    let files;
+    try { files = room.store.endedFiles(); } catch { continue; }
+    for (const { file, meta } of files) {
+      if (!old(meta)) continue;
+      if (!meta.group) { choose(room, file); continue; }
+      // A part of a split rule stays until the other parts are seen ended too: a machine that reads
+      // both spaces ends the one still in force, and needs this one to know that.
+      const others = data ? otherParts(data, env, meta.group, file, host.name) : [];
+      if (!data || !others.length || !others.every((p) => old(p.m.meta))) continue;
+      choose(room, file);
+      // The others go in the same pass: with this one gone they have nothing left to be checked against.
+      for (const p of others) {
+        const here = store.rooms.find((r) => r.id === p.room.id);
+        if (here ? here.accepted : roomAccepted(data, p.room)) choose(here || { ...p.room, names: [], push: 'later', accepted: true, inFolder: !p.room.transport.leavesMachine, store: roomStore(p.room, { data, project: store.project, envValues: store.envValues, hostName: host.name }) }, p.m.meta.id);
+      }
     }
-    if (gone) store.teamChanged(`remove ${gone} ${gone === 1 ? 'rule' : 'rules'} that ended more than ${days} days ago`, room, true);
+  }
+  for (const { room, files } of chosen.values()) {
+    const gone = [...files];
+    const at = (/** @type {string} */ file) => `memories/${file}.md`;
+    // What isn't committed yet goes into the history first: these files only.
+    if (store.teamChanged('rules about to be removed', room, true, gone.map(at)).error) continue;
+    /** @type {string[]} */
+    const removed = [];
+    for (const file of gone) {
+      try { if (room.store.removeEnded(file, old, room.transport.leavesMachine ? null : path.join(room.dir, 'removed'))) removed.push(at(file)); } catch { /* next time */ }
+    }
+    if (removed.length) store.teamChanged(`remove ${removed.length} ${removed.length === 1 ? 'rule' : 'rules'} that ended more than ${days} days ago`, room, true, removed);
   }
 }

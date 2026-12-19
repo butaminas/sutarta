@@ -568,7 +568,11 @@ export function endedGroups(data, env, { project, envValues = [], hostName = nul
 // The other active parts of a split memory that this host can end.
 /** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id @param {string} hostName */
 export function siblings(data, env, group, id, hostName) {
-  if (!group) return [];
+  return group ? otherParts(data, env, group, id, hostName).filter((p) => p.m.meta.status === 'active') : [];
+}
+// Every other part of a split memory this machine can see, whatever its status.
+/** @param {string|null} data @param {Env} env @param {string} group @param {string} id @param {string} hostName */
+export function otherParts(data, env, group, id, hostName) {
   /** @type {{ room: ReadableRoom, m: Memory }[]} */
   const out = [];
   for (const r of rooms(data, env)) {
@@ -579,7 +583,7 @@ export function siblings(data, env, group, id, hostName) {
     for (const f of names) {
       const mid = f.slice(0, -3);
       const m = readMemory(d, mid, hostName);
-      if (m && m.meta.id === mid && m.meta.group === group && m.meta.status === 'active') out.push({ room: r, m });
+      if (m && m.meta.id === mid && m.meta.group === group) out.push({ room: r, m });
     }
   }
   return out;
