@@ -46,6 +46,12 @@
       "default": 20,
       "description": "When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. 0: never."
     },
+    "ended_days": {
+      "type": "number",
+      "title": "Remove ended rules from shared spaces after (days)",
+      "default": 90,
+      "description": "A rule that has ended is taken out of a shared space after this many days, when a session starts (a git space keeps it in its history; a folder moves it to removed/). At least 14. 0: never."
+    },
     "usage_stats": {
       "type": "boolean",
       "title": "Keep usage stats",

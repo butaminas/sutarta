@@ -537,11 +537,17 @@ export class Store {
     return { active, ended, removable };
   }
 
-  // A personal memory taken out (it moved to the team).
-  /** @param {string} id */
-  remove(id) {
+  // A memory taken out: a personal one that moved to the team, or an ended one (ended.js), which `to`
+  // keeps as a file where there is no history to keep it.
+  /** @param {string} id @param {string|null} [to] a folder */
+  remove(id, to = null) {
     if (this.readOnly) return;
-    this.withLock(() => { if (this.hasOwn(id)) fs.rmSync(this.memoryFile(id), { force: true }); });
+    this.withLock(() => {
+      if (!this.hasOwn(id)) return;
+      if (!to) { fs.rmSync(this.memoryFile(id), { force: true }); return; }
+      fs.mkdirSync(to, { recursive: true });
+      fs.renameSync(this.memoryFile(id), path.join(to, `${id}.md`));
+    });
   }
 
   // Record a change in the shared space (git: a commit); send it in the background unless the caller sends it itself.

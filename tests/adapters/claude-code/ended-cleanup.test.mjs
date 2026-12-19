@@ -1,0 +1,98 @@
+// Ended rules leave the shared space after a while (setting ended_days: 90 by default, 14 at least,
+// 0 never). Active rules, this machine's own, and a space nobody said yes to are left alone.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { project, session, git, later } from './flow.mjs';
+import { tmpdir } from '../../helpers.mjs';
+import { workspace } from '../../lib/workspace.mjs';
+
+const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
+const ago = (days) => new Date(Date.now() - days * 864e5).toISOString();
+const endedOn = (file, days) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^ended_at: .*$/m, `ended_at: ${JSON.stringify(ago(days))}`));
+const moment = (s, text) => ok(s.sutarta('remember', '--kind', 'moment', '--text', text, '--who', 'me', '--why', 'none', '--before', 'git commit', '--run', 'make lint')).match(/\b(\d{8}-[0-9a-f]{8})\b/)[1];
+
+// A folder shared space with one rule ended `days` ago for each entry, and one still in force.
+function folder(ages) {
+  const w = workspace();
+  const data = tmpdir();
+  const a = session(w.a, data, w.env);
+  const memories = path.join(w.shared, 'memories');
+  const ids = ages.map((days) => {
+    const id = moment(a, `Lint ${days} before a commit`);
+    ok(a.sutarta('end', id, '--why', 'none needed'));
+    endedOn(path.join(memories, `${id}.md`), days);
+    return id;
+  });
+  const active = moment(a, 'Lint always before a commit');
+  const here = (id) => fs.existsSync(path.join(memories, `${id}.md`));
+  const gone = (id) => fs.existsSync(path.join(w.shared, 'removed', `${id}.md`));
+  const start = (env = {}) => session(w.a, data, { ...w.env, ...env });
+  return { ids, active, here, gone, start };
+}
+
+test('by default an ended rule is moved out after 90 days; an active one stays', () => {
+  const f = folder([89, 91]);
+  f.start();
+  const [young, old] = f.ids;
+  assert.ok(f.here(young), '89 days');
+  assert.ok(!f.here(old) && f.gone(old), '91 days: moved to removed/');
+  assert.ok(f.here(f.active));
+});
+
+test('the setting: at least 14 days, 0 never', () => {
+  const low = folder([13, 15]);
+  low.start({ CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '5' });
+  assert.ok(low.here(low.ids[0]), '13 days is under the floor');
+  assert.ok(low.gone(low.ids[1]), '15 days');
+  const never = folder([400]);
+  never.start({ CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '0' });
+  assert.ok(never.here(never.ids[0]));
+});
+
+test('an ended rule with no end date stays', () => {
+  const f = folder([91]);
+  const w = f.ids[0];
+  f.start({ CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '365' });
+  assert.ok(f.here(w), 'a longer setting keeps it');
+});
+
+const ORIGIN = 'https://example.invalid/acme/shop.git';
+
+test('a git shared space: removed with a commit that reaches the teammates; not before a yes', async () => {
+  const bare = path.join(tmpdir(), 'team.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const ana = project();
+  git(ana, 'remote', 'add', 'origin', ORIGIN);
+  const ben = tmpdir();
+  execFileSync('git', ['clone', '-q', ana, ben]);
+  git(ben, 'remote', 'set-url', 'origin', ORIGIN);
+  const env = { SUTARTA_SHARED: `file://${bare}` };
+  const data = tmpdir();
+  const a = session(ana, data, env);
+  ok(a.sutarta('team', 'connect'));
+  const id = moment(a, 'Lint before a commit');
+  ok(a.sutarta('end', id, '--why', 'none needed'));
+
+  // A teammate's clone: the rule ended long ago.
+  const look = () => { const d = path.join(tmpdir(), 'look'); execFileSync('git', ['clone', '-q', bare, d]); return d; };
+  const edit = look();
+  endedOn(path.join(edit, 'memories', `${id}.md`), 100);
+  git(edit, 'commit', '-qam', 'ended long ago');
+  git(edit, 'push', '-q');
+
+  const benData = tmpdir();
+  session(ben, benData, env);
+  assert.ok(fs.existsSync(path.join(look(), 'memories', `${id}.md`)), 'no yes on that machine: left alone');
+
+  later(data);
+  session(ana, data, env);
+  let there = true;
+  for (let i = 0; i < 100 && there; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    there = fs.existsSync(path.join(look(), 'memories', `${id}.md`));
+  }
+  assert.ok(!there, 'the removal was pushed');
+});

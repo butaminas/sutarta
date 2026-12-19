@@ -47,6 +47,8 @@ export function coreEnv(env, transcriptPath = null) {
   if (OFF.test(judge)) out.SUTARTA_JUDGE = 'off'; else if (judge && !filled(env.SUTARTA_JUDGE)) out.SUTARTA_JUDGE = judge;
   const unused = filled(env.CLAUDE_PLUGIN_OPTION_UNUSED_AFTER);
   if (unused && !filled(env.SUTARTA_UNUSED_AFTER)) out.SUTARTA_UNUSED_AFTER = unused;
+  const days = filled(env.CLAUDE_PLUGIN_OPTION_ENDED_DAYS);
+  if (days && !filled(env.SUTARTA_ENDED_DAYS)) out.SUTARTA_ENDED_DAYS = days;
   return out;
 }
 

@@ -6,6 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
+Ended rules are removed from shared spaces after 90 days (setting `ended_days`: at least 14, 0 never). The first session after updating removes everything that ended longer ago than that; a git space keeps it in its history, a folder moves it to `removed/`.
 - A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so.
 - A decision or convention for several repos ("save this in the shared space", "for all repos") is one rule in the shared space. sutarta gives it to Claude in every repo it covers: at session start, after a compaction, in helper agents and at the first call into that repo. Nothing is written into any repo's `CLAUDE.md`. `--repos all` also works from a folder no shared space lists, such as an orchestrator folder. Teammates need this version to get rules recorded this way; an older one doesn't show them.
 - A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. At a push, the files that count are those in the commits it sends, not uncommitted ones. A task rule looks at the whole change: the branch's commits and what is not committed yet, or on the default branch everything since the last tag. `sutarta list` shows the files.

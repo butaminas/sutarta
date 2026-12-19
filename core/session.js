@@ -20,6 +20,7 @@ import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats } from './stats.js';
+import { clearEnded } from './ended.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId } from './remarks.js';
 import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { git } from './git.js';
@@ -583,6 +584,7 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
   // session reaches them (a link to a checkout).
   if (ctx.adopt) { try { hotExtra(ctx, store); } catch { /* reads still go through Node where a rule is */ } }
   try { endTravelled(store, host); } catch { /* next session */ }
+  if (source === 'startup') { try { clearEnded(store, host.env || {}); } catch { /* next time */ } }
   try { refresh(store, project.root); } catch { /* holds are checked again on use */ }
   /** @type {Result} */
   const out = {};
