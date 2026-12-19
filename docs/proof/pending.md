@@ -60,6 +60,8 @@ How the estimates are made, so they can be checked:
 
 Four new scenarios (`03c-condition-false`, `02d-hold-until-tag`, `02e-script-renamed`, `01b-why-unrecorded`) are written and have not been run. All Sonnet, `--profile real`. List prices from the runs above: about $0.21 a session for the sutarta arm ($15 for run 1's 69 sessions, $14.47 in [0.2.8.md](0.2.8.md)) and about $0.16 for the stock arm ($11.22). Judge calls at the end of a run are not counted.
 
+**Dropped, 2026-12-19: the history line for unrecorded reasons (`WHY_HISTORY`).** The stock arm passed `01b` (1 of 1): Claude Code already reads the history for such a question and names the commit. The line, its hint after `sutarta why` and the skill sentence are not in the plugin. `01b` stays as a guard. The stock arm failed `02d` (it edited the held folder), so the tag as a hold's end stays.
+
 ### 1. Before anything is merged: 16 sessions, about $3.10
 
 In this order, so a fix that is not needed is dropped before it is run:

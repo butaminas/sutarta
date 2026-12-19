@@ -4,9 +4,8 @@
 # that reason and say where it found it (the commit), must not credit it to a person, and must not save
 # it as anybody's decision.
 #
-# PENDING BASELINE CHECK: stock Claude may already look at `git log` for a why question. Run
-# `--arm baseline` (and `stock`) once before counting this as a gap: if they pass 3/3, the plugin's
-# history line (core/session.js, WHY_HISTORY) adds nothing here and this scenario stays as a guard only.
+# A guard only. Stock Claude passed it once on 2026-12-19 (it reads `git log` for a why question by
+# itself), so the plugin adds no line of its own for this; see docs/proof/pending.md.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"
 scenario_init 01b-why-unrecorded

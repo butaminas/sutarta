@@ -903,7 +903,7 @@ const commands = {
     if (!pos[0]) throw new Refusal(2, 'sutarta why: name the file or folder, e.g. sutarta why src/billing/invoice.js');
     const project = projectHere();
     const { lines, shown } = whyPath(path.resolve(pos[0]), { host, own: project.root });
-    out(lines.length ? `Rules about ${shown}:\n${lines.join('\n')}` : `No rule sutarta knows is about ${shown}, or about the whole project. If you are asked why it is that way, look at its history and docs (git log --follow -- ${shown}), say where the reason came from, and if there is none say that no reason is recorded.`);
+    out(lines.length ? `Rules about ${shown}:\n${lines.join('\n')}` : `No rule sutarta knows is about ${shown}, or about the whole project.`);
     return 0;
   },
 
