@@ -6,7 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
-- Ended rules are removed from shared spaces after 90 days (setting `ended_days`: at least 14, 0 never). The first session after updating removes everything that ended longer ago than that; a git space keeps it in its history, a folder moves it to `removed/`. A part of a rule split over two spaces stays until the machine cleaning up sees the other part ended too.
+- Ended rules are removed from shared spaces after 90 days (setting `ended_days`: at least 14, 0 never). The first session after updating removes everything that ended longer ago than that; a git space keeps it in its history, a folder moves it to `removed/`. A part of a rule split over two spaces stays until the machine cleaning up sees the other part ended too. A rule written by a newer version is never removed, and nothing is removed when the setting can't be read.
 - A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so.
 - A decision or convention for several repos ("save this in the shared space", "for all repos") is one rule in the shared space. sutarta gives it to Claude in every repo it covers: at session start, after a compaction, in helper agents and at the first call into that repo. Nothing is written into any repo's `CLAUDE.md`. `--repos all` also works from a folder no shared space lists, such as an orchestrator folder; "all" means the repos that space lists. Teammates need this version to get rules recorded this way; an older one doesn't show them.
 - A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. At a push, the files that count are those in the commits it sends to the branch it names, not uncommitted ones. A task rule looks at the whole change: the branch's commits and what is not committed yet, or on the default branch everything since the last tag. `sutarta list` shows the files. When sutarta can't be sure (`git add -f`, a new branch on the remote, a command it can't read), the rule applies.
@@ -14,16 +14,17 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - A rule from a shared space now shows where it applies and, separately, where it was said (`sutarta list`, `sutarta why`, the rules index, and after saving).
-- The end-of-turn question is asked less: a remark skipped twice, or skipped as already recorded, is left alone; after two skips in a session with nothing recorded, only a repeat or clear rule wording is asked; the background check is told that instructions about work at hand are not rules. `sutarta stats` says what raised each ask and how many were skipped.
+- The end-of-turn question is asked less: a remark skipped twice, or skipped as already recorded, is left alone when said again in the same words (anything added or changed makes it a new remark); after two skips in a session with nothing recorded, only a repeat or clear rule wording is asked; the background check is told that instructions about work at hand are not rules. `sutarta stats` says what raised each ask and how many were skipped.
 - Conventions that an earlier version left waiting to be placed in each repo are now simply in force there: Claude is no longer asked to add them to instruction files. Lines already written stay.
 - A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
 
 ### Fixed
 
-- A rule holding a `.env` value of a repo it reaches is refused: a linked checkout, a `.env` that is a link, or another repo of the shared space that sutarta has been opened in on this machine. Before, only the current folder's own plain files were checked.
+- Secrets are checked against the `.env` values of every repo and worktree sutarta knows on this machine (linked checkouts and `.env` links included), on everything it writes and before a message goes to the background check. Before, only the current folder's own plain files were checked, so a value from another repo or worktree could be kept or sent.
 - In a git shared space, sutarta commits only its own files; other changes you had staged in that clone are no longer committed and pushed with them.
-- A rule split over two shared spaces and ended where only one is read now ends in the other too, at the next session start of a machine that reads both.
-- A `--files` rule also applies when the same command line first changes the index, HEAD, a branch or a file's mode, and at a push of work already tagged. A task rule's trigger command as written (`git push -v`, a bare `git tag`) is no longer taken for read-only.
+- A rule split over two shared spaces and ended where only one is read now ends in the other too, at the next session start of a machine that reads both. A part whose text is no longer the same stays in force and you are told, so an edited or copied file can't end another rule.
+- A hold whose own condition isn't met is no longer ended because a copy of its file says it is done.
+- A `--files` rule also applies when the same command line first changes the index, HEAD, a branch or a file's mode, changes a tag, and at a push of work already tagged. A task rule's trigger command as written (`git push -v`, a bare `git tag`) is no longer taken for read-only.
 - After `/reload-plugins` (the plugin loaded or updated during a session), you and Claude are told to restart Claude Code, instead of the `sutarta` command failing without a word.
 - `sutarta stats` no longer counts a note in Claude's own memory, or an ended rule, as "saved" after an ask; those are shown as handled without a new rule.
 - A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as the rule's reason.

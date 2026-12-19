@@ -56,7 +56,7 @@ test('failure lesson: the same intent another way still asks', () => {
   });
 });
 
-test('a remark skipped twice is muted: recognised when said again, never asked again', () => {
+test('a remark skipped twice is muted: the same words are never asked again, other words are a new remark', () => {
   const root = project();
   const s = session(root);
   s.prompt(EXPORT);
@@ -65,11 +65,13 @@ test('a remark skipped twice is muted: recognised when said again, never asked a
   s.prompt(EXPORT_AGAIN);
   assert.match(nudgeOf(s.stop()), /said this before/);
   skip(s);
-  s.prompt(EXPORT_THIRD);
+  s.prompt(EXPORT);
   assert.equal(s.stop(), null);
   const t = session(root, s.data);
-  t.prompt(EXPORT_THIRD);
+  t.prompt(EXPORT);
   assert.equal(t.stop(), null, 'also in a later session');
+  t.prompt(EXPORT_THIRD);
+  assert.match(nudgeOf(t.stop()), /save or skip/, 'said otherwise, it is asked');
 });
 
 test('a skip that says it is already recorded mutes the remark at once', () => {
@@ -78,8 +80,10 @@ test('a skip that says it is already recorded mutes the remark at once', () => {
   s.prompt(EXPORT);
   assert.match(nudgeOf(s.stop()), /save or skip/);
   s.stop(true, 'Not saved: already recorded in CLAUDE.md.');
-  s.prompt(EXPORT_AGAIN);
+  s.prompt(EXPORT);
   assert.equal(s.stop(), null);
+  s.prompt(EXPORT_AGAIN);
+  assert.match(nudgeOf(s.stop()), /save or skip/, 'other words are a new remark');
 });
 
 test('after two skips with nothing saved, only a repeat or clear rule wording is asked', () => {

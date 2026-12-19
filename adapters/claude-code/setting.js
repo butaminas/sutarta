@@ -55,9 +55,12 @@ export function savedOptions(env, transcriptPath) {
   } catch (e) { return codeOf(e) === 'ENOENT' ? {} : null; }
   try {
     const all = JSON.parse(text).pluginConfigs;
+    if (all !== undefined && (!all || typeof all !== 'object' || Array.isArray(all))) return null;
     const id = pluginId(env);
-    const o = (all && Object.hasOwn(all, id) && all[id] && all[id].options) || {};
-    return o && typeof o === 'object' ? o : {};
+    const mine = all && Object.hasOwn(all, id) ? all[id] : undefined;
+    const o = mine === undefined ? {} : mine?.options ?? {};
+    // Something else where the options belong: not read, so nothing is concluded from it.
+    return (mine === undefined || (mine && typeof mine === 'object')) && typeof o === 'object' && !Array.isArray(o) ? o : null;
   } catch { return null; }
 }
 

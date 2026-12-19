@@ -58,7 +58,8 @@ export function clearEnded(store, host, now = Date.now()) {
     const gone = [...files];
     const at = (/** @type {string} */ file) => `memories/${file}.md`;
     // What isn't committed yet goes into the history first: these files only.
-    if (store.teamChanged('rules about to be removed', room, true, gone.map(at)).error) continue;
+    const first = store.teamChanged('rules about to be removed', room, true, gone.map(at));
+    if (first.error || first.refused) continue;
     /** @type {string[]} */
     const removed = [];
     for (const file of gone) {

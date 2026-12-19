@@ -15,13 +15,13 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf, readMemory } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats } from './stats.js';
 import { clearEnded } from './ended.js';
-import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId, ruleWording, addsRule } from './remarks.js';
+import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId } from './remarks.js';
 import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { git } from './git.js';
 import { provenanceLines, rel as relPath } from './lines.js';
@@ -32,7 +32,7 @@ import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines, onlyWhen } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey, roomAccepted } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey, roomAccepted, partPrint } from './route.js';
 import { matches } from './glob.js';
 import { sharedRules, sharedTriggers, ruleBlock, SHARED_MAX } from './shared-rules.js';
 import { syncListing } from './listing.js';
@@ -201,27 +201,51 @@ function endTravelled(store, host) {
   if (store.readOnly || !data) return;
   const ended = endedGroups(data, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
   if (!ended.size) return;
-  const kinds = ['hold', 'task', 'moment', 'block', 'convention', 'decision'];
-  /** @param {Memory} m @param {Store} at */
-  const over = (m, at) => {
-    const e = m.meta.group ? ended.get(groupKey(m.meta)) : null;
-    if (!e || e.m.meta.id === m.meta.id) return false;
-    const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
-    try { at.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); return true; } catch { return false; /* next time */ }
-  };
-  // In the spaces of this repo (in one not said yes to: ended here only, over its copy).
-  for (const m of store.list({ kind: kinds })) if (m.room) over(m, store);
-  // And in every space this machine reads and may write: the parts for repos this one isn't.
+  /** @type {Record<string, string>} */
+  const unlike = {};
+  // Every space this machine reads: this repo's (one not said yes to: ended here only, over its copy),
+  // and every other it may write, for the parts about repos this one isn't.
   for (const room of rooms(data, host.env)) {
-    if (!roomAccepted(data, room)) continue;
+    const here = store.rooms.find((r) => r.id === room.id);
+    const accepted = roomAccepted(data, room);
+    if (!accepted && !here) continue;
     try {
-      const at = store.rooms.find((r) => r.id === room.id)?.store || roomStore(room, { data, project: store.project, envValues: store.envValues, hostName: host.name });
-      const done = at.listOwn({ kind: kinds }).filter((m) => over(m, at));
+      const at = here?.store || roomStore(room, { data, project: store.project, envValues: store.envValues, hostName: host.name });
+      /** @type {string[]} */
+      const done = [];
+      for (const m of at.listOwn({ kind: ['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision'] })) {
+        const parts = m.meta.group ? ended.get(groupKey(m.meta)) : null;
+        const id = m.meta.id;
+        const others = parts?.filter((p) => p.m.meta.id !== id || p.room.id !== room.id) || [];
+        if (!others.length) continue;
+        // The file the id names, and it has to say what the ended part says: a copied or edited file
+        // could end another rule.
+        const file = readMemory(at.memDir, id, host.name);
+        const print = file && file.meta.group === m.meta.group ? partPrint(file) : null;
+        const e = others.find((p) => p.print === print);
+        if (!e) { unlike[`${room.id}:${id}`] = `${P}not ended: ${id} in ${room.name} belongs to a rule split over several shared spaces that was ended, but its file doesn't match the ended part (id or text), so it stays in force. Tell the person; if it is over too: sutarta end ${id} --why '…'.`; continue; }
+        if (!accepted && store.read(id)?.meta.status !== 'active') continue;
+        const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
+        const why = `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}`;
+        try { (accepted ? at : store).end(id, { by: 'sutarta', why }); if (accepted) done.push(`memories/${id}.md`); } catch { /* next time */ }
+      }
       if (!done.length) continue;
-      room.transport.record('sutarta: end the other part of a rule ended elsewhere', { envValues: store.envValues, wait: false, paths: done.map((m) => `memories/${m.meta.id}.md`) });
+      room.transport.record('sutarta: end the other part of a rule ended elsewhere', { envValues: store.envValues, wait: false, paths: done });
       room.transport.sendLater();
     } catch { /* next time */ }
   }
+  if (Object.keys(unlike).length) {
+    store.updateState('unlike-parts', (cur) => { for (const [k, line] of Object.entries(unlike)) cur[k] = cur[k] || { line }; }, /** @type {Unlike} */ ({}));
+  }
+}
+// The warnings endTravelled left, each said once.
+/** @typedef {Record<string, { line: string, told?: boolean }>} Unlike */
+/** @param {Store} store @returns {string[]} */
+function unlikeParts(store) {
+  if (store.readOnly) return [];
+  const due = Object.entries(store.getState('unlike-parts', /** @type {Unlike} */ ({}))).filter(([, w]) => !w.told).slice(0, 3);
+  if (due.length) store.updateState('unlike-parts', (cur) => { for (const [k] of due) if (cur[k]) cur[k].told = true; }, /** @type {Unlike} */ ({}));
+  return due.map(([, w]) => w.line);
 }
 // [{ s, cwd, command }] for a shell command: the repos around the folder it runs in get the line as
 // typed; a repo only a part of it reaches (cd x &&, --prefix, -C, a path into it) gets those parts.
@@ -637,6 +661,7 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
     } catch { /* shown next time */ }
   }
   const lines = [staleLines(project.root, host.files.list)];
+  try { lines.push(...unlikeParts(store)); } catch { /* said next time */ }
   if ((source === 'startup' || source == null) && host.attended !== false) { try { lines.push(greeting(data, team, host.env)); } catch { /* next session */ } }
   /** @type {Memory[]} */
   let given = [];
@@ -727,7 +752,7 @@ export function prompt(ctx, text) {
     const clean = typed ? cleanSaid(store, prompt) : '';
     const said = clean.slice(0, 400);
     // Of the whole message, for what is muted.
-    const whole = typed ? { saidId: remarkId(store, prompt), ruled: ruleWording(clean) } : {};
+    const whole = typed ? { saidId: remarkId(store, prompt) } : {};
     /** @type {{ text: string, id: string|null, key?: string|null }|null} */
     let undecided = null;
     let waved = false;
@@ -753,7 +778,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null, key: prev.saidId || null };
-      cur.turn = { p, typed, cue: level, carried, ...(plain && !carried ? { plain: true, tree: treeKey(project.root) } : {}), said: carried ? prev.said : said, ...(carried ? { saidId: prev.saidId, ruled: prev.ruled } : whole), remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
+      cur.turn = { p, typed, cue: level, carried, ...(plain && !carried ? { plain: true, tree: treeKey(project.root) } : {}), said: carried ? prev.said : said, ...(carried ? { saidId: prev.saidId } : whole), remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -1207,10 +1232,9 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     const all = known(store);
     if (holds && v && v.v === 'returning') before = all.find((r) => r.id === v.id);
     const mine = now.saidId || remarkId(store, now.said || '');
-    const muted = all.some((r) => r.muted && r.id === mine);
-    // Said again in other words, the muted one stays quiet; with a rule of its own added, it is asked.
-    if (before?.muted && !muted && addsRule(now.ruled || [], before.text)) before = undefined;
-    if (holds && (muted || before?.muted)) { holds = false; before = undefined; }
+    // A mute holds for the very same words; anything else is a new remark, whatever the judge says.
+    if (before?.muted && before.id !== mine) before = undefined;
+    if (holds && (before?.muted || all.some((r) => r.muted && r.id === mine))) { holds = false; before = undefined; }
     if (now.typed !== false) late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id && r.id !== mine && r.id !== now.verdict?.id);
     from = before ? 'repeat' : !t.carried && t.verdict && t.verdict.v !== 'no answer' ? 'judge' : 'wording';
     if (tired) {

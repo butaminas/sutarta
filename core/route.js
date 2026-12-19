@@ -545,12 +545,16 @@ export function findInRooms(data, env, id, hostName) {
 /** @param {Meta} meta */
 export const groupKey = (meta) => JSON.stringify([meta.group, meta.kind, meta.for && [...new Set(meta.for)].sort()]);
 
+// What a rule says, apart from where: the parts of a split rule were written with the same.
+/** @param {{ meta: Meta, body: string }} m */
+export const partPrint = ({ meta, body }) => JSON.stringify([meta.kind, String(body).replace(/\s+/g, ' ').trim(), meta.said_at, meta.decided_by, meta.why, meta.before, meta.run, meta.trigger, meta.task, meta.until]);
+
 // The split memories with an ended part, in every room this machine reads, from each room's index
-// (one pass, not a parse of every file per rule): Map groupKey → { room, m }. opened: stores already
-// open for some rooms ([{ id, store }]), reused.
+// (one pass, not a parse of every file per rule): Map groupKey → [{ room, m, print }]. A part counts
+// only from the file its id names. opened: stores already open for some rooms ([{ id, store }]), reused.
 /** @param {string} data @param {Env} env @param {{ project: Project, envValues?: EnvEntry[], hostName?: string|null, opened?: { id: string, store: Store }[] }} opts */
 export function endedGroups(data, env, { project, envValues = [], hostName = null, opened = [] }) {
-  /** @type {Map<string, { room: ReadableRoom, m: Memory }>} */
+  /** @type {Map<string, { room: ReadableRoom, m: Memory, print: string }[]>} */
   const out = new Map();
   for (const r of rooms(data, env)) {
     const st = opened.find((o) => o.id === r.id && o.store.hostName === hostName)?.store || roomStore(r, { data, project, envValues, hostName });
@@ -559,8 +563,10 @@ export function endedGroups(data, env, { project, envValues = [], hostName = nul
     try { list = st.listOwn({ status: 'ended' }); } catch { continue; }
     for (const m of list) {
       if (!m.meta.group) continue;
+      const file = readMemory(path.join(r.dir, 'memories'), m.meta.id, hostName);
+      if (!file || file.meta.status !== 'ended' || file.meta.group !== m.meta.group) continue;
       const key = groupKey(m.meta);
-      if (!out.has(key)) out.set(key, { room: r, m });
+      out.set(key, [...(out.get(key) || []), { room: r, m, print: partPrint(file) }]);
     }
   }
   return out;

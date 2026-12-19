@@ -600,7 +600,7 @@ export function describe(data, project, env = process.env) {
 // Team memories are teammates' text. Before it reaches the agent: a file whose fields don't have the
 // shapes the plugin writes is left out (it could otherwise break the checks); hidden characters and
 // HTML comments are stripped; a value from this machine's .env is shown as [removed].
-const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision']);
+export const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision']);
 const LISTS = ['paths', 'decided_by'];
 const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'tag', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since', 'group', 'ends_in'];
 // Fields that say where a memory applies: a list of names, and only a list ("submodule-b-extra" as

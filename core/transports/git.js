@@ -11,7 +11,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dirLock, writeChecked, moveDir, removeDir, removeFile, messageOf, codeOf } from '../store.js';
+import { dirLock, writeChecked, moveDir, removeDir, removeFile, messageOf, codeOf, envListsIn } from '../store.js';
+import { keepEnvLists } from '../secrets.js';
+import { knownSecrets } from '../known.js';
 import { parse } from '../frontmatter.js';
 import { findSecrets } from '../secrets.js';
 
@@ -270,6 +272,11 @@ export function cloneLater(data, t) {
   } catch { /* retried at the next session start */ }
 }
 
+// The values sutarta knows, for a commit made with no session's store (the clone is at
+// <data>/shared/<id>/repo).
+/** @param {string} data */
+const knownValues = (data) => { try { keepEnvLists(envListsIn(data)); return knownSecrets(data, null).env; } catch { return []; } };
+
 // Entry for `entry.cjs sync <dir>`, `sync --clone <data> <url> <id>` and
 // `sync --start <data> <url> <id> <token>` (a session start's sync, see begin below).
 /** @param {string[]} argv */
@@ -289,7 +296,7 @@ export function main(argv) {
         else for (const f of [failedFile(data, t), toldFile(data, t)]) removeFile(f);
       }
       if (!out.cloneError) {
-        try { commit(dir, 'sutarta: pending changes'); } catch { /* next time */ }
+        try { commit(dir, 'sutarta: pending changes', { envValues: knownValues(data) }); } catch { /* next time */ }
         const p = pull(dir, { timeout: 10000 });
         if (p.error) out = { error: p.error };
         else if (ahead(dir)) push(dir, { timeout: 10000 });
@@ -312,7 +319,7 @@ export function main(argv) {
   }
   const dir = argv[0];
   if (!dir || !hasClone(dir)) return 0;
-  try { commit(dir, 'sutarta: pending changes'); } catch { /* next time */ }
+  try { commit(dir, 'sutarta: pending changes', { envValues: knownValues(path.resolve(dir, '../../..')) }); } catch { /* next time */ }
   const p = pull(dir, { timeout: 10000 });
   if (!p.error) push(dir, { timeout: 10000 });
   return 0;

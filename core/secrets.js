@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { walkTree, walkScope, cachedList } from './walk.js';
+import { walkTree, walkScope, recorded, note } from './walk.js';
 
 /** @import { EnvEntry, EnvValue, SecretKind, SecretSpan } from './types.js' */
 /** @typedef {[start: number, end: number, kind: SecretKind]} Span */
@@ -25,6 +25,7 @@ import { walkTree, walkScope, cachedList } from './walk.js';
 
 export const REMOVED = '[removed]';
 const WINDOW = 12;
+const PIECE = WINDOW / 2;
 const SECRET_WORD = /(?:KEY|TOKEN|TOK|SECRET|PASSWORD|PASSWD|PASSPHRASE|PASS|PWD|PW|PIN|OTP|AUTH|CREDENTIALS?|PRIVATE|DSN|COOKIE|SALT|SIGNATURE|CERT)\d*$/i;
 const NOT_SECRET_SUFFIX = /_(?:NAME|PATH|URL|URI|FILE|DIR|TTL|LENGTH|LEN|HEADER|DRIVER|GUARD|HOST|PORT|TYPE|MODE|ENABLED|TIMEOUT|EXPIRY|EXPIRES|ID_FIELD|ALGO|ALGORITHM)$/i;
 
@@ -196,53 +197,92 @@ const realOf = (p) => { try { return fs.realpathSync(p); } catch { return path.r
 /** @param {string} name */
 const entered = (name) => !ENV_SKIP.has(name) && !name.startsWith('.');
 
-// The project's env files: four levels down, not into dot folders (~/.ssh, ~/.aws, .git, .venv), bounded
-// and kept for the session (core/walk.js); outside a git work tree, only the folder's own. Links are
-// followed: a .env that is one, and a linked folder or checkout (an orchestrator's repos).
-/** @param {string} root */
+// The env files of each root, with the folders they were found by. keepEnvLists: where that is kept
+// between runs (store.js), so that a repo seen before is only stat'ed, not walked again. Paths and
+// folder times only, never a value.
+/** @typedef {{ scope: string, dirs: [string, number|null][], files: string[] }} EnvList */
+/** @type {{ load: (root: string) => EnvList|null, save: (root: string, list: EnvList) => void }|null} */
+let lists = null;
+/** @param {typeof lists} io */
+export function keepEnvLists(io) { lists = io; }
+// Within fn, each root's list is checked once.
+/** @type {Map<string, string[]>|null} */
+let pin = null;
+/** @template T @param {() => T} fn @returns {T} */
+export function pinned(fn) { const had = pin; pin = had || new Map(); try { return fn(); } finally { pin = had; } }
+/** @param {[string, number|null][]} dirs */
+const unchanged = (dirs) => dirs.every(([d, m]) => { const st = statOf(d); return st ? st.mtimeMs === m : m === null; });
+
+/** @param {string} root @returns {string[]} */
 function envFiles(root) {
-  return cachedList('env', root, () => {
-    /** @type {string[]} */
-    const out = [];
-    /** @type {string[]} */
-    const linked = [];
-    const top = realOf(root), home = realOf(os.homedir());
-    // Home and / are never walked, and nothing is followed from them.
-    const wide = (/** @type {string} */ p) => p === home || path.dirname(p) === p;
-    const tree = walkScope(root) === 'tree';
-    /** @param {string} base @param {number} maxDepth */
-    const walk = (base, maxDepth) => {
-      const cap = out.length + 40;
-      walkTree(base ? path.join(root, base) : root, {
-        maxDepth,
-        enter: (e) => entered(e.name),
-        file: (e, rel) => {
-          const at = base ? `${base}/${rel}` : rel;
-          if (e.isSymbolicLink()) {
-            const st = statOf(path.join(root, at));
-            if (st?.isFile() && isEnvName(e.name)) out.push(at);
-            else if (!base && st?.isDirectory() && entered(e.name)) linked.push(at);
-          } else if (e.isFile() && isEnvName(e.name)) out.push(at);
-          return out.length < cap;
-        },
-      });
-    };
-    walk('', tree ? 4 : 0);
-    if (!wide(top)) {
-      // Outside a git work tree, only a checkout inside the folder is looked into, linked or not.
-      if (!tree) { try { for (const e of fs.readdirSync(root, { withFileTypes: true })) if ((e.isDirectory() || e.isSymbolicLink()) && entered(e.name)) linked.push(e.name); } catch { /* none */ } }
-      const seen = new Set();
-      for (const rel of [...new Set(linked)].slice(0, 30)) {
-        const real = realOf(path.join(root, rel));
-        if (seen.has(real) || wide(real) || top === real || top.startsWith(real + path.sep)) continue;
-        if (statOf(real)?.dev !== statOf(top)?.dev) continue; // never onto another disk
-        if (!tree && !statOf(path.join(real, '.git'))) continue;
-        seen.add(real);
-        walk(rel, 2);
+  const had = pin?.get(root);
+  if (had) return had;
+  const scope = walkScope(root);
+  const kept = lists?.load(root);
+  let files;
+  if (kept && kept.scope === scope && kept.dirs.length && unchanged(kept.dirs)) files = kept.files;
+  else {
+    const found = recorded(() => findEnvFiles(root, scope === 'tree'));
+    files = found.value;
+    lists?.save(root, { scope, dirs: found.dirs, files });
+  }
+  pin?.set(root, files);
+  return files;
+}
+// Four levels down, not into dot folders (~/.ssh, ~/.aws, .git, .venv), bounded (core/walk.js); outside
+// a git work tree, only the folder's own. Links are followed: a .env that is one, and a linked folder or
+// checkout (an orchestrator's repos).
+/** @param {string} root @param {boolean} tree */
+function findEnvFiles(root, tree) {
+  /** @type {string[]} */
+  const out = [];
+  /** @type {string[]} */
+  const linked = [];
+  if (!statOf(root)) { note(root, null); return out; }
+  const top = realOf(root), home = realOf(os.homedir());
+  // Home and / are never walked, and nothing is followed from them.
+  const wide = (/** @type {string} */ p) => p === home || path.dirname(p) === p;
+  /** @param {string} base @param {number} maxDepth */
+  const walk = (base, maxDepth) => {
+    const cap = out.length + 40;
+    walkTree(base ? path.join(root, base) : root, {
+      maxDepth,
+      enter: (e) => entered(e.name),
+      file: (e, rel) => {
+        const at = base ? `${base}/${rel}` : rel;
+        if (e.isSymbolicLink()) {
+          const st = statOf(path.join(root, at));
+          // A link to nothing yet: looked at again once it leads somewhere.
+          if (!st) note(path.join(root, at), null);
+          if ((!st || st.isFile()) && isEnvName(e.name)) out.push(at);
+          else if (!base && st?.isDirectory() && entered(e.name)) linked.push(at);
+        } else if (e.isFile() && isEnvName(e.name)) out.push(at);
+        return out.length < cap;
+      },
+    });
+  };
+  walk('', tree ? 4 : 0);
+  if (wide(top)) return out;
+  // Outside a git work tree, only a checkout inside the folder is looked into, linked or not.
+  if (!tree) {
+    try {
+      for (const e of fs.readdirSync(root, { withFileTypes: true })) {
+        if (!(e.isDirectory() || e.isSymbolicLink()) || !entered(e.name)) continue;
+        linked.push(e.name);
+        if (e.isDirectory()) note(path.join(root, e.name), statOf(path.join(root, e.name))?.mtimeMs ?? null);
       }
-    }
-    return out;
-  });
+    } catch { /* none */ }
+  }
+  const seen = new Set();
+  for (const rel of [...new Set(linked)].slice(0, 30)) {
+    const real = realOf(path.join(root, rel));
+    if (seen.has(real) || wide(real) || top === real || top.startsWith(real + path.sep)) continue;
+    if (statOf(real)?.dev !== statOf(top)?.dev) continue; // never onto another disk
+    if (!tree && !statOf(path.join(real, '.git'))) continue;
+    seen.add(real);
+    walk(rel, 2);
+  }
+  return out;
 }
 
 /** @param {string} root @param {string[]} files */
@@ -408,8 +448,18 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
     else if (e.strong) strong.push(e.value);
     else weak.push(e.value);
   }
+  // Every value known on the machine is looked for: the text's short pieces are listed once, so that a
+  // value none of whose pieces is there costs a lookup, not a search.
+  /** @type {Set<string>|null} */
+  let pieces = null;
+  const has = (/** @type {string} */ piece) => {
+    if (!pieces) { pieces = new Set(); for (let i = 0; i + PIECE <= s.length; i++) pieces.add(s.slice(i, i + PIECE)); }
+    return pieces.has(piece);
+  };
+  const absent = (/** @type {string} */ v) => v.length >= PIECE && !has(v.slice(0, PIECE));
   if (scope === 'knowledge' && on('env')) {
     for (const v of weak) {
+      if (absent(v)) continue;
       let i = s.indexOf(v);
       while (i >= 0) {
         if ((!isTokenChar(s[i - 1]) || flagGlued(s, i)) && !isTokenChar(s[i + v.length])) spans.push([i, i + v.length, 'env']);
@@ -418,13 +468,20 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
     }
   }
   for (const v of on('env') ? strong : []) {
-    let i = s.indexOf(v);
+    let i = absent(v) ? -1 : s.indexOf(v);
     while (i >= 0) { spans.push([i, i + v.length, 'env']); i = s.indexOf(v, i + 1); }
     if (v.length >= WINDOW) {
-      for (let k = 0; k + WINDOW <= v.length; k++) {
-        const w = v.slice(k, k + WINDOW);
-        let j = s.indexOf(w);
-        while (j >= 0) { const [a, b] = expandToken(s, j, j + WINDOW); spans.push([a, b, 'env']); j = s.indexOf(w, j + 1); }
+      // Any WINDOW of the value holds one of its PIECE-long steps whole: only those around one that is
+      // in the text are searched for.
+      let from = 0;
+      for (let m = 0; m + PIECE <= v.length; m += PIECE) {
+        if (!has(v.slice(m, m + PIECE))) continue;
+        for (let k = Math.max(from, m + PIECE - WINDOW); k <= m && k + WINDOW <= v.length; k++) {
+          const w = v.slice(k, k + WINDOW);
+          let j = s.indexOf(w);
+          while (j >= 0) { const [a, b] = expandToken(s, j, j + WINDOW); spans.push([a, b, 'env']); j = s.indexOf(w, j + 1); }
+          from = k + 1;
+        }
       }
     }
   }

@@ -37,7 +37,10 @@ export function refresh(store, root, now = new Date()) {
     if (m.meta.kind === 'hold' || (m.meta.until && (m.meta.kind === 'task' || m.meta.kind === 'moment'))) {
       const done = conditionMet(endHere(m, store), { root, now, cache });
       if (done) {
-        if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
+        // Ending goes by the id, so the rule that id names has to be done itself: a copied file can
+        // carry another rule's id.
+        const named = store.read(m.meta.id);
+        if (!store.readOnly && named && conditionMet(endHere({ ...m, meta: named.meta }, store), { root, now, cache })) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
         continue;
       }
     }

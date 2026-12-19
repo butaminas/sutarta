@@ -718,15 +718,25 @@ const MOVES = {
   fetch: (args) => args.some((x) => x.includes(':')), // a refspec that writes a branch
   remote: (args) => !!args.length && !/^(?:-v|--verbose|show|get-url)$/.test(args[0]),
 };
+// Commands that move a tag or a remote's branch: what a change is compared with. A tag operation counts
+// whenever another command shares the line, a fetch when something follows it; alone, the command is
+// the step itself. A push only moves the comparison up to what is here, so what was read holds.
+/** @type {Record<string, (args: string[]) => boolean>} */
+const REFS = {
+  tag: (args) => args.some((x) => !/^--(?:sort|format|column)\b/.test(x)) && !args.some((x) => /^(?:-l|--list|--contains|--no-contains|--points-at|--merged|--no-merged|-n\d*|-v|--verify)(?:=|$)/.test(x)),
+  fetch: (args) => !args.includes('--dry-run'),
+};
 // A --files condition read before the line runs isn't certain when the line first moves what it is read
 // from, or changes the mode of one of the files.
 /** @param {string} command @param {string[]} files @param {string} root @param {string|undefined} cwd */
 function moves(command, files, root, cwd) {
   let here = cwd || root;
-  return worded(command).some((c) => {
+  const steps = worded(command);
+  const shared = steps.filter((c) => !/^(?:cd|pushd)$/.test(canonical(c.argv)[0])).length > 1;
+  return steps.some((c, i) => {
     const [name, sub, ...args] = canonical(c.argv);
     if (name === 'cd' || name === 'pushd') { here = path.resolve(here, sub || '.'); return false; }
-    if (name === 'git') return !!sub && (!KEEPS.has(sub) || !!MOVES[sub]?.(args));
+    if (name === 'git') return !!sub && (!KEEPS.has(sub) || !!MOVES[sub]?.(args) || ((sub === 'tag' ? shared : i < steps.length - 1) && !!REFS[sub]?.(args)));
     if (name === 'gh') return sub === 'pr' && /^(?:checkout|merge)$/.test(args[0] || '');
     if (/^(?:bash|sh|zsh|eval)$/.test(name)) return c.argv.some((x) => /\bgit\b/.test(x)); // git inside a string
     if (name !== 'chmod') return false;

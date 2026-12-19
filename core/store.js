@@ -14,9 +14,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
-import { redact, redactDeep, findSecrets, guardSecrets, storeSecrets } from './secrets.js';
+import { redact, redactDeep, findSecrets, keepEnvLists } from './secrets.js';
+import { knownSecrets } from './known.js';
 import { localDate } from './render.js';
-import { teamsFor, sanitize, appliesIn, pathsFor, forHost } from './team.js';
+import { teamsFor, sanitize, appliesIn, pathsFor, forHost, KINDS } from './team.js';
 
 /** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SkippedItem, TeamMatch } from './types.js' */
 /** @import { SendResult } from './transports/index.js' */
@@ -142,6 +143,10 @@ export function newId(now = new Date()) {
   return localDate(now).replace(/-/g, '') + '-' + crypto.randomBytes(4).toString('hex');
 }
 
+// Whether cleanup may take a file out: only one this version wrote or can read in full.
+/** @param {Meta} meta */
+const understood = (meta) => Number.isInteger(meta.format) && meta.format >= 1 && meta.format <= FORMAT && KINDS.has(String(meta.kind)) && Number.isFinite(Date.parse(String(meta.ended_at || '')));
+
 /** @typedef {{ status?: 'active'|'ended'|null, kind?: string|string[]|null }} ListOptions */
 /** The scan of one state of the folder. @typedef {{ key: string, all?: ScanItem[], active?: ScanItem[], checked?: boolean }} Scan */
 /**
@@ -237,8 +242,9 @@ export class Store {
     if (this.readOnly) return;
     const file = path.join(this.dir, 'project.json');
     const prev = readJson(file, /** @type {ProjectFile} */ ({}));
+    const roots = [...new Set([...(prev.roots || []), prev.root, this.project.root].filter((r) => typeof r === 'string'))].slice(-50);
     /** @type {ProjectFile} */
-    const next = this.clean({ ...prev, ...this.project, format: FORMAT, first_seen: prev.first_seen || new Date().toISOString() });
+    const next = this.clean({ ...prev, ...this.project, roots, format: FORMAT, first_seen: prev.first_seen || new Date().toISOString() });
     delete next.last_seen;
     if (JSON.stringify(prev, Object.keys(prev).sort()) !== JSON.stringify(next, Object.keys(next).sort())) {
       this.safeWrite(file, JSON.stringify(next, null, 2) + '\n');
@@ -546,7 +552,7 @@ export class Store {
     for (const f of fs.readdirSync(this.memDir)) {
       if (!ID_FILE.test(f)) continue;
       const file = f.slice(0, -3), m = readMemory(this.memDir, file, this.hostName);
-      if (m && m.meta.status === 'ended') out.push({ file, meta: m.meta });
+      if (m && understood(m.meta) && m.meta.status === 'ended') out.push({ file, meta: m.meta });
     }
     return out;
   }
@@ -557,9 +563,13 @@ export class Store {
     if (this.readOnly) return false;
     return this.withLock(() => {
       const m = readMemory(this.memDir, file, this.hostName);
-      if (!m || m.meta.status !== 'ended' || !due(m.meta)) return false;
+      if (!m || !understood(m.meta) || m.meta.status !== 'ended' || !due(m.meta)) return false;
       if (!to) fs.rmSync(this.memoryFile(file), { force: true });
-      else { fs.mkdirSync(to, { recursive: true }); fs.renameSync(this.memoryFile(file), path.join(to, `${file}.md`)); }
+      else {
+        fs.mkdirSync(to, { recursive: true });
+        const kept = path.join(to, `${file}.md`); // one removed before under this name stays
+        fs.renameSync(this.memoryFile(file), fs.existsSync(kept) ? path.join(to, `${file}-${Date.now()}.md`) : kept);
+      }
       return true;
     });
   }
@@ -710,6 +720,22 @@ export function shortHash(value, n = 12) {
   return crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, n);
 }
 
+// The env files found under each known repo (secrets.js): paths and folder times, never a value.
+/** @param {string} data */
+export function envListsIn(data) {
+  const file = (/** @type {string} */ root) => path.join(data, 'cache', `env-${shortHash(root, 16)}.json`);
+  return {
+    /** @param {string} root @returns {any} */
+    load: (root) => { const c = readJson(file(root), /** @type {any} */ (null)); return c && c.root === root && Array.isArray(c.dirs) && Array.isArray(c.files) ? c : null; },
+    /** @param {string} root @param {object} list */
+    save: (root, list) => {
+      const text = JSON.stringify({ root, ...list }) + '\n';
+      if (findSecrets(text).length) return; // a path that looks like a secret: walked again instead
+      try { atomicWrite(file(root), text); } catch { /* walked again next time */ }
+    },
+  };
+}
+
 // The project's identity (git common dir, origin, root commit) costs four git calls. The session start
 // works it out and caches it; the other hooks read the cache.
 /** @param {string} data @param {string} dir */
@@ -774,7 +800,9 @@ export function sweepLines(file, envValues, keep = null) {
 /** @param {Project} project @param {OpenOptions} [opts] */
 export function openStore(project, { data, env = process.env, push = 'later', hostName = null } = {}) {
   if (!data) throw new Error('the data folder is unknown');
-  const envValues = storeSecrets(project.root), guardValues = guardSecrets(project.root);
+  // Every value sutarta knows on this machine, not only this folder's (known.js).
+  keepEnvLists(envListsIn(data));
+  const { env: envValues, guard: guardValues } = knownSecrets(data, project.root);
   const store = new Store({ data, project, envValues, guardValues, hostName });
   // Each shared space that lists the project: a second store over its memories/. Sending memory to
   // a git repo needs the person's yes, given once per shared space on this machine (sutarta shared

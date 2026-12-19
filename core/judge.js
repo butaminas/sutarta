@@ -15,7 +15,7 @@ import { findSecrets, redact } from './secrets.js';
 import { openStore, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
 import { bump, useStats, statsKept } from './stats.js';
-import { known, flagged, keepRemark } from './remarks.js';
+import { known, flagged, keepRemark, remarkId } from './remarks.js';
 
 /** @import { Ctx } from './session.js' */
 /** @import { Project, Verdict } from './types.js' */
@@ -27,7 +27,7 @@ import { known, flagged, keepRemark } from './remarks.js';
  * env: variables to set for it; without: a pattern of variables it doesn't get.
  * @typedef {{ by: string, command?: string[], shell?: string, env?: Record<string, string>, without?: string, timeout?: number }} Judge
  */
-/** What the background process gets on stdin (never in its arguments: other programs can read those). @typedef {{ data: string, project: Project, sid: string, p: string, message: string, stats?: boolean, host: string, judges: Judge[] }} Job */
+/** What the background process gets on stdin (never in its arguments: other programs can read those). @typedef {{ data: string, project: Project, sid: string, p: string, message: string, key?: string, stats?: boolean, host: string, judges: Judge[] }} Job */
 
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), 'entry.cjs');
 const TIMEOUT = 60000;
@@ -88,7 +88,8 @@ export function jobFor(ctx, text, p) {
   if (!sid || !host.dataRoot || store.readOnly) return null;
   const judges = host.judges ? host.judges() : [];
   const message = judges.length ? sendable(text, [...store.guardValues, ...store.envValues]) : null;
-  return message ? { data: host.dataRoot, project, sid, p, message, host: host.name, judges, stats: statsKept() } : null;
+  // key: the whole message's own id; what is sent may be only its ends.
+  return message ? { data: host.dataRoot, project, sid, p, message, key: remarkId(store, text), host: host.name, judges, stats: statsKept() } : null;
 }
 // Hands it over, on stdin, and doesn't wait.
 /** @param {Job} job */
@@ -128,7 +129,9 @@ export async function main() {
   const store = openStore(job.project, { data: job.data, push: 'none', hostName: job.host });
   const remarks = known(store);
   const t0 = Date.now();
-  const v = judge(job.judges, job.message, remarks);
+  // Looked at again here: a value may have become known since the hook handed the message over.
+  const message = sendable(job.message, [...store.guardValues, ...store.envValues]);
+  const v = message ? judge(job.judges, message, remarks) : null;
   // Counted only while the counts still exist: stats turned off while this ran deleted them, and a late
   // count must not bring the file back.
   useStats({ SUTARTA_STATS: job.stats && store.getState('stats', null) !== null ? 'on' : '' });
@@ -142,7 +145,7 @@ export async function main() {
     } else late = !!cur.prev && cur.prev.p === job.p && !cur.prev.recorded && !cur.prev.blocked;
   });
   // The turn was over before the verdict came: the remark is kept, and asked about at the end of the next one.
-  if (late && flagged(v)) keepRemark(store, { text: job.message, id: v && v.id, sid: job.sid });
+  if (late && flagged(v)) keepRemark(store, { text: job.message, id: v && v.id, key: job.key, sid: job.sid });
   return 0;
 }
 

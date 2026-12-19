@@ -67,12 +67,25 @@ export function walkTree(root, { maxDepth = 4, maxDirs = MAX_DIRS, enter = () =>
   return { visited, capped };
 }
 
+// The folders fn's walks read, with their mtimes: what has to be unchanged for its result to hold.
+/** @template T @param {() => T} fn @returns {{ value: T, dirs: [string, number|null][] }} */
+export function recorded(fn) {
+  const had = seen;
+  /** @type {[string, number|null][]} */
+  const dirs = [];
+  seen = dirs;
+  try { return { value: fn(), dirs }; } finally { seen = had; if (had) had.push(...dirs); }
+}
+// One more path a walk's result depends on (mtime null: it isn't there).
+/** @param {string} p @param {number|null} mtime */
+export const note = (p, mtime) => { if (seen) seen.push([p, mtime]); };
+
 // --- the per-session cache ----------------------------------------------------------------------------
 
 /** @typedef {Record<string, { mtime: string, list: string[] }>} WalkLists */
 // The folders a walk read, with their mtimes, while a list is computed: a file added or removed anywhere
 // in them changes one, so the turn's end checks those instead of reading every folder again.
-/** @type {Array<[string, number]>|null} */
+/** @type {Array<[string, number|null]>|null} */
 let seen = null;
 /** @type {{ file: string, save: (file: string, lists: WalkLists) => void, lists: WalkLists, fresh?: boolean }|null} */
 let session = null; // { file, save, lists }
@@ -124,7 +137,7 @@ export function cachedList(kind, root, compute, also = []) {
   const hit = session.lists[k];
   const dirsFile = session.file.replace(/\.json$/, `-${hashOf(k)}.dirs.json`);
   if (hit && hit.mtime === mtime && Array.isArray(hit.list) && (!session.fresh || unchanged(dirsFile))) return hit.list;
-  /** @type {Array<[string, number]>} */
+  /** @type {Array<[string, number|null]>} */
   const dirs = [];
   seen = dirs;
   let list;

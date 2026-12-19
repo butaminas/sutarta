@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { project, session, ctxOf, nudgeOf, git, later } from './flow.mjs';
+import { project, session, ctxOf, nudgeOf, denied, write, git, later } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { workspace, roomFiles } from '../../lib/workspace.mjs';
 
@@ -224,4 +224,225 @@ test('shared rules that do not fit are not counted as given: the next call for t
   assert.ok(got.size < 12);
   for (let i = 0; i < 12 && got.size < 12; i++) for (const n of rules(inBackend(s))) { assert.ok(!got.has(n), `rule ${n} twice`); got.add(n); }
   assert.equal(got.size, 12);
+});
+
+// --- the second review: known secrets on every path, ends by content, cleanup that fails safe -------
+const everything = (dir) => fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, String(f))).filter((f) => fs.statSync(f).isFile()).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+
+test('secrets: two worktrees share one project record, and the .env of each is still known', () => {
+  const w = workspace();
+  envFile(w.backend);
+  const other = path.join(w.base, 'backend-feature');
+  git(w.backend, 'worktree', 'add', '-q', other, '-b', 'feature');
+  const data = tmpdir();
+  session(w.backend, data, w.env);
+  session(other, data, w.env); // the record now names this one
+  const r = place(session(w.b, data, w.env), `Use ${PASSWORD} for staging`, '--repos', 'backend');
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.ok(!held(w.shared).includes(PASSWORD));
+});
+
+test('secrets: a worktree sutarta never opened is read too', () => {
+  const w = workspace();
+  const other = path.join(w.base, 'backend-feature');
+  git(w.backend, 'worktree', 'add', '-q', other, '-b', 'feature');
+  envFile(other);
+  const data = tmpdir();
+  session(w.backend, data, w.env);
+  const r = place(session(w.b, data, w.env), `Use ${PASSWORD} for staging`, '--repos', 'backend');
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+});
+
+test('secrets: typed in a repo with no link to the one that holds it, a value is neither stored nor sent to the judge', () => {
+  const w = workspace();
+  envFile(w.backend);
+  const data = tmpdir();
+  session(w.backend, data, w.env);
+  const ui = project();
+  const log = path.join(tmpdir(), 'judge.log');
+  const s = session(ui, data, { FAKE_JUDGE_LOG: log });
+  s.prompt(`Always use ${PASSWORD} for staging`);
+  s.stop();
+  const sent = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+  assert.ok(!sent.includes(PASSWORD), sent);
+  assert.ok(!everything(data).includes(PASSWORD));
+  assert.ok(denied(s.pre('Write', { file_path: path.join(ui, 'CLAUDE.md'), content: `Use ${PASSWORD} for staging\n` })));
+});
+
+test('secrets: a remark kept before the value was known is not sent to the judge afterwards', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const ui = project();
+  const s = session(ui, data);
+  s.prompt(`Always use ${PASSWORD} for the staging deploys`);
+  s.stop();
+  envFile(w.backend);
+  session(w.backend, data);
+  const log = path.join(tmpdir(), 'judge.log');
+  const t = session(ui, data, { FAKE_JUDGE_LOG: log });
+  t.prompt('Always deploy the staging build from main.');
+  t.stop();
+  assert.match(fs.readFileSync(log, 'utf8'), /staging/);
+  assert.ok(!fs.readFileSync(log, 'utf8').includes(PASSWORD));
+});
+
+// A rule split over two spaces, its part in `shared` to be ended on a machine that reads only that one.
+function splitEnded() {
+  const w = workspace();
+  const data = tmpdir();
+  moment(session(w.main, data, w.env), 'Lint before a commit', '--repos', 'submodule-a,submodule-c');
+  const [here] = roomFiles(w.shared);
+  const [there] = roomFiles(w.restricted);
+  const end = () => ok(session(w.a, tmpdir(), { SUTARTA_SHARED: w.shared }).sutarta('end', here.file.slice(0, -3), '--why', 'none needed'));
+  return { w, data, here: here.file.slice(0, -3), end, partThere: path.join(w.restricted, 'memories', there.file) };
+}
+const statusOf = (file) => /^status: "(\w+)"$/m.exec(fs.readFileSync(file, 'utf8'))[1];
+const retext = (file) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Lint before a commit', 'Sign the release before a commit'));
+
+test('an end does not reach a file that carries another rule\'s id', () => {
+  const { w, data, end, partThere } = splitEnded();
+  const other = moment(session(w.main, data, w.env), 'Tag the release before a commit', '--repos', 'submodule-c');
+  const unrelated = path.join(w.restricted, 'memories', `${other}.md`);
+  fs.writeFileSync(partThere, fs.readFileSync(partThere, 'utf8').replace(/^id: .*$/m, `id: "${other}"`));
+  end();
+  const start = ctxOf(session(w.a, data, w.env).first);
+  assert.equal(statusOf(unrelated), 'active', 'the unrelated rule stays in force');
+  assert.equal(statusOf(partThere), 'active');
+  assert.match(start, /doesn't match/);
+});
+
+test('an end does not reach a part whose text is not the ended rule\'s, and says so once', () => {
+  const { w, data, end, partThere } = splitEnded();
+  retext(partThere);
+  end();
+  assert.match(ctxOf(session(w.a, data, w.env).first), /doesn't match/);
+  assert.equal(statusOf(partThere), 'active');
+  assert.doesNotMatch(ctxOf(session(w.a, data, w.env).first), /doesn't match/, 'said once');
+});
+
+test('end on this machine leaves a part with other text, and says so', () => {
+  const { w, data, here, partThere } = splitEnded();
+  retext(partThere);
+  const out = ok(session(w.a, data, w.env).sutarta('end', here, '--why', 'none needed'));
+  assert.match(out, /doesn't match/);
+  assert.equal(statusOf(partThere), 'active');
+});
+
+const endedRule = () => {
+  const w = workspace();
+  const data = tmpdir();
+  const a = session(w.a, data, w.env);
+  const id = moment(a, 'Lint before a commit');
+  ok(a.sutarta('end', id, '--why', 'none needed'));
+  const file = path.join(w.shared, 'memories', `${id}.md`);
+  endedOn(file, 100);
+  return { w, data, file };
+};
+
+test('cleanup never takes out a memory written in a newer format', () => {
+  const { w, data, file } = endedRule();
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^format: 1$/m, 'format: 2'));
+  session(w.a, data, w.env);
+  assert.ok(fs.existsSync(file));
+});
+
+test('a tag changed on the same line means a --files task rule applies', () => {
+  const root = project();
+  git(root, 'tag', 'v1');
+  write(root, 'ui/src/extra.js', 'export const x = 1;\n');
+  git(root, 'add', '-A'); git(root, 'commit', '-qm', 'ui');
+  git(root, 'tag', 'v2');
+  const s = session(root);
+  s.prompt('Before a PR is marked ready, after a UI change, check the notes.');
+  ok(s.sutarta('remember', '--kind', 'task', '--text', 'A PR with a UI change carries the notes', '--who', 'me', '--why', 'none', '--task', 'mark a PR ready', '--trigger', 'gh pr ready', '--files', 'ui/**'));
+  assert.equal(s.pre('Bash', { command: 'gh pr ready 42' }), null, 'nothing in ui/ since v2');
+  assert.equal(s.pre('Bash', { command: 'git tag -l && gh pr ready 42' }), null, 'listing changes nothing');
+  for (const command of ['git tag -d v2 && gh pr ready 42', 'git branch -f main HEAD~1; gh pr ready 42', 'git fetch origin && gh pr ready 42', 'gh pr ready 42 && git tag -d v2']) {
+    const t = session(root, s.data);
+    t.prompt('Mark it ready.');
+    assert.ok(denied(t.pre('Bash', { command })), command);
+  }
+});
+
+test('a muted remark does not quiet a rule added inside its sentence, after what is kept of it', () => {
+  const root = project();
+  const s = session(root);
+  const base = `From now on the export screen has to list the archived invoices as well${', sorted by the day each of them was issued and then by number'.repeat(6)}`;
+  const skip = () => s.stop(true, 'Not saved: just for this task.');
+  s.prompt(`${base}.`);
+  assert.match(nudgeOf(s.stop()), /save or skip/);
+  skip();
+  s.prompt(`${base}.`);
+  assert.match(nudgeOf(s.stop()), /said this before/);
+  skip();
+  s.prompt(`${base}.`);
+  assert.equal(s.stop(), null, 'muted');
+  s.prompt(`${base}, but not on Fridays.`);
+  assert.match(nudgeOf(s.stop()), /save or skip/);
+});
+
+// Saved as 0 (never remove), in a settings file that can't be read: nothing is taken out.
+const SAVED_NEVER = JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { ended_days: 0 } } } });
+for (const [name, broken] of [['is not JSON', (f) => fs.writeFileSync(f, SAVED_NEVER.slice(0, -1))], ['cannot be opened', (f) => fs.chmodSync(f, 0)], ['holds something else where the options belong', (f) => fs.writeFileSync(f, JSON.stringify({ pluginConfigs: 'never' }))]]) {
+  test(`cleanup removes nothing when the settings file ${name} and no option is exported`, () => {
+    const { w, data, file } = endedRule();
+    const cfg = tmpdir();
+    const settings = path.join(cfg, 'settings.json');
+    fs.writeFileSync(settings, SAVED_NEVER);
+    broken(settings);
+    session(w.a, data, { ...w.env, CLAUDE_CONFIG_DIR: cfg });
+    assert.ok(fs.existsSync(file));
+  });
+}
+
+test('a muted long message said again stays muted when the judge answers late', async () => {
+  const root = project();
+  const data = tmpdir();
+  const LONG = `Never deploy the worker on Fridays. ${'worker ready, queue empty. '.repeat(400)}`;
+  const s = session(root, data);
+  for (let i = 0; i < 2; i++) {
+    s.prompt(LONG);
+    assert.ok(nudgeOf(s.stop()), `asked the ${i + 1}. time`);
+    s.stop(true, 'Not saved: it was about this change only.');
+  }
+  const remarks = () => {
+    const dir = path.join(data, 'projects');
+    return fs.readdirSync(dir).flatMap((k) => { try { return JSON.parse(fs.readFileSync(path.join(dir, k, 'state', 'remarks.json'), 'utf8')); } catch { return []; } });
+  };
+  assert.deepEqual(remarks().map((r) => !!r.muted), [true]);
+  const slow = session(root, data, { SUTARTA_JUDGE: 'sleep 7; echo LESSON' });
+  slow.prompt(LONG);
+  assert.equal(slow.stop(), null);
+  await new Promise((done) => setTimeout(done, 4000));
+  assert.deepEqual(remarks().map((r) => !!r.muted), [true], 'nothing new is kept');
+});
+
+test('a hold is not ended by a copy of its file whose own end date has passed', () => {
+  const root = project();
+  const s = session(root);
+  const id = idOf(ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the server alone', '--who', 'me', '--why', 'none', '--until', 'the review is done', '--paths', 'server/**')));
+  const file = path.join(s.data, 'projects', fs.readdirSync(path.join(s.data, 'projects'))[0], 'memories', `${id}.md`);
+  // Copied as the start of another note, the id left as it was.
+  fs.writeFileSync(path.join(path.dirname(file), `${id.slice(0, -8)}00000000.md`), fs.readFileSync(file, 'utf8').replace(/^status: .*$/m, (line) => `${line}\nlast_day: "2020-01-01"`));
+  const t = session(root, s.data);
+  t.prompt('Edit the server.');
+  assert.ok(denied(t.pre('Edit', { file_path: path.join(root, 'server/app.js'), old_string: 'a', new_string: 'b' })), 'the hold still holds');
+  assert.match(fs.readFileSync(file, 'utf8'), /^status: "active"$/m);
+});
+
+test('secrets: the background sync does not commit a known value written by hand in a space\'s clone', async () => {
+  const bare = path.join(tmpdir(), 'sync.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const ana = project();
+  git(ana, 'remote', 'add', 'origin', 'https://example.invalid/acme/shop.git');
+  write(ana, '.env', 'STAGING_PASSWORD=bluefish43\n');
+  const data = tmpdir();
+  const a = session(ana, data, { SUTARTA_SHARED: `file://${bare}` });
+  ok(a.sutarta('team', 'connect'));
+  moment(a, 'Lint before a commit');
+  const clone = fs.readdirSync(data, { recursive: true }).map(String).filter((p) => path.basename(p) === '.git').map((p) => path.join(data, path.dirname(p)))[0];
+  fs.writeFileSync(path.join(clone, 'memories', 'notes.md'), 'staging takes bluefish43\n');
+  execFileSync(process.execPath, [path.resolve(import.meta.dirname, '../../../core/entry.cjs'), 'sync', clone]);
+  assert.doesNotMatch(execFileSync('git', ['log', '-p', '--all'], { cwd: clone }).toString(), /bluefish43/);
+  assert.doesNotMatch(execFileSync('git', ['log', '-p', 'main'], { cwd: bare }).toString(), /bluefish43/);
 });
