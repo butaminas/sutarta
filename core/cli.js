@@ -447,7 +447,7 @@ const commands = {
           : `\nShared space: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared space first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
       out(r.text + hint);
-      bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
+      bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { saved: true, placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
       return 0;
     }
     // For several repos: one rule in the shared spaces that list them, in force there. Nothing is written
@@ -476,7 +476,7 @@ const commands = {
     const every = [...new Set(plan.parts.flatMap((p) => (p.names.includes('*') ? ['all'] : p.names)))].join(',');
     const stops = FORBIDS.test(text) ? ` A ${kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${every}.` : '';
     out(`Kept ${kind} ${w.ids.join(' and ')} (${attribution(w.meta, { me })}) as one shared rule. ${appliesLine(plan)}${w.sent}${tellWhere(plan)} sutarta gives it to ${host.words.agent} in those repos at every session start, so don't write it into ${host.words.keptElsewhere}, and open no pull request for it.${stops}`);
-    bumpSaved(store, String(kind)); markTurn(store, { recorded: true, recorded_project: true });
+    bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true, recorded_project: true });
     return 0;
   },
 
@@ -622,7 +622,7 @@ const commands = {
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
       out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${!noReason(why) && reasonOf(why) !== why ? LEFT_OUT : ''}${tellWhere(plan)}`);
-      bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
+      bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true });
       return 0;
     }
     const saved_ = store.write(meta, text);
@@ -631,7 +631,7 @@ const commands = {
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for every repo of the shared space: --repos all; for some: --repos <names>).' : '';
     out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${!noReason(why) && reasonOf(why) !== why ? LEFT_OUT : ''}`);
-    bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
+    bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true });
     return 0;
   },
 

@@ -18,6 +18,7 @@ The end-of-turn question is asked less: a remark skipped twice, or skipped as al
 
 ### Fixed
 
+`sutarta stats` no longer counts a note in Claude's own memory, or an ended rule, as "saved" after an ask; those are shown as handled without a new rule.
 A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as the rule's reason.
 A failed command is no longer taken for a lesson when what worked next had nothing to do with it (a file lookup or loop that failed, then `git add`).
 - A task rule's command is held back once also when it takes no arguments (`gh pr ready`, `npm publish`), and when the rule was only mentioned at an earlier prompt. It is a reminder: it can't check that review comments were handled.

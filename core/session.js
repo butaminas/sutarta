@@ -1049,6 +1049,7 @@ export function afterTool(ctx, call) {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;
     if (turn && recorded) { turn.recorded = true; settled = turn.remark || turn.verdict?.id || null; }
     if (turn && inProject) turn.recorded_project = true;
+    if (turn && wrote) turn.saved = true;
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
@@ -1114,10 +1115,18 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }
     try { settleRemark(store, sid, turnOf(store.getSession(sid), turnId), reply); } catch { /* it stays a draft */ }
-    // Asked to decide, and it saved: counted once per turn.
-    let savedAfterAsk = false;
-    try { store.updateSession(sid, (cur) => { const t = cur.turn; if (t && t.p === p0 && t.blocked && (t.recorded || t.learned) && !t.savedAfterAsk) { t.savedAfterAsk = true; savedAfterAsk = true; } }); } catch { /* not counted */ }
-    if (savedAfterAsk) bump(store, 'askedSaved');
+    // Asked to decide: counted once per turn, as saved (what "rules saved" counts) or as handled another
+    // way (a note in the agent's own memory, a rule ended).
+    let answered = '';
+    try {
+      store.updateSession(sid, (cur) => {
+        const t = cur.turn;
+        if (!t || t.p !== p0 || !t.blocked || t.counted) return;
+        answered = t.saved ? 'askedSaved' : (t.recorded || t.learned) && !t.had ? 'askedHandled' : '';
+        if (answered) t.counted = true;
+      });
+    } catch { /* not counted */ }
+    if (answered) bump(store, answered);
   }
   // SUTARTA_STOP_NUDGE=off: never sent back (headless runs, agents other tools start).
   if (quiet || !turnId || nudgeOff(host)) return said(null);
@@ -1170,7 +1179,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
       if ((t.lesson || t.retry) && !t.learned && !t.setup && !tired) { parts.push(lessonLine(host.words, !!t.lesson)); raised.push(t.lesson ? 'lesson' : 'retry'); }
       if (parts.length) back.text = decideLine(parts, host);
     }
-    if (back.text) { t.blocked = true; t.stopped = false; t.raised = raised; } // the same turn continues to save or skip
+    if (back.text) { t.blocked = true; t.stopped = false; t.raised = raised; t.had = !!(t.recorded || t.learned); if (!raised.includes('placed')) t.saved = false; } // the same turn continues to save or skip
   });
   if (back.text) for (const k of ['asked', ...raised.map((r) => `asked.${r}`)]) bump(store, k);
   if (back.text && returning) bump(store, 'returning');
