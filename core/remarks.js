@@ -11,7 +11,8 @@ import { redact, findSecrets } from './secrets.js';
 
 /** @import { Store } from './store.js' */
 /** @import { Verdict } from './types.js' */
-/** asked: the agent was asked about it. @typedef {{ id: string, text: string, at: string, s: 'draft'|'skipped', asked?: boolean, why?: string, sid?: string }} Remark */
+/** asked: the agent was asked about it; muted: skipped twice (or said to be recorded), recognised and never asked again.
+ * @typedef {{ id: string, text: string, at: string, s: 'draft'|'skipped', asked?: boolean, muted?: boolean, why?: string, sid?: string }} Remark */
 
 const MAX = 20, LENGTH = 300, DAYS = 90;
 const squeeze = (/** @type {string} */ s, n = LENGTH) => { const t = String(s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -54,9 +55,12 @@ export function keepRemark(store, { text, id = null, sid = null, asked = false }
 /** @param {Store} store @param {string} id @param {string} [why] */
 export function skipRemark(store, id, why) {
   let done = false;
-  change(store, (l) => l.map((r) => { if (r.id !== id) return r; done = true; return { ...r, s: 'skipped', asked: true, ...(why ? { why: squeeze(cleanSaid(store, why), 160) } : {}) }; }));
+  const recorded = RECORDED.test(why || '');
+  change(store, (l) => l.map((r) => { if (r.id !== id) return r; done = true; return { ...r, ...(r.s === 'skipped' || recorded ? { muted: true } : {}), s: 'skipped', asked: true, ...(why ? { why: squeeze(cleanSaid(store, why), 160) } : {}) }; }));
   return done;
 }
+// A skip because it is kept already: asking about it again can only get the same answer.
+const RECORDED = /\balready (?:recorded|saved|kept|covered|noted|written|listed|there|in (?:the )?(?:[\w./-]+\.md|shared space|memory|rules?))\b/i;
 // It was recorded as a rule, or the person wants it gone.
 /** @param {Store} store @param {string|null|undefined} id */
 export function dropRemark(store, id) { if (id && known(store).some((r) => r.id === id)) change(store, (l) => l.filter((r) => r.id !== id)); }

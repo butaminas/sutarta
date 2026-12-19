@@ -1131,6 +1131,11 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   let before;
   /** @type {import('./remarks.js').Remark|undefined} */
   let late;
+  // Skipped twice this session with nothing kept: only a first repeat or clear rule wording is asked.
+  const { skips = 0, kept = false } = store.getSession(sid);
+  const tired = skips >= 2 && !kept;
+  /** What a remark's ask came from, for the counts. */
+  let from = 'wording';
   if (!now.blocked && !now.asked && !now.recorded && !now.placed) {
     const v = now.typed === false || now.carried ? null : verdictOn(ctx, p); // may wait a moment, so outside the lock
     const t = v ? { ...now, verdict: v } : now;
@@ -1138,26 +1143,36 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     holds = mayHoldRule(t) && !(host.typedTurn && host.typedTurn(turnId) === false);
     const all = known(store);
     if (holds && v && v.v === 'returning') before = all.find((r) => r.id === v.id);
-    if (now.typed !== false) { const mine = remarkId(store, now.said || ''); late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id && r.id !== mine && r.id !== now.verdict?.id); }
+    const mine = remarkId(store, now.said || '');
+    if (holds && (before?.muted || all.some((r) => r.muted && r.id === mine))) { holds = false; before = undefined; }
+    if (now.typed !== false) late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id && r.id !== mine && r.id !== now.verdict?.id);
+    from = before ? 'repeat' : !t.carried && t.verdict && t.verdict.v !== 'no answer' ? 'judge' : 'wording';
+    if (tired) {
+      late = undefined;
+      // Not asked now, but kept, so that saying it again is noticed.
+      if (holds && !before && t.cue !== 'strong') { holds = false; try { keepRemark(store, { text: now.said || '', sid, asked: true }); } catch { /* not kept */ } }
+    }
   }
+  /** @type {string[]} */
+  let raised = [];
   store.updateSession(sid, (cur) => {
     const t = cur.turn;
     // t.asked: sutarta refused and said to ask the person (which repos, which shared space): the turn
     // ends with that question, and their answer carries the remark to the next turn.
     if (!t || t.p !== p || t.blocked || t.asked) return;
-    if (t.placed && !t.recorded) back.text = stopPlaced(t.placed);
+    if (t.placed && !t.recorded) { back.text = stopPlaced(t.placed); raised = ['placed']; }
     else {
       /** @type {string[]} */
       const parts = [];
       // Something was kept: the message has had its answer. A failure still needs its own.
-      if (holds && !t.recorded) { parts.push(before ? RETURNING(before) : t.cue === 'strong' ? RULE_PART.strong : RULE_PART.said); if (before) returning = true; }
-      if (late && !t.recorded) parts.push(DRAFT(late));
-      if ((t.lesson || t.retry) && !t.learned && !t.setup) parts.push(lessonLine(host.words, !!t.lesson));
+      if (holds && !t.recorded) { parts.push(before ? RETURNING(before) : t.cue === 'strong' ? RULE_PART.strong : RULE_PART.said); if (before) returning = true; raised.push(from); }
+      if (late && !t.recorded) { parts.push(DRAFT(late)); raised.push('draft'); }
+      if ((t.lesson || t.retry) && !t.learned && !t.setup && !tired) { parts.push(lessonLine(host.words, !!t.lesson)); raised.push(t.lesson ? 'lesson' : 'retry'); }
       if (parts.length) back.text = decideLine(parts, host);
     }
-    if (back.text) { t.blocked = true; t.stopped = false; } // the same turn continues to save or skip
+    if (back.text) { t.blocked = true; t.stopped = false; t.raised = raised; } // the same turn continues to save or skip
   });
-  if (back.text) bump(store, 'asked');
+  if (back.text) for (const k of ['asked', ...raised.map((r) => `asked.${r}`)]) bump(store, k);
   if (back.text && returning) bump(store, 'returning');
   // Kept until it is recorded or skipped: an interrupted turn leaves it as a draft.
   if (back.text && (holds || late)) {
@@ -1172,12 +1187,13 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
 // After the agent was asked: recorded, skipped in so many words, or still open.
 /** @param {Store} store @param {string} sid @param {Turn} t @param {string|null} reply */
 function settleRemark(store, sid, t, reply) {
+  if (t.recorded) store.updateSession(sid, (cur) => { cur.kept = true; });
   if (t.remark && t.recorded) { dropRemark(store, t.remark); return; }
   const why = t.blocked && !t.recorded && !t.learned && !t.settled ? skipSaid(reply) : null;
   if (why === null) return;
   if (t.remark) skipRemark(store, t.remark, why);
-  bump(store, 'skipped');
-  store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === t.p) cur.turn.settled = true; });
+  for (const k of ['skipped', ...(t.raised || []).map((r) => `skipped.${r}`)]) bump(store, k);
+  store.updateSession(sid, (cur) => { cur.skips = (cur.skips || 0) + 1; if (cur.turn && cur.turn.p === t.p) cur.turn.settled = true; });
 }
 
 // --- rules for an agent that wasn't there --------------------------------------------------------------

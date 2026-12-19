@@ -82,7 +82,7 @@ At the end of a turn sutarta may say "decide: save or skip" with what it noticed
 - **Save** only what the person said or the failure showed, never a guess, and record it now with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task: it is a hold with that end.
 - **Skip** when it only concerned this task, or it is already recorded as it stands.
 - **A lesson** (a command failed, then something else worked): save it only if the next session would hit the same failure because of how this project works. `sutarta remember --kind lesson … --failed '<the command that failed>'`, or a `place` line: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the reason and no value from the output. A typing mistake, a one-off, or a fix that is now part of the code: skip.
-- **"The person said this before"**: said again after a skip, it is most likely a rule.
+- **"The person said this before"**: said again after a skip, it is most likely a rule. Skipped a second time, or skipped as already recorded, it is not asked about again.
 
 ## Shared space: rules across repos
 

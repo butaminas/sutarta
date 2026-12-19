@@ -103,7 +103,9 @@
  * @property {Failure[]} [fails]
  * @property {boolean} [lesson]          the same command failed, then worked run differently
  * @property {string|null} [failed]      a hash of the last command that failed
- * @property {boolean} [retry]           a command failed, then a different one worked
+ * @property {boolean} [retry]           a command failed, then another one for the same thing worked
+ * @property {string[]} [failedFor]      what the failed command was for, as hashes (learn.js)
+ * @property {string[]} [raised]          what raised the end-of-turn ask, for the counts
  * @property {boolean} [learned]         a lesson from a failure was recorded
  * @property {boolean} [setup]           a shared space was set up or joined in this turn: no lesson is asked about
  * @property {boolean} [typed]           false: nobody typed this turn's message (a background agent's report, another session, a schedule)
@@ -131,6 +133,8 @@
  * @property {string[]} [scoped]         folder-rule files given
  * @property {string[]} [endedTold]
  * @property {string[]} [shared]         shared rules given (<id>, or <agent>/<id> for a helper)
+ * @property {number} [skips]            asks answered with a skip
+ * @property {boolean} [kept]            something was recorded in this session
  * @property {string[]} [wrote]          knowledge files this session wrote
  * @property {{ key: string, list: ReachedRepo[], more?: boolean }} [near]
  * @property {Record<string, string[]|true>} [moments]   the steps of a moment rule's command that ran

@@ -12,11 +12,13 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
+The end-of-turn question is asked less: a remark skipped twice, or skipped as already recorded, is left alone; after two skips in a session with nothing recorded, only a repeat or clear rule wording is asked; the background check is told that instructions about work at hand are not rules. `sutarta stats` says what raised each ask and how many were skipped.
 - Conventions that an earlier version left waiting to be placed in each repo are now simply in force there: Claude is no longer asked to add them to instruction files. Lines already written stay.
 - A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
 
 ### Fixed
 
+A failed command is no longer taken for a lesson when what worked next had nothing to do with it (a file lookup or loop that failed, then `git add`).
 - A task rule's command is held back once also when it takes no arguments (`gh pr ready`, `npm publish`), and when the rule was only mentioned at an earlier prompt. It is a reminder: it can't check that review comments were handled.
 - A rule written only to Claude's own memory no longer counts as recorded: the save-or-skip question still asks for it.
 - The session start says when more repos are linked than it lists (12).
