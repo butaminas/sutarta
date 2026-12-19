@@ -20,6 +20,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
+- A `--files` rule also applies when the same command line first changes the index, HEAD, a branch or a file's mode, and at a push of work already tagged. A task rule's trigger command as written (`git push -v`, a bare `git tag`) is no longer taken for read-only.
 - After `/reload-plugins` (the plugin loaded or updated during a session), you and Claude are told to restart Claude Code, instead of the `sutarta` command failing without a word.
 - `sutarta stats` no longer counts a note in Claude's own memory, or an ended rule, as "saved" after an ask; those are shown as handled without a new rule.
 - A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as the rule's reason.

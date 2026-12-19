@@ -13,9 +13,9 @@ const DEFAULT = 90, LEAST = 14; // LEAST: an end is still mentioned for 14 days 
 /** After how many days (0: never). @param {Record<string, string|undefined>} env */
 function keptDays(env) {
   const v = String(env.SUTARTA_ENDED_DAYS ?? '').trim();
-  if (/^(?:off|no|false|never)$/i.test(v)) return 0;
-  const n = /^\d{1,5}$/.test(v) ? Number(v) : DEFAULT;
-  return n === 0 ? 0 : Math.max(LEAST, n);
+  if (!v) return DEFAULT;
+  const n = Number(v);
+  return n > 0 ? Math.max(LEAST, n) : 0; // a value that isn't a number removes nothing
 }
 
 /** @param {Store} store @param {Host} host @param {number} [now] */
@@ -27,9 +27,12 @@ export function clearEnded(store, host, now = Date.now()) {
     if (!room.accepted) continue;
     let ended;
     try { ended = room.store.listOwn({ status: 'ended' }); } catch { continue; }
+    const old = ended.filter(({ meta }) => now - Date.parse(meta.ended_at || '') > days * 864e5);
+    if (!old.length) continue;
+    // Whatever is still uncommitted here goes in its own commit first: the removal is one of its own.
+    store.teamChanged('changes made on this machine', room, true);
     let gone = 0;
-    for (const { meta } of ended) {
-      if (!(now - Date.parse(meta.ended_at || '') > days * 864e5)) continue;
+    for (const { meta } of old) {
       // One part of a split rule stays while another this machine reads is still in force: the end has
       // to reach that one first (endTravelled).
       if (meta.group && data && siblings(data, env, meta.group, meta.id, host.name).length) continue;
@@ -38,6 +41,6 @@ export function clearEnded(store, host, now = Date.now()) {
         gone++;
       } catch { /* next time */ }
     }
-    if (gone) store.teamChanged(`remove ${gone} ended ${gone === 1 ? 'rule' : 'rules'}`, room);
+    if (gone) store.teamChanged(`remove ${gone} ${gone === 1 ? 'rule' : 'rules'} that ended more than ${days} days ago`, room, true);
   }
 }

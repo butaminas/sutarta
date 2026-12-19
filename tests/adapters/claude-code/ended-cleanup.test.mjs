@@ -86,6 +86,47 @@ test('a rule split over two spaces leaves both once every part has ended', () =>
 
 const ORIGIN = 'https://example.invalid/acme/shop.git';
 
+test('the first cleanup of a git space: only what ended longer ago than the setting, in one commit that says so', async () => {
+  const bare = path.join(tmpdir(), 'first.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const ana = project();
+  git(ana, 'remote', 'add', 'origin', ORIGIN);
+  const data = tmpdir();
+  const env = { SUTARTA_SHARED: `file://${bare}` };
+  const a = session(ana, data, env);
+  ok(a.sutarta('team', 'connect'));
+  const ages = [1, 30, 89, 91, 400];
+  const ids = ages.map((days) => { const id = moment(a, `Lint ${days} before a commit`); ok(a.sutarta('end', id, '--why', 'none needed')); return id; });
+  const look = () => { const d = path.join(tmpdir(), 'look'); execFileSync('git', ['clone', '-q', bare, d]); return d; };
+  const edit = look();
+  ids.forEach((id, i) => endedOn(path.join(edit, 'memories', `${id}.md`), ages[i]));
+  git(edit, 'commit', '-qam', 'ages');
+  git(edit, 'push', '-q');
+  const before = git(edit, 'rev-parse', 'HEAD').trim();
+
+  later(data);
+  session(ana, data, env);
+  let after = look();
+  for (let i = 0; i < 100 && git(after, 'rev-parse', 'HEAD').trim() === before; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    after = look();
+  }
+  assert.deepEqual(git(after, 'log', '--format=%s', `${before}..HEAD`).trim().split('\n'), ['sutarta: remove 2 rules that ended more than 90 days ago']);
+  const changes = git(after, 'diff', '--name-status', before, 'HEAD').trim().split('\n').sort();
+  assert.deepEqual(changes, [ids[3], ids[4]].map((id) => `D\tmemories/${id}.md`).sort());
+});
+
+test('a longer setting saved in the settings, or one that is not a number, is not cut to 90 days', () => {
+  const saved = folder([200]);
+  const cfg = tmpdir();
+  fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { ended_days: 365 } } } }));
+  saved.start({ CLAUDE_CONFIG_DIR: cfg });
+  assert.ok(saved.here(saved.ids[0]));
+  const words = folder([200]);
+  words.start({ CLAUDE_PLUGIN_OPTION_ENDED_DAYS: 'a year' });
+  assert.ok(words.here(words.ids[0]));
+});
+
 test('a git shared space: removed with a commit that reaches the teammates; not before a yes', async () => {
   const bare = path.join(tmpdir(), 'team.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);

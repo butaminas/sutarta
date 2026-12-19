@@ -551,14 +551,14 @@ export class Store {
   }
 
   // Record a change in the shared space (git: a commit); send it in the background unless the caller sends it itself.
-  /** @param {string} what @param {Room|null} [room] @returns {SendResult} */
-  teamChanged(what, room = this.team) {
+  /** wait: for the lock, though the send itself is left to the background. @param {string} what @param {Room|null} [room] @param {boolean} [wait] @returns {SendResult} */
+  teamChanged(what, room = this.team, wait = false) {
     if (!room) return { error: 'no shared space lists this project' };
     /** @type {SendResult} */
     let r;
     // Busy (a sync in progress) or failing: the file stays in memories/ and the next sync commits it.
     const t = room.transport;
-    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: room.push !== 'later' }); } catch (e) { r = { error: messageOf(e) }; }
+    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: wait || room.push !== 'later' }); } catch (e) { r = { error: messageOf(e) }; }
     if (r.error && room.push === 'later') t.sendLater();
     room.lastCommit = r;
     if (!r.error && !r.nothing && room.push === 'later') t.sendLater();

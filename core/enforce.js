@@ -186,15 +186,16 @@ export function checkMoment({ rules, root, cwd, command, session, turnKey, repo 
   return null;
 }
 
-// `git tag -l`, `git tag --contains x`, a bare `git tag`: listing, not doing the task. Only these three
-// list when given nothing: a bare `gh pr ready` or `npm publish` does the task.
-const LISTS_BARE = new Set(['git tag', 'git branch', 'npm version']);
+// `git tag -l`, `git tag --contains x`: listing, not doing the task. Only the commands that list have
+// such forms (`git push -v` and `-d` push), and the trigger as it is written is never read-only.
+const LISTS = /^(?:git (?:tag|branch)|npm version)\b/;
 const READ_FLAGS = new Set(['-l', '--list', '-d', '--delete', '-v', '--verify', '--contains', '--no-contains', '--points-at', '--merged', '--no-merged', '-n', '--help', '-h', '--dry-run']);
 /** @param {string[]} argv @param {string} trigger */
 function readOnlyForm(argv, trigger) {
   const base = canonical(commands(trigger)[0]?.argv || []);
   const rest = canonical(argv).slice(base.length);
-  return rest.length ? rest.some((x) => READ_FLAGS.has(x)) : LISTS_BARE.has(base.join(' '));
+  const lists = LISTS.test(base.join(' '));
+  return rest.some((x) => (lists ? READ_FLAGS.has(x) : /^(?:--help|-h|--dry-run)$/.test(x)));
 }
 
 // A task rule with trigger commands (e.g. `git tag`): the first trigger in a session is held back
@@ -205,7 +206,8 @@ export function checkTaskTrigger({ rules, root, cwd, command, session, repo = nu
   for (const t of rules.task) {
     const triggers = String(t.meta.trigger || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
-    if (!changeTouches(t.meta, { root, command, cwd })) continue; // its condition is false for this change
+    // Its condition is false for this change, and for what a push on the line sends.
+    if (!changeTouches(t.meta, { root, command, cwd }) && !(triggers.some((tr) => /^git\s+push\b/.test(tr) && triggerIndex(command, tr) >= 0) && pushTouches(t.meta, { command, root, cwd }))) continue;
     const key = `task:${t.meta.id}`;
     if ((session.refused || []).includes(key)) continue;
     return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };

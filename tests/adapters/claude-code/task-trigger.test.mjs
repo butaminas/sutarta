@@ -8,7 +8,7 @@ import { tmpdir } from '../../helpers.mjs';
 const rule = (s, task, trigger) => assert.equal(s.sutarta('remember', '--kind', 'task', '--text', `Do the checks first (${task})`, '--who', 'me', '--why', 'none', '--task', task, '--trigger', trigger).status, 0);
 const bash = (s, command) => s.pre('Bash', { command });
 
-test('task trigger: a bare command that does the task is held back once; a bare listing is not', () => {
+test('task trigger: the trigger command is held back once, also bare; a listing form is not', () => {
   const data = tmpdir();
   const root = project();
   const a = session(root, data);
@@ -23,8 +23,8 @@ test('task trigger: a bare command that does the task is held back once; a bare 
     assert.ok(denied(bash(s, command)), command);
     assert.ok(!denied(bash(s, command)), `${command}: only once`);
   }
-  for (const command of ['git tag', 'git branch', 'npm version', 'git tag -l', 'gh pr ready --help']) assert.ok(!denied(bash(s, command)), command);
-  assert.ok(denied(bash(s, 'git tag v9.0.0')));
+  for (const command of ['git tag -l', 'git branch --list', 'gh pr ready --help']) assert.ok(!denied(bash(s, command)), command);
+  for (const command of ['git tag', 'git branch', 'npm version']) assert.ok(denied(bash(s, command)), `${command}: the trigger itself`);
 });
 
 test('task trigger: a rule mentioned at an earlier prompt is still held back once at the command', () => {

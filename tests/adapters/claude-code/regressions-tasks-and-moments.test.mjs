@@ -47,7 +47,7 @@ test('listing tags is not cutting a release', () => {
   ok(s.sutarta('remember', '--kind', 'task', '--text', 'Check the changelog before a release', '--who', 'me', '--why', 'y', '--task', 'cutting a release', '--trigger', 'git tag'));
   const s2 = session(root, s.data);
   s2.prompt('Look around.');
-  for (const c of ['git tag', 'git tag -l', 'git tag --list "v*"', 'git tag -d v0.9', 'git tag --contains HEAD']) assert.equal(s2.pre('Bash', { command: c }), null, c);
+  for (const c of ['git tag -l', 'git tag --list "v*"', 'git tag -d v0.9', 'git tag --contains HEAD']) assert.equal(s2.pre('Bash', { command: c }), null, c);
   assert.ok(denied(s2.pre('Bash', { command: 'git tag v1.2.0' })));
 });
 

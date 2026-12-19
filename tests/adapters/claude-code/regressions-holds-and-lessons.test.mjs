@@ -18,16 +18,16 @@ const hold = (s, paths, extra = []) => s.sutarta('remember', '--kind', 'hold', '
 
 test('short or plainly named .env values never reach the store', () => {
   const root = project();
-  write(root, '.env', 'DB_PASSWORD=hunter2\nADMIN_PIN=4821\nTOK=a1b2c3d4\nNODE_ENV=production\n');
+  write(root, '.env', 'DB_PASSWORD=hunter2\nADMIN_PIN=7q~z\nTOK=a1b2c3d4\nNODE_ENV=production\n');
   const s = session(root);
   s.prompt('Keep this in mind.');
-  for (const v of ['hunter2', '4821', 'a1b2c3d4']) {
+  for (const v of ['hunter2', '7q~z', 'a1b2c3d4']) {
     const r = s.sutarta('remember', '--kind', 'hold', '--text', `Leave package.json; the login is ${v}`, '--who', 'me', '--why', 'upgrade', '--until', 'end of today', '--paths', 'package.json');
     assert.notEqual(r.status, 0, v);
   }
   assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave package.json alone in production', '--who', 'me', '--why', 'upgrade', '--until', 'end of today', '--paths', 'package.json').status, 0);
   const all = stored(s.data);
-  for (const v of ['hunter2', '4821', 'a1b2c3d4']) assert.ok(!all.includes(v), v);
+  for (const v of ['hunter2', '7q~z', 'a1b2c3d4']) assert.ok(!all.includes(v), v);
 });
 
 test('a hold ends even when a word in it later became a .env value', () => {

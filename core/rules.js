@@ -706,6 +706,39 @@ const NOT_WORDS = /(\\.|"(?:\\[\s\S]|[^"\\])*"|'[^']*')|(?:(?<!\S)\d+|&)?(?:>>?\
 /** @param {string} command */
 const worded = (command) => commands(heredocs(command).text.replace(NOT_WORDS, (m, kept) => kept ?? ' '));
 
+// The git subcommands that leave the index, HEAD and the branches alone (add, branch, config, fetch and
+// remote only in some forms). Anything else — restore, reset, checkout, pull, merge, rebase, stash, rm,
+// mv, an alias — may change what a later step on the line commits or sends.
+const KEEPS = new Set('add blame branch cat-file check-ignore commit config count-objects describe diff fetch for-each-ref grep help log ls-files ls-remote ls-tree merge-base name-rev push reflog remote rev-list rev-parse shortlog show show-ref status tag version'.split(' '));
+/** @type {Record<string, (args: string[]) => boolean>} */
+const MOVES = {
+  add: (args) => args.some((x) => (x.startsWith('-') && x !== '--') || /[*?[\]{}~$`]|^:/.test(x)), // only literal paths are read
+  branch: (args) => args.some((x) => !/^(?:-a|-r|-v|-vv|--all|--remotes|--list|--show-current|--contains|--merged|--no-merged)$/.test(x)),
+  config: (args) => !args.some((x) => /^(?:-l|--list|--get|--get-all|--get-regexp)$/.test(x)),
+  fetch: (args) => args.some((x) => x.includes(':')), // a refspec that writes a branch
+  remote: (args) => !!args.length && !/^(?:-v|--verbose|show|get-url)$/.test(args[0]),
+};
+// A --files condition read before the line runs isn't certain when the line first moves what it is read
+// from, or changes the mode of one of the files.
+/** @param {string} command @param {string[]} files @param {string} root @param {string|undefined} cwd */
+function moves(command, files, root, cwd) {
+  let here = cwd || root;
+  return worded(command).some((c) => {
+    const [name, sub, ...args] = canonical(c.argv);
+    if (name === 'cd' || name === 'pushd') { here = path.resolve(here, sub || '.'); return false; }
+    if (name === 'git') return !!sub && (!KEEPS.has(sub) || !!MOVES[sub]?.(args));
+    if (name === 'gh') return sub === 'pr' && /^(?:checkout|merge)$/.test(args[0] || '');
+    if (/^(?:bash|sh|zsh|eval)$/.test(name)) return c.argv.some((x) => /\bgit\b/.test(x)); // git inside a string
+    if (name !== 'chmod') return false;
+    const paths = c.argv.slice(1).filter((x) => !/^-[Rfvh]+$|^--|^(?:[0-7]{3,4}|[ugoa]*[-+=][rwxXstugo]*(?:,[ugoa]*[-+=][rwxXstugo]*)*)$/.test(x));
+    return paths.some((p) => {
+      if (/[$`*?[{]/.test(p)) return true;
+      const r = toRel(root, here, p);
+      return r !== null && !!hitsPath(r || '.', files, root);
+    });
+  });
+}
+
 // What a `git add` or `git commit` on a line names, read from its words. null: can't tell (-p picks by
 // hand; a variable in a path; --amend; an add with -f, a glob, pathspec magic, an option not listed here,
 // or nothing named).
@@ -776,14 +809,13 @@ export function commitTouches(meta, { command, root, cwd }) {
   /** @type {Said[]} */
   const adds = [];
   let here = cwd || root;
-  let moved = false; // the line changes the index or HEAD some other way
+  if (moves(command, files, root, cwd)) return true;
   for (const c of worded(command)) {
     if (c.argv[0] === 'cd' || c.argv[0] === 'pushd') { here = path.resolve(here, c.argv[1] || '.'); continue; }
     const [git0, sub, ...args] = canonical(c.argv);
     if (git0 !== 'git') continue;
-    if (/^(?:apply|stash|reset|merge|cherry-pick|revert|rebase|am|pull|read-tree|update-index)$/.test(sub)) moved = true;
     if (sub !== 'add' && sub !== 'commit') continue;
-    if (moved || toRel(root, here, '.') === null) return true;
+    if (toRel(root, here, '.') === null) return true;
     if (c.argv.some((x) => /^(?:-C|--git-dir|--work-tree)\b/.test(x))) return true; // another folder
     // The words as typed: canonical() drops the ./ git reads for itself.
     const named = namedBy(c.argv.slice(c.argv.indexOf(sub) + 1), sub === 'commit');
@@ -859,17 +891,17 @@ export function pushTouches(meta, { command, root, cwd }) {
   const files = (meta.files || []).filter((g) => typeof g === 'string');
   if (!files.length) return true;
   const on = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
-  let here = cwd || root, moved = false, committed = false, commits = false;
+  if (moves(command, files, root, cwd)) return true;
+  let here = cwd || root, committed = false, commits = false;
   /** @type {(string|null)[]} */
   const bases = [];
   for (const c of worded(command)) {
     if (c.argv[0] === 'cd' || c.argv[0] === 'pushd') { here = path.resolve(here, c.argv[1] || '.'); continue; }
     const [git0, sub, ...args] = canonical(c.argv);
     if (git0 !== 'git') continue;
-    if (/^(?:merge|cherry-pick|revert|am|rebase|reset|checkout|switch)$/.test(sub)) moved = true;
     if (sub === 'commit') committed = true;
     if (sub !== 'push') continue;
-    if (moved || toRel(root, here, '.') === null) return true;
+    if (toRel(root, here, '.') === null) return true;
     if (c.argv.some((x) => /^(?:-C|--git-dir|--work-tree)\b/.test(x))) return true; // another folder
     const to = pushBases(root, args, on);
     if (!to) return true;
@@ -910,7 +942,7 @@ function changeBase(root) {
 export function changeTouches(meta, { root, command = '', cwd }) {
   const files = (meta.files || []).filter((g) => typeof g === 'string');
   if (!files.length || files.some((g) => dirty(root, g, false))) return true;
-  if (command && bashWrites(command, { root, cwd }).some((p) => hitsPath(p, files, root))) return true;
+  if (command && (moves(command, files, root, cwd) || bashWrites(command, { root, cwd }).some((p) => hitsPath(p, files, root)))) return true;
   const base = changeBase(root);
   const out = base ? git(root, ['diff', '--name-only', base, 'HEAD', '--', ...pathspecs(files)]) : null;
   return out === null || out.length > 0;
