@@ -56,8 +56,48 @@ const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /** @param {string} d */
 const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
 
+// An end that is an event in git, said without the thing git could check (a branch, a tag): it could
+// never be seen to happen. Merge and tag only; "until Jonas sends the wording" is a person's to lift.
+export const MERGE_WORD = /\bmerg/i;
+// ("tags" only before what it tags: HTML tags and price tags are no event in git.)
+export const TAG_WORD = /\b(?:tag(?:ged|ging)?|tags(?=\s+(?:it\b|(?:the|a)\s+(?:next\s+)?(?:release|version)\b|[`'"]|[\w./-]*\d))|releas(?:e|ed|es|ing))\b/i;
+// The tag a phrase names. A quoted name is taken exactly as written; unquoted, only a plain version is one
+// (v2.0.0, 2.1.0, v3.0.0-rc.1). Anything else is no tag end. In this order: a word with a digit said right
+// beside "tag" ("tags v2.0.0"); a version anywhere else, unless it is said to be a branch ("on 2.x"); a
+// quoted word beside "tag" (`nightly`); any quoted word with a digit. A date on its own is a day, not a name.
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const VERSION = /^v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]*[0-9A-Za-z])?$/;
+const QUOTED = /^(["'`])([^"'`]+)\1$/;
+/** @param {string} until */
+function tagNamed(until) {
+  const said = until.split(/\s+/).filter(Boolean).map((x) => {
+    const bare = x.replace(/^[([{<]+|[)\]}>,;:!?.]+$/g, '');
+    const q = QUOTED.exec(bare);
+    return { w: q ? q[2] : bare, quoted: !!q };
+  });
+  const low = said.map((x) => (x.quoted ? '' : x.w.toLowerCase()));
+  const plain = (/** @type {{ w: string, quoted: boolean }} */ x) => !x.quoted && VERSION.test(x.w) && !DATE_ONLY.test(x.w);
+  const after = low.flatMap((w, i) => {
+    if (!/^tag(?:s|ged|ging)?$/.test(w)) return [];
+    let j = i + 1;
+    if (low[j] === 'it') j++;
+    if (low[j] === 'as') j++;
+    return said[j] ? [said[j]] : [];
+  });
+  const before = said.filter((x, i) => /^(?:tag|(?:(?:is|gets|has been) )?tagged)\b/.test(low.slice(i + 1, i + 4).join(' ')));
+  const beside = [...after, ...before];
+  const numbered = beside.find((x) => /\d/.test(x.w) && (x.quoted || (plain(x) && /[a-z.]/i.test(x.w))));
+  if (numbered) return numbered.w;
+  const notBranch = said.filter((x, i) => !/^(?:on|from|in|into|branch)$/.test(low[i - 1] || ''));
+  const version = notBranch.find((x) => plain(x) && /\d+\.\d+/.test(x.w));
+  if (version) return version.w;
+  const quoted = beside.find((x) => x.quoted && !/^(?:tag|tagged|release|released)$/i.test(x.w));
+  if (quoted) return quoted.w;
+  return notBranch.find((x) => x.quoted && /\d/.test(x.w))?.w || null;
+}
+
 // What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
-/** When something ends, read from words. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'> & { invalid?: string }} End */
+/** When something ends, read from words. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'|'tag'> & { invalid?: string }} End */
 /** @param {string} until @param {{ root: string, now?: Date }} opts @returns {End} */
 export function parseUntil(until, { root, now = new Date() }) {
   const u = String(until || '');
@@ -86,13 +126,20 @@ export function parseUntil(until, { root, now = new Date() }) {
       }
     }
   }
+  // A tag: "until v2.0.0 is tagged", "we tag 2.1.0", "after the v3 release". It need not exist yet.
+  if (!out.branch && TAG_WORD.test(u)) {
+    const name = tagNamed(u);
+    if (name && git(root, ['check-ref-format', `refs/tags/${name}`]) !== null) out.tag = name;
+    // No day is read out of the name: 'release-2027-01-05' is not a date to expire on.
+    if (name) lower = lower.split(name.toLowerCase()).join(' tag ');
+  }
   // A last day.
   let m;
   const today = /\b(?:today|tonight|this (?:morning|afternoon|evening)|end of (?:the )?day)\b/.exec(lower);
   // "until <day>" and "till <day>" include that day; only "before <day>" ends the day before it.
   if (/\b(?:until|till|through)\s+(?:the\s+end\s+of\s+)?tomorrow\b/.test(lower)) out.last_day = localDate(addDays(now, 1));
   else if (/\bbefore tomorrow\b/.test(lower) || (today && !/\bnot\s+$/.test(lower.slice(0, today.index)))) out.last_day = localDate(now);
-  else if ((m = lower.match(/\b(\d{4}-\d{2}-\d{2})\b/))) {
+  else if ((m = lower.match(/(?<![\w./+-])(\d{4}-\d{2}-\d{2})(?![\w+/]|-\w|\.\w)/))) { // not part of a name
     if (!validDay(m[1])) out.invalid = m[1];
     else out.last_day = /\bbefore\s+\d/.test(lower) ? localDate(addDays(new Date(m[1] + 'T12:00:00'), -1)) : m[1];
   } else if ((m = lower.match(/\b(?:until|till|before|through|end of|on)\s+(?:next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/))) {
@@ -166,8 +213,17 @@ function branchMerged(meta, root, cache) {
 /** @param {Partial<Meta>} meta @param {{ root: string, now?: Date, cache?: BranchCache|null }} opts */
 export function conditionMet(meta, { root, now = new Date(), cache = null }) {
   if (meta.last_day && localDate(now) > meta.last_day) return `the day it was for (${meta.last_day}) is over`;
+  if (meta.tag && git(root, ['rev-parse', '--verify', '-q', `refs/tags/${meta.tag}`]) !== null) return `the tag ${meta.tag} exists`;
   if (meta.branch) return branchMerged({ ...meta, branch: meta.branch }, root, cache);
   return null;
+}
+
+// The end as this repo can check it: a branch or a tag lives in the one repo the rule names (ends_in).
+// Anywhere else only the day counts; the rule ends there once that repo sees the merge or the tag.
+/** @param {Memory} m @param {{ team?: { name?: string }|null }} store @returns {Partial<Meta>} */
+export function endHere(m, store) {
+  const away = (m.meta.branch || m.meta.tag) && m.meta.ends_in && !(m.room ? m.room.names : [store.team?.name || '']).includes(m.meta.ends_in);
+  return away ? { ...m.meta, branch: null, tag: null } : m.meta;
 }
 
 // --- holds ----------------------------------------------------------------------------------------
@@ -660,6 +716,229 @@ export function hitsPath(written, globs, root) {
   if (written === '.') return globs[0];
   if (written === DISCARD || written === DISCARD_ALL) return globs.find((g) => root && dirty(root, g, written === DISCARD_ALL)) || null;
   return globs.find((g) => matches(g, written) || expandBraces(g).some((x) => x.replace(/\/\*\*$/, '').startsWith(written + '/'))) || null;
+}
+
+// A moment or task rule given --files applies only when the working tree has a change in them (staged,
+// unstaged or new). No files, or git can't say: it applies.
+/** @param {Partial<Meta>} meta @param {string} root */
+export function touchesFiles(meta, root) {
+  const files = (meta.files || []).filter((g) => typeof g === 'string');
+  return !files.length || files.some((g) => dirty(root, g, false));
+}
+
+// The commands of a line without what isn't a word of theirs: redirects, heredocs, comments.
+const NOT_WORDS = /(\\.|"(?:\\[\s\S]|[^"\\])*"|'[^']*')|(?:(?<!\S)\d+|&)?(?:>>?\|?|<<?<?-?)&?[ \t]*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s<>|&;()'"]*)|(?<!\S)#[^\n]*/g;
+/** @param {string} command */
+const worded = (command) => commands(heredocs(command).text.replace(NOT_WORDS, (m, kept) => kept ?? ' '));
+
+// What a `git add` or `git commit` on a line names, read from its words. null: can't tell (-p picks by
+// hand; a variable in a path; --amend; an add with -f, a glob, pathspec magic, an option not listed here,
+// or nothing named).
+/** @param {string[]} args @param {boolean} commit */
+function namedBy(args, commit) {
+  const out = { all: false, update: false, include: false, dry: false, paths: /** @type {string[]} */ ([]) };
+  for (let i = 0; i < args.length; i++) {
+    const x = args[i];
+    if (x === '--') { out.paths.push(...args.slice(i + 1)); break; }
+    if (x.startsWith('--')) {
+      if (/^--(?:patch|interactive|edit|pathspec-from-file|amend)\b/.test(x)) return null;
+      if (x === '--all') out.all = true;
+      else if (x === '--update') out.update = true;
+      else if (x === '--include') out.include = true;
+      else if (x === '--dry-run') out.dry = true;
+      else if (commit) { if (/^--(?:message|file|reuse-message|reedit-message|author|date|template|fixup|squash|trailer|cleanup)$/.test(x)) i++; }
+      else if (!/^--(?:verbose|intent-to-add|ignore-errors|ignore-missing|sparse|chmod=.*)$/.test(x)) return null;
+    } else if (x.startsWith('-') && x.length > 1) {
+      for (let k = 1; k < x.length; k++) {
+        const f = x[k];
+        if (!commit) {
+          if (f === 'A') out.all = true;
+          else if (f === 'u') out.update = true;
+          else if (f === 'n') out.dry = true;
+          else if (f !== 'v' && f !== 'N') return null;
+        } else if (f === 'p') return null;
+        else if (f === 'a') out.all = true;
+        else if (f === 'i') out.include = true;
+        else if ('mFCct'.includes(f)) { if (k === x.length - 1) i++; break; } // the rest is its value
+        else if ('Su'.includes(f)) break;
+      }
+    } else out.paths.push(x);
+  }
+  if (out.paths.some((p) => /[$`]/.test(p))) return null;
+  if (!commit && (out.paths.some((p) => /[*?[\]{}~]|^:/.test(p)) || !(out.paths.length || out.all || out.update || out.dry))) return null;
+  return out;
+}
+
+// The changed files under some paths, as git reads the paths from that folder (wildcards reach nested
+// files, pathspec magic works). Each with its index and working tree state. null: git can't say.
+/** @param {string} cwd @param {string[]} specs */
+function statusRows(cwd, specs) {
+  const status = git(cwd, ['status', '--porcelain', '-z', '--untracked-files=all', '--', ...specs]);
+  if (status === null) return null;
+  const rows = status.split('\0');
+  /** @type {{ x: string, y: string, file: string }[]} */
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].length < 4) continue;
+    const x = rows[i][0], y = rows[i][1];
+    out.push({ x, y, file: rows[i].slice(3) });
+    if (x === 'R' || x === 'C') out.push({ x, y, file: rows[++i] || '' }); // where it came from
+  }
+  return out;
+}
+
+// A moment rule given --files, at a `git commit`: does the commit take a file under them? It takes what is
+// staged, what a `git add` before it on the line will stage, tracked changes with -a, and the paths it
+// names (those alone, without -i). A file the line itself writes counts. Not a commit: the working tree
+// decides (touchesFiles). Can't tell: the rule applies.
+/** @param {Partial<Meta>} meta @param {{ command: string, root: string, cwd?: string }} at */
+export function commitTouches(meta, { command, root, cwd }) {
+  const files = (meta.files || []).filter((g) => typeof g === 'string');
+  if (!files.length) return true;
+  /** @typedef {{ here: string, named: NonNullable<ReturnType<typeof namedBy>> }} Said */
+  /** @type {{ adds: Said[], commit: Said }[]} */
+  const commits = [];
+  /** @type {Said[]} */
+  const adds = [];
+  let here = cwd || root;
+  let moved = false; // the line changes the index or HEAD some other way
+  for (const c of worded(command)) {
+    if (c.argv[0] === 'cd' || c.argv[0] === 'pushd') { here = path.resolve(here, c.argv[1] || '.'); continue; }
+    const [git0, sub, ...args] = canonical(c.argv);
+    if (git0 !== 'git') continue;
+    if (/^(?:apply|stash|reset|merge|cherry-pick|revert|rebase|am|pull|read-tree|update-index)$/.test(sub)) moved = true;
+    if (sub !== 'add' && sub !== 'commit') continue;
+    if (moved || toRel(root, here, '.') === null) return true;
+    if (c.argv.some((x) => /^(?:-C|--git-dir|--work-tree)\b/.test(x))) return true; // another folder
+    // The words as typed: canonical() drops the ./ git reads for itself.
+    const named = namedBy(c.argv.slice(c.argv.indexOf(sub) + 1), sub === 'commit');
+    if (!named) return true;
+    if (named.dry) continue;
+    if (sub === 'add') adds.push({ here, named }); else commits.push({ adds: [...adds], commit: { here, named } });
+  }
+  if (!commits.length) return touchesFiles(meta, root);
+  // Written by this line, so not there to be seen yet.
+  if (bashWrites(command, { root, cwd }).some((p) => hitsPath(p, files, root))) return true;
+  const changed = statusRows(root, pathspecs(files));
+  if (!changed) return true;
+  // The changed files its paths reach. null: can't tell, also for a plain path that isn't there and that
+  // git knows nothing of (the line itself may make it).
+  /** @param {Said} said @returns {Set<string>|null} */
+  const reached = ({ here: from, named }) => {
+    const rows = named.paths.length ? statusRows(from, named.paths) : [];
+    const unseen = (/** @type {string} */ p) => !/[*?[:]/.test(p) && !fs.existsSync(path.resolve(from, p)) && !statusRows(from, [p])?.length;
+    return !rows || named.paths.some(unseen) ? null : new Set(rows.map((r) => r.file));
+  };
+  return commits.some(({ adds: before, commit: { here: from, named: commit } }) => {
+    const picked = reached({ here: from, named: commit });
+    const added = before.map((a) => ({ ...a.named, files: reached(a) }));
+    if (!picked || added.some((a) => !a.files)) return true;
+    return changed.some(({ x, y, file }) => {
+      if (commit.paths.length && !commit.include) return picked.has(file);
+      if (x !== ' ' && x !== '?') return true; // staged
+      if ((commit.all && x !== '?' && y !== ' ') || picked.has(file)) return true;
+      return added.some((a) => (!a.update || x !== '?') && (a.paths.length ? !!a.files?.has(file) : a.all || a.update));
+    });
+  });
+}
+
+// The options of `git push` that change neither what is sent nor where (a value in the same word).
+const PUSH_FLAG = /^(?:-[ufvqn46]+|--(?:set-upstream|force|force-with-lease(?:=.*)?|force-if-includes|no-force-with-lease|no-force-if-includes|verify|no-verify|verbose|quiet|progress|no-progress|dry-run|atomic|no-atomic|porcelain|follow-tags|no-follow-tags|thin|no-thin|signed(?:=.*)?|no-signed|push-option=.*|ipv4|ipv6))$/;
+
+// What a `git push` is compared with: the remote's branch each refspec names (origin HEAD:main →
+// origin/main), else where a bare push goes (@{push}), else, with no upstream, where the change began.
+// null: can't tell.
+/** @param {string} root @param {string[]} args @param {string|null} on */
+function pushBases(root, args, on) {
+  const said = [];
+  for (const x of args) {
+    if (!x.startsWith('-')) said.push(x);
+    else if (!PUSH_FLAG.test(x)) return null;
+  }
+  // Settings that send more than the line says.
+  if (/^remote\.|^push\.default matching$/m.test(git(root, ['config', '--get-regexp', '^(push\\.default|remote\\..*\\.(push|mirror))$']) || '')) return null;
+  const [remote, ...refs] = said;
+  const at = (/** @type {string} */ ref) => git(root, ['rev-parse', '--verify', '-q', ref]);
+  if (refs.length) {
+    const bases = refs.map((r) => {
+      const [from, to] = r.replace(/^\+/, '').split(':');
+      const src = from.replace(/^refs\/heads\//, '');
+      const dst = (to ?? (src === 'HEAD' ? on || '' : src)).replace(/^refs\/heads\//, '');
+      return (src === 'HEAD' || src === on) && dst ? at(`refs/remotes/${remote}/${dst}`) : null;
+    });
+    return bases.every(Boolean) ? bases : null;
+  }
+  const goes = git(root, ['rev-parse', '--symbolic-full-name', '@{push}']);
+  if (goes) return !remote || goes.startsWith(`refs/remotes/${remote}/`) ? [goes] : null;
+  if (remote || at('@{u}')) return null;
+  const base = changeBase(root);
+  return base ? [base] : null;
+}
+
+// A moment rule given --files, at a `git push`: does the push send a change under them? It sends the
+// commits its destination doesn't have (pushBases) and what a commit before it on the line takes; what
+// stays uncommitted isn't sent. Another ref, commits brought in on the line, or nothing to compare with:
+// the rule applies.
+/** @param {Partial<Meta>} meta @param {{ command: string, root: string, cwd?: string }} at */
+export function pushTouches(meta, { command, root, cwd }) {
+  const files = (meta.files || []).filter((g) => typeof g === 'string');
+  if (!files.length) return true;
+  const on = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
+  let here = cwd || root, moved = false, committed = false, commits = false;
+  /** @type {(string|null)[]} */
+  const bases = [];
+  for (const c of worded(command)) {
+    if (c.argv[0] === 'cd' || c.argv[0] === 'pushd') { here = path.resolve(here, c.argv[1] || '.'); continue; }
+    const [git0, sub, ...args] = canonical(c.argv);
+    if (git0 !== 'git') continue;
+    if (/^(?:merge|cherry-pick|revert|am|rebase|reset|checkout|switch)$/.test(sub)) moved = true;
+    if (sub === 'commit') committed = true;
+    if (sub !== 'push') continue;
+    if (moved || toRel(root, here, '.') === null) return true;
+    if (c.argv.some((x) => /^(?:-C|--git-dir|--work-tree)\b/.test(x))) return true; // another folder
+    const to = pushBases(root, args, on);
+    if (!to) return true;
+    bases.push(...to);
+    commits ||= committed;
+  }
+  if (commits && commitTouches(meta, { command, root, cwd })) return true;
+  if (!bases.length) return true; // no push read on the line
+  return bases.some((base) => {
+    // -c: a merge commit counts for what it changed itself (a resolved conflict), not for what it brought in.
+    const sent = git(root, ['log', '-c', '--name-only', '--format=', `${base}..HEAD`, '--', ...pathspecs(files)]);
+    return sent === null || sent.length > 0;
+  });
+}
+
+// Where the change a task is about begins: on the default branch itself, the last tag; on another branch,
+// where it left the default branch (nothing of its own: HEAD, so only what is uncommitted counts). null:
+// can't tell (no default branch, no tag, a detached HEAD that left nothing).
+/** @param {string} root */
+function changeBase(root) {
+  const head = git(root, ['rev-parse', '--verify', '-q', 'HEAD']);
+  const origin = git(root, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD']);
+  const main = [origin, 'refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master', 'refs/heads/trunk', 'refs/heads/develop']
+    .find((r) => r && git(root, ['rev-parse', '--verify', '-q', r]) !== null);
+  if (!main) return null;
+  const on = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
+  if (on === main.replace(/^refs\/(?:heads|remotes\/origin)\//, '')) {
+    const tag = git(root, ['describe', '--tags', '--abbrev=0']);
+    return tag ? `refs/tags/${tag}` : null;
+  }
+  const fork = git(root, ['merge-base', 'HEAD', main]);
+  return fork && (on || fork !== head) ? fork : null;
+}
+
+// A task rule given --files is about the whole change, not one commit: committed since it began
+// (changeBase) or not committed yet. Nothing to compare with, or git can't say: it applies.
+/** @param {Partial<Meta>} meta @param {{ root: string, command?: string, cwd?: string }} at */
+export function changeTouches(meta, { root, command = '', cwd }) {
+  const files = (meta.files || []).filter((g) => typeof g === 'string');
+  if (!files.length || files.some((g) => dirty(root, g, false))) return true;
+  if (command && bashWrites(command, { root, cwd }).some((p) => hitsPath(p, files, root))) return true;
+  const base = changeBase(root);
+  const out = base ? git(root, ['diff', '--name-only', base, 'HEAD', '--', ...pathspecs(files)]) : null;
+  return out === null || out.length > 0;
 }
 
 /** @param {string} root @param {string} glob @param {boolean} ignored */

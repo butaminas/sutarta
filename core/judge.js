@@ -129,7 +129,9 @@ export async function main() {
   const remarks = known(store);
   const t0 = Date.now();
   const v = judge(job.judges, job.message, remarks);
-  useStats({ SUTARTA_STATS: job.stats ? 'on' : '' });
+  // Counted only while the counts still exist: stats turned off while this ran deleted them, and a late
+  // count must not bring the file back.
+  useStats({ SUTARTA_STATS: job.stats && store.getState('stats', null) !== null ? 'on' : '' });
   bump(store, `verdict.${v ? v.v : 'noAnswer'}`);
   let late = false;
   store.updateSession(job.sid, (cur) => {

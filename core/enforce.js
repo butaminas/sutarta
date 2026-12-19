@@ -6,7 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { conditionMet, endHere, commitTouches, pushTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { statements } from './text.js';
@@ -36,10 +36,7 @@ export function refresh(store, root, now = new Date()) {
   try { cache = store.getState('branches', cache); before = JSON.stringify(cache); } catch { /* none */ }
   for (const m of store.list({ kind: KEPT })) {
     if (m.meta.kind === 'hold' || (m.meta.until && (m.meta.kind === 'task' || m.meta.kind === 'moment'))) {
-      // A branch lives in one repo (ends_in): elsewhere only the date part of the end is checked; the
-      // rule ends there once that repo sees the merge.
-      const away = m.meta.branch && m.meta.ends_in && !(m.room ? m.room.names : [store.team?.name || '']).includes(m.meta.ends_in);
-      const done = conditionMet(away ? { ...m.meta, branch: null } : m.meta, { root, now, cache });
+      const done = conditionMet(endHere(m, store), { root, now, cache });
       if (done) {
         if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
         continue;
@@ -170,10 +167,12 @@ export const runsOf = (b) => (Array.isArray(b.meta.run) ? b.meta.run.filter((r) 
 // prompt, so a precondition that can't run doesn't trap the agent), unless it ran earlier in the
 // session since the last time, or runs first in the same command line.
 /** @param {Where & { command: string, session: SessionState, turnKey: string }} input @returns {Refused|null} */
-export function checkMoment({ rules, root, command, session, turnKey, repo = null }) {
+export function checkMoment({ rules, root, cwd, command, session, turnKey, repo = null }) {
   for (const m of rules.moment) {
     const { before, run } = momentOf(m);
     if (!before || !run || triggerIndex(command, before) < 0) continue;
+    const touches = /^\s*git\s+push\b/.test(before) ? pushTouches : commitTouches;
+    if (!touches(m.meta, { command, root, cwd })) continue; // its condition is false for this change
     if (chainedBefore(command, run, before, root)) continue;
     const ran = (session.moments || {})[m.meta.id];
     if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => ran.includes(x)))) continue;
@@ -199,10 +198,11 @@ function readOnlyForm(argv, trigger) {
 // A task rule with trigger commands (e.g. `git tag`): the first trigger in a session that wasn't told
 // about the rule is held back once, with the rule.
 /** @param {Where & { command: string, session: SessionState }} input @returns {Refused|null} */
-export function checkTaskTrigger({ rules, root, command, session, repo = null }) {
+export function checkTaskTrigger({ rules, root, cwd, command, session, repo = null }) {
   for (const t of rules.task) {
     const triggers = String(t.meta.trigger || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
+    if (!changeTouches(t.meta, { root, command, cwd })) continue; // its condition is false for this change
     const key = `task:${t.meta.id}`;
     if ((session.told || []).includes(t.meta.id) || (session.refused || []).includes(key)) continue;
     return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
@@ -298,6 +298,10 @@ function holdWords(glob) {
 
 const LIST_Q = /\b(?:on hold|hold(?:ing)? (?:off|back)|held(?: back)?|blocked|(?:what|which|any)(?:thing)? (?:rules?|conventions?|decisions?)\b(?! for\b| on\b)|what (?:did|have) (?:i|we) (?:agree|decide|ask)|what(?:'s| is| are) (?:remembered|recorded|kept))/i;
 
+// What a rule given --files is limited to, said wherever the rule is carried without being checked.
+/** @param {Partial<Meta>} meta */
+export const onlyWhen = (meta) => (meta.files?.length ? `, only when the change touches ${meta.files.join(', ')}` : '');
+
 // repo: the name of the repo these rules are for, when it isn't the session's (a submodule, a linked checkout).
 /** @param {{ rules: Rules, root: string, prompt: string, store?: Store|null, now?: Date, repo?: string|null }} input */
 export function promptLines({ rules, root, prompt, store = null, now = new Date(), repo = null }) {
@@ -308,7 +312,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
   const here = repo || 'this project';
   for (const t of rules.task) {
     if (told.length >= TASKS_SHOWN) break;
-    if (taskMatches(prompt, t.meta.task, t.meta.also)) {
+    if (taskMatches(prompt, t.meta.task, t.meta.also) && changeTouches(t.meta, { root })) {
       lines.push(`${P}${here} has a rule for ${t.meta.task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
       told.push(t.meta.id);
     }
@@ -334,7 +338,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
       } catch { /* none */ }
     }
     if (kept.length || recent.length) {
-      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
+      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${onlyWhen(m.meta)}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${onlyWhen(m.meta)}${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
       const rows = [
         ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
         ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),

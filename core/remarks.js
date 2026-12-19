@@ -33,6 +33,10 @@ export function known(store) {
 /** @param {Store} store @param {(list: Remark[]) => Remark[]} fn */
 const change = (store, fn) => { if (!store.readOnly) store.updateState('remarks', () => { const l = fn(known(store)); return l.slice(-MAX); }, /** @type {Remark[]} */ ([])); };
 
+// The id a remark is kept under (the same message always has the same one).
+/** @param {Store} store @param {string} text */
+export const remarkId = (store, text) => shortHash(squeeze(cleanSaid(store, text)), 8);
+
 // A flagged remark, kept as a draft. id: the earlier remark it says again (that one is kept, as it was
 // first said). Returns its id.
 /** @param {Store} store @param {{ text: string, id?: string|null, sid?: string|null, asked?: boolean }} remark @returns {string|null} */

@@ -605,7 +605,7 @@ export function describe(data, project, env = process.env) {
 // HTML comments are stripped; a value from this machine's .env is shown as [removed].
 const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision']);
 const LISTS = ['paths', 'decided_by'];
-const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since', 'group', 'ends_in'];
+const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'tag', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since', 'group', 'ends_in'];
 // Fields that say where a memory applies: a list of names, and only a list ("submodule-b-extra" as
 // a string would match "submodule-b" by .includes). Any other shape leaves the whole memory out.
 const NAME = /^[a-z0-9._-]{1,40}$/, HOST = /^[a-z0-9-]{1,32}$/;

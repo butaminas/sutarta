@@ -4,6 +4,20 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so.
+- A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. At a push, the files that count are those in the commits it sends to the branch it names, not uncommitted ones. A task rule looks at the whole change: the branch's commits and what is not committed yet, or on the default branch everything since the last tag. `sutarta list` shows the files. When sutarta can't be sure (`git add -f`, a new branch on the remote, a command it can't read), the rule applies.
+
+### Changed
+
+- A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
+
+### Fixed
+
+- Turning usage stats off while the background judge is still answering no longer lets its last count bring the stats file back.
+- The end-of-turn "save or skip" question asks for one short line and never to repeat the answer (in a headless run it asked for the whole answer again, doubling the output). It is no longer asked of a turn that changed nothing when the message only set terms for that task ("read-only, do not edit", a bare "never write X"), and one message is no longer asked about twice, the second time as "an earlier message".
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

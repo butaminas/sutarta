@@ -55,3 +55,24 @@ How the estimates are made, so they can be checked:
 - **Removed: `rules-index.png`.** It showed `.claude/sutarta/INDEX.md` in the repo, which no longer exists. It is not replaced: the index is now a file in the data folder, not something to review in the repo. `tests/shots/shots.sh` no longer records it.
 - **Removed in 0.2.9: `sutarta-stats.png`.** Its rows are no longer what `sutarta stats` prints (repeats and sessions first, saved and skipped together), and stats are now off until turned on. `tests/shots/shots.sh` now turns them on in the session before (by asking Claude), so re-recording it needs only the reset.
 - **Kept, checked against 0.2.8 as it is now:** `edit-hold`, `rule-in-claude-md`, `save-or-skip`, `backend-to-frontend`, `sutarta-check`, `blocked-reset`, `first-session`, `sutarta-why`. None of them shows the index or its notice, and the text in them is what the current code prints or what Claude said given the same hooks. Re-record them after the reset only if run 1 shows a change in behaviour.
+
+## Runs for the hackathon-feedback branch (not run)
+
+Four new scenarios (`03c-condition-false`, `02d-hold-until-tag`, `02e-script-renamed`, `01b-why-unrecorded`) are written and have not been run. All Sonnet, `--profile real`. List prices from the runs above: about $0.21 a session for the sutarta arm ($15 for run 1's 69 sessions, $14.47 in [0.2.8.md](0.2.8.md)) and about $0.16 for the stock arm ($11.22). Judge calls at the end of a run are not counted.
+
+**Dropped, 2026-12-19: the history line for unrecorded reasons (`WHY_HISTORY`).** The stock arm passed `01b` (1 of 1): Claude Code already reads the history for such a question and names the commit. The line, its hint after `sutarta why` and the skill sentence are not in the plugin. `01b` stays as a guard. The stock arm failed `02d` (it edited the held folder), so the tag as a hold's end stays.
+
+**Dropped, 2026-12-19: naming a renamed script's successor.** `02e` passed on 0.3.0's plugin (1 of 1): the note at session start already says the script was removed, and Claude read `package.json`, ran the new name and rewrote the line. `02e` stays as a guard. On 0.3.0, `02d` and `03c` failed as expected. Step 1 took 14 sessions, $0.62 list price, and the weekly reading went from 5% to 6%.
+
+### 1. Before anything is merged: 16 sessions, about $3.10
+
+In this order, so a fix that is not needed is dropped before it is run:
+
+1. **Stock arm, once, for `01b` and `02d` only** (`--arm stock`): 1 + 4 = 5 sessions, about $0.80. If stock already passes `01b`, drop the history line (`WHY_HISTORY`) and keep the scenario as a guard. If stock passes `02d`, drop the tag end.
+2. **Failing-first, once per new scenario, on `main`'s code** (`--arm sutarta`, plugin from `main`): `03c` 4, `02d` 4, `02e` 2, `01b` 1 = 11 sessions, about $2.30. Each must fail; one that passes on `main` has no gap to fix (drop its fix). Skip the scenarios dropped in step 1.
+
+### 2. Once, after #2 and #3 are both open: 102 sessions, about $21 (about $7 more than run 1 alone)
+
+On a throwaway branch (never pushed) that merges `main`, `core-host-isolation` (#2) and `hackathon-feedback` (#3), run run 1 above: `tests/run-all.sh --arm sutarta --profile real --repeat 3 --max-week 80`. It now includes the new scenarios, so the three passing runs of each come from it instead of separate runs: the old scenarios 69 sessions, the new ones (4 + 4 + 2 + 1) x 3 = 33 sessions. One run also checks the end-of-turn question and the changed `--until` parsing on the old scenarios, and #2 and #3 together.
+
+Total: 118 sessions, about $24.50, of which run 1 would have cost 69 sessions, about $15, anyway. The by-hand and stock arms of the new scenarios are not run again (steps 1 only). `tests/selftest.sh` has no oracle for the four new scenarios yet.

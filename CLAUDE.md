@@ -14,3 +14,12 @@
   ```
   then restart Claude Code.
 - Details: docs/releasing.md. Rules for options and stored data across releases: docs/reference.md, "Rules for future releases".
+- A conditional rule (--files on a moment or task rule) is skipped only when sutarta is certain the condition is false; whenever it cannot be sure, the rule applies — Mindaugas Kristutis, 2026-12-19: stop chasing edge cases
+
+## Lessons
+
+- A nudge to the agent never asks it to repeat its answer, only for one short line — learned when the headless save-or-skip question made a read-only turn print its whole answer twice, 2026-12-18: in `claude -p` only the last message is shown, so a repeat doubles the output (`decideLine`, `core/session.js`).
+- Whether a turn changed files is read from the working tree (`treeKey`), not from `afterTool` — learned when a test never saw its Edit reach the hook, 2026-12-18: `adapters/claude-code/run.sh` skips Node for Edit, Write and read-only shell calls.
+- A background judge can answer after Stop began, so a message must never be asked about as its own "earlier message" (`remarkId`) — learned when the same remark was asked twice in one nudge, 2026-12-18: the judge kept it as a draft while Stop was asking.
+- A hold `--until` that says merge or tag must name a branch or tag git can check, so a test that records one creates the branch first — learned when four tests recorded "until the redesign branch is merged" on a repo with no such branch, 2026-12-18: such a hold is now refused.
+- Write a script that mentions `sutarta end` to a file before running it — learned when a shell heredoc with that text and a backtick was refused by the plugin's own guard, 2026-12-18: the guard cannot tell a patch from a command that lifts a block.
