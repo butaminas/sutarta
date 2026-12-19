@@ -128,46 +128,37 @@ test('rooms: in an orchestrator repo no room lists, a rule for a linked repo is 
   assert.match(ok(o.sutarta('end', id, '--why', 'backend shipped')), /Ended/);
 });
 
-test('rooms: a convention for the submodules said in main is pending in each room, placed by each repo, and then left alone', () => {
+test('rooms: a convention for the submodules said in main is one rule in each space, given there without files to edit; --from writes it on request', () => {
   const w = workspace();
   const data = tmpdir();
   const m = session(w.main, data, w.env);
   m.say('Ana and I agreed today: all the submodules use the term member instead of user, one word for one thing.');
   const outp = ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member instead of user, in code and in text', '--who', 'Ana and me', '--why', 'one word for one thing', '--repos', 'submodule-a,submodule-b,submodule-c'));
-  assert.match(outp, /Kept convention \S+ and \S+ for submodule-a, submodule-b, submodule-c: each places it in its own instruction files at its next session/);
+  assert.match(outp, /Kept convention \S+ and \S+ \(.*\) as one shared rule\. Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted/);
   const [s1] = roomFiles(w.shared), [r1] = roomFiles(w.restricted);
-  assert.match(s1.text, /pending: \["submodule-a","submodule-b"\]/);
-  assert.match(r1.text, /pending: \["submodule-c"\]/);
-  assert.doesNotMatch(s1.text, /submodule-c/);
+  assert.match(s1.text, /repos: \["submodule-a","submodule-b"\]/);
+  assert.match(r1.text, /repos: \["submodule-c"\]/);
+  assert.doesNotMatch(s1.text, /submodule-c|pending/);
   const id = s1.file.replace(/\.md$/, '');
-  // The next session in submodule-b is asked to place it: one short line, the room's name, the id.
+  // The next session in submodule-b has the whole rule, with who, when and why; nothing to place.
   const b = session(w.b, data, w.env);
   const start = ctxOf(b.first);
-  assert.match(start, new RegExp(`not yet in this repo.s instruction files[^\\n]*\\n- convention ${id} from main \\(Ana, Dev One, \\d{4}-\\d\\d-\\d\\d\\): "Use the term member instead of user, in code and in text"\\nAlready decided: don.t ask\\. After this task, in this turn, place each: sutarta place --from <id>`));
-  b.prompt('Place the member convention.');
+  assert.match(start, new RegExp(`rules from a shared space[^\\n]*\\n- Use the term member instead of user, in code and in text — Ana, Dev One, \\d{4}-\\d\\d-\\d\\d: one word for one thing \\[${id}\\]`));
+  assert.doesNotMatch(start, /place --from|not yet in/);
+  // Asked to have it in the files too: placed, and from then the file says it.
+  b.prompt('Write the member convention into this repo too.');
   const placed = ok(b.sutarta('place', '--from', id, '--where', 'all'));
   const line = /^(- Use the term member.*)$/m.exec(placed)[1];
-  // Placed in a reworded form: the edit sutarta printed is what landed, so it counts.
   fs.appendFileSync(path.join(w.b, 'CLAUDE.md'), `${line}\n`);
   b.post('Edit', { file_path: path.join(w.b, 'CLAUDE.md'), old_string: '', new_string: line });
   fs.writeFileSync(path.join(w.b, 'CLAUDE.md'), fs.readFileSync(path.join(w.b, 'CLAUDE.md'), 'utf8').replace(line, '- Say member, not user (Ana and Dev One).'));
-  const b2 = session(w.b, data, w.env);
-  assert.doesNotMatch(ctxOf(b2.first), /not yet in (its|this repo.s) instruction files/, 'reworded after placing: not asked again in this checkout');
+  assert.doesNotMatch(ctxOf(session(w.b, data, w.env).first), /Use the term member/, 'reworded after placing: the file has it');
   assert.match(roomFiles(w.shared)[0].text, /placed: \{"submodule-b":/);
-  assert.match(ctxOf(session(w.a, data, w.env).first), /not yet in (its|this repo.s) instruction files/, 'submodule-a still has it to place');
-  // M1: another checkout of submodule-b, on another machine, lacks the line (not merged yet): it is still
-  // given, without the ask to place it again.
-  const b3root = tmpdir();
-  execFileSync('git', ['clone', '-q', w.b, b3root], { stdio: 'ignore' });
-  execFileSync('git', ['-C', b3root, 'remote', 'set-url', 'origin', 'https://example.invalid/acme/submodule-b.git']);
-  const other = ctxOf(session(b3root, tmpdir(), w.env).first);
-  assert.match(other, /Use the term member instead of user.*\(placed by \S.* on \d{4}-\d\d-\d\d; it arrives with their change: don't place it again\)/);
-  assert.doesNotMatch(other, /Already decided: don't ask/);
-  // A parent session running a command in submodule-c is given it there (M2), once.
+  assert.match(ctxOf(session(w.a, data, w.env).first), /Use the term member/, 'submodule-a has no line of it');
+  // A parent session running a command in submodule-c is given it there, once.
   m.prompt('Run the submodule-c tests.');
-  const ran = ctxOf(m.pre('Bash', { command: 'cd packages/submodule-c && npm test' }));
-  assert.match(ran, /submodule-c has a convention from main not yet in its instruction files: "Use the term member/);
-  assert.doesNotMatch(ctxOf(edit(m, path.join(w.c, 'src/user/profile.js'))), /not yet in (its|this repo.s) instruction files/, 'once per session');
+  assert.match(ctxOf(m.pre('Bash', { command: 'cd packages/submodule-c && npm test' })), /submodule-c has rules from the shared space[^\n]*\n- Use the term member/);
+  assert.doesNotMatch(ctxOf(edit(m, path.join(w.c, 'src/user/profile.js'))), /Use the term member/, 'once per session');
   // Declining needs the person's words; it holds in this checkout, and main is told at its next session.
   const c = session(w.c, data, { ...w.env, SUTARTA_TRANSCRIPT: path.join(tmpdir(), 'said.jsonl') });
   const r2 = roomFiles(w.restricted)[0].file.replace(/\.md$/, '');
@@ -175,7 +166,7 @@ test('rooms: a convention for the submodules said in main is pending in each roo
   assert.equal(c.sutarta('place', '--from', r2, '--decline', 'restricted keeps its own wording').status, 2);
   c.say('No, restricted keeps its own wording here, skip that convention.');
   assert.match(ok(c.sutarta('place', '--from', r2, '--decline', 'restricted keeps its own wording')), /Declined here: .* main is told at its next session/);
-  assert.doesNotMatch(ctxOf(session(w.c, data, w.env).first), /not yet in (its|this repo.s) instruction files/);
+  assert.doesNotMatch(ctxOf(session(w.c, data, w.env).first), /Use the term member/);
   assert.match(roomFiles(w.restricted)[0].text, /declined: \{"submodule-c":/);
   assert.doesNotMatch(roomFiles(w.restricted)[0].text, /placed:/, 'a decline is not a placing');
   const home = ctxOf(session(w.main, data, w.env).first);
@@ -388,12 +379,12 @@ test('rooms: the start context stays small in a two-room workspace with rules in
   const data = tmpdir();
   const m = session(w.main, data, w.env);
   ok(hold(m, '--repos', 'submodule-a,submodule-b,submodule-c', '--paths', 'src/billing/**'));
-  // Three pending conventions, two of them long: one short line each, cut to 160 characters.
+  // Three shared rules, two of them long: each given in full, once.
   ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member instead of user, in code and in text', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   ok(m.sutarta('place', '--kind', 'convention', '--text', `Money amounts are integers in cents everywhere, ${'in the API, in the database and in every test fixture, '.repeat(4)}`, '--who', 'Bo', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   ok(m.sutarta('place', '--kind', 'decision', '--text', `Dates go over the wire as ISO 8601 strings in UTC, ${'never as local time or epoch numbers, '.repeat(4)}`, '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   for (const cwd of [w.main, w.a, w.c, w.orchestrator]) {
     const start = ctxOf(session(cwd, data, w.env).first);
-    assert.ok(start.length <= 1200, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
+    assert.ok(start.length <= 1600, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
   }
 });

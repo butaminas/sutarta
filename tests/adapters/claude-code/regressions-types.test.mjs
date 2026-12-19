@@ -56,7 +56,7 @@ test('an option given without its value is refused, not dropped', () => {
   assert.equal(stored(data).length, 0);
 });
 
-test('a convention placed on a bare date is told with that date; one malformed decline does not hide the others', () => {
+test('a shared convention one repo already placed is still given where its line is missing; one malformed decline does not hide the others', () => {
   const w = workspace();
   const data = tmpdir();
   const m = session(w.main, data, w.env);
@@ -66,7 +66,7 @@ test('a convention placed on a bare date is told with that date; one malformed d
   add('placed: {"submodule-b":"2026-12-11"}');
   add('declined: {"submodule-b":null,"submodule-a":{"by":"Ana","date":"2026-12-11","words":"not here"}}');
   const b = ctxOf(session(w.b, tmpdir(), w.env).first);
-  assert.match(b, /\(placed on 2026-12-11; it arrives with their change/);
+  assert.match(b, /- Use the term member — Ana, /);
   assert.doesNotMatch(b, /undefined/);
   assert.match(ctxOf(session(w.main, tmpdir(), w.env).first), /submodule-a declined the convention said here/, 'also in a space that lists this repo by name');
 });

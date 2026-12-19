@@ -130,9 +130,9 @@
  * @property {string[]} [notes]          ids of notes given
  * @property {string[]} [scoped]         folder-rule files given
  * @property {string[]} [endedTold]
- * @property {string[]} [pending]
+ * @property {string[]} [shared]         shared rules given (<id>, or <agent>/<id> for a helper)
  * @property {string[]} [wrote]          knowledge files this session wrote
- * @property {{ key: string, list: ReachedRepo[] }} [near]
+ * @property {{ key: string, list: ReachedRepo[], more?: boolean }} [near]
  * @property {Record<string, string[]|true>} [moments]   the steps of a moment rule's command that ran
  * @property {string} [after_cleared]
  * @property {Record<string, string[]>} [lines]  hashes of the lines written this turn, by file (reverted.js)

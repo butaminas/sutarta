@@ -238,7 +238,7 @@ export function otherProjects(dir, names = []) {
   try { return Object.keys(manifest(dir).repos).filter((n) => !names.includes(n)).slice(0, 12); } catch { return []; }
 }
 /** @param {string[]} others */
-export const noteHint = (others) => `The other repos it lists (${others.join(', ')}) never load this project's files. A fact said here that they must account for (a limit, a contract, a behaviour their code has to handle) is a note, not a line in this project's files: sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics someone working there would touch>' --files '<the files there it concerns>'. A way of working they must follow (a term, a pattern) is a convention for them: sutarta place --kind convention … --repos <names>.`;
+export const noteHint = (others) => `The other repos it lists (${others.join(', ')}) never load this project's files. A fact said here that they must account for (a limit, a contract, a behaviour their code has to handle) is a note, not a line in this project's files: sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics someone working there would touch>' --files '<the files there it concerns>'. A way of working they must follow (a term, a pattern) is a shared convention: sutarta place --kind convention … --repos <names>|all (kept once in the shared space; nothing is written into their files).`;
 
 // Every shared space (of those with a copy here) that lists this project, the best fit first; a tie
 // goes to the URL that sorts first, so every teammate picks the same one whatever order they listed

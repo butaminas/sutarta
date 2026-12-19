@@ -397,9 +397,13 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
     names.push(mine[0].name);
   }
   if (spec.all) {
-    if (!mine.length) return { error: "--repos all means every repo of the shared space this repo is in, and no shared space this machine reads lists it", rooms: all.map((r) => r.name) };
-    const one = want.length ? mine.find((x) => want.includes(x.r.name)) : mine.length === 1 ? mine[0] : null;
-    if (!one) return { error: `--repos all: this repo is in ${mine.map((x) => x.r.name).join(' and ')}; say which with --room <name>, or name the repos`, rooms: mine.map((x) => x.r.name) };
+    // The shared space this repo is in. A folder none lists (an orchestrator's) means the one this
+    // machine has said yes to, when there is only one.
+    const yes = data ? all.filter((r) => roomAccepted(data, r)) : [];
+    const cands = mine.length ? mine : (yes.length ? yes : all).map((r) => ({ r, name: key }));
+    if (!cands.length) return { error: '--repos all means every repo of a shared space, and this machine reads none (the person names one: sutarta shared use <folder or git URL>)', rooms: [] };
+    const one = want.length ? cands.find((x) => want.includes(x.r.name)) : cands.length === 1 ? cands[0] : null;
+    if (!one) return { error: `--repos all: ${mine.length ? 'this repo is in' : 'no shared space lists this folder, and there are'} ${cands.map((x) => x.r.name).join(' and ')}; say which with --room <name>, or name the repos`, rooms: cands.map((x) => x.r.name), tie: true };
     return { parts: [{ room: one.r, names: ['*'], home: one.name }], left: [] };
   }
   names = [...new Set(names)];

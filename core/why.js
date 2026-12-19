@@ -8,6 +8,7 @@ import { openStore, readIdentity } from './store.js';
 import { chainOf, realish } from './repos.js';
 import { hitsPath, conditionMet } from './rules.js';
 import { inForce } from './check.js';
+import { sharedRules } from './shared-rules.js';
 import { provenanceLines, folderOf, stripFrontmatter } from './lines.js';
 import { matchesAny } from './glob.js';
 import { attribution } from './render.js';
@@ -47,6 +48,11 @@ export function whyPath(target, { host, own }) {
       if (meta.kind === 'hold') add(m, 'On hold', `It covers ${hit}: ${host.words.agent} may read it and doesn't change it until: ${meta.until || 'someone lifts it'}.`);
       else if (meta.kind === 'block') add(m, 'Blocked', `It covers ${hit}: ${meta.state === 'active' ? 'every change to it is stopped' : 'the first change to it is held back as a reminder, the next one is stopped'}. Only the person can lift it.`);
       else add(m, 'A fact to account for', 'It comes up when this file is worked on.');
+    }
+    // Decisions and conventions kept in a shared space: those for this folder, and those for all of it.
+    for (const m of sharedRules(store, root, host)) {
+      const hit = (m.meta.paths || []).length ? hitsPath(rel, m.meta.paths, root) : '';
+      if (hit !== null) add(m, 'A shared rule', hit ? `It covers ${hit}.` : 'It applies to the whole project.');
     }
     // Rules in the instruction files: the ones for this folder in full, the project-wide ones by number.
     for (const f of host.folderRules ? host.folderRules(root) : []) {

@@ -27,6 +27,16 @@ Run each `sutarta` command plainly on its own. Use literal arguments and quote p
 
 ## 2. Lasting kinds (decision, convention, lesson): ask where it goes, then make the edit
 
+A decision or convention the person wants in **the shared space, for the team, or for all their repos** is one shared rule, not lines in files:
+
+```
+sutarta place --kind convention --text '…' --who '…' --why '…' --repos all
+```
+
+(or `--repos <names>` for some of them). It writes nothing into any repo: sutarta gives the rule to Claude in every repo it covers. Make no edit, and propose no `CLAUDE.md` line and no pull request for it, in this repo or another. A flow that must happen before an action ("only mark the PR ready after…") is a task rule with `--trigger` and `--repos all` (section 3).
+
+Otherwise the rule is for this repo, in its files:
+
 ```
 sutarta place --kind decision --text '<the rule, one sentence, their words>' --who '<names; me = the person you are talking to>' --when '<today | yesterday | YYYY-MM-DD>' --why '<the reason they said, or none>' --where '<folder, or all>'
 ```
@@ -107,10 +117,12 @@ The session start lists the repos you reach. A rule said here can be for them:
 
 - `--repos <names>|all` on `remember` and `place`. Without it, the rule applies in this repo only, also when you work in a submodule or linked repo from here: a rule about that repo names it. The person names repos in their own words ("all the submodules", "the backend too"): map them to the listed names. If the words could mean different repos, ask. sutarta refuses a name it doesn't know and prints the list; never drop a repo to get past a refusal. Name every repo the person meant, also one the session start says no shared space you can read lists: sutarta then says it was left out, and you tell the person.
 - `--paths` as you see them from here (`../submodule-b/src/**`, `packages/submodule-b/src/**`), or from each target repo's root (`src/billing/**`). sutarta makes them per repo.
-- A decision or convention for other repos: `sutarta place … --repos <names>`. Each repo places it in its own files at its next session. When a session start says one is pending here, it is decided already: place it once the task at hand is done, in the same turn, without asking, and tell the person.
+- A decision or convention for other repos: `sutarta place … --repos <names>|all` (section 2): one shared rule, no file edit anywhere. A shared rule a session start gives you is decided already: follow it, and don't copy it into files. Only when the person asks to have it in this repo's files: `sutarta place --from <id> --where <folder>|all`, and make the edit it prints. When they say it doesn't hold in this repo: `sutarta place --from <id> --decline '<their words>'`.
 - A fact other repos must account for is a note: `sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics, as someone working there would name them>' --files '<the files there it concerns: **/values*.yaml>'`. Record it instead of a `CLAUDE.md` line, not as well.
 - Tell the person the `Applies in:` line sutarta prints, so a wrong reading of their words is caught.
 - Only for you ("only for Claude", "Codex can ignore this"): add `--for claude-code`.
+
+When you hand the saving to another agent, tell the person what it saved, where it applies (the `Applies in:` line), and what is not done. A save that failed is said as failed.
 
 ## 4. A command or files that must stay untouched (block): the plugin stops it
 
@@ -129,6 +141,7 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 ## 5. Replace, never add
 
 - A line on the same topic exists: change that line. One rule, one line, one place.
+- A shared rule that changes: `sutarta end <id> --why '…'`, then record the new one.
 - The person reverses a rule: the old line goes. Don't keep both and don't mark the old one.
 - The person repeats a rule that is already recorded: change nothing.
 - Don't copy the rule to a second place (another file, auto memory, a code comment).

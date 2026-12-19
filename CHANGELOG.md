@@ -7,14 +7,18 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Added
 
 - A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so.
+- A decision or convention for several repos ("save this in the shared space", "for all repos") is one rule in the shared space. sutarta gives it to Claude in every repo it covers: at session start, after a compaction, in helper agents and at the first call into that repo. Nothing is written into any repo's `CLAUDE.md`. `--repos all` also works from a folder no shared space lists, such as an orchestrator folder. Teammates need this version to get rules recorded this way; an older one doesn't show them.
 - A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. At a push, the files that count are those in the commits it sends, not uncommitted ones. A task rule looks at the whole change: the branch's commits and what is not committed yet, or on the default branch everything since the last tag. `sutarta list` shows the files.
 
 ### Changed
 
+- Conventions that an earlier version left waiting to be placed in each repo are now simply in force there: Claude is no longer asked to add them to instruction files. Lines already written stay.
 - A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
 
 ### Fixed
 
+- A rule written only to Claude's own memory no longer counts as recorded: the save-or-skip question still asks for it.
+- The session start says when more repos are linked than it lists (12).
 - Turning usage stats off while the background judge is still answering no longer lets its last count bring the stats file back.
 - The end-of-turn "save or skip" question asks for one short line and never to repeat the answer (in a headless run it asked for the whole answer again, doubling the output). It is no longer asked of a turn that changed nothing when the message only set terms for that task ("read-only, do not edit", a bare "never write X"), and one message is no longer asked about twice, the second time as "an earlier message".
 - Quoting or escaping part of a command no longer bypasses the plugin settings guard. Claude Code asks before running an unclear settings command.
