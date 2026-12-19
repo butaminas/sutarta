@@ -186,16 +186,20 @@ export function checkMoment({ rules, root, cwd, command, session, turnKey, repo 
   return null;
 }
 
-// `git tag -l`, `git tag --contains x`, a bare `git tag`: listing, not doing the task.
+// `git tag -l`, `git tag --contains x`, a bare `git tag`: listing, not doing the task. Only these three
+// list when given nothing: a bare `gh pr ready` or `npm publish` does the task.
+const LISTS_BARE = new Set(['git tag', 'git branch', 'npm version']);
 const READ_FLAGS = new Set(['-l', '--list', '-d', '--delete', '-v', '--verify', '--contains', '--no-contains', '--points-at', '--merged', '--no-merged', '-n', '--help', '-h', '--dry-run']);
 /** @param {string[]} argv @param {string} trigger */
 function readOnlyForm(argv, trigger) {
-  const rest = canonical(argv).slice(canonical(commands(trigger)[0]?.argv || []).length);
-  return !rest.length || rest.some((x) => READ_FLAGS.has(x));
+  const base = canonical(commands(trigger)[0]?.argv || []);
+  const rest = canonical(argv).slice(base.length);
+  return rest.length ? rest.some((x) => READ_FLAGS.has(x)) : LISTS_BARE.has(base.join(' '));
 }
 
-// A task rule with trigger commands (e.g. `git tag`): the first trigger in a session that wasn't told
-// about the rule is held back once, with the rule.
+// A task rule with trigger commands (e.g. `git tag`): the first trigger in a session is held back
+// once, with the rule, also when a prompt mentioned it earlier (that was before the work, maybe long
+// before).
 /** @param {Where & { command: string, session: SessionState }} input @returns {Refused|null} */
 export function checkTaskTrigger({ rules, root, cwd, command, session, repo = null }) {
   for (const t of rules.task) {
@@ -203,7 +207,7 @@ export function checkTaskTrigger({ rules, root, cwd, command, session, repo = nu
     if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
     if (!changeTouches(t.meta, { root, command, cwd })) continue; // its condition is false for this change
     const key = `task:${t.meta.id}`;
-    if ((session.told || []).includes(t.meta.id) || (session.refused || []).includes(key)) continue;
+    if ((session.refused || []).includes(key)) continue;
     return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
   return null;

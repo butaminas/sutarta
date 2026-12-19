@@ -17,6 +17,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
+- A task rule's command is held back once also when it takes no arguments (`gh pr ready`, `npm publish`), and when the rule was only mentioned at an earlier prompt. It is a reminder: it can't check that review comments were handled.
 - A rule written only to Claude's own memory no longer counts as recorded: the save-or-skip question still asks for it.
 - The session start says when more repos are linked than it lists (12).
 - Turning usage stats off while the background judge is still answering no longer lets its last count bring the stats file back.

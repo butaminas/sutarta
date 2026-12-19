@@ -89,7 +89,8 @@ test('a task rule reaches the prompts that ask for the task, and its trigger, an
   const r = s.sutarta('remember', '--kind', 'task', '--text', 'Every release gets a tag whose message is the changelog entries', '--who', 'Ben', '--why', 'the publish job reads it', '--task', 'cutting a release', '--trigger', 'git tag');
   assert.equal(r.status, 0, r.stderr);
   assert.match(ctx(s.prompt('Cut release v1.2.0.')), /rule for cutting a release: "Every release gets a tag/);
-  assert.equal(s.pre('Bash', { command: 'git tag v1.2.0' }), null, 'already told in this session');
+  assert.match(reason(s.pre('Bash', { command: 'git tag v1.2.0' })), /rule for cutting a release/, 'told at the prompt, and held back once at the command');
+  assert.equal(s.pre('Bash', { command: 'git tag v1.2.0' }), null, 'once');
   const s2 = session(root, s.data);
   assert.equal(s2.prompt('Add an npm script called check that runs node --check on server/index.js.'), null);
   assert.match(reason(s2.pre('Bash', { command: 'git tag v9.9.9' })), /rule for cutting a release/);
