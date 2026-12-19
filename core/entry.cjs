@@ -17,6 +17,7 @@ try {
 } catch (e) { /* compiled each time */ }
 var mode = process.argv[2];
 var args = process.argv.slice(3);
+/** @type {string} */
 var target;
 if (mode === 'cli') target = path.join(__dirname, '../adapters/cli.js');
 else if (mode === 'sync') target = path.join(__dirname, 'transports', 'git.js');
@@ -26,13 +27,16 @@ else {
   if (!/^[a-z0-9-]+$/.test(adapter)) process.exit(0);
   target = path.join(__dirname, '../adapters', adapter, 'hook.js');
 }
-require('./node-path.cjs').remember(process.execPath);
-import(target).then(function (m) {
+import(path.join(__dirname, 'store.js')).then(function (store) {
+  // Which Node worked, so the next hook or sutarta run tries it first ($SUTARTA_DATA: the launchers set it).
+  store.rememberNode(process.env.SUTARTA_DATA, process.execPath);
+  return import(target);
+}).then(function (m) {
   return m.main(args);
 }).then(function (code) {
   process.exitCode = typeof code === 'number' ? code : 0;
 }, function (err) {
   // A hook must never break the session: report on stderr (shown only in debug) and exit 0.
-  process.stderr.write('sutarta: ' + (err && err.stack || err) + '\n');
   process.exitCode = mode === 'cli' ? 1 : 0;
+  return import(path.join(__dirname, 'out.js')).then(function (out) { out.warn('sutarta: ' + (err && err.stack || err)); });
 });

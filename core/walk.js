@@ -40,23 +40,26 @@ export function walkScope(root, home = os.homedir()) {
 
 // Walk a folder down to maxDepth (0: the folder itself), reading at most maxDirs folders, never into
 // another device. enter(entry, rel) says whether to go into a folder; file(entry, rel) sees the rest.
-// → { visited, capped }.
+// → { visited, capped, unread: the folders that are there but couldn't be read }.
 /**
  * @param {string} root
  * @param {{ maxDepth?: number, maxDirs?: number, enter?: (entry: Dirent, rel: string) => boolean, file?: (entry: Dirent, rel: string) => boolean|void }} [opts]
  */
 export function walkTree(root, { maxDepth = 4, maxDirs = MAX_DIRS, enter = () => true, file = () => {} } = {}) {
   let dev = null, visited = 0, capped = false, stop = false;
-  try { const st = fs.statSync(root); dev = st.dev; if (seen) seen.push([root, st.mtimeMs]); } catch { return { visited, capped }; }
+  /** @type {string[]} */
+  const unread = [];
+  const failed = (/** @type {string} */ p, /** @type {unknown} */ e) => { if (!absent(e)) unread.push(p); };
+  try { const st = fs.statSync(root); dev = st.dev; if (seen) seen.push([root, st.mtimeMs]); } catch (e) { failed(root, e); return { visited, capped, unread }; }
   /** @type {Array<[string, number]>} */
   const queue = [['', 0]]; // breadth first: a cap leaves out the deepest folders, not a whole side
-  for (let next = queue.shift(); next && !stop; next = queue.shift()) {
-    const [dir, depth] = next;
+  for (let i = 0; i < queue.length && !stop; i++) {
+    const [dir, depth] = queue[i];
     if (visited >= maxDirs) { capped = true; break; }
     const abs = dir ? path.join(root, dir) : root;
-    if (dir) { try { const st = fs.statSync(abs); if (st.dev !== dev) continue; if (seen) seen.push([abs, st.mtimeMs]); } catch { continue; } }
+    if (dir) { try { const st = fs.statSync(abs); if (st.dev !== dev) continue; if (seen) seen.push([abs, st.mtimeMs]); } catch (e) { failed(abs, e); continue; } }
     let entries;
-    try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { continue; }
+    try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch (e) { failed(abs, e); continue; }
     visited++;
     for (const e of entries) {
       const rel = dir ? `${dir}/${e.name}` : e.name;
@@ -64,8 +67,11 @@ export function walkTree(root, { maxDepth = 4, maxDirs = MAX_DIRS, enter = () =>
       else if (file(e, rel) === false) { stop = true; break; }
     }
   }
-  return { visited, capped };
+  return { visited, capped, unread };
 }
+// A read that failed because nothing is there (any more), not because it may not be read.
+/** @param {unknown} e */
+export const absent = (e) => e instanceof Error && 'code' in e && (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'ELOOP');
 
 // The folders fn's walks read, with their mtimes: what has to be unchanged for its result to hold.
 /** @template T @param {() => T} fn @returns {{ value: T, dirs: [string, number|null][] }} */

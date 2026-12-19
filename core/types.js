@@ -69,6 +69,7 @@
  * @property {Meta} meta
  * @property {string} body
  * @property {Room} [room]        the shared space it came from
+ * @property {string} [space]     which store's folder it is in (store.js, keyOf)
  * @property {boolean} [local]    a change kept on this machine only (no yes to sharing yet)
  * @property {boolean} [team]     just written to a shared space
  */
@@ -146,6 +147,7 @@
  * @property {string} [after_cleared]
  * @property {Record<string, string[]>} [lines]  hashes of the lines written this turn, by file (reverted.js)
  * @property {boolean} [counted]       this session was counted (unused.js)
+ * @property {boolean} [gapTold]       told that the set of secret values is incomplete
  */
 /** A repo a session reaches, and the path it reaches it by. @typedef {RepoFacts & { via: string }} ReachedRepo */
 /** A knowledge file as last seen: mtime, size and line hashes. @typedef {{ m: number, s: number, h: string[] }} BaselineFile */

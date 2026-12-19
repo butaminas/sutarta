@@ -14,6 +14,10 @@ const ENV = {
 // Returns trimmed stdout, or null on any failure (not a repo, timeout, missing git).
 /** @param {string} cwd @param {string[]} args @param {{ timeout?: number }} [opts] @returns {string|null} */
 export function git(cwd, args, { timeout = 3000 } = {}) {
+  // This is for reading. What makes or sends history is checked for secrets first: transports/git.js.
+  let i = 0;
+  while (args[i] === '-c' || args[i] === '-C') i += 2;
+  if (args[i] === 'commit' || args[i] === 'push') throw new Error(`git ${args[i]} goes through transports/git.js`);
   try {
     return execFileSync('git', args, {
       cwd, timeout: timeout * (Number(process.env.SUTARTA_TIMEOUT_SCALE) || 1), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,

@@ -1,14 +1,17 @@
-// Ended rules leave the shared space after a while (setting ended_days: 90 by default, 14 at least,
-// 0 never). Active rules, this machine's own, and a space nobody said yes to are left alone.
+// Ended rules leave the shared space after a while (setting ended_days: a positive number of days, 14
+// at least; anything else, or nothing, removes nothing). Active rules, this machine's own, and a space
+// nobody said yes to are left alone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { project, session, git, later } from './flow.mjs';
+import { project, session as plain, git, later } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { workspace } from '../../lib/workspace.mjs';
 
+// The sessions here have the setting at 90 days, as Claude Code hands it to a hook.
+const session = (root, data, env = {}) => plain(root, data, { CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '90', ...env });
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
 const ago = (days) => new Date(Date.now() - days * 864e5).toISOString();
 const endedOn = (file, days) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^ended_at: .*$/m, `ended_at: ${JSON.stringify(ago(days))}`));
@@ -33,7 +36,7 @@ function folder(ages) {
   return { ids, active, here, gone, start };
 }
 
-test('by default an ended rule is moved out after 90 days; an active one stays', () => {
+test('with the setting at 90, an ended rule is moved out after 90 days; an active one stays', () => {
   const f = folder([89, 91]);
   f.start();
   const [young, old] = f.ids;
@@ -120,7 +123,7 @@ test('a longer setting saved in the settings, or one that is not a number, is no
   const saved = folder([200]);
   const cfg = tmpdir();
   fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { ended_days: 365 } } } }));
-  saved.start({ CLAUDE_CONFIG_DIR: cfg });
+  saved.start({ CLAUDE_CONFIG_DIR: cfg, CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '' });
   assert.ok(saved.here(saved.ids[0]));
   const words = folder([200]);
   words.start({ CLAUDE_PLUGIN_OPTION_ENDED_DAYS: 'a year' });
@@ -161,4 +164,22 @@ test('a git shared space: removed with a commit that reaches the teammates; not 
     there = fs.existsSync(path.join(look(), 'memories', `${id}.md`));
   }
   assert.ok(!there, 'the removal was pushed');
+});
+
+// Removing needs a positive number to be read; nothing else turns it on.
+test('nothing is removed unless a positive number is read: no setting, options null, 0, a broken file', () => {
+  const plugin = (options) => JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options } } });
+  const cases = { none: null, null: plugin(null), empty: plugin({}), zero: plugin({ ended_days: 0 }), minus: plugin({ ended_days: -3 }), blank: plugin({ ended_days: '' }), nil: plugin({ ended_days: null }), list: plugin([]), broken: '{ not json' };
+  for (const [name, text] of Object.entries(cases)) {
+    const f = folder([400]);
+    const cfg = tmpdir();
+    if (text !== null) fs.writeFileSync(path.join(cfg, 'settings.json'), text);
+    f.start({ CLAUDE_CONFIG_DIR: cfg, CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '' });
+    assert.ok(f.here(f.ids[0]), name);
+  }
+  const on = folder([400]);
+  const cfg = tmpdir();
+  fs.writeFileSync(path.join(cfg, 'settings.json'), plugin({ ended_days: 30 }));
+  on.start({ CLAUDE_CONFIG_DIR: cfg, CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '' });
+  assert.ok(on.gone(on.ids[0]), 'a saved 30 is read');
 });

@@ -11,14 +11,14 @@ import { otherParts, roomAccepted, roomStore } from './route.js';
 /** @import { Store } from './store.js' */
 /** @import { Host } from './host.js' */
 
-const DEFAULT = 90, LEAST = 14; // LEAST: an end is still mentioned for 14 days (why.js, enforce.js)
+const LEAST = 14; // an end is still mentioned for 14 days (why.js, enforce.js)
 
-/** After how many days (0: never). @param {Record<string, string|undefined>} env */
+// After how many days; 0: never. Removing happens only when a positive number is read: none, an empty
+// one, zero or anything else removes nothing.
+/** @param {Record<string, string|undefined>} env */
 function keptDays(env) {
-  const v = String(env.SUTARTA_ENDED_DAYS ?? '').trim();
-  if (!v) return DEFAULT;
-  const n = Number(v);
-  return n > 0 ? Math.max(LEAST, n) : 0; // a value that isn't a number removes nothing
+  const n = Number(String(env.SUTARTA_ENDED_DAYS ?? '').trim() || 0);
+  return n > 0 ? Math.max(LEAST, n) : 0;
 }
 
 /** @param {Store} store @param {Host} host @param {number} [now] */
@@ -44,7 +44,7 @@ export function clearEnded(store, host, now = Date.now()) {
       if (!meta.group) { choose(room, file); continue; }
       // A part of a split rule stays until the other parts are seen ended too: a machine that reads
       // both spaces ends the one still in force, and needs this one to know that.
-      const others = data ? otherParts(data, env, meta.group, file, host.name) : [];
+      const others = data ? otherParts(data, env, meta.group, file, host.name, room.id) : [];
       if (!data || !others.length || !others.every((p) => old(p.m.meta))) continue;
       choose(room, file);
       // The others go in the same pass: with this one gone they have nothing left to be checked against.

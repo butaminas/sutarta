@@ -535,11 +535,13 @@ export function runIn(cmd, root) {
 // A memory by id in any room this machine reads: { room, m } or null.
 /** @param {string|null} data @param {Env} env @param {string} id @param {string} hostName @returns {{ room: ReadableRoom, m: Memory }|null} */
 export function findInRooms(data, env, id, hostName) {
+  /** @type {{ room: ReadableRoom, m: Memory }[]} */
+  const found = [];
   for (const r of rooms(data, env)) {
     const m = readMemory(path.join(r.dir, 'memories'), id, hostName);
-    if (m) return { room: r, m };
+    if (m) found.push({ room: r, m: { ...m, space: `room-${r.id}` } });
   }
-  return null;
+  return found.find((f) => f.m.meta.status === 'active') || found[0] || null;
 }
 // A split rule can pass its end (including who and why) only to the same audience.
 /** @param {Meta} meta */
@@ -572,24 +574,25 @@ export function endedGroups(data, env, { project, envValues = [], hostName = nul
   return out;
 }
 // The other active parts of a split memory that this host can end.
-/** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id @param {string} hostName */
-export function siblings(data, env, group, id, hostName) {
-  return group ? otherParts(data, env, group, id, hostName).filter((p) => p.m.meta.status === 'active') : [];
+/** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id @param {string} hostName @param {string} [room] */
+export function siblings(data, env, group, id, hostName, room) {
+  return group ? otherParts(data, env, group, id, hostName, room).filter((p) => p.m.meta.status === 'active') : [];
 }
-// Every other part of a split memory this machine can see, whatever its status.
-/** @param {string|null} data @param {Env} env @param {string} group @param {string} id @param {string} hostName */
-export function otherParts(data, env, group, id, hostName) {
+// Every other part of a split memory this machine can see, whatever its status. A part is its space and
+// its file: room says which space `id` is in (a file of the same name elsewhere is another part).
+/** @param {string|null} data @param {Env} env @param {string} group @param {string} id @param {string} hostName @param {string} [room] */
+export function otherParts(data, env, group, id, hostName, room) {
   /** @type {{ room: ReadableRoom, m: Memory }[]} */
   const out = [];
   for (const r of rooms(data, env)) {
     const d = path.join(r.dir, 'memories');
     /** @type {string[]} */
     let names = [];
-    try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && f !== `${id}.md`); } catch { continue; }
+    try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && !(f === `${id}.md` && (!room || r.id === room))); } catch { continue; }
     for (const f of names) {
       const mid = f.slice(0, -3);
       const m = readMemory(d, mid, hostName);
-      if (m && m.meta.id === mid && m.meta.group === group) out.push({ room: r, m });
+      if (m && m.meta.group === group) out.push({ room: r, m });
     }
   }
   return out;

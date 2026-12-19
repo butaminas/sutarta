@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
-import { shortHash } from './store.js';
+import { shortHash, keyOf } from './store.js';
 import { conditionMet, endHere, commitTouches, pushTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
@@ -37,10 +37,9 @@ export function refresh(store, root, now = new Date()) {
     if (m.meta.kind === 'hold' || (m.meta.until && (m.meta.kind === 'task' || m.meta.kind === 'moment'))) {
       const done = conditionMet(endHere(m, store), { root, now, cache });
       if (done) {
-        // Ending goes by the id, so the rule that id names has to be done itself: a copied file can
-        // carry another rule's id.
-        const named = store.read(m.meta.id);
-        if (!store.readOnly && named && conditionMet(endHere({ ...m, meta: named.meta }, store), { root, now, cache })) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
+        // The file that was listed is the one ended, and only if, read again, it is still done.
+        const file = store.again(m);
+        if (!store.readOnly && file && conditionMet(endHere(file, store), { root, now, cache })) { try { store.endMemory(file, { by: 'sutarta', why: done }); } catch { /* next time */ } }
         continue;
       }
     }
@@ -107,10 +106,10 @@ export function endedHoldNote({ store, root, cwd, file, told = [], now = new Dat
   /** @type {Memory[]} */
   let ended = [];
   try { ended = store.list({ status: 'ended', kind: ['hold'] }); } catch { return null; }
-  const recent = ended.filter((m) => m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && !told.includes(m.meta.id));
+  const recent = ended.filter((m) => m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && !told.includes(keyOf(m)));
   const h = holdFor(recent, r);
   if (!h) return null;
-  return { id: h.meta.id, text: `${P}${r} was on hold: ${said(h, root)}. That hold ended on ${String(h.meta.ended_at).slice(0, 10)} (${h.meta.ended_why || 'lifted'}), so this change can go ahead. Tell the person in one line that the hold is over and why.` };
+  return { id: keyOf(h), text: `${P}${r} was on hold: ${said(h, root)}. That hold ended on ${String(h.meta.ended_at).slice(0, 10)} (${h.meta.ended_why || 'lifted'}), so this change can go ahead. Tell the person in one line that the hold is over and why.` };
 }
 
 const NOTES_SHOWN = 3;
@@ -123,7 +122,7 @@ const TASKS_SHOWN = 4;
 export function noteLines({ notes, root, subject, told = [], also = null }) {
   // The newest first, at most NOTES_SHOWN: after years a busy topic has many, and the context stays small.
   const have = subject instanceof Set ? subject : subjectWords(subject);
-  const due = (notes || []).filter((m) => !told.includes(m.meta.id) && (noteMatches(have, m.meta.about) || (also && also(m))))
+  const due = (notes || []).filter((m) => !told.includes(keyOf(m)) && (noteMatches(have, m.meta.about) || (also && also(m))))
     .sort((a, b) => String(b.meta.recorded_at || b.meta.id).localeCompare(String(a.meta.recorded_at || a.meta.id)));
   if (!due.length) return { text: '', ids: [] };
   const me = whoami(root);
@@ -133,7 +132,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
   const more = due.length - shown.length;
   const lines = shown.map((m) => `- ${m.meta.repo ? `from ${m.meta.repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
   return {
-    ids: due.map((m) => m.meta.id),
+    ids: due.map(keyOf),
     text: `${P}the shared space keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nIt is a fact about the system this code is part of. Let it shape what you build here, without being asked (for example handle the case it describes), and tell the person in one line how it did. Don't record it again.`,
   };
 }
@@ -176,9 +175,9 @@ export function checkMoment({ rules, root, cwd, command, session, turnKey, repo 
     const touches = /^\s*git\s+push\b/.test(before) ? pushTouches : commitTouches;
     if (!touches(m.meta, { command, root, cwd })) continue; // its condition is false for this change
     if (chainedBefore(command, run, before, root)) continue;
-    const ran = (session.moments || {})[m.meta.id];
+    const ran = (session.moments || {})[keyOf(m)];
     if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => ran.includes(x)))) continue;
-    const key = `m:${turnKey}:${m.meta.id}`;
+    const key = `m:${turnKey}:${keyOf(m)}`;
     const n = (session.refused || []).filter((k) => k === key).length;
     if (n >= 2) continue;
     return {
@@ -211,7 +210,7 @@ export function checkTaskTrigger({ rules, root, cwd, command, session, repo = nu
     if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
     // Its condition is false for this change, and for what a push on the line sends.
     if (!changeTouches(t.meta, { root, command, cwd }) && !(triggers.some((tr) => /^git\s+push\b/.test(tr) && triggerIndex(command, tr) >= 0) && pushTouches(t.meta, { command, root, cwd }))) continue;
-    const key = `task:${t.meta.id}`;
+    const key = `task:${keyOf(t)}`;
     if ((session.refused || []).includes(key)) continue;
     return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
@@ -255,7 +254,7 @@ export function checkBlock({ rules, root, cwd, command, parts, file, session, tu
   const hit = blockHit({ rules, root, cwd, command, parts, file });
   if (!hit) return null;
   if (hit.b.meta.state === 'active') return { out: denyOut(blockedText(hit.b, root, hit.what, repo)) };
-  const key = `b:${turnKey}:${hit.b.meta.id}`;
+  const key = `b:${turnKey}:${keyOf(hit.b)}`;
   if ((session.refused || []).includes(key)) return null;
   return { out: denyOut(watchText(hit.b, root, hit.what, repo)), keys: [key] };
 }
@@ -266,7 +265,7 @@ export function blockBookkeeping({ rules, root, cwd, command, parts, file, store
   if (!rules.block.length || store.readOnly) return;
   const hit = blockHit({ rules, root, cwd, command, parts, file });
   if (!hit || hit.b.meta.state === 'active') return;
-  try { store.update(hit.b.meta.id, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString(), ...(store.hostName ? { breach_host: store.hostName } : {}) })); } catch { /* next time */ }
+  try { store.updateMemory(hit.b, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString(), ...(store.hostName ? { breach_host: store.hostName } : {}) })); } catch { /* next time */ }
 }
 
 // --- a prompt -------------------------------------------------------------------------------------
@@ -309,7 +308,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
     if (told.length >= TASKS_SHOWN) break;
     if (taskMatches(prompt, t.meta.task, t.meta.also) && changeTouches(t.meta, { root })) {
       lines.push(`${P}${here} has a rule for ${t.meta.task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
-      told.push(t.meta.id);
+      told.push(keyOf(t));
     }
   }
   const flat = String(prompt).toLowerCase().replace(/[^a-z0-9.]+/g, '');
@@ -354,13 +353,13 @@ export function momentBookkeeping({ rules, root, command, cur }) {
     if (!before || !run) continue;
     const ran = cur.moments || (cur.moments = {});
     const ranBefore = triggerIndex(command, before) >= 0;
-    if (ranBefore) { delete ran[m.meta.id]; cameUp.add(m.meta.id); continue; }
+    if (ranBefore) { delete ran[keyOf(m)]; cameUp.add(m.meta.id); continue; }
     const want = leaves(run, root);
     const now = new Set(leaves(command, root));
-    const was = ran[m.meta.id];
+    const was = ran[keyOf(m)];
     const had = Array.isArray(was) ? was : [];
     const got = want.filter((x) => now.has(x) || had.includes(x));
-    if (got.length) ran[m.meta.id] = got;
+    if (got.length) ran[keyOf(m)] = got;
   }
 }
 

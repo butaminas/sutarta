@@ -9,9 +9,10 @@
 // before (remarks.js). A message that still looks like it holds a secret isn't sent at all.
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findSecrets, redact } from './secrets.js';
+import { askModel, runSelf } from './out.js';
+import { incomplete } from './secretset.js';
 import { openStore, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
 import { bump, useStats, statsKept } from './stats.js';
@@ -85,7 +86,7 @@ export function sendable(text, envValues) {
 /** @param {Ctx} ctx @param {string} text @param {string} p the turn @returns {Job|null} */
 export function jobFor(ctx, text, p) {
   const { host, store, project, sessionId: sid } = ctx;
-  if (!sid || !host.dataRoot || store.readOnly) return null;
+  if (!sid || !host.dataRoot || store.readOnly || incomplete()) return null;
   const judges = host.judges ? host.judges() : [];
   const message = judges.length ? sendable(text, [...store.guardValues, ...store.envValues]) : null;
   // key: the whole message's own id; what is sent may be only its ends.
@@ -94,10 +95,7 @@ export function jobFor(ctx, text, p) {
 // Hands it over, on stdin, and doesn't wait.
 /** @param {Job} job */
 export function start(job) {
-  const child = spawn(process.execPath, [ENTRY, 'judge'], { detached: true, cwd: os.tmpdir(), stdio: ['pipe', 'ignore', 'ignore'] });
-  child.on('error', () => { /* no verdict */ });
-  if (child.stdin) { child.stdin.on('error', () => { /* no verdict */ }); child.stdin.end(JSON.stringify(job)); }
-  child.unref();
+  runSelf([ENTRY, 'judge'], { input: JSON.stringify(job), cwd: os.tmpdir() });
 }
 
 /** @param {Judge} j */
@@ -109,8 +107,8 @@ export function judge(judges, message, remarks) {
     try {
       const [cmd, args] = j.shell ? ['/bin/sh', ['-c', j.shell]] : [(j.command || [])[0], (j.command || []).slice(1)];
       if (!cmd) continue;
-      const r = spawnSync(cmd, args, { input: question(message, remarks), encoding: 'utf8', timeout: j.timeout || TIMEOUT, killSignal: 'SIGKILL', cwd: os.tmpdir(), env: envFor(j), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 });
-      const v = !r.error && r.status === 0 ? readVerdict(r.stdout, remarks) : null;
+      const r = askModel(cmd, args, question(message, remarks), { encoding: 'utf8', timeout: j.timeout || TIMEOUT, killSignal: 'SIGKILL', cwd: os.tmpdir(), env: envFor(j), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 });
+      const v = r && !r.error && r.status === 0 ? readVerdict(r.stdout, remarks) : null;
       if (v) return { ...v, by: j.by };
     } catch { /* the next judge */ }
   }

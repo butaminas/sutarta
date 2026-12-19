@@ -2,20 +2,20 @@
 // The git transport: a shared space kept in a git repo, read and written through a local clone.
 // Network: git clone, fetch and push to the repo URL, nothing else. Every git call runs with no
 // prompt (no terminal, no askpass, ssh in batch mode) and under a hard time limit, so a session never
-// waits on a password or a dead host. Only memories/ and repos.json are ever committed, and the staged
-// lines are scanned for secrets once more before each commit.
+// waits on a password or a dead host. Only memories/ and repos.json are ever committed. The staged files
+// are read in full before each commit, and everything a push would send is read again before it goes.
 //
 // Layout: <data root>/shared/<id>/repo is the clone; <id> is a hash of the repo URL.
-import { spawnSync, spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dirLock, writeChecked, moveDir, removeDir, removeFile, messageOf, codeOf, envListsIn } from '../store.js';
-import { keepEnvLists } from '../secrets.js';
-import { knownSecrets } from '../known.js';
+import { dirLock, writeChecked, writeMark, moveDir, removeDir, removeFile, messageOf, codeOf } from '../store.js';
 import { parse } from '../frontmatter.js';
-import { findSecrets } from '../secrets.js';
+import { findSecrets, ordinaryValue } from '../secrets.js';
+import { watch, secrets, incomplete } from '../secretset.js';
+import { runSelf } from '../out.js';
 
 /** @import { EnvValue, Meta } from '../types.js' */
 /** @import { SyncResult, Transport } from './index.js' */
@@ -42,9 +42,6 @@ function run(cwd, args, { timeout = 5000, env = {} } = {}) {
   const r = spawnSync('git', [...SAFE, ...args], { cwd, timeout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...ENV, ...env } });
   return { ok: r.status === 0 && !r.error, out: (r.stdout || '').trim(), err: (r.stderr || '').trim(), timedOut: codeOf(r.error) === 'ETIMEDOUT' };
 }
-// The environment for a background child: Node's test runner marks its own processes with
-// NODE_TEST_*, and a child that inherits that waits on the runner instead of exiting.
-const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('NODE_TEST_')));
 /** @param {number} ms */
 function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 /** @param {Run} r */
@@ -110,7 +107,7 @@ export function ensureClone(data, cfg, { timeout = 15000 } = {}) {
   if (hasClone(dir)) return { dir };
   const tmp = `${dir}.tmp-${process.pid}`;
   removeDir(tmp);
-  writeChecked(path.join(teamRoot(data, cfg), 'README'), 'The Sutarta plugin keeps a clone of a shared space git repo here.\n');
+  writeMark(path.join(teamRoot(data, cfg), 'README'), 'The Sutarta plugin keeps a clone of a shared space git repo here.\n');
   const r = run(teamRoot(data, cfg), ['clone', '--quiet', cfg.url, tmp], { timeout });
   if (!r.ok) { removeDir(tmp); return { error: why(r) }; }
   if (!moveDir(tmp, dir)) removeDir(tmp); // another session cloned it first
@@ -204,28 +201,80 @@ export function pull(dir, { timeout = 3000, wait = true } = {}) {
   }, wait);
 }
 
-// Commit memories/ and repos.json (or only `paths`), after one more secret scan of the added lines: a
-// file that fails it stays out of the commit (and out of the push), the rest goes in. The files are
-// named to git, so anything else staged in the clone stays staged.
+// The clone is <data>/shared/<id>/repo: the values known on this machine are those of that data folder.
+/** @param {string} dir @returns {string|null} why nothing may be kept or sent now */
+function blocked(dir) {
+  watch(path.resolve(dir, '../../..'));
+  return incomplete();
+}
+/** A file as git holds it (`:path` staged, `HEAD:path`, `origin/main:path`), or null. @param {string} dir @param {string} at */
+const shown = (dir, at) => { const r = run(dir, ['show', at]); return r.ok ? r.out : null; };
+// Whether text may not be kept or sent: it holds a known value anywhere, or a line it didn't have before
+// (had) looks like it holds a secret.
+/** @param {string} text @param {(string|null)[]} had @param {EnvValue[]} [extra] */
+function leaks(text, had, extra = []) {
+  const all = [...secrets().env, ...extra];
+  if (findSecrets(text, { envValues: all.filter((e) => typeof e === 'string' || !ordinaryValue(e)), envOnly: true }).length) return true;
+  const old = new Set(had.flatMap((t) => (t === null ? [] : t.split('\n'))));
+  return findSecrets(text.split('\n').filter((l) => !old.has(l)).join('\n'), { envValues: all }).length > 0;
+}
+
+// Commit memories/ and repos.json (or only `paths`). Each staged file is read in full: one that fails
+// stays out of the commit (and out of the push), the rest goes in. The files are named to git, so
+// anything else staged in the clone stays staged.
 /** @param {string} dir @param {string} message @param {{ envValues?: EnvValue[], wait?: boolean, paths?: string[]|null }} [opts] @returns {Done} */
 export function commit(dir, message, { envValues = [], wait = true, paths = null } = {}) {
+  const stop = blocked(dir);
+  if (stop) return { error: `not committed: sutarta ${stop}` };
   return memLock(dir, () => {
     if (fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD'))) run(dir, ['merge', '--abort']); // left by a crash
     const scope = paths || ['memories', 'repos.json'];
     for (const p of scope) if (paths || fs.existsSync(path.join(dir, p))) run(dir, ['add', '-A', '--', p]);
     const names = run(dir, ['diff', '--cached', '--name-only', '--no-renames', '--', ...scope]).out.split('\n').filter(Boolean);
     if (!names.length) return { ok: true, nothing: true };
+    if (leaks(message, [], envValues)) return { error: 'refused: the commit message looks like it holds a secret' };
+    const { up } = upstream(dir);
     let refused = 0;
     /** @type {string[]} */
     const take = [];
     for (const f of names) {
-      const added = run(dir, ['diff', '--cached', '--no-color', '-U0', '--', f]).out.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
-      if (findSecrets(added, { envValues }).length) { run(dir, ['reset', '-q', '--', f]); refused++; } else take.push(f);
+      const now = shown(dir, `:${f}`); // null: it is being removed
+      if (now !== null && leaks(`${f}\n${now}`, [f, shown(dir, `HEAD:${f}`), up ? shown(dir, `${up}:${f}`) : null], envValues)) { run(dir, ['reset', '-q', '--', f]); refused++; } else take.push(f);
     }
-    if (refused === names.length) return { error: 'refused: a staged line looks like a secret' };
+    if (refused === names.length) return { error: 'refused: a staged file looks like it holds a secret' };
     const c = run(dir, ['commit', '--quiet', '-m', message, '--', ...take], { env: identity(dir) });
     return c.ok ? { ok: true, refused } : { error: why(c) };
   }, wait);
+}
+
+// Why a push must not go: everything it would send is read, every new commit's message and every file
+// version in one. What was checked when it was committed isn't trusted: it may have been committed by
+// hand, or before the value was known.
+/** @param {string} dir @returns {string|null} */
+function outgoing(dir) {
+  const stop = blocked(dir);
+  if (stop) return `not pushed: sutarta ${stop}`;
+  const { up } = upstream(dir);
+  const list = run(dir, ['rev-list', '--objects', 'HEAD', ...(up ? [`^${up}`] : ['--not', '--remotes'])]);
+  if (!list.ok) return 'not pushed: git could not list what would be sent';
+  const names = new Map(list.out.split('\n').filter(Boolean).map((l) => { const i = l.indexOf(' '); return /** @type {[string, string]} */ (i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1)]); }));
+  const r = spawnSync('git', [...SAFE, 'cat-file', '--batch'], { cwd: dir, input: [...names.keys()].join('\n') + '\n', timeout: 60000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...ENV } });
+  if (r.error || r.status !== 0) return 'not pushed: git could not read what would be sent';
+  const bytes = r.stdout;
+  for (let at = 0; at < bytes.length;) {
+    const end = bytes.indexOf(10, at);
+    const [sha, type, size] = bytes.toString('utf8', at, end).split(' ');
+    if (end < 0 || !/^\d+$/.test(size || '')) return 'not pushed: git could not read what would be sent';
+    const body = bytes.toString('utf8', end + 1, end + 1 + Number(size));
+    at = end + 2 + Number(size);
+    const name = names.get(sha) || '';
+    let bad = false;
+    if (type === 'blob') bad = leaks(`${name}\n${body}`, [name, up && name ? shown(dir, `${up}:${name}`) : null]);
+    else if (type === 'commit') { const head = body.indexOf('\n\n'); bad = leaks(body.slice(head + 2), []) || leaks(body.slice(0, head), [body.slice(0, head)]); }
+    else if (name) bad = leaks(name, [name]);
+    if (bad) return `not pushed: ${type === 'commit' ? 'a commit not sent yet' : `${name}, in a commit not sent yet,`} looks like it holds a secret, so nothing was sent. Take it out of that history in ${dir} (git reset --soft ${up || '<before it>'}, fix the file, commit), then sync again.`;
+  }
+  return null;
 }
 
 // Push, merging first when a teammate pushed in between (three tries).
@@ -236,6 +285,8 @@ export function push(dir, { timeout = 10000 } = {}) {
     /** @type {Run|null} */
     let last = null;
     for (let i = 0; i < 3; i++) {
+      const bad = outgoing(dir);
+      if (bad) return { error: bad };
       const { branch } = upstream(dir);
       const p = run(dir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], { timeout });
       if (p.ok) { run(dir, ['fetch', '--quiet', 'origin'], { timeout }); return { ok: true }; }
@@ -253,10 +304,7 @@ export function push(dir, { timeout = 10000 } = {}) {
 // Pull then push, in a process of its own: a hook returns at once, the push finishes behind it.
 /** @param {string} dir */
 export function syncLater(dir) {
-  try {
-    const child = spawn(process.execPath, [ENTRY, 'sync', dir], { detached: true, stdio: 'ignore', env: childEnv() });
-    child.unref();
-  } catch { /* retried at the next session start */ }
+  try { runSelf([ENTRY, 'sync', dir]); } catch { /* retried at the next session start */ }
 }
 
 // A team repo too big to clone within the session start's few seconds (years of memories, a slow
@@ -266,16 +314,10 @@ export function cloneLater(data, t) {
   const mark = path.join(teamRoot(data, t), 'cloning');
   try { if (Date.now() - fs.statSync(mark).mtimeMs < 10 * 60 * 1000) return; } catch { /* none */ }
   try {
-    writeChecked(mark, `${new Date().toISOString()}\n`);
-    const child = spawn(process.execPath, [ENTRY, 'sync', '--clone', data, t.url, t.id], { detached: true, stdio: 'ignore', env: childEnv() });
-    child.unref();
+    writeMark(mark, `${new Date().toISOString()}\n`);
+    runSelf([ENTRY, 'sync', '--clone', data, t.url, t.id]);
   } catch { /* retried at the next session start */ }
 }
-
-// The values sutarta knows, for a commit made with no session's store (the clone is at
-// <data>/shared/<id>/repo).
-/** @param {string} data */
-const knownValues = (data) => { try { keepEnvLists(envListsIn(data)); return knownSecrets(data, null).env; } catch { return []; } };
 
 // Entry for `entry.cjs sync <dir>`, `sync --clone <data> <url> <id>` and
 // `sync --start <data> <url> <id> <token>` (a session start's sync, see begin below).
@@ -289,22 +331,22 @@ export function main(argv) {
     let out = {};
     try {
       if (!hasClone(dir)) {
-        writeChecked(mark, `${new Date().toISOString()}\n`);
+        writeMark(mark, `${new Date().toISOString()}\n`);
         const c = ensureClone(data, t, { timeout: 10 * 60 * 1000 });
         removeDir(mark);
-        if (c.error) { out = { cloneError: c.error }; writeChecked(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); }
+        if (c.error) { out = { cloneError: c.error }; writeMark(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); }
         else for (const f of [failedFile(data, t), toldFile(data, t)]) removeFile(f);
       }
       if (!out.cloneError) {
-        try { commit(dir, 'sutarta: pending changes', { envValues: knownValues(data) }); } catch { /* next time */ }
+        try { commit(dir, 'sutarta: pending changes'); } catch { /* next time */ }
         const p = pull(dir, { timeout: 10000 });
         if (p.error) out = { error: p.error };
-        else if (ahead(dir)) push(dir, { timeout: 10000 });
+        else if (ahead(dir)) { const sent = push(dir, { timeout: 10000 }); if (sent.error) out = { error: sent.error }; }
       }
     } catch (e) { out = { error: messageOf(e) }; }
     if (!/^[0-9a-f]{6,32}$/.test(token)) return 0;
     const report = reportFile(data, t, token);
-    try { writeChecked(report, JSON.stringify({ run: token, ...out }) + '\n'); } catch { writeChecked(report, JSON.stringify({ run: token, error: 'failed (the reason looked like a secret)' }) + '\n'); }
+    try { writeMark(report, JSON.stringify({ run: token, ...out }) + '\n'); } catch { writeMark(report, JSON.stringify({ run: token, error: 'failed (the reason looked like a secret)' }) + '\n'); }
     return 0;
   }
   if (argv[0] === '--clone') {
@@ -313,13 +355,13 @@ export function main(argv) {
     const t = { url, id };
     const c = ensureClone(data, t, { timeout: 10 * 60 * 1000 });
     removeDir(path.join(teamRoot(data, t), 'cloning'));
-    if (c.error) { try { writeChecked(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); } catch { /* none */ } }
+    if (c.error) { try { writeMark(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); } catch { /* none */ } }
     else for (const f of [failedFile(data, t), toldFile(data, t)]) removeFile(f);
     return 0;
   }
   const dir = argv[0];
   if (!dir || !hasClone(dir)) return 0;
-  try { commit(dir, 'sutarta: pending changes', { envValues: knownValues(path.resolve(dir, '../../..')) }); } catch { /* next time */ }
+  try { commit(dir, 'sutarta: pending changes'); } catch { /* next time */ }
   const p = pull(dir, { timeout: 10000 });
   if (!p.error) push(dir, { timeout: 10000 });
   return 0;
@@ -334,7 +376,7 @@ const toldFile = (data, t) => path.join(teamRoot(data, t), 'failed-told');
 /** @param {string} data @param {Repo} t @param {SyncResult} r @returns {SyncResult} */
 function tellOnce(data, t, r) {
   if (fs.existsSync(toldFile(data, t))) return {};
-  try { writeChecked(toldFile(data, t), `${new Date().toISOString()}\n`); } catch { /* said again next time */ }
+  try { writeMark(toldFile(data, t), `${new Date().toISOString()}\n`); } catch { /* said again next time */ }
   return r;
 }
 // The last session-start sync attempt (not the last fetch: a failed fetch leaves FETCH_HEAD alone).
@@ -394,10 +436,10 @@ export function gitTransport(loc, data) {
       const token = crypto.randomBytes(6).toString('hex');
       const report = reportFile(data, t, token);
       try {
-        writeChecked(path.join(root, 'README'), 'The Sutarta plugin keeps a clone of a shared space git repo here.\n');
-        writeChecked(attemptFile(data, t), `${new Date().toISOString()}\n`);
+        writeMark(path.join(root, 'README'), 'The Sutarta plugin keeps a clone of a shared space git repo here.\n');
+        writeMark(attemptFile(data, t), `${new Date().toISOString()}\n`);
         clearOldReports(data, t);
-        spawn(process.execPath, [ENTRY, 'sync', '--start', data, t.url, t.id, token], { detached: true, stdio: 'ignore', env: childEnv() }).unref();
+        runSelf([ENTRY, 'sync', '--start', data, t.url, t.id, token]);
       } catch (e) { return { error: messageOf(e) }; }
       /** @type {SyncResult|null} */
       let got = null;

@@ -35,7 +35,7 @@ export function sharedRules(store, root, host) {
     let list = [];
     try { list = r.store.listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
     for (const m of list) {
-      if (!covers(m.meta, r.names) || here[m.meta.id] || r.names.some((n) => m.meta.declined?.[n])) continue;
+      if (!covers(m.meta, r.names) || here[`${m.meta.id}@${r.id}`] || here[m.meta.id] || r.names.some((n) => m.meta.declined?.[n])) continue;
       const c = store.fromRoom(r, m, { scoped: false });
       // Ended on this machine only (a space it hasn't said yes to): over, though the file there isn't.
       if (!c || c.meta.status !== 'active') continue;

@@ -6,9 +6,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { shellView } from '../../core/shell.js';
 import { codeOf } from '../../core/store.js';
+import { runHost } from '../../core/out.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
@@ -77,7 +77,8 @@ export function saveStats(on, env, transcriptPath) {
 }
 /** @param {Record<string, unknown>} values @param {() => boolean} saved @param {Env} env @returns {SaveResult} */
 function saveOption(values, saved, env) {
-  const r = spawnSync('claude', ['plugin', 'configure', pluginId(env), '--values-stdin'], { input: JSON.stringify(values), encoding: 'utf8', timeout: 60000, env });
+  const r = runHost('claude', ['plugin', 'configure', pluginId(env), '--values-stdin'], JSON.stringify(values), { encoding: 'utf8', timeout: 60000, env });
+  if ('refused' in r) return { error: 'what would be saved holds a value from a .env file' };
   if (r.error) return codeOf(r.error) === 'ENOENT' ? { unsupported: true } : { error: 'claude plugin configure did not finish' };
   const said = `${r.stderr || ''}\n${r.stdout || ''}`;
   if (r.status !== 0 && /unknown (?:command|option)/i.test(said)) return { unsupported: true };

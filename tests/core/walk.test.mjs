@@ -56,12 +56,13 @@ test('walk: a folder outside a git work tree is looked at, not walked; / never',
   assert.deepEqual(linkedRepos(d).sort(), [path.join(d, 'backend'), path.join(d, 'x/deploy')]);
 });
 
-test('walk: .env files are not looked for in dot folders', () => {
+test('walk: a repo\'s dot folders are read for .env files; installed code and tool caches are not', () => {
   const d = tmpdir();
   fs.mkdirSync(path.join(d, '.git'));
   put(path.join(d, '.config/app/.env'), 'API_TOKEN=dot0folder0value0abc\n');
   put(path.join(d, 'server/.env'), 'API_TOKEN=server0value0secret0x\n');
-  assert.deepEqual(envSecrets(d).map((e) => e.value), ['server0value0secret0x']);
+  for (const skipped of ['node_modules/x', '.venv', '.next']) put(path.join(d, skipped, '.env'), 'API_TOKEN=cache0value0secret0x\n');
+  assert.deepEqual(envSecrets(d).map((e) => e.value).sort(), ['dot0folder0value0abc', 'server0value0secret0x']);
 });
 
 test('walk: a 20,000-folder repo is read up to the cap, not to the end', () => {

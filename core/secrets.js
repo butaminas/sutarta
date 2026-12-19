@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { walkTree, walkScope, recorded, note } from './walk.js';
+import { walkTree, walkScope, recorded, note, absent } from './walk.js';
 
 /** @import { EnvEntry, EnvValue, SecretKind, SecretSpan } from './types.js' */
 /** @typedef {[start: number, end: number, kind: SecretKind]} Span */
@@ -185,17 +185,36 @@ export function parseEnv(text) {
   return out;
 }
 
-const ENV_SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'venv', 'target']);
+// Installed or built code and tool caches: no project keeps its own secrets there.
+const ENV_SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'venv', 'target', '__pycache__', '.git', '.venv', '.svn', '.hg', '.next', '.nuxt', '.output', '.cache', '.gradle', '.terraform', '.turbo', '.yarn', '.pnpm-store', '.tox']);
+// A safety bound on one repo's walk, not a cap: past it the set is incomplete and nothing new is kept.
+export const MAX_ENV_DIRS = 50000;
+
+// What keeps the set of known values from being complete: a file or folder that may hold some and
+// couldn't be read.
+/** @type {Set<string>|null} */
+let gaps = null;
+/** @param {string} what */
+export function gap(what) { gaps?.add(what); }
+/** @template T @param {() => T} fn @returns {{ value: T, gaps: string[] }} */
+export function collectGaps(fn) {
+  const had = gaps;
+  const mine = new Set();
+  gaps = mine;
+  try { return { value: fn(), gaps: [...mine] }; } finally { gaps = had; if (had) for (const g of mine) had.add(g); }
+}
 
 const ENV_NAME = /^(?:\.env(?:\..+)?|.+\.env|\.envrc)$/;
 /** @param {string} name */
 const isEnvName = (name) => ENV_NAME.test(name) && !/\.(example|sample|template|dist)$/.test(name) && !/^\.env\.(example|sample|template)/.test(name);
 /** @param {string} p */
-const statOf = (p) => { try { return fs.statSync(p); } catch { return null; } };
+const statOf = (p) => { try { return fs.statSync(p); } catch (e) { if (!absent(e)) gap(p); return null; } };
+/** An env file's text, or null (said as a gap when it is there and can't be read). @param {string} p */
+const envText = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch (e) { if (!absent(e)) gap(p); return null; } };
 /** @param {string} p */
 const realOf = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 /** @param {string} name */
-const entered = (name) => !ENV_SKIP.has(name) && !name.startsWith('.');
+const entered = (name) => !ENV_SKIP.has(name);
 
 // The env files of each root, with the folders they were found by. keepEnvLists: where that is kept
 // between runs (store.js), so that a repo seen before is only stat'ed, not walked again. Paths and
@@ -222,16 +241,18 @@ function envFiles(root) {
   let files;
   if (kept && kept.scope === scope && kept.dirs.length && unchanged(kept.dirs)) files = kept.files;
   else {
-    const found = recorded(() => findEnvFiles(root, scope === 'tree'));
-    files = found.value;
-    lists?.save(root, { scope, dirs: found.dirs, files });
+    const found = recorded(() => collectGaps(() => findEnvFiles(root, scope === 'tree')));
+    files = found.value.value;
+    // A walk that missed something is not kept: walked again, until it can be read.
+    if (!found.value.gaps.length) lists?.save(root, { scope, dirs: found.dirs, files });
+    else return files;
   }
   pin?.set(root, files);
   return files;
 }
-// Four levels down, not into dot folders (~/.ssh, ~/.aws, .git, .venv), bounded (core/walk.js); outside
-// a git work tree, only the folder's own. Links are followed: a .env that is one, and a linked folder or
-// checkout (an orchestrator's repos).
+// Every folder of a git work tree but installed code and tool caches (ENV_SKIP); outside one, only the
+// folder's own, so ~ and / are never walked. Links are followed: a .env that is one, a linked folder,
+// and every linked checkout (an orchestrator's repos).
 /** @param {string} root @param {boolean} tree */
 function findEnvFiles(root, tree) {
   /** @type {string[]} */
@@ -242,11 +263,12 @@ function findEnvFiles(root, tree) {
   const top = realOf(root), home = realOf(os.homedir());
   // Home and / are never walked, and nothing is followed from them.
   const wide = (/** @type {string} */ p) => p === home || path.dirname(p) === p;
+  let left = MAX_ENV_DIRS;
   /** @param {string} base @param {number} maxDepth */
   const walk = (base, maxDepth) => {
-    const cap = out.length + 40;
-    walkTree(base ? path.join(root, base) : root, {
+    const r = walkTree(base ? path.join(root, base) : root, {
       maxDepth,
+      maxDirs: left,
       enter: (e) => entered(e.name),
       file: (e, rel) => {
         const at = base ? `${base}/${rel}` : rel;
@@ -255,13 +277,15 @@ function findEnvFiles(root, tree) {
           // A link to nothing yet: looked at again once it leads somewhere.
           if (!st) note(path.join(root, at), null);
           if ((!st || st.isFile()) && isEnvName(e.name)) out.push(at);
-          else if (!base && st?.isDirectory() && entered(e.name)) linked.push(at);
+          else if (st?.isDirectory() && entered(e.name)) linked.push(at);
         } else if (e.isFile() && isEnvName(e.name)) out.push(at);
-        return out.length < cap;
       },
     });
+    left -= r.visited;
+    if (r.capped) gap(`${root}: more than ${MAX_ENV_DIRS} folders`);
+    r.unread.forEach(gap);
   };
-  walk('', tree ? 4 : 0);
+  walk('', tree ? Infinity : 0);
   if (wide(top)) return out;
   // Outside a git work tree, only a checkout inside the folder is looked into, linked or not.
   if (!tree) {
@@ -271,16 +295,19 @@ function findEnvFiles(root, tree) {
         linked.push(e.name);
         if (e.isDirectory()) note(path.join(root, e.name), statOf(path.join(root, e.name))?.mtimeMs ?? null);
       }
-    } catch { /* none */ }
+    } catch (e) { if (!absent(e)) gap(root); }
   }
   const seen = new Set();
-  for (const rel of [...new Set(linked)].slice(0, 30)) {
+  // The list grows while it is read (a link inside a linked folder); each real folder is walked once.
+  for (let i = 0; i < linked.length; i++) {
+    const rel = linked[i];
     const real = realOf(path.join(root, rel));
     if (seen.has(real) || wide(real) || top === real || top.startsWith(real + path.sep)) continue;
-    if (statOf(real)?.dev !== statOf(top)?.dev) continue; // never onto another disk
-    if (!tree && !statOf(path.join(real, '.git'))) continue;
+    const checkout = !!statOf(path.join(real, '.git'));
+    // A checkout is followed wherever it is; another folder only on the same disk, a few levels.
+    if (!checkout && (!tree || statOf(real)?.dev !== statOf(top)?.dev)) continue;
     seen.add(real);
-    walk(rel, 2);
+    walk(rel, checkout ? Infinity : 4);
   }
   return out;
 }
@@ -305,9 +332,8 @@ function urlParts(value) {
 function envEntries(root) {
   const out = [];
   for (const f of envFiles(root)) {
-    let text;
-    try { text = fs.readFileSync(path.join(root, f), 'utf8'); } catch { continue; }
-    for (const e of parseEnv(text)) out.push(e);
+    const text = envText(path.join(root, f));
+    if (text !== null) for (const e of parseEnv(text)) out.push(e);
   }
   return out;
 }
@@ -329,9 +355,10 @@ export function envSecrets(root) {
   if (cached && cached.stamp === stamp) return cached.values;
   const values = new Map();
   const add = (/** @type {string} */ value, /** @type {boolean} */ strong) => { if (!values.has(value) || strong) values.set(value, strong); };
+  let missed = false;
   for (const f of files) {
-    let text;
-    try { text = fs.readFileSync(path.join(root, f), 'utf8'); } catch { continue; }
+    const text = envText(path.join(root, f));
+    if (text === null) { missed = true; continue; }
     for (const { key, value } of parseEnv(text)) {
       const u = urlParts(value);
       if (u.password && u.password.length >= 3 && !STOCK.has(u.password.toLowerCase())) add(u.password, u.password.length >= 8 && strongValue(u.password));
@@ -349,7 +376,7 @@ export function envSecrets(root) {
   const list = [...values].map(([value, strong]) => ({ value, strong, firm: strong && firmValue(value) }));
   const named = new Map(); for (const e of envEntries(root)) named.set(e.value, e.key);
   for (const e of list) e.key = named.get(e.value) || [...named].find(([v]) => v.includes(e.value))?.[1];
-  envCache.set(root, { stamp, values: list });
+  if (!missed) envCache.set(root, { stamp, values: list });
   return list;
 }
 
@@ -409,6 +436,11 @@ export function storeSecrets(root) {
 
 // Words too common to refuse in any kept rule, even as a password's value (DB_PASSWORD=test).
 const COMMON = new Set(['test', 'tests', 'testing', 'dev', 'local', 'demo', 'dummy', 'foo', 'bar', 'user', 'app', 'web', 'api', 'node', 'main', 'docker', 'secret', 'pass']);
+
+// A known value that is only an ordinary word (a stock default such as postgres, a URL's sslmode=require):
+// refused in what is kept, but not taken out of every sentence sutarta prints or a teammate wrote.
+/** @param {EnvEntry} e */
+export const ordinaryValue = (e) => !e.strong && (STOCK.has(e.value.toLowerCase()) || (/^[a-z-]+$/.test(e.value) && !secretEnvName(e.key || '')));
 
 // The env names whose values appear in a text, to say which one a refusal is about.
 /** @param {string} text @param {EnvEntry[]} values */

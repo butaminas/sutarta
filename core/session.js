@@ -15,7 +15,8 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf, readMemory } from './store.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf, readMemory, keyOf } from './store.js';
+import { incomplete } from './secretset.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
@@ -214,20 +215,24 @@ function endTravelled(store, host) {
       /** @type {string[]} */
       const done = [];
       for (const m of at.listOwn({ kind: ['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision'] })) {
+        // Linked by what the split wrote into each part (group), and by saying the same (the print).
         const parts = m.meta.group ? ended.get(groupKey(m.meta)) : null;
         const id = m.meta.id;
         const others = parts?.filter((p) => p.m.meta.id !== id || p.room.id !== room.id) || [];
         if (!others.length) continue;
-        // The file the id names, and it has to say what the ended part says: a copied or edited file
-        // could end another rule.
+        // Read again from its file: it has to say what the ended part says.
         const file = readMemory(at.memDir, id, host.name);
         const print = file && file.meta.group === m.meta.group ? partPrint(file) : null;
         const e = others.find((p) => p.print === print);
         if (!e) { unlike[`${room.id}:${id}`] = `${P}not ended: ${id} in ${room.name} belongs to a rule split over several shared spaces that was ended, but its file doesn't match the ended part (id or text), so it stays in force. Tell the person; if it is over too: sutarta end ${id} --why '…'.`; continue; }
-        if (!accepted && store.read(id)?.meta.status !== 'active') continue;
+        // A space not said yes to changes nothing but this machine's view of its own copy.
+        const copy = accepted || !here ? null : store.fromRoom(here, at.read(id), { scoped: false });
+        if (!accepted && copy?.meta.status !== 'active') continue;
         const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
         const why = `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}`;
-        try { (accepted ? at : store).end(id, { by: 'sutarta', why }); if (accepted) done.push(`memories/${id}.md`); } catch { /* next time */ }
+        try {
+          if (accepted) { at.updateOwn(id, at.ending({ by: 'sutarta', why })); done.push(`memories/${id}.md`); } else if (copy) store.endMemory(copy, { by: 'sutarta', why });
+        } catch { /* next time */ }
       }
       if (!done.length) continue;
       room.transport.record('sutarta: end the other part of a rule ended elsewhere', { envValues: store.envValues, wait: false, paths: done });
@@ -361,7 +366,7 @@ const THERE_HEAD = (/** @type {string|null} */ repo) => `${P}${repo} has rules f
 /** @param {string} t */
 const cut = (t, n = 120) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 /** A rule given, as the session file keeps it: per agent, since a helper starts with an empty context. @param {Ctx} ctx @param {Memory} m */
-const told = (ctx, m) => (ctx.agentId ? `${ctx.agentId}/${m.meta.id}` : m.meta.id);
+const told = (ctx, m) => (ctx.agentId ? `${ctx.agentId}/${keyOf(m)}` : keyOf(m));
 /** @param {Ctx} ctx @param {Memory[]} list */
 function keepTold(ctx, list) {
   const { store, sessionId: sid } = ctx;
@@ -395,9 +400,9 @@ function sharedStart(ctx, { triggers = true } = {}) {
         const sc = scopeOf(ctx, n.root);
         for (const m of [...sharedRules(sc.store, sc.root, host), ...(triggers ? sharedTriggers(sc.store) : [])]) {
           if (!(m.meta.repos || m.meta.pending || []).includes('*')) continue;
-          const at = found.get(m.meta.id) || { m, repos: /** @type {string[]} */ ([]) };
+          const at = found.get(keyOf(m)) || { m, repos: /** @type {string[]} */ ([]) };
           if (sc.repo && !at.repos.includes(sc.repo)) at.repos.push(sc.repo);
-          found.set(m.meta.id, at);
+          found.set(keyOf(m), at);
         }
       }
       /** @type {Map<string, { repos: string[], rules: Memory[] }>} */
@@ -437,8 +442,9 @@ function declinesFor(store, project, host) {
     for (const m of list) {
       if (!ours.includes(m.meta.repo) || !m.meta.declined || typeof m.meta.declined !== 'object') continue;
       for (const [repo, d] of Object.entries(m.meta.declined)) {
-        const k = `${m.meta.id}:${repo}`;
-        if (seen.includes(k) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
+        const k = `${keyOf({ ...m, space: m.space || room.id })}:${repo}`;
+        // By id alone: as an earlier version noted what it had told.
+        if (seen.includes(k) || seen.includes(`${m.meta.id}:${repo}`) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
         out.push({ k, text: `${P}${repo} declined the ${m.meta.kind} said here, "${cut(m.body.split('\n')[0], 120)}": ${d.by}, ${d.date}: "${cut(String(d.words || ''), 120)}". Tell the person.` });
       }
     }
@@ -695,7 +701,23 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
   keepTold(ctx, given);
   const text = lines.filter(Boolean).join('\n');
   if (text) out.context = text;
+  const gap = gapNotice(store, sessionId);
+  if (gap) out.notice = [out.notice, gap].filter(Boolean).join('\n');
   return Object.keys(out).length ? out : null;
+}
+
+// That the set of secret values is incomplete, so nothing new is kept: said once a session.
+/** @param {Store} store @param {string|null|undefined} sid @returns {string|null} */
+function gapNotice(store, sid) {
+  const why = incomplete();
+  if (!why) return null;
+  if (sid && !store.readOnly) {
+    try {
+      if (store.getSession(sid).gapTold) return null;
+      store.updateSession(sid, (cur) => { cur.gapTold = true; });
+    } catch { /* said again */ }
+  }
+  return `sutarta ${why}.`;
 }
 
 // After each hook's work: what it brought up is kept (unused.js).
@@ -832,6 +854,8 @@ export function prompt(ctx, text) {
   const out = lines.length ? contextOut(lines.join('\n')) : {};
   if (swept) out.notice = swept;
   if (restart && reload) out.notice = [out.notice, reload.notice].filter(Boolean).join('\n');
+  const gap = gapNotice(store, sid);
+  if (gap) out.notice = [out.notice, gap].filter(Boolean).join('\n');
   return Object.keys(out).length ? out : null;
 }
 
@@ -1044,8 +1068,8 @@ function placedHere(ctx, call) {
   if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
   const visible = store.rooms.filter((r) => r.store.hasOwn(id));
   if (!visible.length) return;
-  try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ }
   for (const r of visible) {
+    try { markHere(store, project.root, `${id}@${r.id}`, { placed: true }); } catch { /* asked again */ }
     if (!r.accepted) continue;
     try {
       r.store.update(id, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: whoami(project.root), date: new Date().toISOString().slice(0, 10) } } }));

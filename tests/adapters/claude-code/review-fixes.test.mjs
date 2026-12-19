@@ -29,7 +29,7 @@ test('cleanup removes by file name: an old ended file that carries an active rul
   const file = path.join(memories, `${old}.md`);
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(old, active));
   endedOn(file, 200);
-  session(w.a, data, w.env);
+  session(w.a, data, { ...w.env, CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '90' });
   assert.ok(fs.existsSync(path.join(memories, `${active}.md`)), 'the active rule stays');
   assert.ok(!fs.existsSync(file) && fs.existsSync(path.join(w.shared, 'removed', `${old}.md`)));
 });
@@ -54,7 +54,7 @@ test('cleanup of a git space commits only what it removed: a staged README stays
   git(clone, 'add', 'README.md');
 
   later(data);
-  session(ana, data, env);
+  session(ana, data, { ...env, CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '90' });
   const log = () => execFileSync('git', ['log', '--format=%s', '--name-status', 'main'], { cwd: bare }).toString();
   for (let i = 0; i < 100 && !/remove 1 rule/.test(log()); i++) await new Promise((r) => setTimeout(r, 100));
   assert.match(log(), /remove 1 rule that ended/);
@@ -299,7 +299,7 @@ function splitEnded() {
 const statusOf = (file) => /^status: "(\w+)"$/m.exec(fs.readFileSync(file, 'utf8'))[1];
 const retext = (file) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Lint before a commit', 'Sign the release before a commit'));
 
-test('an end does not reach a file that carries another rule\'s id', () => {
+test('the id written in a file is only a label: the part is ended by its file, and the rule whose id it carries stays', () => {
   const { w, data, end, partThere } = splitEnded();
   const other = moment(session(w.main, data, w.env), 'Tag the release before a commit', '--repos', 'submodule-c');
   const unrelated = path.join(w.restricted, 'memories', `${other}.md`);
@@ -307,8 +307,8 @@ test('an end does not reach a file that carries another rule\'s id', () => {
   end();
   const start = ctxOf(session(w.a, data, w.env).first);
   assert.equal(statusOf(unrelated), 'active', 'the unrelated rule stays in force');
-  assert.equal(statusOf(partThere), 'active');
-  assert.match(start, /doesn't match/);
+  assert.equal(statusOf(partThere), 'ended', 'linked to the ended part and says the same');
+  assert.doesNotMatch(start, /doesn't match/);
 });
 
 test('an end does not reach a part whose text is not the ended rule\'s, and says so once', () => {

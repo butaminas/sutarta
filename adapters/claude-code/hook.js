@@ -7,6 +7,7 @@ import * as engine from '../../core/session.js';
 import { createHost, coreEnv } from './host.js';
 import { beforeCall, afterCall, failedCall } from './tools.js';
 import { appendTrace } from '../../core/store.js';
+import { sayJson } from '../../core/out.js';
 import { teamConfig } from '../../core/team.js';
 import { noteTime } from '../../core/stats.js';
 
@@ -117,7 +118,7 @@ export async function main([event, fast]) {
   if (fast === 'fast') { trace(event, input, null, 0, true); return 0; }
   const t0 = process.hrtime.bigint();
   const out = await handle(event, input);
-  if (out) process.stdout.write(JSON.stringify(out));
+  if (out) sayJson(out, { echo: ['updatedInput'] });
   if (process.env.SUTARTA_TRACE) trace(event, input, out, Number(process.hrtime.bigint() - t0) / 1e6);
   return 0;
 }

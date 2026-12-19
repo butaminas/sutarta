@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { writeChecked, messageOf } from '../store.js';
+import { writeMark, messageOf } from '../store.js';
 
 export const README = `This folder is a Sutarta shared space, used by the Sutarta plugin.
 
@@ -37,7 +37,7 @@ export function folderTransport(loc) {
     // Before a project is added: the folder, with a README saying what it is (one already there is kept).
     ensure() {
       try {
-        if (!fs.existsSync(path.join(dir, 'README'))) writeChecked(path.join(dir, 'README'), README);
+        if (!fs.existsSync(path.join(dir, 'README'))) writeMark(path.join(dir, 'README'), README);
       } catch (e) { return { error: messageOf(e), step: 'reach' }; }
       return { dir };
     },

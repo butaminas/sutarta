@@ -1,6 +1,6 @@
 // @ts-check
-// The plugin's own store, and the only module that writes to disk (apart from node-path.cjs, which
-// runs before the ES modules load). Every byte goes through the secret filter before it is written.
+// The plugin's own store, and the only module that writes to disk. Every byte goes through put(), which
+// refuses a value sutarta knows from a .env file (secretset.js).
 //
 // Layout under the data root (host.dataRoot: the folder the host gives the plugin):
 //   projects/<key>/project.json         where the project is, its origin and root commit
@@ -14,8 +14,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
-import { redact, redactDeep, findSecrets, keepEnvLists } from './secrets.js';
-import { knownSecrets } from './known.js';
+import { redact, redactDeep, findSecrets } from './secrets.js';
+import { watch, reread, secrets, incomplete, keepLists } from './secretset.js';
 import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost, KINDS } from './team.js';
 
@@ -36,9 +36,26 @@ export const codeOf = (e) => (e instanceof Error && 'code' in e ? e.code : undef
 /** @param {number} ms */
 function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
+/** Whether a text holds a value sutarta knows. @param {string} text */
+export const holds = (text) => findSecrets(text, { envValues: secrets().env, envOnly: true }).length > 0;
+// The lines of text that the file doesn't have yet.
 /** @param {string} file @param {string} text */
-function atomicWrite(file, text) {
+function added(file, text) {
+  let had;
+  try { had = new Set(fs.readFileSync(file, 'utf8').split('\n')); } catch { return text; }
+  return text.split('\n').filter((l) => !had.has(l)).join('\n');
+}
+// Every byte sutarta writes goes through here, and is refused when it holds a value sutarta knows.
+// content: something new to keep (a rule, a remark, a trace line), refused too while the set of values
+// is incomplete; the rest is sutarta's own bookkeeping (locks, marks, paths, counts). rewrite: a file
+// that already has lines, which are not looked at again (a person's instruction file, a log).
+/** @param {string} file @param {string} text @param {{ content?: boolean, rewrite?: boolean, append?: boolean }} [opts] */
+function put(file, text, { content = true, rewrite = false, append = false } = {}) {
+  const why = content ? incomplete() : null;
+  if (why) throw new SecretError(`not saved: sutarta ${why}`);
+  if (holds(rewrite ? added(file, text) : text)) throw new SecretError('refused: the text holds a value from a .env file');
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (append) { fs.appendFileSync(file, text); return; }
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, text);
   fs.renameSync(tmp, file);
@@ -52,10 +69,11 @@ function readJson(file, fallback) {
 // Run fn while holding a lock folder. A lock older than staleMs was left by a process that died.
 /** @template T @param {string} lock @param {() => T} fn @param {{ staleMs?: number, tries?: number }} [opts] @returns {T} */
 export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
+  secrets(); // built before the lock is held: it can take a while the first time
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   const me = `${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
   for (let i = 0; ; i++) {
-    try { fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'owner'), me); break; } catch (e) {
+    try { fs.mkdirSync(lock); put(path.join(lock, 'owner'), me, { content: false }); break; } catch (e) {
       if (codeOf(e) !== 'EEXIST') throw e;
       try {
         if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) {
@@ -75,43 +93,58 @@ export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
   }
 }
 
-// Disk helpers for team mode (team.js): every write still passes the secret filter here.
+// Disk helpers for team mode (team.js): what a shared space keeps.
 /** @param {string} file @param {string} text @param {EnvValue[]} [envValues] */
 export function writeChecked(file, text, envValues = []) {
   if (findSecrets(text, { envValues }).length) throw new SecretError('refused: the text looks like it holds a secret');
-  atomicWrite(file, text);
+  put(file, text);
+}
+// A small file that says something happened (a time, why a clone failed, a report to the session).
+/** @param {string} file @param {string} text */
+export function writeMark(file, text) {
+  if (findSecrets(text).length) throw new SecretError('refused: the text looks like it holds a secret');
+  put(file, text, { content: false });
 }
 // A script git runs (check.js): executable.
 /** @param {string} file @param {string} text */
 export function writeScript(file, text) {
   if (findSecrets(text).length) throw new SecretError('refused: the script looks like it holds a secret');
-  atomicWrite(file, text);
+  put(file, text, { content: false });
   fs.chmodSync(file, 0o755);
+}
+// Which Node ran, so that the next hook or command tries it first (run.sh and scripts/sutarta read it).
+/** @param {string|undefined} data @param {string} execPath */
+export function rememberNode(data, execPath) {
+  if (!data) return;
+  const file = path.join(data, 'node-path');
+  try { if (fs.readFileSync(file, 'utf8').trim() === execPath) return; } catch { /* not written yet */ }
+  try { put(file, execPath + '\n', { content: false }); } catch { /* not fatal */ }
 }
 // One line appended to a trace file (SUTARTA_TRACE, for measuring the hooks). Every .env value known
 // on this machine is taken out of it first; a line that would still hold something shaped like a secret
-// is written without its `input`.
+// is written without its `input`. Nothing is traced while the set of values is incomplete.
 // known: fields that are ours (a transcript's path, a tool call's id: they look random), left out of
 // the check for shapes. where: the data folder and the folder the call ran in.
 /** @param {string} file @param {Record<string, unknown>} obj @param {Record<string, unknown>} [known] @param {{ data?: string|null, root?: string|null }} [where] */
 export function appendTrace(file, obj, known = {}, { data = null, root = null } = {}) {
-  if (data) keepEnvLists(envListsIn(data));
-  const envValues = knownSecrets(data || '', root).env;
+  watch(data, root);
+  reread();
+  if (incomplete()) return;
+  const envValues = secrets().env;
   const clean = redactDeep({ obj, known }, { envValues, kinds: ['env'] }).value;
   let line = JSON.stringify(clean.obj);
   if (findSecrets(line).length) { const { input, ...rest } = clean.obj; line = JSON.stringify({ ...rest, input: null }); if (findSecrets(line).length) return; }
   if (Object.keys(known).length) line = JSON.stringify({ ...JSON.parse(line), ...clean.known });
   if (findSecrets(line, { envValues, envOnly: true }).length) return; // one that is a key's name, say
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, line + '\n');
+  put(file, line + '\n', { append: true });
 }
 // One line appended to a log of numbers (usage stats' hook times): past maxBytes, the older half goes.
 /** @param {string} file @param {string} line @param {number} maxBytes */
 export function appendCapped(file, line, maxBytes) {
-  fs.appendFileSync(file, line + '\n');
+  put(file, line + '\n', { content: false, append: true });
   if (fs.statSync(file).size > maxBytes) {
     const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
-    atomicWrite(file, lines.slice(-Math.floor(lines.length / 2)).join('\n') + '\n');
+    put(file, lines.slice(-Math.floor(lines.length / 2)).join('\n') + '\n', { content: false, rewrite: true });
   }
 }
 // A rename, or (to another disk) a copy and then a delete. true when it is all at `to`.
@@ -140,9 +173,15 @@ export function readMemory(dir, id, hostName) {
   if (!ID_RE.test(id)) return null;
   try {
     const m = parse(fs.readFileSync(path.join(dir, id + '.md'), 'utf8'));
-    return forHost(m.meta, hostName) ? m : null;
+    // A memory is the file it is in: the id written inside is only a label, which a copy can carry over.
+    return forHost(m.meta, hostName) ? { ...m, meta: { ...m.meta, id } } : null;
   } catch { return null; }
 }
+// One memory among all this machine reads, for what is remembered about it (told once, refused once):
+// its file and its space. Ids alone repeat across spaces. (Short and with an @, so that it is never
+// taken for a secret.)
+/** @param {Memory} m */
+export const keyOf = (m) => `${m.meta.id}@${shortHash(m.space || m.room?.id || '', 6)}`;
 
 export function newId(now = new Date()) {
   return localDate(now).replace(/-/g, '') + '-' + crypto.randomBytes(4).toString('hex');
@@ -151,6 +190,11 @@ export function newId(now = new Date()) {
 // Whether cleanup may take a file out: only one this version wrote or can read in full.
 /** @param {Meta} meta */
 const understood = (meta) => Number.isInteger(meta.format) && meta.format >= 1 && meta.format <= FORMAT && KINDS.has(String(meta.kind)) && Number.isFinite(Date.parse(String(meta.ended_at || '')));
+
+// State files that keep something said, so that nothing new goes in while the set of values is incomplete.
+const CONTENT_STATE = new Set(['remarks', 'team-overlay', 'pending-here']);
+/** @template T @param {T[]} extra @param {T[]} known */
+const withKnown = (extra, known) => (extra.length ? [...known, ...extra] : known);
 
 /** @typedef {{ status?: 'active'|'ended'|null, kind?: string|string[]|null }} ListOptions */
 /** The scan of one state of the folder. @typedef {{ key: string, all?: ScanItem[], active?: ScanItem[], checked?: boolean }} Scan */
@@ -169,7 +213,8 @@ const understood = (meta) => Number.isInteger(meta.format) && meta.format >= 1 &
  */
 export class Store {
   // envValues: what the store itself must never hold (strict). guardValues: what may not go into the
-  // project's instruction files (stock words like `postgres` allowed there).
+  // project's instruction files (stock words like `postgres` allowed there). Both are every value
+  // sutarta knows (secretset.js), and whatever the caller adds.
   // memDir: where the memory files are (the team clone's memories/ for the team half, see openStore).
   // lockDir: the lock for writes (a shared folder's own .lock, which every agent on the machine uses);
   // lockStaleMs: how old that lock must be before it counts as left by a dead process (the git
@@ -187,6 +232,8 @@ export class Store {
     this.lockStaleMs = lockStaleMs;
     this.indexDir = indexDir || path.join(this.dir, 'cache');
     this.indexName = indexName ? `room-${String(indexName).replace(/[^A-Za-z0-9_-]/g, '_')}` : memDir ? shortHash(memDir) : 'own';
+    /** Which space its memories are in (keyOf). */
+    this.space = this.indexName === 'own' ? `own-${project.key}` : this.indexName;
     this.hostName = hostName;
     // The shared spaces (rooms) that list this project, the best fit first: [{ store, dir, id, url,
     // name, names, transport, accepted, inFolder, push: 'later' | 'none' }]. team: the first, where
@@ -205,11 +252,17 @@ export class Store {
     this._scan = undefined;
     /** @type {{ key: string|undefined, tkey: string, list: Memory[] }|undefined} */
     this._notes = undefined;
-    this.envValues = envValues;
-    this.guardValues = guardValues;
+    this.extraEnv = envValues;
+    this.extraGuard = guardValues;
+    watch(data, project.root);
     // A store written by a newer version of the plugin is left alone: every write becomes a no-op.
     this.readOnly = (readJson(path.join(this.dir, 'project.json'), /** @type {ProjectFile} */ ({})).format || 0) > FORMAT;
   }
+
+  /** @returns {EnvEntry[]} */
+  get envValues() { return withKnown(this.extraEnv, secrets().env); }
+  /** @returns {EnvEntry[]} */
+  get guardValues() { return withKnown(this.extraGuard, secrets().guard); }
 
   // --- filtering -------------------------------------------------------------------------------
   /** @template T @param {T} value @returns {T} */
@@ -220,11 +273,11 @@ export class Store {
   assertClean(text) {
     if (findSecrets(text, { envValues: this.envValues }).length) throw new SecretError('refused: the text still looks like it holds a secret');
   }
-  /** @param {string} file @param {string} text */
-  safeWrite(file, text) {
+  /** @param {string} file @param {string} text @param {{ content?: boolean }} [opts] */
+  safeWrite(file, text, opts) {
     if (this.readOnly) return;
     this.assertClean(text);
-    atomicWrite(file, text);
+    put(file, text, opts);
   }
   // Fields that steer the plugin (a hold's condition, a block's pattern) must never be half-redacted:
   // refuse the write instead of keeping "[removed]" where a condition was.
@@ -252,7 +305,7 @@ export class Store {
     const next = this.clean({ ...prev, ...this.project, roots, format: FORMAT, first_seen: prev.first_seen || new Date().toISOString() });
     delete next.last_seen;
     if (JSON.stringify(prev, Object.keys(prev).sort()) !== JSON.stringify(next, Object.keys(next).sort())) {
-      this.safeWrite(file, JSON.stringify(next, null, 2) + '\n');
+      this.safeWrite(file, JSON.stringify(next, null, 2) + '\n', { content: false });
     }
   }
 
@@ -304,7 +357,10 @@ export class Store {
     if (!m || !room || room.accepted) return m;
     /** @type {Partial<Meta>|null} */
     let o = null;
-    try { o = this.getState('team-overlay', /** @type {Record<string, Partial<Meta>>} */ ({}))[m.meta.id]; } catch { /* none */ }
+    try {
+      const all = this.getState('team-overlay', /** @type {Record<string, Partial<Meta>>} */ ({}));
+      o = all[`${m.meta.id}@${room.id}`] || all[m.meta.id] || null; // by id alone: written by an earlier version
+    } catch { /* none */ }
     return o ? { ...m, meta: { ...m.meta, ...o }, local: true } : m;
   }
   // A room's memory as this project reads it: cleaned, with this machine's changes over it, its paths
@@ -326,31 +382,49 @@ export class Store {
     for (const r of this.rooms) { try { if (this.fromRoom(r, r.store.read(id))) return r; } catch { /* not this one */ } }
     return null;
   }
+  /** @param {Room} room @param {string} id */
+  readIn(room, id) { return this.fromRoom(room, room.store.read(id)); }
+  // The file a memory was read from, read again (the index a listing comes from may be behind it).
+  /** @param {Memory} m @returns {Memory|null} */
+  again(m) {
+    if (m.room) return this.readIn(m.room, m.meta.id);
+    const own = readMemory(this.memDir, m.meta.id, this.hostName);
+    return own ? { ...own, space: this.space } : null;
+  }
   /** @param {string} id */
   teamRead(id) {
     const r = this.roomOf(id);
-    return r ? this.fromRoom(r, r.store.read(id)) : null;
+    return r ? this.readIn(r, id) : null;
   }
 
   /** @param {string} id @returns {Memory|null} */
   read(id) {
-    return readMemory(this.memDir, id, this.hostName) || this.teamRead(id);
+    const own = readMemory(this.memDir, id, this.hostName);
+    return own ? { ...own, space: this.space } : this.teamRead(id);
+  }
+  // What an id the person typed means: the rule in force under it, wherever it is kept, before an ended one.
+  /** @param {string} id @returns {Memory|null} */
+  find(id) {
+    const own = readMemory(this.memDir, id, this.hostName);
+    const all = [own ? { ...own, space: this.space } : null, ...this.rooms.map((r) => { try { return this.readIn(r, id); } catch { return null; } })].flatMap((m) => (m ? [m] : []));
+    return all.find((m) => m.meta.status === 'active') || all[0] || null;
   }
 
+  // Own memories and those of the rooms. Only two files that say the very same are listed once: an id
+  // shared by two files (a copy, an edit) never lets one hide the other.
   /** @param {ListOptions} [opts] @returns {Memory[]} */
   list({ status = 'active', kind = null } = {}) {
     const own = this.listOwn({ status, kind });
     if (!this.rooms.length) return own;
-    // An overlay only ever ends a memory, so for the active ones the active files are enough.
-    const seen = new Set(own.map((m) => m.meta.id));
+    const seen = new Set(own.map(saysWhat));
     /** @type {Memory[]} */
     const shared = [];
     for (const r of this.rooms) {
+      // An overlay only ever ends a memory, so for the active ones the active files are enough.
       for (const m of r.store.listOwn({ status: status === 'active' ? 'active' : null, kind })) {
-        if (seen.has(m.meta.id)) continue;
         const c = this.fromRoom(r, m);
-        if (!c || (status && c.meta.status !== status)) continue;
-        seen.add(c.meta.id); shared.push(c);
+        if (!c || (status && c.meta.status !== status) || seen.has(saysWhat(c))) continue;
+        seen.add(saysWhat(c)); shared.push(c);
       }
     }
     return own.concat(shared).sort((a, b) => (a.meta.id < b.meta.id ? -1 : 1));
@@ -373,14 +447,14 @@ export class Store {
   /** @param {((m: Memory) => boolean)|null} [pre] @returns {Memory[]} */
   notesNow(pre = null) {
     const own = this.list({ kind: 'note' }).filter((m) => !pre || pre(m));
-    const seen = new Set(own.map((m) => m.meta.id));
+    const seen = new Set(own.map(saysWhat));
     /** @type {Memory[]} */
     const others = [];
     for (const r of this.rooms) {
       for (const m of r.store.listOwn({ kind: 'note' })) {
-        if (seen.has(m.meta.id) || Array.isArray(m.meta.repos) || r.names.includes(m.meta.repo || '') || (pre && !pre(m))) continue;
+        if (Array.isArray(m.meta.repos) || r.names.includes(m.meta.repo || '') || (pre && !pre(m))) continue;
         const c = this.fromRoom(r, m, { scoped: false });
-        if (c && c.meta.status === 'active') { seen.add(c.meta.id); others.push(c); }
+        if (c && c.meta.status === 'active' && !seen.has(saysWhat(c))) { seen.add(saysWhat(c)); others.push(c); }
       }
     }
     return own.concat(others);
@@ -397,12 +471,12 @@ export class Store {
   listOwn({ status = 'active', kind = null } = {}) {
     /** @type {Memory[]} */
     const out = [];
-    for (const { meta, body } of this.scan(status === 'active' ? 'active' : 'all')) {
+    for (const { f, meta, body } of this.scan(status === 'active' ? 'active' : 'all')) {
       if (!forHost(meta, this.hostName)) continue;
       if (meta.format > FORMAT) continue; // written by a newer version: leave it alone
       if (status && meta.status !== status) continue;
       if (kind && (Array.isArray(kind) ? !kind.includes(meta.kind) : meta.kind !== kind)) continue;
-      out.push({ meta: { ...meta }, body });
+      out.push({ meta: { ...meta, id: f.slice(0, -3) }, body, space: this.space });
     }
     return out;
   }
@@ -478,6 +552,7 @@ export class Store {
   // one such memory doesn't make every hook read them all.
   /** @param {string} file @param {string} key @param {ScanItem[]} items */
   writeIndex(file, key, items) {
+    if (incomplete()) return; // read from the files each time until then
     try { this.safeWrite(file, JSON.stringify({ v: 3, key, items })); return; } catch (e) { if (!(e instanceof SecretError)) throw e; }
     const safe = items.map((i) => (findSecrets(JSON.stringify(i), { envValues: this.envValues }).length ? { f: i.f, t: i.t, n: i.n, skip: true } : i));
     this.safeWrite(file, JSON.stringify({ v: 3, key, items: safe }));
@@ -489,25 +564,37 @@ export class Store {
 
   // patch: the fields to change, or a function from the current fields to them (read under the lock,
   // so a count such as breaches isn't lost when two agents raise it at once).
-  /** @param {string} id @param {Partial<Meta>|((cur: Meta) => Partial<Meta>)} patch @returns {Memory} */
+  /** @typedef {Partial<Meta>|((cur: Meta) => Partial<Meta>)} Patch */
+  // By an id: the own memory with it, else the first room's. For one already read, updateMemory.
+  /** @param {string} id @param {Patch} patch @returns {Memory} */
   update(id, patch) {
     const room = this.rooms.length && !this.hasOwn(id) ? this.roomOf(id) : null;
-    if (room) {
-      if (!room.accepted) { // not shared from this machine: the change stays here
-        this.updateState('team-overlay', (cur) => {
-          const was = this.teamRead(id);
-          if (!was) throw new Error(`no memory ${id}`);
-          const clean = this.cleanMeta(typeof patch === 'function' ? patch(was.meta) : patch);
-          cur[id] = { ...(cur[id] || {}), ...clean };
-        }, /** @type {Record<string, Partial<Meta>>} */ ({}));
-        const now = this.teamRead(id);
-        if (!now) throw new Error(`no memory ${id}`);
-        return { ...now, local: true };
-      }
-      const r = room.store.update(id, patch);
-      this.teamChanged(`${typeof patch !== 'function' && patch.status === 'ended' ? 'end' : 'update'} ${r.meta.kind} ${id}`, room);
-      return { ...r, team: true, room };
+    return room ? this.updateIn(room, id, patch) : this.updateOwn(id, patch);
+  }
+  // The memory that was read, where it was read from: never another file that carries its id.
+  /** @param {Memory} m @param {Patch} patch @returns {Memory} */
+  updateMemory(m, patch) { return m.room ? this.updateIn(m.room, m.meta.id, patch) : this.updateOwn(m.meta.id, patch); }
+
+  /** @param {Room} room @param {string} id @param {Patch} patch @returns {Memory} */
+  updateIn(room, id, patch) {
+    if (!room.accepted) { // not shared from this machine: the change stays here
+      const key = `${id}@${room.id}`;
+      this.updateState('team-overlay', (cur) => {
+        const was = this.readIn(room, id);
+        if (!was) throw new Error(`no memory ${id}`);
+        const clean = this.cleanMeta(typeof patch === 'function' ? patch(was.meta) : patch);
+        cur[key] = { ...(cur[id] || {}), ...(cur[key] || {}), ...clean };
+      }, /** @type {Record<string, Partial<Meta>>} */ ({}));
+      const now = this.readIn(room, id);
+      if (!now) throw new Error(`no memory ${id}`);
+      return { ...now, local: true };
     }
+    const r = room.store.updateOwn(id, patch);
+    this.teamChanged(`${typeof patch !== 'function' && patch.status === 'ended' ? 'end' : 'update'} ${r.meta.kind} ${id}`, room);
+    return { ...r, team: true, room };
+  }
+  /** @param {string} id @param {Patch} patch @returns {Memory} */
+  updateOwn(id, patch) {
     return this.withLock(() => {
       const cur = readMemory(this.memDir, id, this.hostName);
       if (!cur) throw new Error(`no memory ${id}`);
@@ -519,14 +606,18 @@ export class Store {
       // A teammate's rule is never rewritten with parts of it removed by this machine's .env.
       if (this.shared && (body !== cur.body || JSON.stringify(this.clean(cur.meta)) !== JSON.stringify(cur.meta))) throw new SecretError('refused: this shared rule holds a value from this machine\'s .env');
       this.safeWrite(this.memoryFile(id), serialize(meta, body));
-      return { meta, body };
+      return { meta, body, space: this.space };
     });
   }
 
-  /** @param {string} id @param {{ by?: string|null, why?: string|null }} opts */
-  end(id, { by, why }) {
-    return this.update(id, { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null, ...(this.hostName ? { ended_host: this.hostName } : {}) });
+  /** @param {{ by?: string|null, why?: string|null }} opts @returns {Partial<Meta>} */
+  ending({ by, why }) {
+    return { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null, ...(this.hostName ? { ended_host: this.hostName } : {}) };
   }
+  /** @param {string} id @param {{ by?: string|null, why?: string|null }} opts */
+  end(id, opts) { return this.update(id, this.ending(opts)); }
+  /** @param {Memory} m @param {{ by?: string|null, why?: string|null }} opts */
+  endMemory(m, opts) { return this.updateMemory(m, this.ending(opts)); }
 
   // Whether this store itself holds the memory (not a shared space's copy).
   /** @param {string} id */
@@ -611,7 +702,7 @@ export class Store {
   /** @param {string} name @param {unknown} value */
   setState(name, value) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error('bad state name');
-    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(this.clean(value)) + '\n');
+    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(this.clean(value)) + '\n', { content: CONTENT_STATE.has(name) });
   }
   // Read it, change it and write it in one locked step (hooks run in parallel). fn may mutate or return a new value.
   /** @template T @param {string} name @param {(cur: T) => T|void} fn @param {T} fallback @returns {T} */
@@ -657,8 +748,8 @@ export class Store {
     const lines = [...new Set([...roots.flatMap((r) => rels.map((p) => (p ? `${r}/${p}` : r))), ...extra.map(trim), ...words.filter((w) => /^[a-z0-9]+$/.test(w)).map(either)])];
     let text = lines.join('\n') + '\n';
     if (!lines.length) text = '*\n';
-    if (lines.length > 32 || lines.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length) text = '*\n';
-    if (cur !== text) atomicWrite(f, text);
+    if (lines.length > 32 || lines.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length || holds(text)) text = '*\n';
+    if (cur !== text) put(f, text, { content: false });
   }
 
   // The lines of this project's hot file ([] when it has none).
@@ -684,7 +775,7 @@ export class Store {
   setBaseline(sessionId, value) {
     const text = JSON.stringify(value) + '\n';
     this.assertClean(text);
-    atomicWrite(this.baselineFile(sessionId), text);
+    put(this.baselineFile(sessionId), text, { content: false });
   }
   /** @param {string|null|undefined} sessionId @param {SessionState} value */
   setSession(sessionId, value) {
@@ -693,10 +784,12 @@ export class Store {
     // the other secret checks on it and the full filter on every other field.
     const { transcriptPath, ...other } = value;
     const clean = this.clean(other);
+    // While the set of values is incomplete, what was said is not kept.
+    if (incomplete()) for (const turn of [clean.turn, clean.last]) if (turn) delete turn.said;
     this.assertClean(JSON.stringify(clean));
     const valid = typeof transcriptPath === 'string' && path.isAbsolute(transcriptPath)
       && !findSecrets(transcriptPath, { envValues: this.envValues, kinds: ['env', 'shape', 'assignment', 'said'] }).length;
-    atomicWrite(this.sessionFile(sessionId), JSON.stringify(valid ? { ...clean, transcriptPath } : clean) + '\n');
+    put(this.sessionFile(sessionId), JSON.stringify(valid ? { ...clean, transcriptPath } : clean) + '\n', { content: false });
   }
   /** @param {string|null|undefined} sessionId @param {(cur: SessionState) => SessionState|void} fn */
   updateSession(sessionId, fn) {
@@ -718,6 +811,10 @@ export class Store {
   }
 }
 
+// What a memory says, to tell two files that say the very same.
+/** @param {Memory} m */
+const saysWhat = (m) => JSON.stringify([m.meta, m.body]);
+
 // A short hash for ids that are not secrets but look random (prompt ids, file names): 12 hex characters
 // pass the secret filter, a UUID or a 40-character SHA doesn't.
 /** @param {unknown} value @param {number} [n] */
@@ -726,6 +823,7 @@ export function shortHash(value, n = 12) {
 }
 
 // The env files found under each known repo (secrets.js): paths and folder times, never a value.
+keepLists(envListsIn);
 /** @param {string} data */
 export function envListsIn(data) {
   const file = (/** @type {string} */ root) => path.join(data, 'cache', `env-${shortHash(root, 16)}.json`);
@@ -736,7 +834,7 @@ export function envListsIn(data) {
     save: (root, list) => {
       const text = JSON.stringify({ root, ...list }) + '\n';
       if (findSecrets(text).length) return; // a path that looks like a secret: walked again instead
-      try { atomicWrite(file(root), text); } catch { /* walked again next time */ }
+      try { put(file(root), text, { content: false }); } catch { /* walked again next time */ }
     },
   };
 }
@@ -753,8 +851,8 @@ export function readIdentity(data, dir) {
 /** @param {string} data @param {string} dir @param {Project} project */
 export function writeIdentity(data, dir, project) {
   const text = JSON.stringify(project) + '\n';
-  if (findSecrets(text).length) return; // a project path that looks like a secret: just don't cache it
-  atomicWrite(identityFile(data, dir), text);
+  if (findSecrets(text).length || holds(text)) return; // a project path that looks like a secret: just don't cache it
+  put(identityFile(data, dir), text, { content: false });
 }
 
 // The lists a session's walks found (core/walk.js), kept for the session. A new one clears the files of
@@ -762,7 +860,7 @@ export function writeIdentity(data, dir, project) {
 /** @param {string} file @param {import('./walk.js').WalkLists} lists */
 export function saveWalks(file, lists) {
   const text = JSON.stringify(lists) + '\n';
-  if (findSecrets(text).length) return; // a path that looks like a secret: walked again instead
+  if (findSecrets(text).length || holds(text)) return; // a path that looks like a secret: walked again instead
   if (!fs.existsSync(file)) {
     const dir = path.dirname(file);
     /** @type {string[]} */
@@ -770,7 +868,7 @@ export function saveWalks(file, lists) {
     try { names = fs.readdirSync(dir).filter((n) => /^walks-.+\.json$/.test(n)); } catch { /* none */ }
     for (const n of names) { try { if (Date.now() - fs.statSync(path.join(dir, n)).mtimeMs > SESSION_TTL_MS) fs.rmSync(path.join(dir, n), { force: true }); } catch { /* gone */ } }
   }
-  atomicWrite(file, text);
+  put(file, text, { content: false });
 }
 
 // A line's fingerprint for the sweep baseline: the person's own lines are known by these, never kept.
@@ -795,7 +893,7 @@ export function sweepLines(file, envValues, keep = null) {
     if (r.removed) { removed += r.removed; lines.push(i + 1); }
     return r.text;
   }).join('\n');
-  if (removed) atomicWrite(real, out);
+  if (removed) put(real, out, { content: false, rewrite: true }); // taking values out, always allowed
   return { removed, lines, text: removed ? out : text };
 }
 
@@ -805,10 +903,10 @@ export function sweepLines(file, envValues, keep = null) {
 /** @param {Project} project @param {OpenOptions} [opts] */
 export function openStore(project, { data, env = process.env, push = 'later', hostName = null } = {}) {
   if (!data) throw new Error('the data folder is unknown');
-  // Every value sutarta knows on this machine, not only this folder's (known.js).
-  keepEnvLists(envListsIn(data));
-  const { env: envValues, guard: guardValues } = knownSecrets(data, project.root);
-  const store = new Store({ data, project, envValues, guardValues, hostName });
+  // Every value sutarta knows on this machine, not only this folder's (secretset.js), read again.
+  watch(data, project.root);
+  reread();
+  const store = new Store({ data, project, hostName });
   // Each shared space that lists the project: a second store over its memories/. Sending memory to
   // a git repo needs the person's yes, given once per shared space on this machine (sutarta shared
   // accept, or connect); a folder stays on this machine, so being listed is the yes.
@@ -822,7 +920,7 @@ export function openStore(project, { data, env = process.env, push = 'later', ho
     try { old = store.getState('team', /** @type {{ id?: string }} */ ({})).id || null; } catch { /* none */ }
     store.rooms = found.map((t) => {
       const inFolder = !t.transport.leavesMachine;
-      const shared = new Store({ data, project, envValues, guardValues, hostName, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache'), indexName: t.id });
+      const shared = new Store({ data, project, hostName, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache'), indexName: t.id });
       shared.shared = true;
       // Carried over once, then cleared: after `shared remove` and a new copy, it must not say yes again.
       if (!inFolder && old === t.id) {
@@ -846,8 +944,8 @@ export function writeEnvFile(file, vars, { pathPrepend = null } = {}) {
   try { cur = fs.readFileSync(file, 'utf8'); } catch { /* new */ }
   const lines = Object.entries(vars).flatMap(([k, v]) => (v != null ? [`export ${k}=${q(v)}`] : []));
   if (pathPrepend) lines.push(`case ":$PATH:" in *:${q(pathPrepend)}:*) ;; *) export PATH=${q(pathPrepend)}:"$PATH" ;; esac`);
-  const missing = lines.filter((l) => !cur.split('\n').includes(l));
-  if (missing.length) fs.appendFileSync(file, (cur && !cur.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n');
+  const missing = lines.filter((l) => !cur.split('\n').includes(l) && !holds(l));
+  if (missing.length) put(file, (cur && !cur.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n', { content: false, append: true });
 }
 
 // Whether the hook after a tool call needs Node in this session (run.sh skips it when this file is
@@ -860,7 +958,7 @@ export function setAfterFlag(data, sid, on) {
   const f = path.join(data, 'after', id);
   if (!on) { removeFile(f); return; }
   if (fs.existsSync(f)) return;
-  try { fs.mkdirSync(path.dirname(f), { recursive: true }); atomicWrite(f, '1\n'); } catch { /* Node runs after every call then */ }
+  try { put(f, '1\n', { content: false }); } catch { /* Node runs after every call then */ }
 }
 // A convention or decision kept for this repo that this checkout placed or declined, kept on this
 // machine per checkout (the room's `placed` is what others did; this checkout's files are the truth).
@@ -879,7 +977,7 @@ export const roomYes = (data, id) => fs.existsSync(path.join(data, 'shared', Str
 /** @param {string} data @param {string} id @param {{ setting?: boolean }} [opts] */
 export function markRoomAccepted(data, id, { setting = false } = {}) {
   if (!/^[0-9a-f]{6,32}$/.test(String(id))) throw new Error('bad room id');
-  atomicWrite(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}`);
+  put(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}`, { content: false });
 }
 /** @param {string} data @param {string} id */
 const yesFromSetting = (data, id) => { try { return /^setting$/m.test(fs.readFileSync(path.join(data, 'shared', id, 'accepted'), 'utf8')); } catch { return false; } };
@@ -900,7 +998,7 @@ export function settingYeses(data, ids) {
 /** @param {string} data */
 export const greeted = (data) => fs.existsSync(path.join(data, 'greeted'));
 /** @param {string} data */
-export function markGreeted(data) { atomicWrite(path.join(data, 'greeted'), new Date().toISOString() + '\n'); }
+export function markGreeted(data) { put(path.join(data, 'greeted'), new Date().toISOString() + '\n', { content: false }); }
 /** @param {string} data */
 export function holdsMemories(data) {
   /** @type {string[]} */

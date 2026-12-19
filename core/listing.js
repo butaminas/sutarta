@@ -8,7 +8,7 @@
 // It is written again only when a rule changes: what was listed last is kept as a hash (state 'listed').
 // Nothing in the text depends on the day or the machine.
 import path from 'node:path';
-import { removeFile, SecretError, shortHash } from './store.js';
+import { removeFile, SecretError, shortHash, keyOf } from './store.js';
 import { findSecrets } from './secrets.js';
 import { unhidden } from './team.js';
 import { sharedRules, reach } from './shared-rules.js';
@@ -79,7 +79,7 @@ function entryLines(m) {
 /** @param {Store} store @param {import('./host.js').Host} host @returns {Memory[]} */
 function toList(store, host) {
   const have = new Map();
-  for (const m of [...store.list({ kind: ['hold', 'block', 'moment', 'task'] }), ...store.notes(), ...sharedRules(store, store.project.root, host)]) have.set(m.meta.id, m);
+  for (const m of [...store.list({ kind: ['hold', 'block', 'moment', 'task'] }), ...store.notes(), ...sharedRules(store, store.project.root, host)]) have.set(keyOf(m), m);
   return [...have.values()].sort((a, b) => (a.meta.id < b.meta.id ? -1 : 1));
 }
 

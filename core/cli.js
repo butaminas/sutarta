@@ -3,10 +3,12 @@
 // Host details (data folder, wording, instruction files) come from the host object main() is given.
 // Exit codes: 0 done; 2 a field is missing or wrong (stderr says what to add); 3 refused, it holds a
 // secret; 4 refused once, it belongs elsewhere (stderr says how to override).
+import { say as out, warn as err } from './out.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { Store, openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks, readMemory } from './store.js';
+import { incomplete } from './secretset.js';
+import { Store, openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks, readMemory, keyOf } from './store.js';
 import { walkSession } from './walk.js';
 import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
@@ -145,8 +147,6 @@ function endsWhen(meta) {
   return 'ends only with sutarta end';
 }
 
-const out = (/** @type {string} */ s) => process.stdout.write(s.endsWith('\n') ? s : s + '\n');
-const err = (/** @type {string} */ s) => process.stderr.write(s.endsWith('\n') ? s : s + '\n');
 
 /** @typedef {'hold'|'task'|'moment'|'note'|'block'} KeptKind */
 /** @param {unknown} kind @returns {kind is KeptKind} */
@@ -425,7 +425,7 @@ const commands = {
         if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
         // Declined in this checkout; the repo where it was said hears of it at its next session.
-        markHere(store, project.root, from, { declined: String(opt.decline).slice(0, 200) });
+        markHere(store, project.root, `${from}@${found.room.id}`, { declined: String(opt.decline).slice(0, 200) });
         rs.update(from, (m) => ({ declined: { ...(m.declined || {}), [mine[0]]: { by: whoami(project.root), date: localDate(new Date()), words: String(opt.decline).slice(0, 200) } } }));
         out(`Declined here: "${found.m.body.split('\n')[0]}" won't be asked about in this checkout again; ${homeName(found.m)} is told at its next session.${sendRoom(found.room, `decline ${from} for ${mine[0]}`, store.envValues)}`);
         markTurn(store, { recorded: true });
@@ -436,6 +436,8 @@ const commands = {
       heard = undefined; // the reason was heard where it was said
     }
     const spec = scopeSpec('place', opt);
+    const paused = incomplete();
+    if (paused) throw new Refusal(3, `sutarta place: not saved. sutarta ${paused}. Tell the person.`);
     if (spec && opt.kind === 'lesson') throw new Refusal(2, 'sutarta place: a lesson belongs to a command in one repo; --repos is for a convention or decision.');
     if (!spec) {
       const r = place(opt, { root: project.root, host, envValues: store.guardValues, heard });
@@ -642,7 +644,7 @@ const commands = {
     const active = store.list();
     const listing = active.map(({ meta, body }) => `${meta.id} ${meta.kind} "${body.split('\n')[0].slice(0, 40)}"`).join('; ') || 'none';
     if (!id) throw new Refusal(2, `sutarta end: add the id. Active: ${listing}`);
-    const own = ID_RE.test(id) ? store.read(id) : null;
+    const own = ID_RE.test(id) ? store.find(id) : null;
     // A rule kept for other repos (said here, or in a repo this session reaches): found in any room.
     const away = !own && ID_RE.test(id) ? findInRooms(dataRoot, host.env, id, host.name) : null;
     const cur = away ? away.m : own;
@@ -664,7 +666,7 @@ const commands = {
       if (e.error !== undefined) throw new Refusal(2, `sutarta end: ${id} is kept in ${away.room.name}, and ${e.error}. Ask them; on their yes: sutarta shared accept ${away.room.name}, then this again.`);
       note = e.note;
     } else {
-      const r = store.end(id, { by, why });
+      const r = store.endMemory(/** @type {Memory} */ (own), { by, why });
       note = r.team ? (r.room && r.room !== store.team ? sendRoom(r.room, `end ${cur.meta.kind} ${id}`, store.envValues) : shareNote(store, { ended: true }).replace('Sent to', 'Ended in')) : r.local ? ' Ended on this machine only: this project isn\'t shared from here, so the shared space still has it (to share: sutarta shared connect).' : '';
     }
     // A rule split over rooms ends as a whole: its other parts too, where this machine can.
@@ -673,7 +675,7 @@ const commands = {
     /** @type {string[]} */
     const kept = [];
     const said = cur.meta.group ? findInRooms(dataRoot, host.env, id, host.name) : null;
-    for (const sib of siblings(dataRoot, host.env, cur.meta.group, id, host.name)) {
+    for (const sib of siblings(dataRoot, host.env, cur.meta.group, id, host.name, said?.room.id)) {
       if (groupKey(sib.m.meta) !== groupKey(cur.meta)) continue;
       // A file that says something else is another rule, whatever group it names.
       if (!said || partPrint(sib.m) !== partPrint(said.m)) { kept.push(`${sib.room.name} (${sib.m.meta.id} doesn't match this rule's text, so it was left as it is)`); continue; }
@@ -694,7 +696,7 @@ const commands = {
     const id = pos[0], to = opt.to === 'shared' ? 'team' : opt.to;
     if (!store.team) throw new Refusal(2, 'sutarta move: no shared space lists this project, so every memory is already just yours. (sutarta shared status says why.)');
     if (!id || (to !== 'team' && to !== 'me')) throw new Refusal(2, 'sutarta move: give the id and --to shared or --to me (sutarta list shows the ids).');
-    const cur = ID_RE.test(id) ? store.read(id) : null;
+    const cur = ID_RE.test(id) ? store.find(id) : null;
     if (!cur || cur.meta.status !== 'active') throw new Refusal(2, `sutarta move: no active memory ${id} (sutarta list shows the ids).`);
     if (store.team.inFolder && (to === 'me' || !store.hasOwn(id))) { out(`${id} is already in the shared space in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
     if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${store.team.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(store.team)}, then move it.`);
@@ -707,7 +709,7 @@ const commands = {
     } else {
       const by = whoami(project.root);
       const { meta: mine } = store.write({ ...rest, audience: 'me' }, cur.body);
-      store.end(id, { by, why: 'moved to personal' });
+      store.endMemory(cur, { by, why: 'moved to personal' });
       out(`Kept just for you as ${mine.id}; ended in the shared space.${shareNote(store).replace('Sent to', 'Ended in')}`);
     }
     if (cur.meta.kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
@@ -913,9 +915,9 @@ const commands = {
     const kind = textOf('list', opt, 'kind');
     const items = store.list({ status: opt.all ? null : 'active', kind: kind || null });
     // Team notes from the team's other repos (active ones), after this project's own.
-    if (!kind || kind === 'note') { try { const have = new Set(items.map((m) => m.meta.id)); items.push(...store.notes().filter((m) => !have.has(m.meta.id))); } catch { /* none */ } }
+    if (!kind || kind === 'note') { try { const have = new Set(items.map(keyOf)); items.push(...store.notes().filter((m) => !have.has(keyOf(m)))); } catch { /* none */ } }
     // Shared rules an earlier version left to be placed here are in force without that.
-    if (!kind || kind === 'convention' || kind === 'decision') { try { const have = new Set(items.map((m) => m.meta.id)); items.push(...sharedRules(store, project.root, host).filter((m) => !have.has(m.meta.id) && (!kind || m.meta.kind === kind))); } catch { /* none */ } }
+    if (!kind || kind === 'convention' || kind === 'decision') { try { const have = new Set(items.map(keyOf)); items.push(...sharedRules(store, project.root, host).filter((m) => !have.has(keyOf(m)) && (!kind || m.meta.kind === kind))); } catch { /* none */ } }
     // The kept rules of the other repos this session reaches (a submodule, a linked checkout), marked.
     const where = new Map();
     for (const n of (() => { try { return nearby(project.root, dataRoot); } catch { return []; } })()) {
@@ -924,10 +926,10 @@ const commands = {
         const p = readIdentity(dataRoot, n.root) || identify(n.root);
         const other = open(p, { push: 'none' });
         const name = other.team?.name || path.basename(n.root);
-        const have = new Set(items.map((m) => m.meta.id));
+        const have = new Set(items.map(keyOf));
         const pending = !kind || kind === 'convention' || kind === 'decision' ? sharedRules(other, n.root, host).filter((m) => !kind || m.meta.kind === kind) : [];
         for (const m of [...other.list({ status: opt.all ? null : 'active', kind: kind || ['hold', 'task', 'moment', 'block'] }), ...pending]) {
-          if (!have.has(m.meta.id)) { items.push(m); where.set(m.meta.id, name); }
+          if (!have.has(keyOf(m))) { items.push(m); where.set(m.meta.id, name); }
         }
       } catch { /* the next repo */ }
     }
@@ -1052,6 +1054,9 @@ export async function main(argv, { host: h }) {
     return code;
   } catch (e) {
     if (e instanceof Refusal) { err(e.message); return e.code; }
+    // Nothing is saved while some secret may be unknown: say that, not that this text holds one.
+    const paused = e instanceof SecretError ? incomplete() : null;
+    if (paused) { err(`sutarta ${name}: not saved. sutarta ${paused}. Tell the person.`); return 3; }
     if (e instanceof SecretError) { err(`sutarta ${name}: the text holds what looks like a secret (a password, key, token or .env value). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. \"the staging DB password\"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.`); return 3; }
     throw e;
   }
