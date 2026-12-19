@@ -629,7 +629,7 @@ const commands = {
       // An end that names a merge or a tag, with no branch or tag git can check and no day: it could never be seen to happen.
       if (!parsed.branch && !parsed.tag && !parsed.last_day) {
         if (MERGE_WORD.test(until)) throw new Refusal(2, `sutarta remember: "${until}" names no branch this repo has, so its merge could never be seen. Give the branch as git knows it (git branch -a) in --until, e.g. 'the new-header branch is merged'. If it doesn't exist yet, or the person will say when, leave the merge out of --until ('someone lifts it') and lift the rule later with sutarta end.`);
-        if (TAG_WORD.test(until)) throw new Refusal(2, `sutarta remember: "${until}" names no tag, so it could never be seen to happen. Name the tag it will have in --until, e.g. 'v2.0.0 is tagged'. If you don't know its name, leave the tag out ('someone lifts it') and lift the rule later with sutarta end.`);
+        if (TAG_WORD.test(until)) throw new Refusal(2, `sutarta remember: "${until}" names no tag, so it could never be seen to happen. Name the tag it will have in --until, e.g. 'v2.0.0 is tagged'; a name that isn't a plain version goes in quotes. If you don't know its name, leave the tag out ('someone lifts it') and lift the rule later with sutarta end.`);
       }
       ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${meta.last_day ? ` or after ${meta.last_day}` : ''}.`
         : meta.tag ? ` It ends by itself once the tag ${meta.tag} exists${meta.last_day ? ` or after ${meta.last_day}` : ''}.`

@@ -7,7 +7,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Added
 
 - A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so.
-- A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. At a push, the files that count are those in the commits it sends, not uncommitted ones. A task rule looks at the whole change: the branch's commits and what is not committed yet, or on the default branch everything since the last tag. `sutarta list` shows the files.
+- A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. At a push, the files that count are those in the commits it sends to the branch it names, not uncommitted ones. A task rule looks at the whole change: the branch's commits and what is not committed yet, or on the default branch everything since the last tag. `sutarta list` shows the files. When sutarta can't be sure (`git add -f`, a new branch on the remote, a command it can't read), the rule applies.
 
 ### Changed
 

@@ -61,25 +61,39 @@ const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.is
 export const MERGE_WORD = /\bmerg/i;
 // ("tags" only before what it tags: HTML tags and price tags are no event in git.)
 export const TAG_WORD = /\b(?:tag(?:ged|ging)?|tags(?=\s+(?:it\b|(?:the|a)\s+(?:next\s+)?(?:release|version)\b|[`'"]|[\w./-]*\d))|releas(?:e|ed|es|ing))\b/i;
-// The tag a phrase names, in full as written. In this order: a word with a digit said right beside "tag"
-// ("tags v2.0.0", "release-2026-12 is tagged"); a version or a dated name anywhere else, unless it is said
-// to be a branch ("on release/1.2"); a quoted word beside "tag" (`nightly`); any quoted word with a digit.
-// A date on its own is a day, not a name.
+// The tag a phrase names. A quoted name is taken exactly as written; unquoted, only a plain version is one
+// (v2.0.0, 2.1.0, v3.0.0-rc.1). Anything else is no tag end. In this order: a word with a digit said right
+// beside "tag" ("tags v2.0.0"); a version anywhere else, unless it is said to be a branch ("on 2.x"); a
+// quoted word beside "tag" (`nightly`); any quoted word with a digit. A date on its own is a day, not a name.
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-const NAMED = /(?:[`'"]([\w.+/-]+)[`'"]|([\w.+/-]+))/.source;
-const BESIDE_TAG = [new RegExp(`\\btag(?:s|ged|ging)?\\s+(?:it\\s+)?(?:as\\s+)?${NAMED}`, 'gi'), new RegExp(`${NAMED}\\s+(?:(?:is|gets|has been)\\s+tagged|tag)\\b`, 'gi')];
-const NOT_A_BRANCH = /(?<!\b(?:on|from|in|into|branch)\s+[`'"]?)(?<![\w.+/-])/.source;
+const VERSION = /^v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]*[0-9A-Za-z])?$/;
+const QUOTED = /^(["'`])([^"'`]+)\1$/;
 /** @param {string} until */
 function tagNamed(until) {
-  const bare = (/** @type {string} */ w) => w.replace(/^[.+/-]+|[.+/-]+$/g, '');
-  const beside = BESIDE_TAG.flatMap((re) => [...until.matchAll(re)].map((m) => ({ quoted: !!m[1], w: bare(m[1] || m[2] || '') })));
-  const numbered = beside.find((b) => /\d/.test(b.w) && (b.quoted || (!DATE_ONLY.test(b.w) && /[a-z.]/i.test(b.w))));
+  const said = until.split(/\s+/).filter(Boolean).map((x) => {
+    const bare = x.replace(/^[([{<]+|[)\]}>,;:!?.]+$/g, '');
+    const q = QUOTED.exec(bare);
+    return { w: q ? q[2] : bare, quoted: !!q };
+  });
+  const low = said.map((x) => (x.quoted ? '' : x.w.toLowerCase()));
+  const plain = (/** @type {{ w: string, quoted: boolean }} */ x) => !x.quoted && VERSION.test(x.w) && !DATE_ONLY.test(x.w);
+  const after = low.flatMap((w, i) => {
+    if (!/^tag(?:s|ged|ging)?$/.test(w)) return [];
+    let j = i + 1;
+    if (low[j] === 'it') j++;
+    if (low[j] === 'as') j++;
+    return said[j] ? [said[j]] : [];
+  });
+  const before = said.filter((x, i) => /^(?:tag|(?:(?:is|gets|has been) )?tagged)\b/.test(low.slice(i + 1, i + 4).join(' ')));
+  const beside = [...after, ...before];
+  const numbered = beside.find((x) => /\d/.test(x.w) && (x.quoted || (plain(x) && /[a-z.]/i.test(x.w))));
   if (numbered) return numbered.w;
-  const version = [...until.matchAll(new RegExp(`${NOT_A_BRANCH}[\\w.+/-]+`, 'gi'))].map((m) => bare(m[0])).find((w) => !DATE_ONLY.test(w) && /\d+\.\d+|\d{4}-\d{2}-\d{2}/.test(w));
-  if (version) return version;
-  const quoted = beside.find((b) => b.quoted && !/^(?:tag|tagged|release|released)$/i.test(b.w));
+  const notBranch = said.filter((x, i) => !/^(?:on|from|in|into|branch)$/.test(low[i - 1] || ''));
+  const version = notBranch.find((x) => plain(x) && /\d+\.\d+/.test(x.w));
+  if (version) return version.w;
+  const quoted = beside.find((x) => x.quoted && !/^(?:tag|tagged|release|released)$/i.test(x.w));
   if (quoted) return quoted.w;
-  return new RegExp(`${NOT_A_BRANCH}[\`'"]([\\w.+/-]*\\d[\\w.+/-]*)[\`'"]`, 'i').exec(until)?.[1] || null;
+  return notBranch.find((x) => x.quoted && /\d/.test(x.w))?.w || null;
 }
 
 // What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
@@ -125,7 +139,7 @@ export function parseUntil(until, { root, now = new Date() }) {
   // "until <day>" and "till <day>" include that day; only "before <day>" ends the day before it.
   if (/\b(?:until|till|through)\s+(?:the\s+end\s+of\s+)?tomorrow\b/.test(lower)) out.last_day = localDate(addDays(now, 1));
   else if (/\bbefore tomorrow\b/.test(lower) || (today && !/\bnot\s+$/.test(lower.slice(0, today.index)))) out.last_day = localDate(now);
-  else if ((m = lower.match(/\b(\d{4}-\d{2}-\d{2})\b/))) {
+  else if ((m = lower.match(/(?<![\w./+-])(\d{4}-\d{2}-\d{2})(?![\w+/]|-\w|\.\w)/))) { // not part of a name
     if (!validDay(m[1])) out.invalid = m[1];
     else out.last_day = /\bbefore\s+\d/.test(lower) ? localDate(addDays(new Date(m[1] + 'T12:00:00'), -1)) : m[1];
   } else if ((m = lower.match(/\b(?:until|till|before|through|end of|on)\s+(?:next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/))) {
@@ -712,8 +726,14 @@ export function touchesFiles(meta, root) {
   return !files.length || files.some((g) => dirty(root, g, false));
 }
 
+// The commands of a line without what isn't a word of theirs: redirects, heredocs, comments.
+const NOT_WORDS = /(\\.|"(?:\\[\s\S]|[^"\\])*"|'[^']*')|(?:(?<!\S)\d+|&)?(?:>>?\|?|<<?<?-?)&?[ \t]*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s<>|&;()'"]*)|(?<!\S)#[^\n]*/g;
+/** @param {string} command */
+const worded = (command) => commands(heredocs(command).text.replace(NOT_WORDS, (m, kept) => kept ?? ' '));
+
 // What a `git add` or `git commit` on a line names, read from its words. null: can't tell (-p picks by
-// hand; a variable or git's own pathspec magic in a path).
+// hand; a variable in a path; --amend; an add with -f, a glob, pathspec magic, an option not listed here,
+// or nothing named).
 /** @param {string[]} args @param {boolean} commit */
 function namedBy(args, commit) {
   const out = { all: false, update: false, include: false, dry: false, paths: /** @type {string[]} */ ([]) };
@@ -721,26 +741,32 @@ function namedBy(args, commit) {
     const x = args[i];
     if (x === '--') { out.paths.push(...args.slice(i + 1)); break; }
     if (x.startsWith('--')) {
-      if (/^--(?:patch|interactive|edit|pathspec-from-file)\b/.test(x)) return null;
+      if (/^--(?:patch|interactive|edit|pathspec-from-file|amend)\b/.test(x)) return null;
       if (x === '--all') out.all = true;
       else if (x === '--update') out.update = true;
       else if (x === '--include') out.include = true;
       else if (x === '--dry-run') out.dry = true;
-      else if (commit && /^--(?:message|file|reuse-message|reedit-message|author|date|template|fixup|squash|trailer|cleanup)$/.test(x)) i++;
+      else if (commit) { if (/^--(?:message|file|reuse-message|reedit-message|author|date|template|fixup|squash|trailer|cleanup)$/.test(x)) i++; }
+      else if (!/^--(?:verbose|intent-to-add|ignore-errors|ignore-missing|sparse|chmod=.*)$/.test(x)) return null;
     } else if (x.startsWith('-') && x.length > 1) {
       for (let k = 1; k < x.length; k++) {
         const f = x[k];
-        if (f === 'p' || (!commit && (f === 'i' || f === 'e'))) return null;
-        if (f === 'a' || (!commit && f === 'A')) out.all = true;
-        else if (!commit && f === 'u') out.update = true;
-        else if (!commit && f === 'n') out.dry = true;
-        else if (commit && f === 'i') out.include = true;
-        else if (commit && 'mFCct'.includes(f)) { if (k === x.length - 1) i++; break; } // the rest is its value
-        else if (commit && 'Su'.includes(f)) break;
+        if (!commit) {
+          if (f === 'A') out.all = true;
+          else if (f === 'u') out.update = true;
+          else if (f === 'n') out.dry = true;
+          else if (f !== 'v' && f !== 'N') return null;
+        } else if (f === 'p') return null;
+        else if (f === 'a') out.all = true;
+        else if (f === 'i') out.include = true;
+        else if ('mFCct'.includes(f)) { if (k === x.length - 1) i++; break; } // the rest is its value
+        else if ('Su'.includes(f)) break;
       }
     } else out.paths.push(x);
   }
-  return out.paths.some((p) => p.includes('$')) ? null : out;
+  if (out.paths.some((p) => /[$`]/.test(p))) return null;
+  if (!commit && (out.paths.some((p) => /[*?[\]{}~]|^:/.test(p)) || !(out.paths.length || out.all || out.update || out.dry))) return null;
+  return out;
 }
 
 // The changed files under some paths, as git reads the paths from that folder (wildcards reach nested
@@ -775,10 +801,14 @@ export function commitTouches(meta, { command, root, cwd }) {
   /** @type {Said[]} */
   const adds = [];
   let here = cwd || root;
-  for (const c of commands(heredocs(command).text)) {
+  let moved = false; // the line changes the index or HEAD some other way
+  for (const c of worded(command)) {
     if (c.argv[0] === 'cd' || c.argv[0] === 'pushd') { here = path.resolve(here, c.argv[1] || '.'); continue; }
     const [git0, sub, ...args] = canonical(c.argv);
-    if (git0 !== 'git' || (sub !== 'add' && sub !== 'commit')) continue;
+    if (git0 !== 'git') continue;
+    if (/^(?:apply|stash|reset|merge|cherry-pick|revert|rebase|am|pull|read-tree|update-index)$/.test(sub)) moved = true;
+    if (sub !== 'add' && sub !== 'commit') continue;
+    if (moved || toRel(root, here, '.') === null) return true;
     if (c.argv.some((x) => /^(?:-C|--git-dir|--work-tree)\b/.test(x))) return true; // another folder
     // The words as typed: canonical() drops the ./ git reads for itself.
     const named = namedBy(c.argv.slice(c.argv.indexOf(sub) + 1), sub === 'commit');
@@ -791,10 +821,13 @@ export function commitTouches(meta, { command, root, cwd }) {
   if (bashWrites(command, { root, cwd }).some((p) => hitsPath(p, files, root))) return true;
   const changed = statusRows(root, pathspecs(files));
   if (!changed) return true;
-  /** @param {Said} said @returns {Set<string>|null} the changed files its paths reach */
+  // The changed files its paths reach. null: can't tell, also for a plain path that isn't there and that
+  // git knows nothing of (the line itself may make it).
+  /** @param {Said} said @returns {Set<string>|null} */
   const reached = ({ here: from, named }) => {
     const rows = named.paths.length ? statusRows(from, named.paths) : [];
-    return rows && new Set(rows.map((r) => r.file));
+    const unseen = (/** @type {string} */ p) => !/[*?[:]/.test(p) && !fs.existsSync(path.resolve(from, p)) && !statusRows(from, [p])?.length;
+    return !rows || named.paths.some(unseen) ? null : new Set(rows.map((r) => r.file));
   };
   return commits.some(({ adds: before, commit: { here: from, named: commit } }) => {
     const picked = reached({ here: from, named: commit });
@@ -809,48 +842,91 @@ export function commitTouches(meta, { command, root, cwd }) {
   });
 }
 
+// The options of `git push` that change neither what is sent nor where (a value in the same word).
+const PUSH_FLAG = /^(?:-[ufvqn46]+|--(?:set-upstream|force|force-with-lease(?:=.*)?|force-if-includes|no-force-with-lease|no-force-if-includes|verify|no-verify|verbose|quiet|progress|no-progress|dry-run|atomic|no-atomic|porcelain|follow-tags|no-follow-tags|thin|no-thin|signed(?:=.*)?|no-signed|push-option=.*|ipv4|ipv6))$/;
+
+// What a `git push` is compared with: the remote's branch each refspec names (origin HEAD:main →
+// origin/main), else where a bare push goes (@{push}), else, with no upstream, where the change began.
+// null: can't tell.
+/** @param {string} root @param {string[]} args @param {string|null} on */
+function pushBases(root, args, on) {
+  const said = [];
+  for (const x of args) {
+    if (!x.startsWith('-')) said.push(x);
+    else if (!PUSH_FLAG.test(x)) return null;
+  }
+  // Settings that send more than the line says.
+  if (/^remote\.|^push\.default matching$/m.test(git(root, ['config', '--get-regexp', '^(push\\.default|remote\\..*\\.(push|mirror))$']) || '')) return null;
+  const [remote, ...refs] = said;
+  const at = (/** @type {string} */ ref) => git(root, ['rev-parse', '--verify', '-q', ref]);
+  if (refs.length) {
+    const bases = refs.map((r) => {
+      const [from, to] = r.replace(/^\+/, '').split(':');
+      const src = from.replace(/^refs\/heads\//, '');
+      const dst = (to ?? (src === 'HEAD' ? on || '' : src)).replace(/^refs\/heads\//, '');
+      return (src === 'HEAD' || src === on) && dst ? at(`refs/remotes/${remote}/${dst}`) : null;
+    });
+    return bases.every(Boolean) ? bases : null;
+  }
+  const goes = git(root, ['rev-parse', '--symbolic-full-name', '@{push}']);
+  if (goes) return !remote || goes.startsWith(`refs/remotes/${remote}/`) ? [goes] : null;
+  if (remote || at('@{u}')) return null;
+  const base = changeBase(root);
+  return base ? [base] : null;
+}
+
 // A moment rule given --files, at a `git push`: does the push send a change under them? It sends the
-// commits of @{u}..HEAD (no upstream: since where the change began, changeBase) and what a commit before it
-// on the line takes; what stays uncommitted isn't sent. Another ref, or commits brought in on the line,
-// can't be read from HEAD, and with nothing to compare with: the rule applies.
+// commits its destination doesn't have (pushBases) and what a commit before it on the line takes; what
+// stays uncommitted isn't sent. Another ref, commits brought in on the line, or nothing to compare with:
+// the rule applies.
 /** @param {Partial<Meta>} meta @param {{ command: string, root: string, cwd?: string }} at */
 export function pushTouches(meta, { command, root, cwd }) {
   const files = (meta.files || []).filter((g) => typeof g === 'string');
   if (!files.length) return true;
   const on = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
-  let commits = false;
-  for (const c of commands(heredocs(command).text)) {
+  let here = cwd || root, moved = false, committed = false, commits = false;
+  /** @type {(string|null)[]} */
+  const bases = [];
+  for (const c of worded(command)) {
+    if (c.argv[0] === 'cd' || c.argv[0] === 'pushd') { here = path.resolve(here, c.argv[1] || '.'); continue; }
     const [git0, sub, ...args] = canonical(c.argv);
     if (git0 !== 'git') continue;
-    if (/^(?:merge|cherry-pick|revert|am|rebase|reset|checkout|switch)$/.test(sub)) return true;
-    if (sub === 'commit') commits = true;
+    if (/^(?:merge|cherry-pick|revert|am|rebase|reset|checkout|switch)$/.test(sub)) moved = true;
+    if (sub === 'commit') committed = true;
     if (sub !== 'push') continue;
+    if (moved || toRel(root, here, '.') === null) return true;
     if (c.argv.some((x) => /^(?:-C|--git-dir|--work-tree)\b/.test(x))) return true; // another folder
-    if (args.some((x) => /^--(?:all|branches|mirror|tags)$/.test(x))) return true;
-    const refs = args.filter((x) => !x.startsWith('-')).slice(1); // the first word is the remote
-    if (refs.some((r) => !['HEAD', on].includes(r.replace(/^\+/, '').split(':')[0]))) return true;
-    break;
+    const to = pushBases(root, args, on);
+    if (!to) return true;
+    bases.push(...to);
+    commits ||= committed;
   }
   if (commits && commitTouches(meta, { command, root, cwd })) return true;
-  const base = git(root, ['rev-parse', '--verify', '-q', '@{u}']) || changeBase(root);
-  // -c: a merge commit counts for what it changed itself (a resolved conflict), not for what it brought in.
-  const sent = base ? git(root, ['log', '-c', '--name-only', '--format=', `${base}..HEAD`, '--', ...pathspecs(files)]) : null;
-  return sent === null || sent.length > 0;
+  if (!bases.length) return true; // no push read on the line
+  return bases.some((base) => {
+    // -c: a merge commit counts for what it changed itself (a resolved conflict), not for what it brought in.
+    const sent = git(root, ['log', '-c', '--name-only', '--format=', `${base}..HEAD`, '--', ...pathspecs(files)]);
+    return sent === null || sent.length > 0;
+  });
 }
 
-// Where the change a task is about begins: where the branch left the default branch; on the default branch
-// itself, or one with nothing of its own, the last tag. null: nothing to compare with.
+// Where the change a task is about begins: on the default branch itself, the last tag; on another branch,
+// where it left the default branch (nothing of its own: HEAD, so only what is uncommitted counts). null:
+// can't tell (no default branch, no tag, a detached HEAD that left nothing).
 /** @param {string} root */
 function changeBase(root) {
   const head = git(root, ['rev-parse', '--verify', '-q', 'HEAD']);
   const origin = git(root, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD']);
   const main = [origin, 'refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master', 'refs/heads/trunk', 'refs/heads/develop']
     .find((r) => r && git(root, ['rev-parse', '--verify', '-q', r]) !== null);
+  if (!main) return null;
   const on = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
-  const fork = main && on !== main.replace(/^refs\/(?:heads|remotes\/origin)\//, '') ? git(root, ['merge-base', 'HEAD', main]) : null;
-  if (fork && fork !== head) return fork;
-  const tag = git(root, ['describe', '--tags', '--abbrev=0']);
-  return tag ? `refs/tags/${tag}` : null;
+  if (on === main.replace(/^refs\/(?:heads|remotes\/origin)\//, '')) {
+    const tag = git(root, ['describe', '--tags', '--abbrev=0']);
+    return tag ? `refs/tags/${tag}` : null;
+  }
+  const fork = git(root, ['merge-base', 'HEAD', main]);
+  return fork && (on || fork !== head) ? fork : null;
 }
 
 // A task rule given --files is about the whole change, not one commit: committed since it began

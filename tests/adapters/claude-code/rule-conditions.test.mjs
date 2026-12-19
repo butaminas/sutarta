@@ -129,7 +129,9 @@ test('git resolves what an add or a commit on the line names: a wildcard reaches
   write(root, 'notes/a.md', 'two\n');
   const commit = (command) => { s.prompt('Commit it.'); return s.pre('Bash', { command }); };
   for (const c of ["git add '*.mjs' && git commit -m tests", "git commit '*.mjs' -m tests", "git add '*helpers*' && git commit -m tests", 'cd tests && git add helpers.mjs && git commit -m tests', "git add ':(glob)**/*.mjs' && git commit -m tests"]) assert.ok(denied(commit(c)), c);
-  for (const c of ["git add '*.md' && git commit -m notes", "git commit '*.md' -m notes", "git add -- ':!tests' && git commit -m notes", 'cd notes && git add . && git commit -m notes']) assert.equal(commit(c), null, c);
+  for (const c of ["git commit '*.md' -m notes", 'cd notes && git add . && git commit -m notes']) assert.equal(commit(c), null, c);
+  // In an add they aren't plain words any more: the rule applies.
+  for (const c of ["git add '*.md' && git commit -m notes", "git add -- ':!tests' && git commit -m notes"]) assert.ok(denied(commit(c)), c);
 });
 
 test('a helper agent and a compacted session are told which changes a conditional rule is for', () => {
@@ -228,9 +230,10 @@ test('with no upstream a push is compared with where the branch began, or the la
     const push = pushing(s);
     add(root, 'docs/note.md');
     write(root, 'ui/src/draft.js', '// not committed\n');
-    assert.equal(push('git push -u origin HEAD'), null, 'only docs are committed');
+    assert.equal(push('git push'), null, 'only docs are committed');
+    assert.ok(denied(push('git push -u origin HEAD')), 'a destination that cannot be resolved');
     add(root, 'ui/src/banner.js');
-    assert.ok(denied(push('git push -u origin HEAD')));
+    assert.ok(denied(push('git push')));
   }
   // Nothing to compare with: the rule is not dropped.
   const root = project();
@@ -239,4 +242,64 @@ test('with no upstream a push is compared with where the branch began, or the la
   pushRule(s);
   add(root, 'docs/note.md');
   assert.ok(denied(pushing(s)()));
+});
+
+test('a push is compared with the destination its refspec names, not with the upstream', () => {
+  const root = project(), remote = tmpdir();
+  git(remote, 'init', '-q', '--bare');
+  git(root, 'remote', 'add', 'origin', remote);
+  git(root, 'push', '-qu', 'origin', 'main');
+  git(root, 'checkout', '-qb', 'banner');
+  add(root, 'ui/src/banner.js');
+  git(root, 'push', '-qu', 'origin', 'banner');
+  const s = session(root);
+  s.prompt('Before a push that changes the UI, run the build.');
+  pushRule(s);
+  const push = pushing(s);
+  // All of it is on origin/banner already.
+  for (const c of ['git push', 'git push origin banner', 'git push origin HEAD', 'git push 2>&1 | tail -3', 'git push -q origin banner > push.log']) assert.equal(push(c), null, c);
+  // origin/main doesn't have it.
+  for (const c of ['git push origin HEAD:main', 'git push origin banner:main', 'git push origin +HEAD:refs/heads/main', 'git push origin banner && git push origin HEAD:main']) assert.ok(denied(push(c)), c);
+  // No such destination here, no such remote, an option that can't be read.
+  for (const c of ['git push origin HEAD:preview', 'git push elsewhere banner', 'git push -o ci.skip origin banner']) assert.ok(denied(push(c)), c);
+});
+
+test('a commit after an add that cannot be read plainly gets the rule', () => {
+  const root = project();
+  write(root, '.gitignore', 'ui/generated.js\n');
+  git(root, 'add', '.gitignore');
+  git(root, 'commit', '-qm', 'ignore the generated file');
+  write(root, 'ui/generated.js', '// generated\n');
+  const s = session(root);
+  s.prompt('Before a commit that touches the UI, run the build.');
+  ok(s.sutarta('remember', '--kind', 'moment', '--text', 'Build before a UI commit', '--who', 'me', '--why', 'the preview deploys it', '--before', 'git commit', '--run', 'npm run build:ui', '--files', 'ui/**'));
+  const commit = (command) => { s.prompt('Commit it.'); return s.pre('Bash', { command }); };
+  write(root, 'README.md', '# changed\n');
+  git(root, 'add', 'README.md');
+  // Redirects, a heredoc and a comment are not paths.
+  const plain = ['git commit -m docs', 'git commit -m docs 2>&1 | tail -3', 'git commit -m docs > commit.log', "git commit -F - <<'EOF'\ndocs\nEOF", 'git commit -m docs # the readme', 'git add README.md && git commit -m ">= 2 pages"'];
+  for (const c of plain) assert.equal(commit(c), null, c);
+  for (const c of ['git add -f ui/generated.js && git commit -m x', 'git add --force ui/generated.js && git commit -m x', 'git add docs/* && git commit -m x', 'git add ui/made-by-the-line.js && git commit -m x', 'ls | xargs git add && git commit -m x', 'git reset --soft HEAD~1 && git commit -m x', 'git commit --amend --no-edit', 'cd .. && git commit -m x']) assert.ok(denied(commit(c)), c);
+  write(root, 'ui/src/banner.js', '// new\n');
+  git(root, 'add', 'ui/src/banner.js');
+  for (const c of plain) assert.ok(denied(commit(c)), c);
+});
+
+test('a fresh branch with nothing of its own does not inherit what the default branch changed since the last tag', () => {
+  const root = project();
+  git(root, 'tag', 'v0.9.0');
+  add(root, 'ui/src/banner.js');
+  git(root, 'checkout', '-qb', 'fresh');
+  const s = session(root);
+  s.prompt('When the UI changed, a release carries the notes. Before a push that changes the UI, run the build.');
+  releaseRule(s);
+  pushRule(s);
+  assert.ok(!brought(s), 'nothing of this branch is under ui/');
+  assert.equal(pushing(s)(), null);
+  // On a detached HEAD there is no telling which branch this is: the rule applies.
+  git(root, 'checkout', '-q', '--detach');
+  assert.ok(brought(s));
+  git(root, 'checkout', '-q', 'fresh');
+  write(root, 'ui/src/draft.js', '// not committed\n');
+  assert.ok(brought(session(root, s.data)), 'uncommitted changes still count');
 });
