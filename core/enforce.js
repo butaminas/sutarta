@@ -6,7 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { conditionMet, endHere, commitTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { conditionMet, endHere, commitTouches, pushTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { statements } from './text.js';
@@ -171,7 +171,8 @@ export function checkMoment({ rules, root, cwd, command, session, turnKey, repo 
   for (const m of rules.moment) {
     const { before, run } = momentOf(m);
     if (!before || !run || triggerIndex(command, before) < 0) continue;
-    if (!commitTouches(m.meta, { command, root, cwd })) continue; // its condition is false for this change
+    const touches = /^\s*git\s+push\b/.test(before) ? pushTouches : commitTouches;
+    if (!touches(m.meta, { command, root, cwd })) continue; // its condition is false for this change
     if (chainedBefore(command, run, before, root)) continue;
     const ran = (session.moments || {})[m.meta.id];
     if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => ran.includes(x)))) continue;

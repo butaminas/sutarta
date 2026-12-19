@@ -809,6 +809,35 @@ export function commitTouches(meta, { command, root, cwd }) {
   });
 }
 
+// A moment rule given --files, at a `git push`: does the push send a change under them? It sends the
+// commits of @{u}..HEAD (no upstream: since where the change began, changeBase) and what a commit before it
+// on the line takes; what stays uncommitted isn't sent. Another ref, or commits brought in on the line,
+// can't be read from HEAD, and with nothing to compare with: the rule applies.
+/** @param {Partial<Meta>} meta @param {{ command: string, root: string, cwd?: string }} at */
+export function pushTouches(meta, { command, root, cwd }) {
+  const files = (meta.files || []).filter((g) => typeof g === 'string');
+  if (!files.length) return true;
+  const on = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
+  let commits = false;
+  for (const c of commands(heredocs(command).text)) {
+    const [git0, sub, ...args] = canonical(c.argv);
+    if (git0 !== 'git') continue;
+    if (/^(?:merge|cherry-pick|revert|am|rebase|reset|checkout|switch)$/.test(sub)) return true;
+    if (sub === 'commit') commits = true;
+    if (sub !== 'push') continue;
+    if (c.argv.some((x) => /^(?:-C|--git-dir|--work-tree)\b/.test(x))) return true; // another folder
+    if (args.some((x) => /^--(?:all|branches|mirror|tags)$/.test(x))) return true;
+    const refs = args.filter((x) => !x.startsWith('-')).slice(1); // the first word is the remote
+    if (refs.some((r) => !['HEAD', on].includes(r.replace(/^\+/, '').split(':')[0]))) return true;
+    break;
+  }
+  if (commits && commitTouches(meta, { command, root, cwd })) return true;
+  const base = git(root, ['rev-parse', '--verify', '-q', '@{u}']) || changeBase(root);
+  // -c: a merge commit counts for what it changed itself (a resolved conflict), not for what it brought in.
+  const sent = base ? git(root, ['log', '-c', '--name-only', '--format=', `${base}..HEAD`, '--', ...pathspecs(files)]) : null;
+  return sent === null || sent.length > 0;
+}
+
 // Where the change a task is about begins: where the branch left the default branch; on the default branch
 // itself, or one with nothing of its own, the last tag. null: nothing to compare with.
 /** @param {string} root */

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { project, session, denied, write, git, ctxOf, hook } from './flow.mjs';
+import { tmpdir } from '../../helpers.mjs';
 
 const ok = (r) => assert.equal(r.status, 0, r.stderr);
 
@@ -185,4 +186,57 @@ test('with no release tag yet there is nothing to compare with: a release requir
   releaseRule(s);
   commitFile(root, 'ui/src/banner.js');
   assert.ok(brought(s));
+});
+
+const pushRule = (s) => ok(s.sutarta('remember', '--kind', 'moment', '--text', 'Build before pushing UI changes', '--who', 'me', '--why', 'the preview deploys on push', '--before', 'git push', '--run', 'npm run build:ui', '--files', 'ui/**'));
+const pushing = (s) => (command = 'git push') => { s.prompt('Push it.'); return s.pre('Bash', { command }); };
+const add = (root, rel, text = `// ${rel}\n`) => { write(root, rel, text); git(root, 'add', rel); git(root, 'commit', '-qm', rel); };
+
+test('a push moment with --files looks at what the push sends, not at the working tree', () => {
+  const root = project(), remote = tmpdir();
+  git(remote, 'init', '-q', '--bare');
+  git(root, 'remote', 'add', 'origin', remote);
+  git(root, 'push', '-qu', 'origin', 'main');
+  const s = session(root);
+  s.prompt('Before a push that changes the UI, run the build.');
+  pushRule(s);
+  const push = pushing(s);
+  write(root, 'ui/src/draft.js', '// not committed\n');
+  add(root, 'docs/note.md');
+  assert.equal(push(), null, 'only docs are sent; the UI draft stays here');
+  assert.equal(push('git commit --allow-empty -m x && git push'), null, 'nor does the commit on the line take it');
+  assert.ok(denied(push('git add -A && git commit -m draft && git push')), 'committed by the line, then sent');
+  add(root, 'ui/src/banner.js');
+  for (const c of ['git push', 'git push origin main', 'git push -u origin HEAD', 'git pull --rebase && git push']) assert.ok(denied(push(c)), c);
+  git(root, 'push', '-q');
+  assert.equal(push(), null, 'all of it is upstream');
+  write(root, 'ui/src/banner.js', '// changed\n');
+  assert.ok(denied(push('git commit -am banner && git push')), 'a tracked change the line commits');
+  // Another ref, or one brought in on the line: what it holds can't be read from HEAD.
+  for (const c of ['git push origin other-work', 'git push --all', 'git merge other-work && git push']) assert.ok(denied(push(c)), c);
+});
+
+test('with no upstream a push is compared with where the branch began, or the last tag', () => {
+  const onBranch = project();
+  git(onBranch, 'checkout', '-qb', 'banner');
+  const onMain = project();
+  git(onMain, 'tag', 'v0.9.0');
+  for (const root of [onBranch, onMain]) {
+    const s = session(root);
+    s.prompt('Before a push that changes the UI, run the build.');
+    pushRule(s);
+    const push = pushing(s);
+    add(root, 'docs/note.md');
+    write(root, 'ui/src/draft.js', '// not committed\n');
+    assert.equal(push('git push -u origin HEAD'), null, 'only docs are committed');
+    add(root, 'ui/src/banner.js');
+    assert.ok(denied(push('git push -u origin HEAD')));
+  }
+  // Nothing to compare with: the rule is not dropped.
+  const root = project();
+  const s = session(root);
+  s.prompt('Before a push that changes the UI, run the build.');
+  pushRule(s);
+  add(root, 'docs/note.md');
+  assert.ok(denied(pushing(s)()));
 });
