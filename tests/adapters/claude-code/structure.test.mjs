@@ -246,3 +246,73 @@ test('a .env that can\'t be read: nothing new is kept, said once, and credential
   } finally { fs.chmodSync(path.join(root, 'secrets/.env'), 0o600); }
   ok(keep(session(root, data), 'Deploys start from main'));
 });
+
+// Gone is nothing to scan; only what is there and can't be read pauses saving.
+const PAUSED = /can't read every file/;
+const savesNow = (root, data) => {
+  const s = session(root, data);
+  assert.doesNotMatch(s.first?.systemMessage || '', PAUSED);
+  ok(keep(s, 'Seed the staging data first'));
+};
+// Another repo sutarta has seen, with a .env of its own.
+const seen = (data) => {
+  const other = project();
+  envFile(other);
+  session(other, data);
+  return other;
+};
+
+test('a known repo that was deleted does not pause saving, and its values are dropped', () => {
+  const root = project();
+  const data = tmpdir();
+  const other = seen(data);
+  refused(session(root, data));
+  fs.rmSync(other, { recursive: true, force: true });
+  savesNow(root, data);
+  ok(remember(session(root, data)));
+});
+
+test('a known repo that was moved does not pause saving', () => {
+  const root = project();
+  const data = tmpdir();
+  const other = seen(data);
+  fs.renameSync(other, `${other}-moved`);
+  savesNow(root, data);
+});
+
+test('a removed worktree, still listed by git, does not pause saving', () => {
+  const root = project();
+  const data = tmpdir();
+  const other = seen(data);
+  const tree = path.join(tmpdir(), 'tree');
+  git(other, 'worktree', 'add', '-q', tree, '-b', 'side');
+  envFile(tree);
+  session(tree, data);
+  fs.rmSync(tree, { recursive: true, force: true });
+  savesNow(root, data);
+  savesNow(other, data);
+});
+
+test('a .env that was deleted, with its folder or without, does not pause saving', () => {
+  const root = project();
+  const data = tmpdir();
+  envFile(root, 'services/api/.env');
+  envFile(root, 'tools/.env');
+  refused(session(root, data));
+  fs.rmSync(path.join(root, 'services'), { recursive: true });
+  fs.rmSync(path.join(root, 'tools/.env'));
+  savesNow(root, data);
+});
+
+test('a known repo that is there and may not be read pauses saving', { skip: process.getuid?.() === 0 }, () => {
+  const root = project();
+  const data = tmpdir();
+  const other = seen(data);
+  fs.chmodSync(other, 0o000);
+  try {
+    const s = session(root, data);
+    assert.match(s.first.systemMessage, PAUSED);
+    assert.notEqual(keep(s, 'Seed the staging data first').status, 0);
+  } finally { fs.chmodSync(other, 0o700); }
+  savesNow(root, data);
+});
