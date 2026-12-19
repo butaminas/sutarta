@@ -72,16 +72,16 @@ test('end on a name that two rules have ends neither and lists both; --in ends e
 
 // --- only links this version wrote carry an end ----------------------------------------------------
 for (const [how, link, why] of [
-  ['moved to personal on 0.3.0', { group: '0a1b2c3d' }, 'moved to personal'],
-  ['ended on 0.3.0', { group: '0a1b2c3d' }, 'no longer true'],
-  ['moved to personal by an older version that kept the new link', { link: '0a1b2c3d' }, 'moved to personal'],
+  ['moved to personal on 0.3.0', { group: '0a1b2c3d', pending: ['shop'] }, 'moved to personal'],
+  ['ended on 0.3.0', { group: '0a1b2c3d', pending: ['shop'] }, 'no longer true'],
+  ['moved to personal by an older version that kept the new link', { link: '0a1b2c3d', repos: ['shop'], rule_version: '0.3.1' }, 'moved to personal'],
 ]) {
   test(`a split convention ${how} leaves the shared sibling in force`, () => {
     const root = repo('shop');
     const data = tmpdir();
     const a = room('one', 'shop');
     const b = room('two', 'shop');
-    const part = { ...link, kind: 'convention', said_at: '2026-12-01', decided_by: ['Ana'], audience: 'team', repos: ['shop'] };
+    const part = { ...link, kind: 'convention', said_at: '2026-12-01', decided_by: ['Ana'], audience: 'team' };
     writeAt(a, ID, { ...part, status: 'ended', ended_at: '2026-12-10T00:00:00.000Z', ended_by: 'Ana', ended_why: why }, 'Say member, not user');
     writeAt(b, OTHER, { ...part, status: 'active' }, 'Say member, not user');
     const env = { SUTARTA_SHARED: `${a} ${b}` };

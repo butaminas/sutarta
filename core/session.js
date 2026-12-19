@@ -35,6 +35,7 @@ import { chainOf, realish, repoChain, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, linkKey, roomAccepted, partPrint } from './route.js';
 import { matches } from './glob.js';
 import { sharedRules, sharedTriggers, ruleBlock, SHARED_MAX } from './shared-rules.js';
+import { pendingFor } from './pending.js';
 import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
@@ -66,6 +67,8 @@ import { commands, words, shellView } from './shell.js';
 /** A call, seen from one repo: file is relative to it, command the parts that reach it,
  * parts the ones that run in it, each with its own folder (a package). @typedef {{ s: Scope, cwd: string, file?: string, command?: string, parts?: import('./route.js').Part[] }} Route */
 /** A repo the session reaches, as the readable rooms name it. @typedef {{ name: string, room: ReadableRoom, about: string, self: boolean, via: string }} NamedRepo */
+
+/** @import { Pending } from './pending.js' */
 
 const P = 'sutarta: ';
 // A shell write that changes the project's code (a sed -i fix), not its setup (npm install writing a
@@ -359,6 +362,24 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null,
   };
 }
 
+// --- conventions 0.3.0 left to be placed (pending.js), as the session gives them: as 0.3.0 did --------
+/** @param {Memory} m */
+const homeOf = (m) => String(m.meta.repo || 'another repo').split('/').pop();
+/** @param {Pending} c */
+const pendingItem = (c) => `- ${c.meta.kind} ${c.meta.id} from ${homeOf(c)} (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}): "${cut(c.body.split('\n')[0])}"${c.placedBy ? ` (placed${c.placedBy.by ? ` by ${c.placedBy.by}` : ''} on ${c.placedBy.date}; it arrives with their change: don't place it again)` : ''}`;
+// At a session start in the repo: one short line each, and one how-to.
+/** @param {Pending[]} list @param {number} extra */
+function pendingLines(list, extra) {
+  const ask = list.some((c) => !c.placedBy);
+  return [`${P}not yet in this repo's instruction files (kept in a shared space); follow in this work:`, ...list.map(pendingItem),
+    ...(extra > 0 ? [`(and ${extra} more)`] : []),
+    ...(ask ? ['Already decided: don\'t ask. After this task, in this turn, place each: sutarta place --from <id> --where <folder>|all, make the edit it prints, tell the person (if no: --decline \'<their words>\').'] : [])];
+}
+// When a call reaches another repo: what it has pending, for this work there.
+/** @param {Memory} c @param {string|null} repo */
+const pendingThere = (c, repo) => `${P}${repo} has a ${c.meta.kind} from ${homeOf(c)} not yet in its instruction files: "${cut(c.body.split('\n')[0])}" (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}). Follow it in this work on ${repo}; it is placed in a session there.`;
+const PENDING_SHOWN = 3;
+
 // --- rules kept in a shared space (shared-rules.js), as the session gives them ------------------------
 const SHARED_HEAD = `${P}rules from a shared space, in force in this repo (follow them; don't copy them into instruction files; to change one: sutarta end <id>, then record the new one):`;
 // A rule for every repo of a space is for the repos that space lists, so the ones reached are named.
@@ -368,44 +389,46 @@ const THERE_HEAD = (/** @type {string|null} */ repo) => `${P}${repo} has rules f
 const OWN_THERE_HEAD = (/** @type {string|null} */ repo) => `${P}you keep rules of your own for work in ${repo} (follow them there; don't copy them into its files):`;
 /** @param {string} t */
 const cut = (t, n = 120) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-/** A rule given, as the session file keeps it: per agent, since a helper starts with an empty context. @param {Ctx} ctx @param {Memory} m */
-const told = (ctx, m) => (ctx.agentId ? `${ctx.agentId}/${keyOf(m)}` : keyOf(m));
-/** @param {Ctx} ctx @param {Memory[]} list */
-function keepTold(ctx, list) {
+/** A rule given for a repo, as the session file keeps it: per repo it was given for, and per agent,
+ * since a helper starts with an empty context. @param {Ctx} ctx @param {Memory} m @param {string} root */
+const told = (ctx, m, root) => `${ctx.agentId ? `${ctx.agentId}/` : ''}${keyOf(m)}@${shortHash(realish(root), 6)}`;
+/** @param {Ctx} ctx @param {string[]} keys */
+function keepTold(ctx, keys) {
   const { store, sessionId: sid } = ctx;
-  if (!sid || store.readOnly || !list.length) return;
-  try { store.updateSession(sid, (cur) => { cur.shared = [...new Set([...(cur.shared || []), ...list.map((m) => told(ctx, m))])].slice(-500); }); } catch { /* said again */ }
+  if (!sid || store.readOnly || !keys.length) return;
+  try { store.updateSession(sid, (cur) => { cur.shared = [...new Set([...(cur.shared || []), ...keys])].slice(-500); }); } catch { /* said again */ }
 }
 // What a session, or a helper agent, is given as it starts: this repo's shared rules. A folder that no
 // shared space lists but that reaches repos one does (an orchestrator's links) is given those that go to
 // every repo. triggers: the task and moment rules that reach several repos, a line each.
-/** @param {Ctx} ctx @param {{ triggers?: boolean }} [opts] @returns {{ text: string, list: Memory[] }} */
+/** @param {Ctx} ctx @param {{ triggers?: boolean }} [opts] @returns {{ text: string, told: string[] }} */
 function sharedStart(ctx, { triggers = true } = {}) {
   const { store, project, host } = ctx;
   /** @type {string[]} */
   const texts = [];
-  /** @type {Memory[]} */
-  const list = [];
+  /** @type {string[]} */
+  const keys = [];
   let used = 0;
-  const give = (/** @type {Memory[]} */ rules, /** @type {string} */ head) => {
+  const give = (/** @type {Memory[]} */ rules, /** @type {string} */ head, /** @type {(m: Memory) => string[]} */ roots = () => [project.root]) => {
     const block = ruleBlock(rules, head, SHARED_MAX - used);
     used += block.text.length;
     if (block.text) texts.push(block.text);
-    list.push(...block.shown);
+    for (const m of block.shown) keys.push(...roots(m).map((root) => told(ctx, m, root)));
   };
   try {
     const here = sharedRules(store, project.root, host);
     give(here.filter((m) => !m.room), OWN_HEAD);
     if (store.rooms.length) give([...here.filter((m) => m.room), ...(triggers ? sharedTriggers(store) : [])], SHARED_HEAD);
     else if (teamConfig(host.env, { dataRoot: host.dataRoot })) {
-      /** @type {Map<string, { m: Memory, repos: string[] }>} */
+      /** @type {Map<string, { m: Memory, repos: string[], roots: string[] }>} */
       const found = new Map();
       for (const n of reachable(ctx)) {
         if (n.root === project.root) continue;
         const sc = scopeOf(ctx, n.root);
         for (const m of [...sharedRules(sc.store, sc.root, host), ...(triggers ? sharedTriggers(sc.store) : [])]) {
-          if (!m.room || !(m.meta.repos || m.meta.pending || []).includes('*')) continue;
-          const at = found.get(keyOf(m)) || { m, repos: /** @type {string[]} */ ([]) };
+          if (!m.room || !(m.meta.repos || []).includes('*')) continue;
+          const at = found.get(keyOf(m)) || { m, repos: /** @type {string[]} */ ([]), roots: /** @type {string[]} */ ([]) };
+          at.roots.push(sc.root);
           if (sc.repo && !at.repos.includes(sc.repo)) at.repos.push(sc.repo);
           found.set(keyOf(m), at);
         }
@@ -418,10 +441,10 @@ function sharedStart(ctx, { triggers = true } = {}) {
         g.rules.push(m);
         by.set(key, g);
       }
-      for (const g of by.values()) give(g.rules, REACHED_HEAD(g.repos));
+      for (const g of by.values()) give(g.rules, REACHED_HEAD(g.repos), (m) => found.get(keyOf(m))?.roots || []);
     }
   } catch { /* each repo still gets its own */ }
-  return { text: texts.join('\n'), list };
+  return { text: texts.join('\n'), told: keys };
 }
 
 // Declines of what was said in this repo, from the repos it was for: once each.
@@ -678,8 +701,8 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
   // After a compaction the rules in force are listed below, task and moment rules among them.
   const kept = sharedStart(ctx, { triggers: source !== 'compact' });
   lines.push(kept.text);
-  const given = kept.list;
   if (team) {
+    try { const all = pendingFor(store, project.root, host); if (all.length) lines.push(...pendingLines(all.slice(0, PENDING_SHOWN), all.length - PENDING_SHOWN)); } catch { /* next session */ }
     try {
       const ds = declinesFor(store, project, host);
       if (ds.length) { lines.push(...ds.slice(0, 2).map((d) => d.text)); if (!store.readOnly) store.updateState('declines-seen', (cur) => ({ ids: [...new Set([...(cur.ids || []), ...ds.slice(0, 2).map((d) => d.k)])] }), /** @type {DeclinesSeen} */ ({})); }
@@ -699,10 +722,10 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
   // The conversation was summarised or cleared: what was said once this session may be gone from it, so
   // it may be said again, and the rules in force are listed.
   if (source === 'compact' || source === 'clear') {
-    if (sessionId && !store.readOnly) { try { store.updateSession(sessionId, (cur) => { for (const k of /** @type {const} */ (['told', 'notes', 'scoped', 'shared', 'endedTold'])) delete cur[k]; }); } catch { /* optional */ } }
+    if (sessionId && !store.readOnly) { try { store.updateSession(sessionId, (cur) => { for (const k of /** @type {const} */ (['told', 'notes', 'scoped', 'shared', 'pending', 'endedTold'])) delete cur[k]; }); } catch { /* optional */ } }
     if (source === 'compact') { try { lines.push(inForceLines(ctx)); } catch { /* each still comes up where it applies */ } }
   }
-  keepTold(ctx, given);
+  keepTold(ctx, kept.told);
   const text = lines.filter(Boolean).join('\n');
   if (text) out.context = text;
   const gap = gapNotice(store, sessionId);
@@ -897,7 +920,7 @@ export function beforeTool(ctx, call, callId) {
       try { const h = checkHoldRead({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo }); if (h) return h; } catch { /* the next repo */ }
     }
     const texts = rs.map((r) => dueNotes(r.s.store, r.s.root, sid, r.s.own ? relSubject(root, ctx.cwd, call.file) : subjectIn(r), { ...opts, file: r.file })).filter(Boolean);
-    texts.push(...rulesReached(ctx, rs, session));
+    texts.push(...rulesReached(ctx, rs, session), ...pendingReached(ctx, rs, session));
     return texts.length ? contextOut(texts.join('\n')) : null;
   }
   if (call.kind === 'shell') {
@@ -957,7 +980,7 @@ export function beforeTool(ctx, call, callId) {
       } catch { /* optional */ }
     }
     for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
-    texts.push(...rulesReached(ctx, rs, session));
+    texts.push(...rulesReached(ctx, rs, session), ...pendingReached(ctx, rs, session));
     const context = texts.length ? contextOut(texts.join('\n')) : null;
     if (own?.ask) return { ...context, ask: own.ask };
     return args ? withToken({ ...context, ask: confirmation(args) }) : context;
@@ -1003,7 +1026,7 @@ export function beforeTool(ctx, call, callId) {
     const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? relSubject(root, ctx.cwd, call.file) : subjectIn(r), { ...opts, file: r.file, text: call.text });
     if (n) texts.push(n);
   }
-  texts.push(...rulesReached(ctx, rs, session));
+  texts.push(...rulesReached(ctx, rs, session), ...pendingReached(ctx, rs, session));
   return texts.length ? contextOut(texts.join('\n')) : null;
 }
 // Where the person's repos share rules is theirs to choose. The setting is changed only through
@@ -1036,6 +1059,26 @@ function afterNeeded(ctx, rs, session) {
     if (need) setAfterFlag(ctx.host.dataRoot, ctx.sessionId, true);
   } catch { setAfterFlag(ctx.host.dataRoot, ctx.sessionId, true); }
 }
+// What another repo this call reaches has pending: once per session each.
+/** @param {Ctx} ctx @param {Route[]} rs @param {SessionState} session */
+function pendingReached(ctx, rs, session) {
+  const { store, host, sessionId: sid } = ctx;
+  /** @type {string[]} */
+  const texts = [];
+  for (const r of rs) {
+    if (r.s.own || !r.s.store.rooms.length) continue;
+    try {
+      const had = session.pending || [];
+      const due = pendingFor(r.s.store, r.s.root, host).filter((c) => !had.includes(c.meta.id)).slice(0, PENDING_SHOWN);
+      if (!due.length) continue;
+      texts.push(...due.map((c) => pendingThere(c, r.s.repo)));
+      if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.pending = [...new Set([...(cur.pending || []), ...due.map((c) => c.meta.id)])]; });
+      session.pending = [...had, ...due.map((c) => c.meta.id)];
+    } catch { /* optional */ }
+  }
+  return texts;
+}
+
 // The shared rules of another repo this call reaches (a linked checkout, a submodule), which this
 // agent wasn't given yet: once each.
 /** @param {Ctx} ctx @param {Route[]} rs @param {SessionState} session */
@@ -1047,14 +1090,15 @@ function rulesReached(ctx, rs, session) {
     if (r.s.own) continue;
     try {
       const had = session.shared || [];
-      const due = sharedRules(r.s.store, r.s.root, host).filter((m) => !had.includes(told(ctx, m)));
+      const due = sharedRules(r.s.store, r.s.root, host).filter((m) => !had.includes(told(ctx, m, r.s.root)));
       if (!due.length) continue;
       for (const [rules, head] of /** @type {const} */ ([[due.filter((m) => m.room), THERE_HEAD(r.s.repo)], [due.filter((m) => !m.room), OWN_THERE_HEAD(r.s.repo)]])) {
         if (!rules.length) continue;
         const block = ruleBlock(rules, head);
         texts.push(block.text);
-        keepTold(ctx, block.shown);
-        session.shared = [...(session.shared || []), ...block.shown.map((m) => told(ctx, m))];
+        const keys = block.shown.map((m) => told(ctx, m, r.s.root));
+        keepTold(ctx, keys);
+        session.shared = [...(session.shared || []), ...keys];
       }
     } catch { /* optional */ }
   }
@@ -1344,7 +1388,7 @@ function inForceLines(ctx, { loads = true } = {}) {
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {
   const shared = sharedStart(ctx, { triggers: false });
-  keepTold(ctx, shared.list);
+  keepTold(ctx, shared.told);
   const text = [shared.text, inForceLines(ctx, opts)].filter(Boolean).join('\n');
   return text ? contextOut(text) : null;
 }

@@ -51,7 +51,8 @@
  * @property {string|null} [written]   the instruction file line a block repeats, or the line to place
  * @property {string} [repo]           its home repo in a shared space
  * @property {string[]} [repos]        the repos it applies in ('*': every repo the space lists)
- * @property {string[]} [pending]      the repos a convention still has to be placed in
+ * @property {string[]} [pending]      the repos a convention still has to be placed in (0.3.0 wrote it)
+ * @property {string} [rule_version]   the version that wrote a rule for several repos; none: 0.3.0, which keeps its behaviour
  * @property {Record<string, string|Placed>} [placed]  where it was placed (a date, or who, when and the line's hash)
  * @property {Record<string, Declined>} [declined]
  * @property {string} [link]           the parts of one rule split over shared spaces: an end reaches them all
@@ -137,7 +138,8 @@
  * @property {string[]} [notes]          ids of notes given
  * @property {string[]} [scoped]         folder-rule files given
  * @property {string[]} [endedTold]
- * @property {string[]} [shared]         shared rules given (<id>, or <agent>/<id> for a helper)
+ * @property {string[]} [shared]         shared rules given (<rule>@<repo>, <agent>/ before it for a helper)
+ * @property {string[]} [pending]        ids of 0.3.0 pending conventions given at a call into another repo
  * @property {string} [version]          the plugin version whose session start ran
  * @property {string} [restartTold]      the version a restart was asked for
  * @property {number} [skips]            asks answered with a skip

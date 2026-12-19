@@ -96,17 +96,16 @@ test('shared rules: said for all repos in an orchestrator folder no space lists,
   assert.doesNotMatch(ctxOf(session(unlistedFolder(), data, w.env).first), /Use UTC/, 'a folder that reaches no covered repo');
 });
 
-test('shared rules: entries an earlier version left pending are given without the ask to place them; declined and already written ones are not', () => {
+test('shared rules: entries 0.3.0 left pending are still asked to be placed; one whose words the files hold is not', () => {
   const w = workspace();
   const data = tmpdir();
   const old = (id, extra, text) => fs.writeFileSync(path.join(w.shared, 'memories', `${id}.md`), `---\nformat: 1\nid: "${id}"\nstatus: "active"\nkind: "convention"\naudience: "team"\nrecorded_at: "2026-12-01T10:00:00.000Z"\nrecorded_by: "Ana"\ndecided_by: ["Ana"]\nsaid_at: "2026-12-01"\nrepo: "main"\n${extra}---\n\n${text}\n`);
   old('20261201-aaaaaaaa', 'pending: ["submodule-b","backend"]\n', 'Say member, not user');
   old('20261201-bbbbbbbb', 'pending: ["submodule-b"]\n', 'Prices are in cents');
-  old('20261201-cccccccc', 'pending: ["submodule-b"]\ndeclined: {"submodule-b":{"by":"Bo","date":"2026-12-02","words":"no"}}\n', 'Dates are ISO strings');
   fs.appendFileSync(path.join(w.b, 'CLAUDE.md'), '- Prices are in cents — Ana, 2026-12-01: rounding\n');
   const start = ctxOf(session(w.b, data, w.env).first);
-  assert.match(start, /Say member, not user — Ana, 2026-12-01 \[20261201-aaaaaaaa\]/);
-  assert.doesNotMatch(start, /Prices are in cents|Dates are ISO|place --from|not yet in/);
+  assert.match(start, /- convention 20261201-aaaaaaaa from main \(Ana, 2026-12-01\): "Say member, not user"\nAlready decided: don't ask/);
+  assert.doesNotMatch(start, /Prices are in cents|rules from a shared space/);
   assert.doesNotMatch(ctxOf(session(w.main, data, w.env).first), /Say member/, 'main said it and has it in its files');
 });
 

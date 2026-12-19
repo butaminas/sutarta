@@ -10,12 +10,13 @@ import { appliesIn, unhidden } from './team.js';
 // --- rules kept in a shared space ----------------------------------------------------------------------
 // A decision or convention for several repos (sutarta place --repos) is one memory in the shared space.
 // It is in force in the repos it names, and sutarta gives it to the agent there itself: nothing is
-// written into their instruction files. An entry an earlier version left `pending` (to be placed by each
-// repo) is in force the same way. A checkout that declined it, or has it in its files, isn't given it.
+// written into their instruction files. A checkout that declined it, or has it in its files, isn't
+// given it. All of this is only for records marked `rule_version`: what an earlier version wrote keeps
+// that version's behaviour (pending.js).
+export const RULE_VERSION = '0.3.1';
 
 /** @param {Meta} meta @param {string[]} names */
-const covers = (meta, names) => (Array.isArray(meta.pending) ? meta.pending.includes('*') || meta.pending.some((n) => names.includes(n))
-  : Array.isArray(meta.repos) && appliesIn(meta, names));
+const covers = (meta, names) => !!meta.rule_version && Array.isArray(meta.repos) && appliesIn(meta, names);
 /** @param {Store} store @param {string} root @returns {Record<string, import('./store.js').HereMark>} */
 const hereOf = (store, root) => { try { return (store.getState('pending-here', /** @type {import('./store.js').PendingHere} */ ({})) || {})[root] || {}; } catch { return {}; } };
 /** @param {Memory} m */
@@ -27,16 +28,15 @@ const newestFirst = (m) => String(m.meta.recorded_at || m.meta.said_at || '');
 export function sharedRules(store, root, host) {
   /** @type {Memory[]} */
   const out = [];
-  /** @type {{ text: string, said: string }[]|null} */
+  /** @type {{ said: string }[]|null} */
   let lines = null;
-  const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => ({ text: l.text, said: saidAs(rulePart(l.text)) })));
+  const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => ({ said: saidAs(rulePart(l.text)) })));
   const here = hereOf(store, root);
-  // Written in the files already: the same words, or the rule's id (when no other rule has it). A line
-  // that only contains the words ("Never use npm" around "Use npm") is another rule.
+  // Written in the files already: the same words. A line that only contains them ("Never use npm"
+  // around "Use npm") is another rule, and so is one that only mentions the id.
   const written = (/** @type {Memory} */ c) => {
     const text = saidAs(c.body);
-    const one = store.sole(c.meta.id);
-    return have().some((l) => (one && l.text.includes(c.meta.id)) || (text && l.said === text));
+    return !!text && have().some((l) => l.said === text);
   };
   for (const r of store.rooms) {
     /** @type {Memory[]} */
@@ -54,7 +54,7 @@ export function sharedRules(store, root, host) {
   // One moved to "just me" is in this store and in no file: given like the others, as the person's own.
   /** @type {Memory[]} */
   let mine = [];
-  try { if (!store.shared) mine = store.listOwn({ kind: ['convention', 'decision'] }); } catch { /* none */ }
+  try { if (!store.shared) mine = store.listOwn({ kind: ['convention', 'decision'] }).filter((m) => m.meta.rule_version); } catch { /* none */ }
   out.push(...mine.filter((m) => !written(m)));
   return out.sort((a, b) => (newestFirst(a) < newestFirst(b) ? 1 : -1));
 }
@@ -74,11 +74,12 @@ export function reach(meta) {
 // Whether a kept rule reaches more than the repo it was said in.
 /** @param {Meta} meta */
 export const spreads = (meta) => Array.isArray(meta.repos) && !(meta.repos.length === 1 && meta.repos[0] === meta.repo);
+// Those are listed at a session start only when written with the mark: 0.3.0's came up where they apply.
 
 // The task and moment rules of the shared spaces that reach more than one repo: they come up by
 // themselves where they apply, and are named once when a session starts.
 /** @param {Store} store @returns {Memory[]} */
-export const sharedTriggers = (store) => (store.rooms.length ? store.list({ kind: ['task', 'moment'] }).filter((m) => m.room && spreads(m.meta)) : []);
+export const sharedTriggers = (store) => (store.rooms.length ? store.list({ kind: ['task', 'moment'] }).filter((m) => m.room && m.meta.rule_version && spreads(m.meta)) : []);
 
 /** @param {Memory} m */
 export function ruleLine(m) {

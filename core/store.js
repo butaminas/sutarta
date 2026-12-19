@@ -390,7 +390,12 @@ export class Store {
     const c = this.teamOverlay(sanitize(m, this.envValues), room);
     if (!c || !forHost(c.meta, this.hostName)) return null;
     if (Array.isArray(c.meta.paths)) c.meta.paths = pathsFor(c.meta.paths, room.names);
-    if (Array.isArray(c.meta.files)) c.meta.files = pathsFor(c.meta.files, room.names);
+    if (Array.isArray(c.meta.files)) {
+      c.meta.files = pathsFor(c.meta.files, room.names);
+      // A moment or task rule limited to files, none of them in this repo: the condition is false here.
+      // (A note's files only add to when it comes up.)
+      if (!c.meta.files.length && (c.meta.kind === 'moment' || c.meta.kind === 'task')) return null;
+    }
     c.room = room;
     return c;
   }

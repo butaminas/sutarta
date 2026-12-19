@@ -456,7 +456,7 @@ test('placing one space\'s convention does not mark another\'s with the same id'
   writeAt(b, TWIN, meta, 'Name migration files by date');
   const s = session(root, data, env);
   assert.match(ctxOf(s.first), /Name migration files by date/);
-  const placed = ok(s.sutarta('place', '--from', TWIN, '--where', 'all'));
+  const placed = ok(s.sutarta('place', '--from', TWIN, '--in', 'one', '--where', 'all'));
   const line = /^(- .*member, not user.*)$/m.exec(placed)[1];
   fs.appendFileSync(path.join(root, 'CLAUDE.md'), `${line}\n`);
   s.post('Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: '', new_string: line });

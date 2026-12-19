@@ -25,7 +25,7 @@ import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { reposUnder, rootOf, realish } from './repos.js';
 import { syncListing } from './listing.js';
-import { sharedRules, reach } from './shared-rules.js';
+import { sharedRules, reach, RULE_VERSION } from './shared-rules.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { consume } from './approval.js';
 import { authority, sameCommand } from './guards.js';
@@ -80,7 +80,7 @@ const HELP = (/** @type {string} */ title) => `${title}
   sutarta hook install|remove|status   the git hook that runs the check before each commit (only when the person asks for it)
   sutarta status                     where this project's memories are kept
   sutarta place … --repos <names>|all   a convention or decision for several repos: one shared rule, given to each at every session start; no file is edited
-  sutarta place --from <id> [--decline '<their words>']   on request, write a shared one into this repo's files (or, on the person's no, decline it here)
+  sutarta place --from <id> [--in <space>] [--decline '<their words>']   on request, write a shared one into this repo's files (or, on the person's no, decline it here)
   with a shared space:
   sutarta remember … --audience me   keep it for yourself (personal, or only for today); default: the shared space
   sutarta move <id> --to shared|me   share a memory, or keep it just for yourself
@@ -208,10 +208,10 @@ function named(store, id) {
   }
   return out;
 }
-// The one rule `end` or `move` is about. A name that two rules have changes nothing until --in says which.
-/** @param {'end'|'move'} cmd @param {Store} store @param {string} id @param {Args['opt']} opt @returns {Named|null} */
-function oneNamed(cmd, store, id, opt) {
-  const all = named(store, id);
+// The one rule `end`, `move` or `place --from` is about. A name that two rules have changes nothing until --in says which.
+/** @param {'end'|'move'|'place'} cmd @param {Store} store @param {string} id @param {Args['opt']} opt @param {(c: Named) => boolean} [keep] @returns {Named|null} */
+function oneNamed(cmd, store, id, opt, keep = () => true) {
+  const all = named(store, id).filter(keep);
   const space = opt.in === undefined ? null : textOf(cmd, opt, 'in') || '';
   const picked = space === null ? all : all.filter((c) => c.space === space || c.also.includes(space));
   const list = () => all.map((c) => `--in ${/\s/.test(c.space) ? `'${c.space}'` : c.space} (${c.m.meta.kind} "${c.m.body.split('\n')[0].slice(0, 80)}"${c.m.meta.status === 'ended' ? ', ended' : ''})`).join('; ');
@@ -334,7 +334,7 @@ function writeRouted(project, store, plan, meta, text) {
   let sent = '';
   for (const p of plan.parts) {
     /** @type {MetaDraft} */
-    const m = { ...meta, ...(p.home ? { repo: p.home } : {}), repos: p.names, ...(link ? { link } : {}) };
+    const m = { ...meta, ...(p.home ? { repo: p.home } : {}), repos: p.names, rule_version: RULE_VERSION, ...(link ? { link } : {}) };
     if (meta.paths) m.paths = globsFor(meta.paths, p.names);
     if (meta.files) m.files = globsFor(meta.files, p.names);
     if ((meta.branch || meta.tag) && !meta.ends_in) m.ends_in = p.home;
@@ -450,11 +450,19 @@ const commands = {
     if (opt.from !== undefined) {
       if (scopeSpec('place', opt)) throw new Refusal(2, 'sutarta place: --from places a kept convention in this repo; leave out --repos.');
       const from = textOf('place', opt, 'from') || '';
-      const found = ID_RE.test(from) ? findInRooms(dataRoot, host.env, from, host.name) : null;
-      const mine = found ? namesHere(project, found.room) : [];
-      const meant = found ? found.m.meta.pending || found.m.meta.repos : null;
-      const pend = Array.isArray(meant) ? meant : [];
-      if (!found || !['convention', 'decision'].includes(found.m.meta.kind) || !(pend.includes('*') || pend.some((n) => mine.includes(n)))) throw new Refusal(2, `sutarta place: --from ${from} is not a convention or decision kept for this repo (the session start names them).`);
+      // Only what is kept for this repo counts; two spaces with one id ask which.
+      const roomOf = (/** @type {Named} */ c) => rooms(dataRoot, host.env).find((r) => r.id === c.also[0]);
+      const forHere = (/** @type {Named} */ c) => {
+        const room = c.space === 'me' ? null : roomOf(c);
+        const meant = c.m.meta.pending || c.m.meta.repos;
+        if (!room || !['convention', 'decision'].includes(c.m.meta.kind) || !Array.isArray(meant)) return false;
+        return meant.includes('*') || meant.some((n) => namesHere(project, room).includes(n));
+      };
+      const one = oneNamed('place', store, from, opt, forHere);
+      const room = one ? roomOf(one) : null;
+      if (!one || !room) throw new Refusal(2, `sutarta place: --from ${from} is not a convention or decision kept for this repo (the session start names them).`);
+      const found = { room, m: one.m };
+      const mine = namesHere(project, room);
       if (opt.decline !== undefined) {
         if (typeof opt.decline !== 'string' || noReason(opt.decline) || (heard && unsaidWords(opt.decline, heard).length)) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
         if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
@@ -614,7 +622,13 @@ const commands = {
         : ` I can't tell when "${until}" is over, so it stays until: sutarta end <id> --why '…'.`;
       // The branch or tag is looked for in this repo (in the repo itself when a folder that is none
       // said it, for a tag), but no repo the rule applies in is that one: nothing would ever see it.
-      const seen = !plan || !!endsIn || plan.parts.some((p) => (p.home === null ? !!meta.tag : p.names.includes('*') ? Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home)));
+      const appliesHere = (/** @type {PlanPart} */ p) => {
+        if (p.home === null) return !!meta.tag;
+        const here = namesHere(project, p.room); // listed by name, or covered by a pattern
+        if (meta.files && kind !== 'hold' && !pathsFor(globsFor(meta.files, p.names), here).length) return false; // skipped here
+        return p.names.includes('*') ? here.length > 0 || Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home) || here.some((n) => p.names.includes(n));
+      };
+      const seen = !plan || !!endsIn || plan.parts.some(appliesHere);
       if (!seen && (meta.branch || meta.tag)) {
         const what = meta.branch ? `${meta.branch} is a branch of this repo` : `The tag ${meta.tag} would be looked for in this repo`;
         ends = ` ${what}, which is not one of the repos it applies in, so they can't see ${meta.branch ? 'when it is merged' : 'it'}${meta.last_day ? `: it ends by itself after ${meta.last_day}, or` : ':'} it stays until: sutarta end <id> --why '…'.`;
@@ -742,12 +756,13 @@ const commands = {
     const one = oneNamed('move', store, id, opt);
     const cur = one && !one.away ? one.m : null;
     if (!cur || cur.meta.status !== 'active') throw new Refusal(2, `sutarta move: no active memory ${id} (sutarta list shows the ids).`);
+    if (to === 'team' && cur.room) { out(`${id} is already in a shared space (${one?.space}). There is nothing to move.`); return 0; }
     if (store.team.inFolder && (to === 'me' || !store.hasOwn(id))) { out(`${id} is already in the shared space in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
     if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${store.team.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(store.team)}, then move it.`);
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared space' : 'just yours'}.`); return 0; }
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
     if (to === 'team') {
-      if (!cur.room && store.team.store.hasOwn(id)) throw new Refusal(2, `sutarta move: the shared space already has another rule under ${id}, so nothing was moved. Tell the person.`);
+      if (store.team.store.hasOwn(id)) throw new Refusal(2, `sutarta move: the shared space already has another rule under ${id}, so nothing was moved. Tell the person.`);
       const r = store.write({ ...rest, id: cur.meta.id, audience: 'team' }, cur.body);
       store.remove(cur.meta.id);
       out(`Moved ${id} to the shared space (${cur.meta.kind}: "${cur.body.split('\n')[0]}").${r.team ? shareNote(store) : ''}`);
@@ -1020,7 +1035,7 @@ const commands = {
 /** @type {Record<string, string[]>} */
 const FLAGS = {
   help: [], status: [], stats: ['all', 'since'], report: ['since', 'names'],
-  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'as-is', 'repos', 'room', 'from', 'decline'],
+  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'as-is', 'repos', 'room', 'from', 'decline', 'in'],
   remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'also', 'audience', 'repos', 'room', 'files', 'for'],
   end: ['who', 'why', 'in'],
   move: ['to', 'why', 'in'],
