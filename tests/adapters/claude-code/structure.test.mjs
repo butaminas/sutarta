@@ -190,6 +190,33 @@ test('sutarta report builds no index that holds a known value', () => {
   assert.ok(!report.includes(PASSWORD));
 });
 
+test('one part of a split rule moved to personal leaves the other part in force', () => {
+  const w = workspace();
+  const bare = path.join(tmpdir(), 'team.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const seed = path.join(tmpdir(), 'seed');
+  execFileSync('git', ['clone', '-q', bare, seed], { stdio: 'ignore' });
+  fs.copyFileSync(path.join(w.shared, 'repos.json'), path.join(seed, 'repos.json'));
+  git(seed, 'add', '-A');
+  git(seed, 'commit', '-qm', 'start');
+  git(seed, 'push', '-q', 'origin', 'HEAD:main');
+  const data = tmpdir();
+  const env = { ...w.env, SUTARTA_SHARED: `file://${bare} ${w.restricted}` };
+  const a = session(w.main, data, env);
+  ok(a.sutarta('team', 'connect'));
+  const out = ok(a.sutarta('place', '--kind', 'convention', '--text', 'Say member, not user', '--who', 'me', '--why', 'none', '--repos', 'submodule-a,submodule-c'));
+  const look = () => { const d = path.join(tmpdir(), 'look'); execFileSync('git', ['clone', '-q', bare, d], { stdio: 'ignore' }); return roomFiles(d); };
+  const [here] = look();
+  assert.ok(here, out);
+  const [there] = roomFiles(w.restricted);
+  // Moved from the repo it covers there.
+  const inA = session(w.a, data, env);
+  ok(inA.sutarta('move', here.file.slice(0, -3), '--to', 'me'));
+  assert.match(look()[0].text, /moved to personal/);
+  session(w.main, data, env);
+  assert.match(fs.readFileSync(path.join(w.restricted, 'memories', there.file), 'utf8'), /^status: "active"$/m);
+});
+
 // --- fail closed -----------------------------------------------------------------------------------
 test('a .env that can\'t be read: nothing new is kept, said once, and credentials are left out', { skip: process.getuid?.() === 0 }, () => {
   const root = project();

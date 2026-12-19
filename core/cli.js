@@ -708,8 +708,10 @@ const commands = {
       out(`Moved ${id} to the shared space (${cur.meta.kind}: "${cur.body.split('\n')[0]}").${r.team ? shareNote(store) : ''}`);
     } else {
       const by = whoami(project.root);
-      const { meta: mine } = store.write({ ...rest, audience: 'me' }, cur.body);
-      store.endMemory(cur, { by, why: 'moved to personal' });
+      // A part of a split rule is unlinked as it leaves: a move says nothing about the other parts.
+      const { group: _group, ...alone } = rest;
+      const { meta: mine } = store.write({ ...alone, audience: 'me' }, cur.body);
+      store.updateMemory(cur, { ...store.ending({ by, why: 'moved to personal' }), group: undefined });
       out(`Kept just for you as ${mine.id}; ended in the shared space.${shareNote(store).replace('Sent to', 'Ended in')}`);
     }
     if (cur.meta.kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
