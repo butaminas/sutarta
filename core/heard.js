@@ -11,6 +11,27 @@ const FILLER = new Set('yet still anymore already again really actually because 
 /** @param {string} why */
 export const noReason = (why) => !why.trim() || /^(?:none|-|n\/a|no reason)$/i.test(why.trim());
 
+// Having said it before, or being fed up about that, is not why a rule holds. One clause each.
+const COMPLAINT = [
+  /\b(?:i|we|they|person|user)(?:'ve| have| has| had)?(?: already| just)? (?:asked|told|said|mentioned|requested|explained)(?: (?:you|me|us))?(?: (?:for|about))?(?: (?:this|that|it))? (?:before|already|twice|again|repeatedly|earlier|(?:many|several|\d+) times)\b/i,
+  /\b(?:i|we|they|person|user)(?:'ve| have| has| had)? already (?:told you\b|(?:asked|said|mentioned)(?: (?:for )?(?:this|that|it))?\s*$)/i,
+  /^(?:(?:and|but) )?(?:already |repeatedly )?(?:asked|told|said|mentioned)(?: you)?(?: (?:for|about))? (?:this|that|it) (?:before|already|twice|again)\b/i,
+  /\b(?:as|like) i (?:already )?(?:said|told you|mentioned|asked)\b|\bhow many times\b|\bfor the (?:second|third|last) time\b/i,
+  /\byou (?:keep|kept) (?:forgetting|doing|ignoring|missing|asking)\b/i,
+  /(?:\bi(?:'m| am)|\bperson (?:is|was)) (?:so |very )?(?:frustrated|annoyed|fed up|sick of|tired of)\b|^(?:frustration|ffs|wtf|repeated (?:request|ask|correction))\b/i,
+];
+const EMPTY = /^(?:please|seriously|again|come on|already)?$/i;
+
+// The reason without such clauses: 'none' when nothing else is in it.
+/** @param {string} why @returns {string} */
+export function reasonOf(why) {
+  if (noReason(why)) return 'none';
+  const clauses = why.split(/(?<=[.!?])\s+|[,;:]\s+|\s+[\u2013\u2014-]\s+/).map((c) => c.trim().replace(/[.!?]+$/, ''));
+  const kept = clauses.filter((c) => !EMPTY.test(c) && !COMPLAINT.some((re) => re.test(c)));
+  return kept.length === clauses.length ? why : kept.join(', ') || 'none';
+}
+export const LEFT_OUT = " The reason was left out: having said it before isn't why the rule holds.";
+
 // A reason attributed to the person must be verifiable. No transcript is no evidence.
 /** @param {string} why @param {() => Set<string>|null} heardFn @returns {string[]} */
 export function unsaidWords(why, heardFn) {

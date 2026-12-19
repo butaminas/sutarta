@@ -46,7 +46,7 @@ function onPath(prog) {
   return String(process.env.PATH || '').split(path.delimiter).some((d) => { try { return fs.statSync(path.join(d, prog)).isFile(); } catch { return false; } });
 }
 import { splitGlobs, validGlob, matchesAny } from './glob.js';
-import { noReason, unsaidWords, unsaidRefusal } from './heard.js';
+import { noReason, unsaidWords, unsaidRefusal, reasonOf, LEFT_OUT } from './heard.js';
 
 /** --since, read; a refusal when it can't be. @param {string} name @param {Record<string, unknown>} opt */
 function sinceOf(name, opt) {
@@ -464,7 +464,7 @@ const commands = {
     const plan = planFor('place', project, store, spec, opt);
     const me = whoami(project.root);
     /** @type {MetaDraft} */
-    const meta = { kind, decided_by: decided, said_at: when, recorded_by: me, why: /^none$/i.test(why) ? null : why, audience: 'team' };
+    const meta = { kind, decided_by: decided, said_at: when, recorded_by: me, why: reasonOf(why) === 'none' ? null : reasonOf(why), audience: 'team' };
     const folder = typeof opt.where === 'string' && !/^(?:all|\.)$/i.test(opt.where) ? opt.where.replace(/\/+(?:\*\*)?$/, '') : '';
     if (folder) {
       const names = [...new Set(plan.parts.flatMap((p) => p.names))];
@@ -526,7 +526,7 @@ const commands = {
     }
     const me = whoami(project.root);
     /** @type {MetaDraft} */
-    const meta = { kind, decided_by: whoSaid('remember', who, project.root).split(/, | and /), said_at: said, recorded_by: me, why: /^none$/i.test(why) ? null : why };
+    const meta = { kind, decided_by: whoSaid('remember', who, project.root).split(/, | and /), said_at: said, recorded_by: me, why: reasonOf(why) === 'none' ? null : reasonOf(why) };
     if (forHosts) meta.for = forHosts;
     if (opt.audience === 'shared') opt.audience = 'team';
     if (opt.audience !== undefined && opt.audience !== 'me' && opt.audience !== 'team') throw new Refusal(2, "sutarta remember: --audience is me (just for the person) or shared.");
@@ -621,7 +621,7 @@ const commands = {
       const r = writeRouted(project, store, plan, { ...meta, ...(meta.branch || meta.tag ? { ends_in: endsIn } : {}), audience: opt.audience === 'me' ? 'me' : 'team' }, text);
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}`);
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${!noReason(why) && reasonOf(why) !== why ? LEFT_OUT : ''}${tellWhere(plan)}`);
       bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
       return 0;
     }
@@ -630,7 +630,7 @@ const commands = {
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for every repo of the shared space: --repos all; for some: --repos <names>).' : '';
-    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.`);
+    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${!noReason(why) && reasonOf(why) !== why ? LEFT_OUT : ''}`);
     bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
     return 0;
   },
