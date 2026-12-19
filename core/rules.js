@@ -9,7 +9,7 @@ import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
 import { matches, globToRegExp, expandBraces } from './glob.js';
-import { commands, expand, normalise, scriptName, words } from './shell.js';
+import { commands, expand, normalise, scriptName } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
 
@@ -281,32 +281,6 @@ function expandGlob(root, here, p) {
   return out;
 }
 
-// Redirect targets, read quote-aware: > "file", >> 'file', >| file, &> file (not 2>&1, not '>' in quotes).
-/** @param {string} text */
-function redirects(text) {
-  const out = [];
-  const s = String(text);
-  /** @type {string|null} */
-  let quote = null;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (quote) { if (c === quote) quote = null; else if (c === '\\' && quote === '"') i++; continue; }
-    if (c === "'" || c === '"') { quote = c; continue; }
-    if (c === '\\') { i++; continue; }
-    if (c !== '>') continue;
-    if (s[i - 1] === '<' || s[i - 1] === '-') continue; // <> and -> are not output redirects
-    let j = i + 1;
-    if (s[j] === '>') j++;
-    if (s[j] === '|') j++;
-    if (s[j] === '&') { i = j; continue; } // >&2
-    while (s[j] === ' ' || s[j] === '\t') j++;
-    const w = words(s.slice(j).match(/^(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s<>|&;])+/)?.[0] || '')[0];
-    if (w) out.push(w);
-    i = j;
-  }
-  return out;
-}
-
 // The files a patch changes, from its +++/--- lines; '.' when it can't be read.
 /** @param {string} file */
 function patchFilesAt(file) {
@@ -365,7 +339,7 @@ export function bashWrites(command, { root, cwd }) {
     if (c.argv[0] === 'for' && c.argv[2] === 'in') { vars[c.argv[1]] = c.argv.slice(3); return; }
     const a = c.argv.flatMap((x) => { const m = x.match(/^\$\{?(\w+)\}?$/); return m && vars[m[1]] ? vars[m[1]] : [x]; });
     // … | xargs <writer>: its files are what the commands before it in the pipe named.
-    if (/^\s*xargs\b/.test(c.text) && c.op === '|') {
+    if (c.wrappers.includes('xargs') && c.op === '|') {
       for (let k = ci - 1; k >= 0; k--) {
         a.push(...cs[k].argv.slice(1).filter((x) => !x.startsWith('-') && exists(x)));
         if (cs[k].op !== '|') break;
@@ -379,16 +353,17 @@ export function bashWrites(command, { root, cwd }) {
   function step(c, a) {
     const cmd = path.basename(a[0] || '');
     if ((cmd === 'cd' || cmd === 'pushd') && a[1] && a[1] !== '-') { here = path.resolve(here, a[1].replace(/^~(?=\/|$)/, process.env.HOME || '~')); return; }
-    // Redirections, read from the text with quoted parts taken out (grep '>' is not a redirect).
-    for (const t of redirects(c.text)) add(t);
+    for (const { op, target } of c.redirects) {
+      if (op.startsWith('>') && !(op === '>&' && /^[0-9-]+$/.test(target))) add(target);
+    }
+    const heredoc = c.redirects.some(({ op }) => op.startsWith('<<'));
     const args = a.slice(1);
-    // Plain arguments: no options, no redirections and their targets (< in, > out, 2>&1).
-    let files = args.filter((x, i) => x && !x.startsWith('-') && !/^\d?[<>]|^&>/.test(x) && !/^\d?[<>]{1,2}[|&]?$|^&>>?$/.test(args[i - 1] || ''));
+    let files = args.filter((x) => x && !x.startsWith('-'));
     // Inline scripts and heredocs fed to an interpreter: the paths they name, when they write.
     if (INTERPRETERS.has(cmd) || /^(?:ba|z|da|k)?sh$/.test(cmd)) {
-      const code = [optValue(args, ['-e', '-c', '--eval', '-p', '--print', '-E', '-pe', '-ne', '-r']), ...(/<</.test(c.text) ? bodies : [])].filter(Boolean).join('\n');
+      const code = [optValue(args, ['-e', '-c', '--eval', '-p', '--print', '-E', '-pe', '-ne', '-r']), ...(heredoc ? bodies : [])].filter(Boolean).join('\n');
       const inPlace = (cmd === 'perl' || cmd === 'ruby') && args.some((x) => /^-\w*i/.test(x));
-      if (/^(?:ba|z|da|k)?sh$/.test(cmd) && /<</.test(c.text) && !optValue(args, ['-c'])) { for (const b of bodies) for (const w of bashWrites(b, { root, cwd: here })) out.add(w); return; }
+      if (/^(?:ba|z|da|k)?sh$/.test(cmd) && heredoc && !optValue(args, ['-c'])) { for (const b of bodies) for (const w of bashWrites(b, { root, cwd: here })) out.add(w); return; }
       if (code || inPlace) {
         if (code && WRITES_CODE.test(code)) literals(code).forEach(add);
         if (inPlace) files.filter((x) => exists(x)).forEach(add);
@@ -402,7 +377,7 @@ export function bashWrites(command, { root, cwd }) {
       return;
     }
     if (['rm', 'rmdir', 'touch', 'truncate', 'tee', 'shred', 'unlink', 'patch'].includes(cmd) || EDITORS.has(cmd)) {
-      if (cmd === 'patch' && !files.length) { const src = (c.text.match(/<\s*(\S+)/) || [])[1] || optValue(args, ['-i', '--input']); patchFiles(src).forEach(add); return; }
+      if (cmd === 'patch' && !files.length) { const src = c.redirects.find(({ op }) => op === '<')?.target || optValue(args, ['-i', '--input']); patchFiles(src).forEach(add); return; }
       (EDITORS.has(cmd) ? files.filter((x) => exists(x)) : files).forEach(add);
     } else if (cmd === 'mv' || cmd === 'cp' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') {
       // -t DIR / --target-directory=DIR names the target first; then every file is a source.

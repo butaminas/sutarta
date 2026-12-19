@@ -128,6 +128,16 @@ export function removeFile(file) { try { fs.rmSync(file, { force: true }); } cat
 // such as `20261209-1a2b3c4d (1).md` is left alone).
 export const ID_RE = /^\d{8}-[0-9a-f]{8}$/;
 const ID_FILE = /^\d{8}-[0-9a-f]{8}\.md$/;
+// All direct reads, including rooms outside the current project, use the same host scope.
+/** @param {string} dir @param {string} id @param {string|null} hostName @returns {Memory|null} */
+export function readMemory(dir, id, hostName) {
+  if (!ID_RE.test(id)) return null;
+  try {
+    const m = parse(fs.readFileSync(path.join(dir, id + '.md'), 'utf8'));
+    return forHost(m.meta, hostName) ? m : null;
+  } catch { return null; }
+}
+
 export function newId(now = new Date()) {
   return localDate(now).replace(/-/g, '') + '-' + crypto.randomBytes(4).toString('hex');
 }
@@ -302,7 +312,7 @@ export class Store {
   // The room that holds memory `id` and applies it here, or null.
   /** @param {string} id */
   roomOf(id) {
-    for (const r of this.rooms) { try { if (r.store.hasOwn(id) && this.fromRoom(r, r.store.read(id))) return r; } catch { /* not this one */ } }
+    for (const r of this.rooms) { try { if (this.fromRoom(r, r.store.read(id))) return r; } catch { /* not this one */ } }
     return null;
   }
   /** @param {string} id */
@@ -313,15 +323,12 @@ export class Store {
 
   /** @param {string} id @returns {Memory|null} */
   read(id) {
-    try {
-      const { meta, body } = parse(fs.readFileSync(this.memoryFile(id), 'utf8'));
-      return { meta, body };
-    } catch { return this.teamRead(id); }
+    return readMemory(this.memDir, id, this.hostName) || this.teamRead(id);
   }
 
   /** @param {ListOptions} [opts] @returns {Memory[]} */
   list({ status = 'active', kind = null } = {}) {
-    const own = this.listOwn({ status, kind }).filter((m) => forHost(m.meta, this.hostName));
+    const own = this.listOwn({ status, kind });
     if (!this.rooms.length) return own;
     // An overlay only ever ends a memory, so for the active ones the active files are enough.
     const seen = new Set(own.map((m) => m.meta.id));
@@ -380,6 +387,7 @@ export class Store {
     /** @type {Memory[]} */
     const out = [];
     for (const { meta, body } of this.scan(status === 'active' ? 'active' : 'all')) {
+      if (!forHost(meta, this.hostName)) continue;
       if (meta.format > FORMAT) continue; // written by a newer version: leave it alone
       if (status && meta.status !== status) continue;
       if (kind && (Array.isArray(kind) ? !kind.includes(meta.kind) : meta.kind !== kind)) continue;
@@ -472,7 +480,7 @@ export class Store {
   // so a count such as breaches isn't lost when two agents raise it at once).
   /** @param {string} id @param {Partial<Meta>|((cur: Meta) => Partial<Meta>)} patch @returns {Memory} */
   update(id, patch) {
-    const room = !fs.existsSync(this.memoryFile(id)) ? this.roomOf(id) : null;
+    const room = this.rooms.length && !this.hasOwn(id) ? this.roomOf(id) : null;
     if (room) {
       if (!room.accepted) { // not shared from this machine: the change stays here
         this.updateState('team-overlay', (cur) => {
@@ -490,7 +498,7 @@ export class Store {
       return { ...r, team: true, room };
     }
     return this.withLock(() => {
-      const cur = this.read(id);
+      const cur = readMemory(this.memDir, id, this.hostName);
       if (!cur) throw new Error(`no memory ${id}`);
       if (cur.meta.format > FORMAT) throw new Error(`memory ${id} was written by a newer version`);
       // The new fields must be clean (refused otherwise); what was stored before is redacted if a .env
@@ -511,13 +519,29 @@ export class Store {
 
   // Whether this store itself holds the memory (not a shared space's copy).
   /** @param {string} id */
-  hasOwn(id) { try { return fs.existsSync(this.memoryFile(id)); } catch { return false; } }
+  hasOwn(id) { return !!readMemory(this.memDir, id, this.hostName); }
+
+  // A filtered listing cannot prove the whole room is ours. Count only visible rules,
+  // but refuse removal if any file is outside this host's scope or cannot be checked.
+  roomSummary() {
+    let active = 0, ended = 0, removable = true;
+    try {
+      for (const f of fs.readdirSync(this.memDir)) {
+        if (!ID_FILE.test(f)) continue;
+        const m = readMemory(this.memDir, f.slice(0, -3), this.hostName);
+        if (!m) removable = false;
+        else if (m.meta.status === 'active') active++;
+        else ended++;
+      }
+    } catch (e) { removable = codeOf(e) === 'ENOENT'; }
+    return { active, ended, removable };
+  }
 
   // A personal memory taken out (it moved to the team).
   /** @param {string} id */
   remove(id) {
     if (this.readOnly) return;
-    this.withLock(() => fs.rmSync(this.memoryFile(id), { force: true }));
+    this.withLock(() => { if (this.hasOwn(id)) fs.rmSync(this.memoryFile(id), { force: true }); });
   }
 
   // Record a change in the shared space (git: a commit); send it in the background unless the caller sends it itself.
@@ -621,7 +645,15 @@ export class Store {
   }
   /** @param {string|null|undefined} sessionId @param {SessionState} value */
   setSession(sessionId, value) {
-    this.safeWrite(this.sessionFile(sessionId), JSON.stringify(this.clean(value)) + '\n');
+    if (this.readOnly) return;
+    // As in appendTrace, a host-generated transcript path can look random. Keep
+    // the other secret checks on it and the full filter on every other field.
+    const { transcriptPath, ...other } = value;
+    const clean = this.clean(other);
+    this.assertClean(JSON.stringify(clean));
+    const valid = typeof transcriptPath === 'string' && path.isAbsolute(transcriptPath)
+      && !findSecrets(transcriptPath, { envValues: this.envValues, kinds: ['env', 'shape', 'assignment', 'said'] }).length;
+    atomicWrite(this.sessionFile(sessionId), JSON.stringify(valid ? { ...clean, transcriptPath } : clean) + '\n');
   }
   /** @param {string|null|undefined} sessionId @param {(cur: SessionState) => SessionState|void} fn */
   updateSession(sessionId, fn) {

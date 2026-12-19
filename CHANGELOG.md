@@ -17,6 +17,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - Turning usage stats off while the background judge is still answering no longer lets its last count bring the stats file back.
 - The end-of-turn "save or skip" question asks for one short line and never to repeat the answer (in a headless run it asked for the whole answer again, doubling the output). It is no longer asked of a turn that changed nothing when the message only set terms for that task ("read-only, do not edit", a bare "never write X"), and one message is no longer asked about twice, the second time as "an earlier message".
+- Quoting or escaping part of a command no longer bypasses the plugin settings guard. Claude Code asks before running an unclear settings command.
+- You can mention sutarta commands in commit messages, here-documents and quoted arguments. Commands run by a nested shell still need to pass the guard.
+- Claude must run sutarta plainly. Each change needs approval for that exact call, which expires after one use or when the turn ends. Reviewing a commit or editing documentation cannot authorize hook installation or deletion of usage stats.
+- Rules kept for another agent stay private even when looked up by ID or when linked rules end. They also prevent removal of their shared space.
+- Claude needs a verified current human turn to make changes. Without a session, changes require a terminal on both input and output. Read-only commands and the pre-commit check still work in scripts.
+- A plain `! sutarta …` command you enter in Claude Code counts as your instruction even before it appears in the transcript. Claude cannot reuse that permission.
+- Claude’s Bash calls cannot change sutarta’s session variables or run sutarta through a pretend terminal. Cancelling a tool call ends that turn’s permission to change rules.
+- Claude Code asks you to approve the exact command before ending, moving or declining a rule, changing sharing, changing usage stats or installing or removing the commit hook.
+- Only your saved preference enables usage stats. Starting a session or viewing a report preserves existing counts. Run `sutarta stats off` to delete counts and timings.
 
 ## [0.3.0] - 2026-12-16
 

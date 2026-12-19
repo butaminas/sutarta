@@ -9,3 +9,4 @@ One short record per main decision: the context, the options considered, what wa
 5. [Only typed messages teach](0005-only-typed-messages-teach.md)
 6. [No build step](0006-no-build-step.md)
 7. [The secret policy](0007-secret-policy.md)
+8. [What sutarta protects against](0008-what-sutarta-protects-against.md)
