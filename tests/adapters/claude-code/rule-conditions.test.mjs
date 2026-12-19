@@ -1,8 +1,10 @@
 // A moment or task rule that applies only when the change touches certain files (--files): the step is
 // not demanded when the change doesn't, and still is when it does.
 import test from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
-import { project, session, denied, write } from './flow.mjs';
+import { project, session, denied, write, git, ctxOf } from './flow.mjs';
 
 const ok = (r) => assert.equal(r.status, 0, r.stderr);
 
@@ -62,4 +64,51 @@ test('sutarta list says which files a moment rule is about', () => {
   ok(s.sutarta('remember', '--kind', 'moment', '--text', 'Build when migrations change', '--who', 'me', '--why', 'y', '--before', 'git commit', '--run', 'npm run build:ui', '--files', 'db/migrations/**'));
   const list = s.sutarta('list');
   assert.match(list.stdout, /only when[^\n]*db\/migrations/i);
+});
+
+test('a commit moment looks at what the commit takes, not at every uncommitted change', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Before a commit that touches the migrations, run the build.');
+  ok(s.sutarta('remember', '--kind', 'moment', '--text', 'Check the migrations before a commit that changes them', '--who', 'me', '--why', 'the mobile sync replays them in order', '--before', 'git commit', '--run', 'npm run build:ui', '--files', 'db/**'));
+  const tracked = `db/migrations/${fs.readdirSync(path.join(root, 'db/migrations'))[0]}`;
+  const commit = (command) => { s.prompt('Commit it.'); return s.pre('Bash', { command }); };
+  write(root, tracked, '-- edited, not part of this commit\n');
+  write(root, 'db/migrations/009_draft.sql', '-- a draft\n');
+  write(root, 'README.md', '# changed\n');
+  git(root, 'add', 'README.md');
+  for (const c of ['git commit -m docs', 'git add README.md && git commit -m docs', 'git commit README.md -m "db docs"', 'git commit -m docs -- README.md']) assert.equal(commit(c), null, c);
+  // What the line itself stages, -a, or a path named to commit: the commit takes it.
+  for (const c of ['git add db && git commit -m x', 'git add -A && git commit -m x', 'git add . && git commit -m x', 'git add db/migrations/009_draft.sql && git commit -m x', 'git add -u && git commit -m x', 'git commit -am x', `git commit ${tracked} -m x`]) assert.ok(denied(commit(c)), c);
+  // Written by the same line, so not there to be seen yet.
+  git(root, 'checkout', '--', tracked);
+  fs.rmSync(path.join(root, 'db/migrations/009_draft.sql'));
+  assert.ok(denied(commit('echo "create table t (id);" > db/migrations/010_t.sql && git add -A && git commit -m x')), 'written on the line');
+  write(root, 'db/migrations/011_staged.sql', '-- staged\n');
+  git(root, 'add', 'db');
+  assert.ok(denied(commit('git commit -m x')), 'staged');
+});
+
+test('a task rule triggered by the commit looks at the staged files too', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('When a commit changes the migrations, bump the schema note.');
+  ok(s.sutarta('remember', '--kind', 'task', '--text', 'A migration commit bumps the schema note', '--who', 'me', '--why', 'the sync reads it', '--task', 'commit a migration', '--trigger', 'git commit', '--files', 'db/**'));
+  write(root, 'db/migrations/009_draft.sql', '-- a draft\n');
+  write(root, 'README.md', '# changed\n');
+  git(root, 'add', 'README.md');
+  s.prompt('Go.');
+  assert.equal(s.pre('Bash', { command: 'git commit -m docs' }), null);
+  git(root, 'add', 'db');
+  assert.ok(denied(s.pre('Bash', { command: 'git commit -m tables' })));
+});
+
+test('a task rule with --files is not brought up for a prompt while nothing under them changed', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('When the UI changes, a release needs the notes.');
+  ok(s.sutarta('remember', '--kind', 'task', '--text', 'A release after a UI change carries the notes', '--who', 'me', '--why', 'the deploy script reads them', '--task', 'cut a release', '--files', 'ui/**'));
+  assert.doesNotMatch(ctxOf(s.prompt('Cut a release.')), /has a rule for cut a release/);
+  write(root, 'ui/src/banner.js', '// new\n');
+  assert.match(ctxOf(s.prompt('Cut a release.')), /has a rule for cut a release/);
 });

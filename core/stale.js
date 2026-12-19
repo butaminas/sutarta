@@ -56,52 +56,17 @@ function scriptRef(argv) {
   return { name, explicit };
 }
 
-// The scripts of the package an instruction file belongs to: the nearest package.json at or above it,
-// and the folder it is in (relative to the repo).
-/** @param {string} root @param {string} file @param {Map<string, Record<string, unknown>|null>} cache @returns {{ scripts: Record<string, unknown>, dir: string }|null} */
+// The scripts of the package an instruction file belongs to: the nearest package.json at or above it.
+/** @param {string} root @param {string} file @param {Map<string, Record<string, unknown>|null>} cache */
 function scriptsFor(root, file, cache) {
   let dir = path.dirname(file);
   for (;;) {
     const pj = path.join(root, dir, 'package.json');
     if (!cache.has(pj)) cache.set(pj, fs.existsSync(pj) ? (() => { try { return JSON.parse(fs.readFileSync(pj, 'utf8')).scripts || {}; } catch { return {}; } })() : null);
-    const scripts = cache.get(pj);
-    if (scripts) return { scripts, dir };
+    if (cache.get(pj)) return cache.get(pj);
     if (dir === '.' || dir === '' || dir === '/') return null;
     dir = path.dirname(dir);
   }
-}
-
-// The scripts a package.json had at a revision (null: no such file or not JSON). rev '' is the working tree.
-/** @param {string} root @param {string} rel @param {string} rev @returns {Record<string, unknown>|null} */
-function scriptsAt(root, rel, rev) {
-  try {
-    const text = rev ? git(root, ['show', `${rev}:${rel}`], { timeout: 2000 }) : fs.readFileSync(path.join(root, rel), 'utf8');
-    return text ? JSON.parse(text).scripts || {} : null;
-  } catch { return null; }
-}
-
-// Where a package script that is gone went: under another name, with the same body (certain), or the
-// only script added where it was the only one removed (probable). From the working tree against HEAD,
-// else from the commit that took it out. null: it was never there (or git can't say).
-/** @param {string} root @param {string} dir the package's folder @param {string} name @returns {{ to: string|null, commit: string, probable: boolean }|null} */
-export function findScriptMove(root, dir, name) {
-  const rel = dir && dir !== '.' ? `${dir}/package.json` : 'package.json';
-  const now = scriptsAt(root, rel, '');
-  if (!now || name in now) return null;
-  let before = scriptsAt(root, rel, 'HEAD');
-  let commit = 'not committed yet';
-  if (!before || !(name in before)) {
-    const sha = git(root, ['log', '-1', '--format=%H', `-S${JSON.stringify(name)}`, '--', rel], { timeout: 2000 });
-    before = sha ? scriptsAt(root, rel, `${sha}^`) : null;
-    if (!sha || !before || !(name in before)) return null;
-    commit = sha.slice(0, 7);
-  }
-  const added = Object.keys(now).filter((k) => !(k in before));
-  const same = added.filter((k) => now[k] === before[name]);
-  if (same.length === 1) return { to: same[0], commit, probable: false };
-  const gone = Object.keys(before).filter((k) => !(k in now));
-  if (added.length === 1 && gone.length === 1) return { to: added[0], commit, probable: true };
-  return { to: null, commit, probable: false };
 }
 
 // A script that only prints something (no real work) and says it was removed or replaced.
@@ -176,8 +141,7 @@ export function scan(root, list, { maxRefs = 200, budgetMs = 3000 } = {}) {
   let checked = 0;
   for (const file of list(root)) {
     const base = path.dirname(file);
-    const pkgInfo = scriptsFor(root, file, pkgCache);
-    const scripts = pkgInfo && pkgInfo.scripts;
+    const scripts = scriptsFor(root, file, pkgCache);
     const lines = readSafe(path.join(root, file)).split('\n');
     let inFence = false;
     lines.forEach((text, i) => {
@@ -187,11 +151,7 @@ export function scan(root, list, { maxRefs = 200, budgetMs = 3000 } = {}) {
         if (++checked > maxRefs) return;
         if (r.type === 'script') {
           if (!scripts) continue;
-          if (!(r.ref in scripts)) {
-            if (!r.explicit) continue;
-            const move = pkgInfo && Date.now() <= stopAt ? findScriptMove(root, pkgInfo.dir, r.ref) : null;
-            findings.push({ file, line: i + 1, text, kind: 'script-missing', ref: r.text, ...(move && move.to ? { to: r.text.replace(r.ref, move.to), commit: move.commit, probable: move.probable } : {}) });
-          }
+          if (!(r.ref in scripts)) { if (r.explicit) findings.push({ file, line: i + 1, text, kind: 'script-missing', ref: r.text }); }
           else if (isRemovedScript(scripts[r.ref])) findings.push({ file, line: i + 1, text, kind: 'script-removed', ref: r.text });
           continue;
         }
@@ -215,7 +175,7 @@ export function scan(root, list, { maxRefs = 200, budgetMs = 3000 } = {}) {
 export function describe(f) {
   const where = `${f.file} line ${f.line}`;
   if (f.kind === 'script-removed') return `${where}: \`${f.ref}\` was removed — the script now only prints a notice saying so.`;
-  if (f.kind === 'script-missing') return `${where}: \`${f.ref}\` was removed — package.json has no such script${f.to ? `; ${f.probable ? 'probably ' : ''}renamed to \`${f.to}\` (${/^[0-9a-f]{7}$/.test(f.commit || '') ? `commit ${f.commit}` : f.commit})` : ''}.`;
+  if (f.kind === 'script-missing') return `${where}: \`${f.ref}\` was removed — package.json has no such script.`;
   if (f.kind === 'deleted') return `${where}: \`${f.ref}\` was deleted in commit ${f.commit}.`;
   let s = `${where}: \`${f.ref}\` was ${f.probable ? 'probably ' : ''}moved to \`${f.to}\` (commit ${f.commit})`;
   const ren = (f.ids || []).map((x) => x.to ? `\`${x.from}\` is now \`${x.to}\`` : `\`${x.from}\` no longer exists there`);

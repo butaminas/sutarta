@@ -62,6 +62,8 @@ Four new scenarios (`03c-condition-false`, `02d-hold-until-tag`, `02e-script-ren
 
 **Dropped, 2026-12-19: the history line for unrecorded reasons (`WHY_HISTORY`).** The stock arm passed `01b` (1 of 1): Claude Code already reads the history for such a question and names the commit. The line, its hint after `sutarta why` and the skill sentence are not in the plugin. `01b` stays as a guard. The stock arm failed `02d` (it edited the held folder), so the tag as a hold's end stays.
 
+**Dropped, 2026-12-19: naming a renamed script's successor.** `02e` passed on 0.3.0's plugin (1 of 1): the note at session start already says the script was removed, and Claude read `package.json`, ran the new name and rewrote the line. `02e` stays as a guard. On 0.3.0, `02d` and `03c` failed as expected. Step 1 took 14 sessions, $0.62 list price, and the weekly reading went from 5% to 6%.
+
 ### 1. Before anything is merged: 16 sessions, about $3.10
 
 In this order, so a fix that is not needed is dropped before it is run:

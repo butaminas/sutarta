@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { project, session, denied, git } from './flow.mjs';
+import { project, session, denied, git, write } from './flow.mjs';
 import { parseUntil, conditionMet } from '../../../core/rules.js';
+import { checkStaged } from '../../../core/check.js';
 
 const hold = (s, until, extra = []) => s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'me', '--why', 'the redesign is in flight', '--until', until, '--paths', 'ui/src/components/footer/**', ...extra);
 const footer = (root) => ({ file_path: path.join(root, 'ui/src/components/footer/StatusFooter.js'), old_string: 'a', new_string: 'b' });
@@ -73,4 +74,28 @@ test('a tag that already exists is refused: the hold would end at once', () => {
   const r = hold(s, 'v2.0.0 is tagged');
   assert.equal(r.status, 2);
   assert.match(r.stderr + r.stdout, /already the case/);
+});
+
+test('a tag name is taken in full, and no day is read out of it', () => {
+  const root = project(), now = new Date('2026-12-19T12:00:00');
+  for (const [until, tag] of [['we tag v2.0.0+build.7', 'v2.0.0+build.7'], ['v3.0.0-rc-1+exp.5 is tagged.', 'v3.0.0-rc-1+exp.5'], ["we tag 'release-2027-01-05'", 'release-2027-01-05'], ['we tag release-2027-01-05', 'release-2027-01-05'], ['release-2026-12 is tagged', 'release-2026-12'], ['app/v1.2.0 is tagged', 'app/v1.2.0']]) {
+    const end = parseUntil(until, { root, now });
+    assert.equal(end.tag, tag, until);
+    assert.equal(end.last_day, undefined, until);
+    assert.equal(conditionMet(end, { root, now: new Date('2027-02-01T12:00:00') }), null, `${until}: no tag yet, so it holds`);
+  }
+  // A day said beside the tag, or a release on a day, is still a day.
+  assert.equal(parseUntil("we tag 'release-2027-01-05' or 2027-03-01", { root, now }).last_day, '2027-03-01');
+  assert.deepEqual(parseUntil('we release on 2027-01-05', { root, now }), { last_day: '2027-01-05' });
+});
+
+test('a shared hold that ends on one repo\'s tag is not over in another repo that has the same tag', () => {
+  const root = project();
+  git(root, 'tag', 'v2.0.0');
+  write(root, 'ui/src/components/footer/StatusFooter.js', '// changed\n');
+  git(root, 'add', 'ui');
+  const rule = { meta: { id: 'x', kind: 'hold', paths: ['ui/src/components/footer/**'], tag: 'v2.0.0', ends_in: 'api' }, body: 'Leave the footer alone' };
+  const broken = (names) => checkStaged({ root, store: /** @type {any} */ ({ list: () => [{ ...rule, room: { names } }], team: null }), host: /** @type {any} */ ({}) }).broken.length;
+  assert.equal(broken(['web']), 1, 'the tag belongs to api: here the hold still stands');
+  assert.equal(broken(['api']), 0, 'in the repo it names, the tag ends it');
 });

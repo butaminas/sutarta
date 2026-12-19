@@ -72,11 +72,12 @@ export function cue(prompt, { bare = true } = {}) {
   return level;
 }
 
-// The message sets the terms of this task ("read-only task", "do not edit or commit"), and says nothing
-// that would last beyond it (no decision, no correction).
-const BRIEF = /\bread-only\b|\b(?:for|in) this (?:task|run|session|turn|review)\b|\bdo(?:n'?t| not) (?:edit|change|modify|write|commit|push)\b/i;
+// The message sets the terms of this task ("read-only task", "do not edit or commit anything"), and holds
+// no decision or correction. "The read-only replica" or "do not edit vendored code" names a thing, not a
+// limit on the task, so neither makes a brief.
+const BRIEF = /\bread-only\s+(?:task|run|session|turn|review|analysis|pass|mode|investigation|audit)\b|(?:^|[.!?\n]\s*)(?:this (?:is|task is) )?read-only\s*(?=[.,:;!\n]|$)|\b(?:for|in) this (?:task|run|session|turn|review)\b|\bdo(?:n'?t| not) (?:edit|change|modify|write|commit|push)(?:,? (?:or|and) \w+)* (?:anything|any (?:files?|code))\b/i;
 /** @param {string} prompt */
-export const isBrief = (prompt) => BRIEF.test(prompt) && cue(prompt, { bare: false }) !== 'strong';
+export const isBrief = (prompt) => BRIEF.test(prompt) && !REPEAT.test(prompt) && cue(prompt, { bare: false }) !== 'strong';
 
 // The non-question sentences of a prompt (for matching against recorded lines).
 /** @param {string} prompt */

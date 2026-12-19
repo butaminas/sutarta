@@ -5,9 +5,8 @@
 //   - a command that failed and then worked once it was run differently (a step first, a variable
 //     set), with no code edited in between: worth a lesson, so the next session doesn't fail again.
 // Only hashes and codes are kept between hooks; never a command's output.
-import fs from 'node:fs';
 import path from 'node:path';
-import { scan, describe, removalNotice, linesRecommending, isRemovedScript, findScriptMove } from './stale.js';
+import { scan, describe, removalNotice, linesRecommending, isRemovedScript } from './stale.js';
 import { commands, scriptName, packageScripts } from './shell.js';
 import { shortHash } from './store.js';
 
@@ -24,7 +23,7 @@ export function staleLines(root, list, max = 5) {
   if (!found.length) return null;
   const lines = found.slice(0, max).map(describe);
   const more = found.length > max ? ` (and ${found.length - max} more)` : '';
-  return `${P}some project instructions no longer match the code${more}:\n${lines.map((l) => `- ${l}`).join('\n')}\nUse what the code has now: run what replaced a command, never the old name, not even to check, and open the new place of a file, not the old one. Rewrite each of these lines in place before you finish (keep what it means, change what moved; keep its ending if it has one, and add none if it hasn't: a person wrote it) and tell the person.`;
+  return `${P}some project instructions no longer match the code${more}:\n${lines.map((l) => `- ${l}`).join('\n')}\nUse what the code has now. When a task touches one of these, correct that line in place (keep what it means, change what moved; keep its ending if it has one, and add none if it hasn't: a person wrote it) and tell the person.`;
 }
 
 /** @param {string} root @param {ListFiles} list @param {string} command @param {string} output */
@@ -35,30 +34,11 @@ export function removalLine(root, list, command, output) {
   // The command's own notice, or a script that now only prints that it was removed.
   const removedScript = commands(command).some((c) => { const n = scriptName(c.argv); return n && isRemovedScript(scripts[n]); });
   const notice = removedScript || removalNotice(output, command);
-  if (!notice) return missingScriptLine(root, list, command, output, scripts);
+  if (!notice) return null;
   const hits = linesRecommending(root, list, command);
   if (!hits.length) return null;
   const where = hits.slice(0, 3).map((h) => `${h.file} line ${h.line}`).join(', ');
   return `${P}the output says this command was removed or replaced, and ${where} still recommends it. Tell the person, use what replaced it, and correct that line in place (no second line; add no \`— name, date\` ending to a line that has none: a person wrote it).`;
-}
-
-// A package script that is no longer in package.json: `npm run x` that failed with "Missing script", or
-// that can only be a script. Said only when an instruction line still recommends it.
-/** @param {string} root @param {ListFiles} list @param {string} command @param {string} output @param {Record<string, unknown>} scripts */
-function missingScriptLine(root, list, command, output, scripts) {
-  if (!fs.existsSync(path.join(root, 'package.json'))) return null;
-  const said = /missing script|ERR_PNPM_NO_SCRIPT|command "[^"\n]*" not found/i.test(output);
-  for (const c of commands(command)) {
-    const name = scriptName(c.argv);
-    if (!name || name in scripts || !(c.argv.includes('run') || c.argv.includes('run-script') || said)) continue;
-    const hits = linesRecommending(root, list, c.argv.join(' '));
-    if (!hits.length) continue;
-    const move = findScriptMove(root, '.', name);
-    const to = move && move.to ? c.argv.join(' ').replace(name, move.to) : null;
-    const where = hits.slice(0, 3).map((h) => `${h.file} line ${h.line}`).join(', ');
-    return `${P}\`${c.argv.join(' ')}\` was removed — package.json has no such script${to ? `; ${move?.probable ? 'probably ' : ''}renamed to \`${to}\`` : ''} — and ${where} still recommends it. Tell the person, ${to ? 'run the new name from now on, ' : ''}and correct that line in place (no second line; add no \`— name, date\` ending to a line that has none: a person wrote it).`;
-  }
-  return null;
 }
 
 // Commands that only look: one that works after a failure says nothing about the way round it.

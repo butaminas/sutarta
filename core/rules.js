@@ -60,13 +60,20 @@ const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.is
 // never be seen to happen. Merge and tag only; "until Jonas sends the wording" is a person's to lift.
 export const MERGE_WORD = /\bmerg/i;
 export const TAG_WORD = /\b(?:tag(?:ged|ging)?|releas(?:e|ed|es|ing))\b/i;
-// The tag a phrase names: a quoted or backticked name, else a version (v2.0.0, 2.1.0, v3.0.0-rc.1).
+// The tag a phrase names, in full as written: a quoted or backticked name; else the word that holds a
+// version (v2.0.0+build.7, app/v1.2.0) or a date with more around it (release-2027-01-05); else a word
+// with letters and a digit right beside "tag" ("we tag rc1", "release-2026-12 is tagged"). A date on its
+// own is a day, not a name.
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 /** @param {string} until */
 function tagNamed(until) {
   const quoted = /[`'"]([\w.+/-]*[\w][\w.+/-]*)[`'"]/.exec(until);
   if (quoted && !/^(?:tag|tagged|release|released)$/i.test(quoted[1]) && (/\d/.test(quoted[1]) || /\btag/i.test(until))) return quoted[1];
-  const version = /(?<![\w./-])(v?\d+(?:\.\d+){1,3}(?:-[\w.]+)?)(?![\w/-]|\.\d)/.exec(until);
-  return version ? version[1] : null;
+  const bare = (/** @type {string} */ w) => w.replace(/^[.+/-]+|[.+/-]+$/g, '');
+  const named = (until.match(/[\w.+/-]+/g) || []).map(bare).find((w) => !DATE_ONLY.test(w) && /\d+\.\d+|\d{4}-\d{2}-\d{2}/.test(w));
+  if (named) return named;
+  const beside = [/\btag(?:s|ged|ging)?\s+(?:it\s+)?(?:as\s+)?([\w.+/-]+)/i, /([\w.+/-]+)\s+(?:(?:is|gets|has been)\s+tagged|tag)\b/i].map((re) => bare((re.exec(until) || [])[1] || ''));
+  return beside.find((w) => /[a-z]/i.test(w) && /\d/.test(w)) || null;
 }
 
 // What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
@@ -103,6 +110,8 @@ export function parseUntil(until, { root, now = new Date() }) {
   if (!out.branch && TAG_WORD.test(u)) {
     const name = tagNamed(u);
     if (name && git(root, ['check-ref-format', `refs/tags/${name}`]) !== null) out.tag = name;
+    // No day is read out of the name: 'release-2027-01-05' is not a date to expire on.
+    if (name) lower = lower.split(name.toLowerCase()).join(' tag ');
   }
   // A last day.
   let m;
@@ -187,6 +196,14 @@ export function conditionMet(meta, { root, now = new Date(), cache = null }) {
   if (meta.tag && git(root, ['rev-parse', '--verify', '-q', `refs/tags/${meta.tag}`]) !== null) return `the tag ${meta.tag} exists`;
   if (meta.branch) return branchMerged({ ...meta, branch: meta.branch }, root, cache);
   return null;
+}
+
+// The end as this repo can check it: a branch or a tag lives in the one repo the rule names (ends_in).
+// Anywhere else only the day counts; the rule ends there once that repo sees the merge or the tag.
+/** @param {Memory} m @param {{ team?: { name?: string }|null }} store @returns {Partial<Meta>} */
+export function endHere(m, store) {
+  const away = (m.meta.branch || m.meta.tag) && m.meta.ends_in && !(m.room ? m.room.names : [store.team?.name || '']).includes(m.meta.ends_in);
+  return away ? { ...m.meta, branch: null, tag: null } : m.meta;
 }
 
 // --- holds ----------------------------------------------------------------------------------------
@@ -687,6 +704,86 @@ export function hitsPath(written, globs, root) {
 export function touchesFiles(meta, root) {
   const files = (meta.files || []).filter((g) => typeof g === 'string');
   return !files.length || files.some((g) => dirty(root, g, false));
+}
+
+// What a `git add` or `git commit` on a line names, read from its words. null: can't tell (-p picks by
+// hand; a variable or git's own pathspec magic in a path).
+/** @param {string[]} args @param {boolean} commit */
+function namedBy(args, commit) {
+  const out = { all: false, update: false, include: false, dry: false, paths: /** @type {string[]} */ ([]) };
+  for (let i = 0; i < args.length; i++) {
+    const x = args[i];
+    if (x === '--') { out.paths.push(...args.slice(i + 1)); break; }
+    if (x.startsWith('--')) {
+      if (/^--(?:patch|interactive|edit|pathspec-from-file)\b/.test(x)) return null;
+      if (x === '--all') out.all = true;
+      else if (x === '--update') out.update = true;
+      else if (x === '--include') out.include = true;
+      else if (x === '--dry-run') out.dry = true;
+      else if (commit && /^--(?:message|file|reuse-message|reedit-message|author|date|template|fixup|squash|trailer|cleanup)$/.test(x)) i++;
+    } else if (x.startsWith('-') && x.length > 1) {
+      for (let k = 1; k < x.length; k++) {
+        const f = x[k];
+        if (f === 'p' || (!commit && (f === 'i' || f === 'e'))) return null;
+        if (f === 'a' || (!commit && f === 'A')) out.all = true;
+        else if (!commit && f === 'u') out.update = true;
+        else if (!commit && f === 'n') out.dry = true;
+        else if (commit && f === 'i') out.include = true;
+        else if (commit && 'mFCct'.includes(f)) { if (k === x.length - 1) i++; break; } // the rest is its value
+        else if (commit && 'Su'.includes(f)) break;
+      }
+    } else out.paths.push(x);
+  }
+  return out.paths.some((p) => p.includes('$') || p.startsWith(':')) ? null : out;
+}
+
+// A moment or task rule given --files, at a `git commit`: does the commit take a file under them? It takes
+// what is staged, what a `git add` before it on the line will stage, tracked changes with -a, and the paths
+// it names (those alone, without -i). A file the line itself writes counts. Not a commit, or can't tell:
+// the working tree decides (touchesFiles) or the rule applies.
+/** @param {Partial<Meta>} meta @param {{ command: string, root: string, cwd?: string }} at */
+export function commitTouches(meta, { command, root, cwd }) {
+  const files = (meta.files || []).filter((g) => typeof g === 'string');
+  if (!files.length) return true;
+  /** @type {{ add: NonNullable<ReturnType<typeof namedBy>>[], commit: NonNullable<ReturnType<typeof namedBy>> }[]} */
+  const commits = [];
+  /** @type {NonNullable<ReturnType<typeof namedBy>>[]} */
+  const adds = [];
+  let here = cwd || root;
+  for (const c of commands(heredocs(command).text)) {
+    if (c.argv[0] === 'cd' || c.argv[0] === 'pushd') { here = path.resolve(here, c.argv[1] || '.'); continue; }
+    const [git0, sub, ...args] = canonical(c.argv);
+    if (git0 !== 'git' || (sub !== 'add' && sub !== 'commit')) continue;
+    if (c.argv.some((x) => /^(?:-C|--git-dir|--work-tree)\b/.test(x))) return true; // another folder
+    const named = namedBy(args, sub === 'commit');
+    if (!named) return true;
+    if (named.dry) continue;
+    const paths = named.paths.map((p) => toRel(root, here, p));
+    if (paths.some((p) => p === null)) return true;
+    named.paths = /** @type {string[]} */ (paths);
+    if (sub === 'add') adds.push(named); else commits.push({ add: [...adds], commit: named });
+  }
+  if (!commits.length) return touchesFiles(meta, root);
+  // Written by this line, so not there to be seen yet.
+  if (bashWrites(command, { root, cwd }).some((p) => hitsPath(p, files, root))) return true;
+  const status = git(root, ['status', '--porcelain', '-z', '--untracked-files=all', '--', ...pathspecs(files)]);
+  if (status === null) return true;
+  const rows = status.split('\0');
+  /** @type {{ x: string, y: string, file: string }[]} */
+  const changed = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].length < 4) continue;
+    const x = rows[i][0], y = rows[i][1];
+    changed.push({ x, y, file: rows[i].slice(3) });
+    if (x === 'R' || x === 'C') changed.push({ x, y, file: rows[++i] || '' }); // where it came from
+  }
+  const under = (/** @type {string[]} */ paths, /** @type {string} */ f) => paths.some((p) => p === '' || f === p || f.startsWith(`${p}/`) || (GLOB.test(p) && matches(p, f)));
+  return commits.some(({ add, commit }) => changed.some(({ x, y, file }) => {
+    if (commit.paths.length && !commit.include) return under(commit.paths, file);
+    if (x !== ' ' && x !== '?') return true; // staged
+    if ((commit.all && x !== '?' && y !== ' ') || under(commit.paths, file)) return true;
+    return add.some((a) => (!a.update || x !== '?') && (a.paths.length ? under(a.paths, file) : a.all || a.update));
+  }));
 }
 
 /** @param {string} root @param {string} glob @param {boolean} ignored */

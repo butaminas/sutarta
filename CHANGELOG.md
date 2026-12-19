@@ -7,11 +7,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Added
 
 - A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so.
-- A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that touches none of them. `sutarta list` shows the files.
+- A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. Away from a commit, the files that count are the ones changed and not yet committed. `sutarta list` shows the files.
 
 ### Changed
 
-- When a package script was renamed, the stale-instruction note at session start says what it was renamed to (from the commit or the uncommitted change), and tells Claude to run the new name, never the old one, and rewrite the line in place before it finishes. A command that fails with "Missing script" while `CLAUDE.md` still recommends it now points at that line and the new name.
 - A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
 
 ### Fixed

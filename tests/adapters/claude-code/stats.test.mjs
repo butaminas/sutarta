@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { project, session, fakeClaude, asked, nudgeOf, judged } from './flow.mjs';
 import { PLUGIN, REPO, tmpdir } from '../../helpers.mjs';
 import { REPEAT } from '../../../core/text.js';
+import { purgeStats } from '../../../core/stats.js';
 
 const ON = { CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' };
 const edit = (root) => ({ file_path: path.join(root, 'server/app.js'), old_string: 'a', new_string: 'b' });
@@ -199,15 +200,19 @@ test('stats on|off: only on the person\'s word; on is saved and counts at once; 
   assert.match(t.run('stats').stdout, OFF_LINE);
 });
 
-test('turning stats off while a background judge is still running: its late count is not written', () => {
-  const root = project(), data = tmpdir();
+test('stats turned off while a background judge is still running: its late count is not written', () => {
+  const root = project(), data = tmpdir(), cfg = tmpdir();
+  const save = (usage_stats) => fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { usage_stats } } } }));
+  const kept = () => fs.readdirSync(path.join(data, 'projects')).filter((k) => fs.existsSync(path.join(data, 'projects', k, 'state', 'stats.json')));
+  save(true);
   // A judge that answers a second after the message (a real one takes about that long).
-  const slow = { ...ON, SUTARTA_JUDGE: `sleep 1; node '${path.join(REPO, 'tests/fake-judge.mjs')}'` };
-  const first = session(root, data, slow);
+  const first = session(root, data, { CLAUDE_CONFIG_DIR: cfg, SUTARTA_JUDGE: `sleep 1; node '${path.join(REPO, 'tests/fake-judge.mjs')}'` });
   first.prompt('I told you, tests sit next to the code.');
-  assert.ok(statsFiles(data).length >= 2, statsFiles(data).join());
-  session(root, data); // stats are off now: this start removes what was kept
-  assert.deepEqual(statsFiles(data), []);
+  assert.equal(kept().length, 1);
+  // What turning them off does: the choice is saved and the counts are deleted.
+  save(false);
+  purgeStats(data);
+  assert.deepEqual(kept(), []);
   assert.ok(judged(first), 'the slow judge answered');
-  assert.deepEqual(statsFiles(data), [], 'and its count did not bring the file back');
+  assert.deepEqual(kept(), [], 'and its count did not bring the file back');
 });

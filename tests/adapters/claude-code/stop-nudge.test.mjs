@@ -106,15 +106,18 @@ test('the question asks for one short line at most', () => {
 
 test('a read-only turn with a task brief ("never write X", "do not edit") is not asked about', () => {
   const brief = 'Read-only task in this repo. Do not edit or commit anything. Never write a real company name anywhere. Explain how the hooks decide.';
-  const s = session(project());
-  s.prompt(brief);
-  s.post('Read', { file_path: '/x/y.js' });
-  s.post('Bash', { command: 'grep -rn "hook" core' });
-  assert.equal(s.stop(), null);
-  // Not even with the host's own end-of-turn call coming twice, or no tool call at all.
-  const t = session(project());
-  t.prompt(brief);
-  assert.equal(t.stop(), null);
+  // With no judge, or a judge that says these are only the task's terms.
+  for (const env of [{ SUTARTA_JUDGE: 'off' }, { FAKE_VERDICT: 'NONE' }]) {
+    const s = session(project(), undefined, env);
+    s.prompt(brief);
+    s.post('Read', { file_path: '/x/y.js' });
+    s.post('Bash', { command: 'grep -rn "hook" core' });
+    assert.equal(s.stop(), null);
+    // Not even with the host's own end-of-turn call coming twice, or no tool call at all.
+    const t = session(project(), undefined, env);
+    t.prompt(brief);
+    assert.equal(t.stop(), null);
+  }
 });
 
 test('a turn that changed nothing is still asked about when the person decided, corrected or gave a failure', () => {
@@ -153,4 +156,26 @@ test('a rule stated bare, in a turn that changed nothing, is still asked about (
   const s = session(project());
   s.prompt('Never edit the generated client by hand.');
   assert.ok(asked(s.stop()));
+});
+
+test('a judge that says it is a rule is heard, even when the message reads like a task brief', () => {
+  const s = session(project(), undefined, { FAKE_VERDICT: 'LESSON' });
+  s.prompt('Read-only task: do not edit anything. We deploy on Thursdays only.');
+  assert.ok(asked(s.stop()));
+});
+
+test('"read-only" naming a thing is no task brief: asked with a judge and without', () => {
+  for (const env of [{}, { SUTARTA_JUDGE: 'off' }]) {
+    const s = session(project(), undefined, env);
+    s.prompt('Always use the read-only replica for analytics.');
+    assert.ok(asked(s.stop()), JSON.stringify(env));
+  }
+});
+
+test('a correction, or a standing "never", is not taken for a task brief', () => {
+  for (const said of ['I told you before: never edit the generated client, do not modify it.', 'Never push to main. Do not commit secrets.']) {
+    const s = session(project(), undefined, { SUTARTA_JUDGE: 'off' });
+    s.prompt(said);
+    assert.ok(asked(s.stop()), said);
+  }
 });

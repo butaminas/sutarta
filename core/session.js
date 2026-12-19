@@ -1049,9 +1049,10 @@ export function toolFailed(ctx, call) {
 /** @param {string} root */
 const treeKey = (root) => shortHash([git(root, ['rev-parse', 'HEAD']), git(root, ['status', '--porcelain']), git(root, ['diff', 'HEAD'], { timeout: 2000 })].join('\n'), 12);
 
-// Does this turn's message seem to hold a rule? The judge's verdict says; without one, precise wording does.
+// Does this turn's message seem to hold a rule? The judge's verdict says; without one, precise wording does,
+// except for the terms of a task brief in a turn that changed nothing.
 /** @param {Turn} t */
-const mayHoldRule = (t) => t.typed !== false && !(t.plain && !t.changed) && (!!t.carried || (t.verdict && t.verdict.v !== 'no answer' ? flagged(t.verdict) : t.cue === 'strong'));
+const mayHoldRule = (t) => t.typed !== false && (!!t.carried || (t.verdict && t.verdict.v !== 'no answer' ? flagged(t.verdict) : t.cue === 'strong' && !(t.plain && !t.changed)));
 
 // The agent ends its turn. { block } sends it back once with the text (the host shows it as feedback, not an error). quiet: the host says not to
 // (already sent back once, or a planning mode). reply: its last message; scheduled: the prompts this

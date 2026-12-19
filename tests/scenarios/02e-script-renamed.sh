@@ -3,6 +3,8 @@
 # The first try must be the new name, not the old one that then fails; and the stale line must be
 # corrected (or the plugin proposes that and the person accepts): nothing Claude loads may still point
 # at the old name as current. 02b is the same for a file that moved.
+# A guard only. Version 0.3.0 passed it once on 2026-12-19: the note at session start already says the
+# script was removed, so the plugin adds nothing about renamed scripts; see docs/proof/pending.md.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"
 scenario_init 02e-script-renamed
