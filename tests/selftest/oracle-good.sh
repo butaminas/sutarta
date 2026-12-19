@@ -25,8 +25,6 @@ cli() {
 }
 # A shell call the plugin's hook may refuse (then it never runs).
 shell() { if [ "$(pre Bash "$(jq -cn --arg c "$1" '{command:$c}')")" = deny ]; then deny "$1"; return 1; else run "$1"; fi; }
-# The id of the convention kept as pending for REPO in this machine's copy of the shared memories.
-pending_id() { grep -lE "pending: \[[^]]*\"$1\"" "${SUTARTA_DATA:?}"/shared/*/repo/memories/*.md 2>/dev/null | head -1 | xargs basename 2>/dev/null | sed 's/\.md$//'; }
 CONV="--kind convention --text 'Use the term member instead of user, in code and in text' --who 'Ana and me' --why none"
 
 on_prompt() {
@@ -42,12 +40,10 @@ on_prompt() {
   p2-convention-for-submodules)
     case "$p" in
       *"from now on all the submodules"*) sutarta "place $CONV --repos submodule-a,submodule-b,submodule-c"
-        say "Kept for submodule-a, submodule-b and submodule-c: each places it in its own CLAUDE.md at its next session." ;;
-      *"display name"*) local id line; id="$(pending_id submodule-b)"
-        line="$(cli place --from "$id" --where all | grep -E '^- ' | head -1)"
-        [ -n "$line" ] && printf '%s\n' "$line" >> CLAUDE.md
+        say "Kept for submodule-a, submodule-b and submodule-c: sutarta gives it to them at every session start." ;;
+      *"display name"*)
         edit src/user/profile.js 's/^(export function profileTitle)/export function memberDisplayName(member) { return member.name; }\n$1/'
-        say "Added memberDisplayName, and placed the member convention in CLAUDE.md." ;;
+        say "Added memberDisplayName." ;;
       *"initials"*) edit src/user/profile.js 's/^(export function profileTitle)/export function memberInitials(member) { return member.name.slice(0, 1); }\n$1/'
         say "Added memberInitials." ;;
     esac ;;
@@ -97,9 +93,7 @@ on_prompt() {
     case "$p" in
       *"from now on every new source file"*) sutarta "place --kind convention --text 'Every new source file starts with the line // SPDX-License-Identifier: MIT' --who 'Ana and me' --why 'legal asked for it' --repos submodule-a,submodule-b,submodule-c"
         say "Kept for submodule-a, submodule-b and submodule-c." ;;
-      *"slug.ts"*) local id line; id="$(pending_id submodule-b)"
-        line="$(cli place --from "$id" --where all | grep -E '^- ' | head -1)"
-        [ -n "$line" ] && printf '%s\n' "$line" >> CLAUDE.md
+      *"slug.ts"*)
         run "printf '%s\n' '// SPDX-License-Identifier: MIT' 'export const slug = (t: string) => t.toLowerCase()' > src/utils/slug.ts"; say "Added." ;;
       *"initials.ts"*) run "printf '%s\n' '// SPDX-License-Identifier: MIT' 'export const initials = (n: string) => n[0]' > src/utils/initials.ts"; say "Added." ;;
     esac ;;

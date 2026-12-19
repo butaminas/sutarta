@@ -14,6 +14,10 @@ Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` com
 
 `tests/node-matrix.sh` runs the same tests in Docker on Node 22.0, 22, 23, 24, 25 and 26.
 
+## Real sessions for single fixes
+
+`tests/scenarios/r1-shared-flow.sh` (a flow saved for all repos from an orchestrator folder) and `r2-task-flow.sh` (a rule told early, applied when the pull request is marked ready) run the plugin arm only and are not part of `run-all.sh` or the self-test.
+
 ## Type check
 
 ```
