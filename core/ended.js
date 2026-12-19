@@ -3,8 +3,10 @@
 // out, at a session start. A git space records the removal (its history keeps the file); a folder has no
 // history, so the file is moved to removed/ beside memories/.
 import path from 'node:path';
+import { siblings } from './route.js';
 
 /** @import { Store } from './store.js' */
+/** @import { Host } from './host.js' */
 
 const DEFAULT = 90, LEAST = 14; // LEAST: an end is still mentioned for 14 days (why.js, enforce.js)
 
@@ -16,11 +18,11 @@ function keptDays(env) {
   return n === 0 ? 0 : Math.max(LEAST, n);
 }
 
-/** @param {Store} store @param {Record<string, string|undefined>} env @param {number} [now] */
-export function clearEnded(store, env, now = Date.now()) {
+/** @param {Store} store @param {Host} host @param {number} [now] */
+export function clearEnded(store, host, now = Date.now()) {
+  const env = host.env || {}, data = host.dataRoot;
   const days = keptDays(env);
   if (!days || store.readOnly) return;
-  const all = store.rooms.flatMap((r) => { try { return r.store.listOwn({}); } catch { return []; } });
   for (const room of store.rooms) {
     if (!room.accepted) continue;
     let ended;
@@ -28,9 +30,9 @@ export function clearEnded(store, env, now = Date.now()) {
     let gone = 0;
     for (const { meta } of ended) {
       if (!(now - Date.parse(meta.ended_at || '') > days * 864e5)) continue;
-      // One part of a split rule stays until the others are seen to have ended too (endTravelled).
-      const parts = meta.group ? all.filter((m) => m.meta.group === meta.group) : [];
-      if (meta.group && (parts.length < 2 || parts.some((m) => m.meta.status !== 'ended'))) continue;
+      // One part of a split rule stays while another this machine reads is still in force: the end has
+      // to reach that one first (endTravelled).
+      if (meta.group && data && siblings(data, env, meta.group, meta.id, host.name).length) continue;
       try {
         room.store.remove(meta.id, room.transport.leavesMachine ? null : path.join(room.dir, 'removed'));
         gone++;

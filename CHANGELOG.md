@@ -6,24 +6,24 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
-Ended rules are removed from shared spaces after 90 days (setting `ended_days`: at least 14, 0 never). The first session after updating removes everything that ended longer ago than that; a git space keeps it in its history, a folder moves it to `removed/`.
+- Ended rules are removed from shared spaces after 90 days (setting `ended_days`: at least 14, 0 never). The first session after updating removes everything that ended longer ago than that; a git space keeps it in its history, a folder moves it to `removed/`.
 - A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so.
 - A decision or convention for several repos ("save this in the shared space", "for all repos") is one rule in the shared space. sutarta gives it to Claude in every repo it covers: at session start, after a compaction, in helper agents and at the first call into that repo. Nothing is written into any repo's `CLAUDE.md`. `--repos all` also works from a folder no shared space lists, such as an orchestrator folder. Teammates need this version to get rules recorded this way; an older one doesn't show them.
 - A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. At a push, the files that count are those in the commits it sends, not uncommitted ones. A task rule looks at the whole change: the branch's commits and what is not committed yet, or on the default branch everything since the last tag. `sutarta list` shows the files.
 
 ### Changed
 
-A rule from a shared space now shows where it applies and, separately, where it was said (`sutarta list`, `sutarta why`, the rules index, and after saving).
-The end-of-turn question is asked less: a remark skipped twice, or skipped as already recorded, is left alone; after two skips in a session with nothing recorded, only a repeat or clear rule wording is asked; the background check is told that instructions about work at hand are not rules. `sutarta stats` says what raised each ask and how many were skipped.
+- A rule from a shared space now shows where it applies and, separately, where it was said (`sutarta list`, `sutarta why`, the rules index, and after saving).
+- The end-of-turn question is asked less: a remark skipped twice, or skipped as already recorded, is left alone; after two skips in a session with nothing recorded, only a repeat or clear rule wording is asked; the background check is told that instructions about work at hand are not rules. `sutarta stats` says what raised each ask and how many were skipped.
 - Conventions that an earlier version left waiting to be placed in each repo are now simply in force there: Claude is no longer asked to add them to instruction files. Lines already written stay.
 - A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
 
 ### Fixed
 
-After `/reload-plugins` (the plugin loaded or updated during a session), you and Claude are told to restart Claude Code, instead of the `sutarta` command failing without a word.
-`sutarta stats` no longer counts a note in Claude's own memory, or an ended rule, as "saved" after an ask; those are shown as handled without a new rule.
-A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as the rule's reason.
-A failed command is no longer taken for a lesson when what worked next had nothing to do with it (a file lookup or loop that failed, then `git add`).
+- After `/reload-plugins` (the plugin loaded or updated during a session), you and Claude are told to restart Claude Code, instead of the `sutarta` command failing without a word.
+- `sutarta stats` no longer counts a note in Claude's own memory, or an ended rule, as "saved" after an ask; those are shown as handled without a new rule.
+- A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as the rule's reason.
+- A failed command is no longer taken for a lesson when what worked next had nothing to do with it (a file lookup or loop that failed, then `git add`).
 - A task rule's command is held back once also when it takes no arguments (`gh pr ready`, `npm publish`), and when the rule was only mentioned at an earlier prompt. It is a reminder: it can't check that review comments were handled.
 - A rule written only to Claude's own memory no longer counts as recorded: the save-or-skip question still asks for it.
 - The session start says when more repos are linked than it lists (12).

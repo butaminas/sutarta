@@ -59,6 +59,31 @@ test('an ended rule with no end date stays', () => {
   assert.ok(f.here(w), 'a longer setting keeps it');
 });
 
+test('a rule split over two spaces leaves both once every part has ended', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  const out = ok(m.sutarta('remember', '--kind', 'moment', '--text', 'Lint before a commit', '--who', 'me', '--why', 'none', '--before', 'git commit', '--run', 'make lint', '--repos', 'submodule-a,submodule-c'));
+  const [first] = out.match(/\b\d{8}-[0-9a-f]{8}\b/g);
+  ok(m.sutarta('end', first, '--why', 'none needed'));
+  const files = () => ['shared', 'restricted'].flatMap((room) => {
+    const dir = path.join(path.dirname(w.shared), room, 'memories');
+    return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => path.join(dir, f)) : [];
+  });
+  assert.equal(files().length, 2);
+  const [here, there] = files();
+  endedOn(here, 100);
+  const ended = fs.readFileSync(there, 'utf8');
+  fs.writeFileSync(there, ended.replace('status: "ended"', 'status: "active"'));
+  session(w.main, data, w.env);
+  assert.equal(files().length, 2, 'the other part is still in force: kept so its end can travel');
+  fs.writeFileSync(there, ended);
+  endedOn(there, 100);
+  session(w.main, data, w.env);
+  session(w.c, data, w.env);
+  assert.deepEqual(files(), []);
+});
+
 const ORIGIN = 'https://example.invalid/acme/shop.git';
 
 test('a git shared space: removed with a commit that reaches the teammates; not before a yes', async () => {
