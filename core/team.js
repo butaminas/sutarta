@@ -23,6 +23,7 @@ import { normaliseRemote } from './project.js';
 import { shortHash, writeChecked, dirLock, messageOf } from './store.js';
 import { findSecrets, redact } from './secrets.js';
 import { credentialed } from './transports/git.js';
+import { namesSecret, lookFirst } from './secretset.js';
 import { transportFor } from './transports/index.js';
 import { nearMisses, firstCommit } from './repos.js';
 
@@ -49,14 +50,14 @@ export function splitLocations(raw) {
 export function parseLocation(x, { dataRoot = null, home = os.homedir() } = {}) {
   if (x.startsWith('/') || x.startsWith('~/')) {
     const p = path.resolve(x.startsWith('~/') ? path.join(home, x.slice(2)) : x);
-    if (findSecrets(p).length) return { warning: 'a folder in the Shared space setting looks like it holds a password or token, so it is left out.' };
+    if (findSecrets(p).length || namesSecret(p)) return { warning: 'a folder in the Shared space setting looks like it holds a password or token, so it is left out.' };
     if (p === path.parse(p).root || p === path.resolve(home)) return { warning: `${x} in the Shared space setting is ${p === path.resolve(home) ? 'your home folder' : 'the root folder'}, so it is left out. Choose a folder of its own, such as ~/sutarta-space.` };
     const d = dataRoot ? path.resolve(dataRoot) : null;
     if (d && (p === d || p.startsWith(d + path.sep))) return { warning: `${x} is inside the plugin's data folder, which is deleted on uninstall, so it is left out. Choose a folder of your own.` };
     return { kind: 'folder', location: x, url: x, path: p, id: shortHash('folder:' + p, 12) };
   }
   /** @returns {Location|BadLocation} */
-  const git = () => (credentialed(x) || findSecrets(x).length ? { warning: CREDENTIAL } : { kind: 'git', url: x, id: shortHash(normaliseRemote(x) || x, 12) });
+  const git = () => (credentialed(x) || findSecrets(x).length || namesSecret(x) ? { warning: CREDENTIAL } : { kind: 'git', url: x, id: shortHash(normaliseRemote(x) || x, 12) });
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(x);
   if (scheme) {
     if (!SCHEMES.has(scheme[1].toLowerCase())) return { warning: `"${scheme[1]}://" in the Shared space setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
@@ -401,6 +402,7 @@ export function pickTeam(cfg, want) {
 /** @typedef {{ error: string, refused?: boolean, listedIn?: string }} NotConnected */
 /** @param {string} data @param {TeamConfig} cfg @param {Project} project @param {ConnectOptions} [opts] @returns {Connected|NotConnected} */
 export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [] } = {}) {
+  lookFirst(data);
   const key = repoKey(project);
   if (!key) return { error: 'this project has no git history yet, so other checkouts could not recognise it. Commit once, then connect.' };
   const best = bestTeam(data, cfg, key);

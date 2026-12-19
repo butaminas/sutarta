@@ -21,7 +21,8 @@ const hereOf = (store, root) => { try { return (store.getState('pending-here', /
 /** @param {Memory} m */
 const newestFirst = (m) => String(m.meta.recorded_at || m.meta.said_at || '');
 
-// The shared decisions and conventions in force here that the checkout's files don't already hold.
+// The decisions and conventions sutarta keeps (shared, or moved to "just me") that are in force here and
+// that the checkout's files don't already hold.
 /** @param {Store} store @param {string} root @param {Host} host @returns {Memory[]} */
 export function sharedRules(store, root, host) {
   /** @type {Memory[]} */
@@ -30,22 +31,31 @@ export function sharedRules(store, root, host) {
   let lines = null;
   const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => ({ text: l.text, said: saidAs(rulePart(l.text)) })));
   const here = hereOf(store, root);
+  // Written in the files already: the same words, or the rule's id (when no other rule has it). A line
+  // that only contains the words ("Never use npm" around "Use npm") is another rule.
+  const written = (/** @type {Memory} */ c) => {
+    const text = saidAs(c.body);
+    const one = store.sole(c.meta.id);
+    return have().some((l) => (one && l.text.includes(c.meta.id)) || (text && l.said === text));
+  };
   for (const r of store.rooms) {
     /** @type {Memory[]} */
     let list = [];
     try { list = r.store.listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
     for (const m of list) {
-      if (!covers(m.meta, r.names) || here[`${m.meta.id}@${r.id}`] || here[m.meta.id] || r.names.some((n) => m.meta.declined?.[n])) continue;
+      if (!covers(m.meta, r.names) || here[`${m.meta.id}@${r.id}`] || (store.sole(m.meta.id) && here[m.meta.id]) || r.names.some((n) => m.meta.declined?.[n])) continue;
       const c = store.fromRoom(r, m, { scoped: false });
       // Ended on this machine only (a space it hasn't said yes to): over, though the file there isn't.
       if (!c || c.meta.status !== 'active') continue;
-      // Written in the files already: the same words, or the rule's id. A line that only contains them
-      // ("Never use npm" around "Use npm") is another rule.
-      const text = saidAs(c.body);
-      if (have().some((l) => l.text.includes(c.meta.id) || (text && l.said === text))) continue;
+      if (written(c)) continue;
       out.push(c);
     }
   }
+  // One moved to "just me" is in this store and in no file: given like the others, as the person's own.
+  /** @type {Memory[]} */
+  let mine = [];
+  try { if (!store.shared) mine = store.listOwn({ kind: ['convention', 'decision'] }); } catch { /* none */ }
+  out.push(...mine.filter((m) => !written(m)));
   return out.sort((a, b) => (newestFirst(a) < newestFirst(b) ? 1 : -1));
 }
 

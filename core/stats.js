@@ -12,7 +12,7 @@
 // text or file, only numbers ("project 1"); --names puts the folder names in.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Store, appendCapped, removeFile } from './store.js';
+import { Store, appendCapped, removeFile, keyOf } from './store.js';
 import { known } from './remarks.js';
 import { localDate } from './render.js';
 
@@ -123,7 +123,7 @@ export function summarize(store, since) {
   let neverCameUp = 0;
   try {
     const ever = new Set(/** @type {{ ever?: string[] }} */ (store.getState('unused', {})).ever || []);
-    neverCameUp = store.listOwn({ kind: ['hold', 'block', 'moment', 'task', 'note'] }).filter((m) => !ever.has(m.meta.id)).length;
+    neverCameUp = store.listOwn({ kind: ['hold', 'block', 'moment', 'task', 'note'] }).filter((m) => !ever.has(keyOf(m)) && !ever.has(m.meta.id)).length; // by id: an earlier version's
   } catch { /* none */ }
   return { counts, holdsEnded, drafts, neverCameUp };
 }

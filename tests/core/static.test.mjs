@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { PLUGIN, PLUGIN_PARTS, CORE, CODE, tmpdir } from '../helpers.mjs';
 import { git } from '../../core/git.js';
+import { violations } from '../lib/source.mjs';
 
 function files(dir) {
   if (fs.statSync(dir).isFile()) return [dir];
@@ -17,32 +18,61 @@ const code = () => CODE.flatMap(files).filter((f) => /\.(c?js|mjs)$/.test(f));
 // The two ways out. Bytes reach the disk through store.js (put) or a git commit from
 // transports/git.js; text leaves through out.js. These tests keep it that way.
 const rel = (f) => path.relative(PLUGIN, f).split(path.sep).join('/');
-// Comment lines out (only whole lines: a glob in a string holds "/*").
-const bare = (f) => fs.readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\/\*|\*)/.test(l)).join('\n');
-const sources = () => [...code(), path.join(PLUGIN, 'scripts', 'sutarta')].filter((f) => /\.(c?js|mjs)$/.test(f)).map((f) => ({ name: rel(f), text: bare(f) }));
-const only = (re, allowed, what) => {
-  for (const { name, text } of sources()) {
-    const m = text.match(re);
-    if (!allowed.includes(name)) assert.ok(!m, `${name} ${what}: "${m && m[0]}"`);
-  }
-};
+const sources = () => Object.fromEntries(code().map((f) => [rel(f), fs.readFileSync(f, 'utf8')]));
+const source = (name) => fs.readFileSync(path.join(PLUGIN, name), 'utf8');
 // A function's source: from its first line to the closing brace at the margin.
 const body = (text, head) => { const at = text.indexOf(head); assert.ok(at >= 0, `no ${head}`); return text.slice(at, text.indexOf('\n}\n', at) + 2); };
 
-test('only store.js writes to disk', () => {
-  only(/\bfs\s*\.\s*(?:write|writeSync|writev|writevSync|writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|rename|renameSync|mkdir|mkdirSync|mkdtemp|mkdtempSync|rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync|copyFile|copyFileSync|cp|cpSync|symlink|symlinkSync|link|linkSync|truncate|truncateSync|ftruncate|ftruncateSync|chmod|chmodSync|utimes|utimesSync|promises)\b/,
-    ['core/store.js'], 'writes to disk; route it through store.js');
-  // A file is opened for reading only.
-  only(/\bfs\s*\.\s*open(?:Sync)?\((?![^,()]+,\s*'r'\))/, ['core/store.js'], 'opens a file for more than reading');
-  // fs has one name everywhere, so that the checks above see every use of it.
-  for (const { name, text } of sources()) {
-    for (const l of text.split('\n').filter((l) => /['"](?:node:)?fs(?:\/promises)?['"]/.test(l) && /\bimport\b|\brequire\b/.test(l))) assert.equal(l.trim(), "import fs from 'node:fs';", `${name} reaches fs another way`);
-    assert.ok(!/=\s*fs\s*[;,\n]|\bfs\s*\[/.test(text), `${name} renames fs`);
-  }
+test('every import is followed: only store.js writes, only out.js and the git modules start programs, nothing connects', () => {
+  assert.deepEqual(violations(sources()), []);
+  // No file is read short: what is added at the end of each is seen.
+  for (const [name, src] of Object.entries(sources())) assert.ok(violations({ [name]: `${src}\nglobalThis.x;` }).includes(`${name}: uses globalThis`), `${name} is not read to its end`);
+});
+
+test('the check sees indirect imports and other file APIs', () => {
+  const fsImport = "import fs from 'node:fs';\n";
+  const bad = {
+    'fs/promises': "import { writeFile } from 'node:fs/promises';",
+    'a dynamic import of fs': "const io = await import('node:fs'); io.writeFileSync('a', 'b');",
+    'a re-export': "export * from 'node:fs';",
+    'a named re-export': "export { spawn } from 'node:child_process';",
+    'fs under another name': "import io from 'node:fs'; io.writeFileSync('a', 'b');",
+    'a named fs import': "import { writeFileSync } from 'node:fs';",
+    'fs taken apart': `${fsImport}const { writeSync } = fs;`,
+    'fs handed on': `${fsImport}export const io = fs;`,
+    'fs by key': `${fsImport}fs['writeFileSync']('a', 'b');`,
+    'a descriptor write': `${fsImport}fs.writeSync(1, 'x');`,
+    'open for writing': `${fsImport}fs.openSync(file, 'w');`,
+    'a stream': `${fsImport}fs.createWriteStream(file);`,
+    'the promises object': `${fsImport}await fs.promises.writeFile(file, 'x');`,
+    'a write inside a template': `${fsImport}const s = \`\${fs.writeFileSync(file, 'x')}\`;`,
+    'a write after a glob in a string': `${fsImport}const g = '**/*.env';\nfs.rmSync(g); // */`,
+    'a helper outside the plugin': "import { put } from '../scripts/helper.js';",
+    'a module by a name built at run time': 'await import(name);',
+    'the compile cache': "const mod = require('node:module'); mod.enableCompileCache();",
+    'a worker': "import { Worker } from 'node:worker_threads';",
+    'a network module': "import http from 'node:http';",
+    'fetch': "await fetch(url);",
+    'a report file': 'process.report.writeReport();',
+    'process by key': "process['binding']('fs');",
+    'a print': 'process.stdout.write(text);',
+    'console': 'console.log(text);',
+    'eval': "eval('1');",
+    'a program': "import { spawn } from 'node:child_process';",
+  };
+  for (const [what, src] of Object.entries(bad)) assert.notDeepEqual(violations({ 'core/x.js': src }), [], `not seen: ${what}`);
+  // A module that may start programs may not hand the means on.
+  assert.notDeepEqual(violations({ 'core/out.js': "import { spawn } from 'node:child_process';\nexport const run = spawn;" }), []);
+  assert.notDeepEqual(violations({ 'core/store.js': `${fsImport}export const write = fs.writeFileSync;` }), []);
+  assert.deepEqual(violations({ 'core/x.js': `${fsImport}// fs.writeFileSync in a comment\nconst s = "fs.rmSync(x)", r = /fs\\.write\\(/; fs.readFileSync(s); fs.openSync(s, 'r'); process.env.HOME;` }), []);
+});
+
+test('the compile cache is off: Node writes nothing on the plugin\'s behalf', () => {
+  assert.doesNotMatch(source('core/entry.cjs'), /enableCompileCache|node:module/);
 });
 
 test('in store.js, new bytes go through put(), which checks them for known values', () => {
-  const store = sources().find((s) => s.name === 'core/store.js').text;
+  const store = source('core/store.js');
   const put = body(store, 'function put(');
   assert.match(put, /holds\(/);
   assert.match(put, /incomplete\(\)/);
@@ -50,14 +80,12 @@ test('in store.js, new bytes go through put(), which checks them for known value
   assert.doesNotMatch(store.replace(put, ''), /\bfs\s*\.\s*(?:write|writeSync|writev|writevSync|writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|open|openSync)\b/);
 });
 
-test('only out.js and the git modules start programs, and only the transport commits or pushes', () => {
-  only(/child_process/, ['core/out.js', 'core/git.js', 'core/transports/git.js'], 'starts programs; go through out.js or a git module');
-  for (const name of ['core/git.js', 'core/transports/git.js']) {
-    const { text } = sources().find((s) => s.name === name);
-    for (const m of text.matchAll(/\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\(\s*([^,)]*)/g)) assert.equal(m[1], "'git'", `${name} starts something other than git`);
+test('only the transport commits or pushes, and reads what it is about to send', () => {
+  for (const [name, text] of Object.entries(sources())) {
+    if (name === 'core/git.js' || name === 'core/transports/git.js') for (const m of text.matchAll(/\b(?:spawn|spawnSync|execFileSync)\(\s*([^,)]*)/g)) assert.equal(m[1], "'git'", `${name} starts something other than git`);
+    if (name !== 'core/transports/git.js') assert.doesNotMatch(text, /(?:\bgit|\brun)\([^\n]*\[\s*'(?:commit|push)'/, `${name} commits or pushes`);
   }
-  only(/(?:\bgit|\brun)\([^\n]*\[\s*'(?:commit|push)'/, ['core/transports/git.js'], 'commits or pushes');
-  const transport = sources().find((s) => s.name === 'core/transports/git.js').text;
+  const transport = source('core/transports/git.js');
   assert.equal(transport.match(/\[\s*'push'/g)?.length, 1, 'one push');
   const push = body(transport, 'export function push(');
   assert.ok(push.indexOf('outgoing(dir)') >= 0 && push.indexOf('outgoing(dir)') < push.indexOf("['push'"), 'every outgoing object is read before the push');
@@ -72,11 +100,8 @@ test('the shell scripts write one thing: the day they last said Node is missing'
   }
 });
 
-test('only out.js sends text out, and nothing opens a connection', () => {
-  only(/process\s*\.\s*(?:stdout|stderr)\s*\.\s*write|\bconsole\s*\./, ['core/out.js'], 'prints; use say, warn or sayJson');
-  only(/\bfetch\s*\(|['"]node:(?:http|https|http2|net|dgram|tls)['"]/, [], 'opens a connection');
-  // What is left as it is: the call's own input, handed back to the host.
-  for (const { name, text } of sources()) for (const m of text.matchAll(/echo:\s*\[([^\]]*)\]/g)) assert.deepEqual([name, m[1]], ['adapters/claude-code/hook.js', "'updatedInput'"]);
+test('what out.js leaves as it is: the call\'s own input, handed back to the host', () => {
+  for (const [name, text] of Object.entries(sources())) for (const m of text.matchAll(/echo:\s*\[([^\]]*)\]/g)) assert.deepEqual([name, m[1]], ['adapters/claude-code/hook.js', "'updatedInput'"]);
 });
 
 test('everything out.js sends is redacted, to the screen, a hook, a judge or the host', () => {

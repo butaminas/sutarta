@@ -10,11 +10,6 @@ if (!(major >= 22)) process.exit(86);
 //   entry.cjs judge                    the background check of a message (judge.js)
 //   entry.cjs hook <adapter> <event>   a host's hook (adapters/<adapter>/hook.js)
 var path = require('path');
-// Compiled code is kept between calls (Node 22.1+, in Node's own temp folder): a hook starts a few ms sooner.
-try {
-  var mod = require('node:module');
-  if (typeof mod.enableCompileCache === 'function' && !process.env.SUTARTA_NO_COMPILE_CACHE) mod.enableCompileCache();
-} catch (e) { /* compiled each time */ }
 var mode = process.argv[2];
 var args = process.argv.slice(3);
 /** @type {string} */

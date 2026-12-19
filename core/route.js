@@ -533,11 +533,12 @@ export function runIn(cmd, root) {
 }
 
 // A memory by id in any room this machine reads: { room, m } or null.
-/** @param {string|null} data @param {Env} env @param {string} id @param {string} hostName @returns {{ room: ReadableRoom, m: Memory }|null} */
-export function findInRooms(data, env, id, hostName) {
+/** @param {string|null} data @param {Env} env @param {string} id @param {string} hostName @param {string} [room] only there @returns {{ room: ReadableRoom, m: Memory }|null} */
+export function findInRooms(data, env, id, hostName, room) {
   /** @type {{ room: ReadableRoom, m: Memory }[]} */
   const found = [];
   for (const r of rooms(data, env)) {
+    if (room && r.id !== room) continue;
     const m = readMemory(path.join(r.dir, 'memories'), id, hostName);
     if (m) found.push({ room: r, m: { ...m, space: `room-${r.id}` } });
   }

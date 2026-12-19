@@ -47,6 +47,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Claude’s Bash calls cannot change sutarta’s session variables or run sutarta through a pretend terminal. Cancelling a tool call ends that turn’s permission to change rules.
 - Claude Code asks you to approve the exact command before ending, moving or declining a rule, changing sharing, changing usage stats or installing or removing the commit hook.
 - Only your saved preference enables usage stats. Starting a session or viewing a report preserves existing counts. Run `sutarta stats off` to delete counts and timings.
+- A value from a `.env` file is refused in names and addresses too, not only in text: a shared space address or folder that holds one is not kept or used, from the first session on, and a git shared space is not committed or pushed while a file name, a branch name or its remote address holds one.
+- After an update, the list of where your `.env` files are is made again, so a file an older version left out is read.
+- What sutarta remembers about a rule (placed here, already mentioned, the branch check, never came up) is kept per shared space and file, so two rules with the same id no longer share it: placing one no longer marks the other as placed, and one branch's merge no longer ends the other's hold.
+- A convention or decision you moved from a shared space to yourself is still given to Claude at session start until you write it into a file.
+- Node's compile cache is no longer used, so nothing is written to disk on sutarta's behalf outside its own checked writes (a few milliseconds more per hook).
 
 ## [0.3.0] - 2026-12-16
 

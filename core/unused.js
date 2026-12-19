@@ -4,11 +4,12 @@
 // After `after` sessions without it, the agent mentions the rule, once. Only the person retires one.
 import { attribution } from './render.js';
 import { whoami } from './project.js';
+import { keyOf, rekey, rekeyed } from './store.js';
 
 /** @import { Memory } from './types.js' */
 /** @import { Store } from './store.js' */
 /** @import { Host } from './host.js' */
-/** n: sessions so far; up: by rule id, the session it was last brought up in (or first seen); told: ids mentioned; ever: ids that came up at least once. @typedef {{ n?: number, up?: Record<string, number>, told?: string[], ever?: string[] }} Unused */
+/** n: sessions so far; up: by rule key (space and file), the session it was last brought up in (or first seen); told: keys mentioned; ever: keys that came up at least once. @typedef {{ n?: number, up?: Record<string, number>, told?: string[], ever?: string[] }} Unused */
 
 const DEFAULT = 20;
 /** After how many sessions (0: never). @param {Host} host */
@@ -42,13 +43,15 @@ export function keepCameUp(store) {
 /** @param {Store} store @param {Host} host */
 export function countSession(store, host) {
   if (store.readOnly || host.attended === false || !after(host)) return;
-  const ids = ours(store).map((m) => m.meta.id);
-  if (!ids.length) return;
+  const rules = ours(store);
+  if (!rules.length) return;
+  const keys = rules.map(keyOf);
   store.updateState('unused', (cur) => {
     cur.n = (cur.n || 0) + 1;
-    const was = cur.up || {};
-    cur.up = Object.fromEntries(ids.map((id) => [id, was[id] ?? (cur.n || 1) - 1]));
-    cur.told = (cur.told || []).filter((id) => ids.includes(id));
+    const was = rekey(cur.up || {}, rules);
+    cur.up = Object.fromEntries(keys.map((k) => [k, was[k] ?? (cur.n || 1) - 1]));
+    cur.told = rekeyed(cur.told || [], rules).filter((k) => keys.includes(k));
+    cur.ever = rekeyed(cur.ever || [], rules);
   }, /** @type {Unused} */ ({}));
 }
 
@@ -57,13 +60,16 @@ export function countSession(store, host) {
 export function unusedLine(store, host) {
   const limit = after(host);
   if (store.readOnly || host.attended === false || !limit) return '';
-  const { n = 0, up = {}, told = [] } = store.getState('unused', /** @type {Unused} */ ({}));
-  /** @type {Memory|undefined} */
-  let m;
-  if (n >= limit) m = ours(store).filter((x) => x.meta.id in up && n - up[x.meta.id] >= limit && !told.includes(x.meta.id)).sort((a, b) => up[a.meta.id] - up[b.meta.id])[0];
+  const { n = 0, ...kept } = store.getState('unused', /** @type {Unused} */ ({}));
+  if (n < limit) return '';
+  const rules = ours(store);
+  const up = rekey(kept.up || {}, rules), told = rekeyed(kept.told || [], rules);
+  const at = (/** @type {Memory} */ x) => up[keyOf(x)];
+  const m = rules.filter((x) => keyOf(x) in up && n - at(x) >= limit && !told.includes(keyOf(x))).sort((a, b) => at(a) - at(b))[0];
   if (!m) return '';
   const { id, kind } = m.meta;
-  store.updateState('unused', (cur) => { cur.told = [...new Set([...(cur.told || []), id])]; }, /** @type {Unused} */ ({}));
+  const key = keyOf(m);
+  store.updateState('unused', (cur) => { cur.told = [...new Set([...(cur.told || []), key])]; }, /** @type {Unused} */ ({}));
   const how = `Only on their yes, request approval for sutarta end ${id} --why '<their words>'`;
-  return `sutarta: a ${kind === 'note' ? 'note' : `${kind} rule`} kept for this project hasn't come up in the last ${n - up[id]} sessions: "${m.body.split('\n')[0]}" (${attribution(m.meta, { me: whoami(store.project.root) })}${m.meta.until ? `; until: ${m.meta.until}` : ''}). Mention it once, in one line at the end of your first reply, and ask whether to keep or retire it. Don't advise either way: it may be quiet because everybody keeps to it. ${how}. Otherwise it stays, and this isn't said again.`;
+  return `sutarta: a ${kind === 'note' ? 'note' : `${kind} rule`} kept for this project hasn't come up in the last ${n - up[key]} sessions: "${m.body.split('\n')[0]}" (${attribution(m.meta, { me: whoami(store.project.root) })}${m.meta.until ? `; until: ${m.meta.until}` : ''}). Mention it once, in one line at the end of your first reply, and ask whether to keep or retire it. Don't advise either way: it may be quiet because everybody keeps to it. ${how}. Otherwise it stays, and this isn't said again.`;
 }

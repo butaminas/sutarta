@@ -5,11 +5,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { project, session, ctxOf, denied, git } from './flow.mjs';
-import { tmpdir } from '../../helpers.mjs';
+import { REPO, tmpdir } from '../../helpers.mjs';
 import { workspace, roomFiles } from '../../lib/workspace.mjs';
 import { serialize, parse } from '../../../core/frontmatter.js';
+import { writeChecked, writeMark, rekey, rekeyed, keyOf } from '../../../core/store.js';
 import { gitTransport } from '../../../core/transports/git.js';
 
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
@@ -213,6 +215,8 @@ test('one part of a split rule moved to personal leaves the other part in force'
   const inA = session(w.a, data, env);
   ok(inA.sutarta('move', here.file.slice(0, -3), '--to', 'me'));
   assert.match(look()[0].text, /moved to personal/);
+  // The personal copy is in no file yet: every session here is still given it, shared space set or not.
+  for (const e of [env, {}]) assert.match(ctxOf(session(w.a, data, e).first), /Say member, not user/);
   session(w.main, data, env);
   assert.match(fs.readFileSync(path.join(w.restricted, 'memories', there.file), 'utf8'), /^status: "active"$/m);
 });
@@ -315,4 +319,172 @@ test('a known repo that is there and may not be read pauses saving', { skip: pro
     assert.notEqual(keep(s, 'Seed the staging data first').status, 0);
   } finally { fs.chmodSync(other, 0o700); }
   savesNow(root, data);
+});
+
+// --- a value in a name or an address ---------------------------------------------------------------
+const names = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).join('\n');
+
+test('a shared space address that holds a password is never kept or handed to git, from the first session on', () => {
+  const root = project();
+  envFile(root);
+  const data = tmpdir();
+  const trace = path.join(tmpdir(), 'git.trace');
+  const env = { SUTARTA_SHARED: `https://example.org/${PASSWORD}.git`, GIT_ALLOW_PROTOCOL: 'file', GIT_TRACE: trace };
+  const s = session(root, data, env);
+  const out = JSON.stringify([s.first, s.prompt('Continue.'), s.stop(), s.sutarta('team', 'connect'), session(root, data, env).first]);
+  assert.ok(!out.includes(PASSWORD), out);
+  assert.ok(!everything(data).includes(PASSWORD), 'in a file sutarta wrote');
+  assert.ok(!names(data).includes(PASSWORD), 'in a file name');
+  for (const f of [trace, s.env.CLAUDE_ENV_FILE]) if (fs.existsSync(f)) assert.ok(!fs.readFileSync(f, 'utf8').includes(PASSWORD), f);
+});
+
+const renamed = (s) => git(s.t.dir, 'mv', 'memories/20261201-aaaaaaaa.md', `memories/${PASSWORD}.md`);
+const cleanSent = () => { const s = space(); s.write('Seed the data first'); assert.equal(s.record().error, undefined); assert.equal(s.send().error, undefined); return s; };
+
+test('a committed rename to a password is not pushed, though its text is already there', () => {
+  const s = cleanSent();
+  renamed(s);
+  s.byHand('rename');
+  const r = s.send();
+  assert.match(r.error || '', /not pushed/);
+  assert.ok(!r.error.includes(PASSWORD));
+  assert.ok(!s.sent().includes(PASSWORD));
+});
+
+test('a rename to a password is not committed', () => {
+  const s = cleanSent();
+  const head = git(s.t.dir, 'rev-parse', 'HEAD');
+  renamed(s);
+  assert.ok(s.record().error);
+  assert.equal(git(s.t.dir, 'rev-parse', 'HEAD'), head);
+});
+
+test('a branch named after a password, or a remote set to such an address, holds the push back', () => {
+  const s = cleanSent();
+  git(s.t.dir, 'checkout', '-qb', PASSWORD);
+  s.write('Seed the data twice');
+  s.byHand('more');
+  assert.match(s.send().error || '', /not pushed/);
+  const other = cleanSent();
+  git(other.t.dir, 'remote', 'set-url', 'origin', `https://example.org/${PASSWORD}.git`);
+  other.write('Seed the data twice');
+  other.byHand('more');
+  const r = other.send();
+  assert.ok(r.error);
+  assert.ok(!r.error.includes(PASSWORD), r.error);
+});
+
+test('an address that holds a password is not cloned', () => {
+  const bare = path.join(tmpdir(), `${PASSWORD}.git`);
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const data = tmpdir();
+  const repo = project();
+  envFile(repo);
+  session(repo, data);
+  const t = gitTransport({ kind: 'git', url: `file://${bare}`, id: 'fedcba543210' }, data);
+  const r = t.ensure();
+  assert.ok(r.error);
+  assert.ok(!r.error.includes(PASSWORD));
+  assert.ok(!everything(data).includes(PASSWORD));
+});
+
+test('no file is named after a password', () => {
+  space(); // this process now knows the value
+  const file = path.join(tmpdir(), 'memories', `${PASSWORD}.md`);
+  assert.throws(() => writeChecked(file, 'Seed the data first'), /file name/);
+  assert.ok(!fs.existsSync(file));
+});
+
+test('nothing is written by a process that has looked nothing up', () => {
+  const file = path.join(tmpdir(), 'mark');
+  const code = `import { writeMark } from ${JSON.stringify(pathToFileURL(path.join(REPO, 'core/store.js')).href)}; writeMark(${JSON.stringify(file)}, 'x');`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  assert.match(r.stderr, /before the known values are looked up/);
+  assert.ok(!fs.existsSync(file));
+  assert.ok(writeMark);
+});
+
+// --- a list of .env files an older build made ------------------------------------------------------
+test('a list of .env files made by an older build is made again', () => {
+  const root = project();
+  for (let i = 10; i < 55; i++) fs.writeFileSync(path.join(root, `.env.${i}`), `OTHER_${i}=plain\n`);
+  envFile(root, '.env.99');
+  const data = tmpdir();
+  session(root, data);
+  const lists = fs.readdirSync(path.join(data, 'cache')).filter((f) => /^env-.*\.json$/.test(f)).map((f) => path.join(data, 'cache', f));
+  assert.ok(lists.length);
+  for (const f of lists) {
+    const { v, ...list } = JSON.parse(fs.readFileSync(f, 'utf8'));
+    fs.writeFileSync(f, JSON.stringify({ ...list, files: list.files.filter((x) => !x.endsWith('.env.99')).slice(0, 40) }));
+  }
+  refused(session(root, data));
+});
+
+// --- one id, two spaces ----------------------------------------------------------------------------
+const TWIN = '20261201-cccccccc';
+const twins = () => { const a = room('one', KEY); const b = room('two', KEY); return { a, b, env: { SUTARTA_SHARED: `${a} ${b}` } }; };
+
+test('two holds with one id in two spaces keep their own branch verdicts', () => {
+  const root = shop();
+  git(root, 'checkout', '-qb', 'done');
+  fs.writeFileSync(path.join(root, 'done.txt'), 'done\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'done');
+  git(root, 'checkout', '-q', 'main');
+  git(root, 'merge', '-q', '--no-ff', 'done', '-m', 'merge done');
+  const data = tmpdir();
+  const scratch = tmpdir();
+  const { meta, body } = parse(fs.readFileSync(memoryOf(scratch, holdOn(session(root, scratch))), 'utf8'));
+  const { a, b, env } = twins();
+  const part = (branch) => ({ ...meta, audience: 'team', repos: ['shop'], until: `${branch} is merged`, branch, into: 'main', ahead: true });
+  writeAt(a, TWIN, part('done'), body);
+  writeAt(b, TWIN, part('never-made'), body);
+  const other = path.join(b, 'memories', `${TWIN}.md`);
+  fs.writeFileSync(other, fs.readFileSync(other, 'utf8').replaceAll('src/billing/**', 'src/user/**'));
+  session(root, data, env);
+  const s = session(root, data, env);
+  assert.ok(denied(s.pre('Write', { file_path: path.join(root, 'src/user/profile.js'), content: 'x\n' })), 'the second space\'s hold');
+  assert.equal(statusOf(other), 'active');
+});
+
+test('placing one space\'s convention does not mark another\'s with the same id', () => {
+  const root = shop();
+  const data = tmpdir();
+  const { a, b, env } = twins();
+  const meta = { format: 1, kind: 'convention', status: 'active', audience: 'team', repos: ['shop'], pending: ['shop'], said_at: '2026-12-01', decided_by: ['Ana'] };
+  writeAt(a, TWIN, meta, 'Say member, not user');
+  writeAt(b, TWIN, meta, 'Name migration files by date');
+  const s = session(root, data, env);
+  assert.match(ctxOf(s.first), /Name migration files by date/);
+  const placed = ok(s.sutarta('place', '--from', TWIN, '--where', 'all'));
+  const line = /^(- .*member, not user.*)$/m.exec(placed)[1];
+  fs.appendFileSync(path.join(root, 'CLAUDE.md'), `${line}\n`);
+  s.post('Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: '', new_string: line });
+  const next = ctxOf(session(root, data, env).first);
+  assert.match(next, /Name migration files by date/, 'still to be placed');
+  assert.doesNotMatch(fs.readFileSync(path.join(b, 'memories', `${TWIN}.md`), 'utf8'), /placed:/);
+});
+
+test('records an older version kept by id alone move to the one rule that has it, or are dropped', () => {
+  const rule = (id, space) => ({ meta: { id }, space });
+  const one = rule('20261201-aaaaaaaa', 'x');
+  const rules = [one, rule(TWIN, 'x'), rule(TWIN, 'y')];
+  const map = { [one.meta.id]: 1, [TWIN]: 2 };
+  rekey(map, rules);
+  assert.deepEqual(map, { [keyOf(one)]: 1 });
+  assert.deepEqual(rekeyed([one.meta.id, TWIN], rules), [keyOf(one)]);
+});
+
+// --- what is read for secrets ----------------------------------------------------------------------
+test('a background process reads nothing of the folder it happens to run in', () => {
+  const stray = fs.realpathSync(tmpdir()); // the background check runs from the temp folder
+  envFile(stray);
+  for (const args of [['judge'], ['sync', '--clone', 'DATA', `file://${path.join(stray, 'none.git')}`, 'abcdef012345']]) {
+    const data = tmpdir();
+    spawnSync(process.execPath, [path.join(REPO, 'core/entry.cjs'), ...args.map((a) => (a === 'DATA' ? data : a))], { cwd: stray, input: '', env: { ...process.env, SUTARTA_DATA: data } });
+    const cache = path.join(data, 'cache');
+    const listed = fs.existsSync(cache) ? fs.readdirSync(cache).filter((f) => f.startsWith('env-')).map((f) => JSON.parse(fs.readFileSync(path.join(cache, f), 'utf8')).root) : [];
+    assert.deepEqual(listed, [], args[0]);
+    assert.ok(fs.existsSync(path.join(data, 'node-path')), args[0]);
+  }
 });

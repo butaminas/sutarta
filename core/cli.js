@@ -7,7 +7,7 @@ import { say as out, warn as err } from './out.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { incomplete } from './secretset.js';
+import { incomplete, watch } from './secretset.js';
 import { Store, openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks, readMemory, keyOf } from './store.js';
 import { walkSession } from './walk.js';
 import { attribution, localDate } from './render.js';
@@ -411,6 +411,7 @@ const commands = {
     const store = open(project, { push: 'none' });
     /** @type {(() => Set<string>|null)|undefined} */
     let heard = direct ? undefined : () => host.heard();
+    let fromKey = '';
     // --from <id>: a convention or decision kept in a shared space for this repo, placed here now.
     if (opt.from !== undefined) {
       if (scopeSpec('place', opt)) throw new Refusal(2, 'sutarta place: --from places a kept convention in this repo; leave out --repos.');
@@ -432,6 +433,7 @@ const commands = {
         return 0;
       }
       const m = found.m.meta;
+      fromKey = `${from}@${found.room.id}`;
       opt = { ...opt, kind: m.kind, text: found.m.body.split('\n')[0], who: (m.decided_by || [m.recorded_by || 'unknown']).join(', '), when: m.said_at || 'today', why: m.why || 'none' };
       heard = undefined; // the reason was heard where it was said
     }
@@ -449,7 +451,7 @@ const commands = {
           : `\nShared space: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared space first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
       out(r.text + hint);
-      bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { saved: true, placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
+      bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { saved: true, placed: r.target, placed_line: shortHash(normLine(r.line)), ...(fromKey ? { placed_from: fromKey } : {}) });
       return 0;
     }
     // For several repos: one rule in the shared spaces that list them, in force there. Nothing is written
@@ -674,16 +676,17 @@ const commands = {
     const also = [];
     /** @type {string[]} */
     const kept = [];
-    const said = cur.meta.group ? findInRooms(dataRoot, host.env, id, host.name) : null;
-    for (const sib of siblings(dataRoot, host.env, cur.meta.group, id, host.name, said?.room.id)) {
+    const inRoom = away ? away.room.id : own?.room?.id;
+    const said = cur.meta.group && inRoom ? findInRooms(dataRoot, host.env, id, host.name, inRoom) : null;
+    for (const sib of said ? siblings(dataRoot, host.env, cur.meta.group, id, host.name, inRoom) : []) {
       if (groupKey(sib.m.meta) !== groupKey(cur.meta)) continue;
       // A file that says something else is another rule, whatever group it names.
-      if (!said || partPrint(sib.m) !== partPrint(said.m)) { kept.push(`${sib.room.name} (${sib.m.meta.id} doesn't match this rule's text, so it was left as it is)`); continue; }
+      if (partPrint(sib.m) !== partPrint(/** @type {NonNullable<typeof said>} */ (said).m)) { kept.push(`${sib.room.name} (${sib.m.meta.id} doesn't match this rule's text, so it was left as it is)`); continue; }
       const e = endIn(sib.room, sib.m.meta.id);
       if (e.error !== undefined) kept.push(`${sib.room.name} (${e.error})`); else { also.push(`${sib.m.meta.id} in ${sib.room.name}`); note += e.note; }
     }
     if (cur.meta.kind === 'block') bump(store, 'blockLifted');
-    try { if ((store.getState('unused', /** @type {{ told?: string[] }} */ ({})).told || []).includes(id)) bump(store, 'retired'); } catch { /* not counted */ }
+    try { const told = store.getState('unused', /** @type {{ told?: string[] }} */ ({})).told || []; if (told.includes(keyOf(cur)) || told.includes(id)) bump(store, 'retired'); } catch { /* not counted */ }
     const written = ['convention', 'decision'].includes(cur.meta.kind) ? ' A line already written in an instruction file stays there: change it too if the rule is gone.' : '';
     out(`Ended ${id} (${cur.meta.kind}): "${cur.body.split('\n')[0]}". Reason: ${why}.${note}${written}${also.length ? ` Also ended its other part${also.length > 1 ? 's' : ''}: ${also.join(', ')}.` : ''}${kept.length ? ` Still in force in ${kept.join(', ')}: tell the person.` : ''}`);
     markTurn(store, { recorded: true });
@@ -931,7 +934,7 @@ const commands = {
         const have = new Set(items.map(keyOf));
         const pending = !kind || kind === 'convention' || kind === 'decision' ? sharedRules(other, n.root, host).filter((m) => !kind || m.meta.kind === kind) : [];
         for (const m of [...other.list({ status: opt.all ? null : 'active', kind: kind || ['hold', 'task', 'moment', 'block'] }), ...pending]) {
-          if (!have.has(keyOf(m))) { items.push(m); where.set(m.meta.id, name); }
+          if (!have.has(keyOf(m))) { items.push(m); where.set(keyOf(m), name); }
         }
       } catch { /* the next repo */ }
     }
@@ -940,7 +943,8 @@ const commands = {
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
     if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
-    for (const { meta, body, room } of items) {
+    for (const item of items) {
+      const { meta, body, room } = item;
       const until = meta.until ? `; until: ${meta.until} (${endsWhen(meta)})` : '';
       const extra = meta.kind === 'hold' ? ` covers ${(meta.paths || []).join(', ')}${until}`
         : meta.kind === 'task' ? ` for: ${meta.task}${onFiles(meta)}${until}`
@@ -951,7 +955,7 @@ const commands = {
       // In a shared space, where it applies and where it was said are both shown.
       const { applies, said } = reach(meta);
       const kept = room || Array.isArray(meta.repos) || Array.isArray(meta.pending) || (store.team && meta.audience === 'team');
-      const scope = where.has(meta.id) ? `  (in ${where.get(meta.id)})` : kept && applies ? `  (applies in ${applies}${said ? `; said in ${said}` : ''})` : '';
+      const scope = where.has(keyOf(item)) ? `  (in ${where.get(keyOf(item))})` : kept && applies ? `  (applies in ${applies}${said ? `; said in ${said}` : ''})` : '';
       out(`${meta.id}  ${meta.kind}${meta.status === 'ended' ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
     }
     if (native.length) {
@@ -1033,6 +1037,7 @@ export async function main(argv, { host: h }) {
   if (opt.help !== undefined || pos.includes('-h')) return commands.help({ pos: [], opt: {} });
   const cmd = Object.hasOwn(commands, name) ? commands[name] : null;
   if (!cmd) { err(`sutarta: unknown command "${name}". Run: sutarta help`); return 2; }
+  watch(h.dataRoot, process.env.SUTARTA_PROJECT_ROOT || process.cwd()); // before any command writes
   const unknown = Object.keys(opt).filter((k) => !(FLAGS[name] || []).includes(k));
   if (unknown.length) { err(`sutarta ${name}: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `--${k}`).join(', ')}: nothing was done. Run: sutarta help`); return 2; }
   dataRoot = h.dataRoot || '';

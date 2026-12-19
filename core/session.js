@@ -16,7 +16,7 @@ import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf, readMemory, keyOf } from './store.js';
-import { incomplete } from './secretset.js';
+import { incomplete, watch } from './secretset.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
@@ -339,6 +339,8 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null,
   let project;
   /** @type {Store|undefined} */
   let store;
+  // Before anything is written or handed on: what this machine knows, this folder's .env included.
+  watch(host.dataRoot, dir);
   walkSession({ data: host.dataRoot, sid: sessionId, save: saveWalks });
   useStats(host.env);
   return {
@@ -362,7 +364,9 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null,
 const SHARED_HEAD = `${P}rules from a shared space, in force in this repo (follow them; don't copy them into instruction files; to change one: sutarta end <id>, then record the new one):`;
 // A rule for every repo of a space is for the repos that space lists, so the ones reached are named.
 const REACHED_HEAD = (/** @type {string[]} */ repos) => `${P}rules from a shared space for work in ${repos.join(', ')} only (follow them there; don't copy them into instruction files):`;
+const OWN_HEAD = `${P}your own rules kept for this repo, in no file (follow them; don't copy them into instruction files; to change one: sutarta end <id>, then record the new one):`;
 const THERE_HEAD = (/** @type {string|null} */ repo) => `${P}${repo} has rules from the shared space, in force for work there (follow them; don't copy them into its files):`;
+const OWN_THERE_HEAD = (/** @type {string|null} */ repo) => `${P}you keep rules of your own for work in ${repo} (follow them there; don't copy them into its files):`;
 /** @param {string} t */
 const cut = (t, n = 120) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 /** A rule given, as the session file keeps it: per agent, since a helper starts with an empty context. @param {Ctx} ctx @param {Memory} m */
@@ -391,15 +395,17 @@ function sharedStart(ctx, { triggers = true } = {}) {
     list.push(...block.shown);
   };
   try {
-    if (store.rooms.length) give([...sharedRules(store, project.root, host), ...(triggers ? sharedTriggers(store) : [])], SHARED_HEAD);
-    else {
+    const here = sharedRules(store, project.root, host);
+    give(here.filter((m) => !m.room), OWN_HEAD);
+    if (store.rooms.length) give([...here.filter((m) => m.room), ...(triggers ? sharedTriggers(store) : [])], SHARED_HEAD);
+    else if (teamConfig(host.env, { dataRoot: host.dataRoot })) {
       /** @type {Map<string, { m: Memory, repos: string[] }>} */
       const found = new Map();
       for (const n of reachable(ctx)) {
         if (n.root === project.root) continue;
         const sc = scopeOf(ctx, n.root);
         for (const m of [...sharedRules(sc.store, sc.root, host), ...(triggers ? sharedTriggers(sc.store) : [])]) {
-          if (!(m.meta.repos || m.meta.pending || []).includes('*')) continue;
+          if (!m.room || !(m.meta.repos || m.meta.pending || []).includes('*')) continue;
           const at = found.get(keyOf(m)) || { m, repos: /** @type {string[]} */ ([]) };
           if (sc.repo && !at.repos.includes(sc.repo)) at.repos.push(sc.repo);
           found.set(keyOf(m), at);
@@ -430,7 +436,9 @@ function declinesFor(store, project, host) {
   let seen = [];
   try { seen = store.getState('declines-seen', /** @type {DeclinesSeen} */ ({})).ids || []; } catch { /* none */ }
   const out = [];
-  for (const room of rooms(data, host.env)) {
+  const spaces = rooms(data, host.env);
+  const sole = (/** @type {string} */ id) => spaces.filter((r) => fs.existsSync(path.join(r.dir, 'memories', `${id}.md`))).length <= 1;
+  for (const room of spaces) {
     /** @type {Memory[]} */
     let list = [];
     // The stores this session already opened (they keep their scan); a fresh one only for a shared
@@ -444,7 +452,7 @@ function declinesFor(store, project, host) {
       for (const [repo, d] of Object.entries(m.meta.declined)) {
         const k = `${keyOf({ ...m, space: m.space || room.id })}:${repo}`;
         // By id alone: as an earlier version noted what it had told.
-        if (seen.includes(k) || seen.includes(`${m.meta.id}:${repo}`) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
+        if (seen.includes(k) || (sole(m.meta.id) && seen.includes(`${m.meta.id}:${repo}`)) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
         out.push({ k, text: `${P}${repo} declined the ${m.meta.kind} said here, "${cut(m.body.split('\n')[0], 120)}": ${d.by}, ${d.date}: "${cut(String(d.words || ''), 120)}". Tell the person.` });
       }
     }
@@ -669,13 +677,11 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
   const lines = [staleLines(project.root, host.files.list)];
   try { lines.push(...unlikeParts(store)); } catch { /* said next time */ }
   if ((source === 'startup' || source == null) && host.attended !== false) { try { lines.push(greeting(data, team, host.env)); } catch { /* next session */ } }
-  /** @type {Memory[]} */
-  let given = [];
+  // After a compaction the rules in force are listed below, task and moment rules among them.
+  const kept = sharedStart(ctx, { triggers: source !== 'compact' });
+  lines.push(kept.text);
+  const given = kept.list;
   if (team) {
-    // After a compaction the rules in force are listed below, task and moment rules among them.
-    const shared = sharedStart(ctx, { triggers: source !== 'compact' });
-    lines.push(shared.text);
-    given = shared.list;
     try {
       const ds = declinesFor(store, project, host);
       if (ds.length) { lines.push(...ds.slice(0, 2).map((d) => d.text)); if (!store.readOnly) store.updateState('declines-seen', (cur) => ({ ids: [...new Set([...(cur.ids || []), ...ds.slice(0, 2).map((d) => d.k)])] }), /** @type {DeclinesSeen} */ ({})); }
@@ -1040,15 +1046,18 @@ function rulesReached(ctx, rs, session) {
   /** @type {string[]} */
   const texts = [];
   for (const r of rs) {
-    if (r.s.own || !r.s.store.rooms.length) continue;
+    if (r.s.own) continue;
     try {
       const had = session.shared || [];
       const due = sharedRules(r.s.store, r.s.root, host).filter((m) => !had.includes(told(ctx, m)));
       if (!due.length) continue;
-      const block = ruleBlock(due, THERE_HEAD(r.s.repo));
-      texts.push(block.text);
-      keepTold(ctx, block.shown);
-      session.shared = [...had, ...block.shown.map((m) => told(ctx, m))];
+      for (const [rules, head] of /** @type {const} */ ([[due.filter((m) => m.room), THERE_HEAD(r.s.repo)], [due.filter((m) => !m.room), OWN_THERE_HEAD(r.s.repo)]])) {
+        if (!rules.length) continue;
+        const block = ruleBlock(rules, head);
+        texts.push(block.text);
+        keepTold(ctx, block.shown);
+        session.shared = [...(session.shared || []), ...block.shown.map((m) => told(ctx, m))];
+      }
     } catch { /* optional */ }
   }
   return texts;
@@ -1063,10 +1072,13 @@ function placedHere(ctx, call) {
   /** @type {Turn} */
   let t;
   try { t = turnOf(store.getSession(sid), ctx.turnId); } catch { return; }
-  const { placed_from: id, placed_line: line } = t;
-  if (!id || !line) return;
+  const { placed_from: from, placed_line: line } = t;
+  if (!from || !line) return;
+  const [id, space] = from.split('@');
   if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
-  const visible = store.rooms.filter((r) => r.store.hasOwn(id));
+  // An older version's turn names no space: then only where one has the file.
+  const has = store.rooms.filter((r) => r.store.hasOwn(id));
+  const visible = space ? has.filter((r) => r.id === space) : has.length === 1 ? has : [];
   if (!visible.length) return;
   for (const r of visible) {
     try { markHere(store, project.root, `${id}@${r.id}`, { placed: true }); } catch { /* asked again */ }
@@ -1333,8 +1345,7 @@ function inForceLines(ctx, { loads = true } = {}) {
 }
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {
-  const none = { text: '', list: /** @type {Memory[]} */ ([]) };
-  const shared = teamConfig(ctx.host.env, { dataRoot: ctx.host.dataRoot }) ? sharedStart(ctx, { triggers: false }) : none;
+  const shared = sharedStart(ctx, { triggers: false });
   keepTold(ctx, shared.list);
   const text = [shared.text, inForceLines(ctx, opts)].filter(Boolean).join('\n');
   return text ? contextOut(text) : null;

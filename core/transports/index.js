@@ -33,11 +33,13 @@
 /** @typedef {{ dir: string, error?: undefined } | { error: string, step: 'reach'|'fetch', dir?: undefined }} EnsureResult */
 /** refused: files left out because they look like they hold a secret. @typedef {{ ok?: boolean, nothing?: boolean, refused?: number, error?: string }} SendResult */
 
+import { lookFirst } from '../secretset.js';
 import { gitTransport } from './git.js';
 import { folderTransport } from './folder.js';
 
 /** @param {Location} loc @param {string} data @returns {Transport} */
 export function transportFor(loc, data) {
+  lookFirst(data);
   if (loc.kind === 'folder') return folderTransport(loc);
   return gitTransport(loc, data);
 }

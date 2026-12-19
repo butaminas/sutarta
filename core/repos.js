@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
 import { normaliseRemote, localRemote } from './project.js';
+import { lookFirst } from './secretset.js';
 import { shortHash, writeMark } from './store.js';
 
 /** @import { RepoFacts, ReposEntry, Submodule } from './types.js' */
@@ -129,7 +130,7 @@ export function identityOf(root, data = null) {
   const f = facts(root);
   // With an origin the key doesn't depend on history, so a shallow clone is cached too. Without one,
   // a shallow clone isn't: it can become a full one (and get a first commit) without its config changing.
-  if (file && stamp && (f.origin || !f.shallow)) { try { writeMark(file, JSON.stringify({ root, stamp, facts: f }) + '\n'); } catch { /* a path that looks like a secret: not cached */ } }
+  if (file && stamp && (f.origin || !f.shallow)) { lookFirst(data); try { writeMark(file, JSON.stringify({ root, stamp, facts: f }) + '\n'); } catch { /* a path that looks like a secret: not cached */ } }
   return f;
 }
 
@@ -180,7 +181,7 @@ export function submodules(root, data = null) {
       by.set(m[1], e);
     }
     entries = [...by.values()].flatMap(({ name, path: at, url }) => (at && url ? [{ name, path: at, url }] : []));
-    if (file) { try { writeMark(file, JSON.stringify({ root, stamp, entries }) + '\n'); } catch { /* not cached */ } }
+    if (file) { lookFirst(data); try { writeMark(file, JSON.stringify({ root, stamp, entries }) + '\n'); } catch { /* not cached */ } }
   }
   /** @type {string|null|undefined} */
   let parent;

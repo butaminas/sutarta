@@ -14,7 +14,7 @@ import { localDate } from './render.js';
 import { STOP } from './text.js';
 
 /** @import { Command, Memory, Meta } from './types.js' */
-/** The last answer for a hold's branch, by the memory's id: a hash of the tips, why it is over, the last tip. @typedef {Record<string, { k: string, r: string|null, t: string }>} BranchCache */
+/** The last answer for a hold's branch, by the rule's key (space and file): a hash of the tips, why it is over, the last tip. @typedef {Record<string, { k: string, r: string|null, t: string }>} BranchCache */
 
 // --- conditions ---------------------------------------------------------------------------------
 
@@ -183,8 +183,8 @@ function landed(root, meta, tip, into) {
 }
 
 /** A hold's branch end. @typedef {Partial<Meta> & { branch: string }} BranchEnd */
-/** @param {BranchEnd} meta @param {string} root @param {BranchCache|null} cache @returns {string|null} */
-function branchMerged(meta, root, cache) {
+/** @param {BranchEnd} meta @param {string} root @param {BranchCache|null} cache @param {string} [rule] its key @returns {string|null} */
+function branchMerged(meta, root, cache, rule) {
   if (!meta.into) { // recorded before `into` was kept: compare with HEAD, never while on the branch itself
     const head = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
     if (head === meta.branch) return null;
@@ -197,24 +197,24 @@ function branchMerged(meta, root, cache) {
   const intos = meta.into ? rows.filter(([r]) => isOf(r, into)).map(([, o]) => o) : [git(root, ['rev-parse', 'HEAD']) || ''].filter(Boolean);
   if (!intos.length) return null;
   const key = shortHash(`${tips.join(',')}>${intos.join(',')}`, 16); // hashed: raw SHAs look like tokens to the secret filter
-  const last = cache && meta.id ? cache[meta.id] : null;
+  const last = cache && rule ? cache[rule] : null;
   if (last && last.k === key) return last.r;
   let r = null;
   // The last tip seen (12 characters: a full SHA reads as a token to the secret filter), so a branch
   // that moved and was then deleted is judged by what it held last.
   const tip = tips[0] || (last && last.t) || meta.branch_tip;
   if (tip && intos.some((i) => landed(root, meta, tip, i))) r = `the branch ${meta.branch} was merged${tips.length ? '' : ' (and deleted)'}`;
-  if (cache && meta.id) cache[meta.id] = { k: key, r, t: String(tip).slice(0, 12) };
+  if (cache && rule) cache[rule] = { k: key, r, t: String(tip).slice(0, 12) };
   return r;
 }
 
 // Why a kept rule no longer applies, or null while it still does. `cache` (optional) keeps the last
 // answer per hold for the same branch tips, so an unchanged repo costs one git call.
-/** @param {Partial<Meta>} meta @param {{ root: string, now?: Date, cache?: BranchCache|null }} opts */
-export function conditionMet(meta, { root, now = new Date(), cache = null }) {
+/** @param {Partial<Meta>} meta @param {{ root: string, now?: Date, cache?: BranchCache|null, key?: string }} opts */
+export function conditionMet(meta, { root, now = new Date(), cache = null, key }) {
   if (meta.last_day && localDate(now) > meta.last_day) return `the day it was for (${meta.last_day}) is over`;
   if (meta.tag && git(root, ['rev-parse', '--verify', '-q', `refs/tags/${meta.tag}`]) !== null) return `the tag ${meta.tag} exists`;
-  if (meta.branch) return branchMerged({ ...meta, branch: meta.branch }, root, cache);
+  if (meta.branch) return branchMerged({ ...meta, branch: meta.branch }, root, cache, key);
   return null;
 }
 

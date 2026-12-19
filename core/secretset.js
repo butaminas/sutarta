@@ -5,7 +5,7 @@
 // complete: false when something that may hold a secret couldn't be read. Then nothing new is kept and
 // outgoing text loses whatever looks like a credential.
 import { knownSecrets, addValues } from './known.js';
-import { keepEnvLists, pinned } from './secrets.js';
+import { keepEnvLists, pinned, findSecrets, ordinaryValue } from './secrets.js';
 
 /** @import { EnvEntry } from './types.js' */
 /** @typedef {{ env: EnvEntry[], guard: EnvEntry[], complete: boolean, gaps: string[] }} SecretSet */
@@ -26,6 +26,18 @@ export function watch(data, root = null) {
   if (places.has(key)) return;
   places.set(key, [data || '', root]);
   memo = null;
+}
+// Whether anything has been looked up yet. Nothing is written before it: an empty list checks nothing.
+export const watched = () => places.size > 0;
+// For whatever writes into a data folder and may be the first thing a process does: its known repos.
+/** @param {string|null|undefined} data */
+export function lookFirst(data) { if (data && !places.size) watch(data); }
+// A name, path, branch or address: it holds a value sutarta knows, or is a key or token by its shape.
+// An ordinary word that is also a stock password is not one.
+/** @param {string} text */
+export function namesSecret(text) {
+  const envValues = secrets().env.filter((e) => !ordinaryValue(e));
+  return findSecrets(text, { envValues, kinds: ['env', 'shape'] }).length > 0;
 }
 // Read everything again at the next use: a .env may have changed since.
 export function reread() { memo = null; }

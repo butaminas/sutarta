@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
 import { redact, redactDeep, findSecrets } from './secrets.js';
-import { watch, reread, secrets, incomplete, keepLists } from './secretset.js';
+import { watch, reread, secrets, incomplete, keepLists, watched, namesSecret, lookFirst } from './secretset.js';
 import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost, KINDS } from './team.js';
 
@@ -51,6 +51,9 @@ function added(file, text) {
 // that already has lines, which are not looked at again (a person's instruction file, a log).
 /** @param {string} file @param {string} text @param {{ content?: boolean, rewrite?: boolean, append?: boolean }} [opts] */
 function put(file, text, { content = true, rewrite = false, append = false } = {}) {
+  if (!watched()) throw new SecretError('refused: nothing is written before the known values are looked up');
+  // A memory's file name travels to whoever shares it.
+  if (path.basename(path.dirname(file)) === 'memories' && namesSecret(path.basename(file))) throw new SecretError('refused: the file name holds a value from a .env file');
   const why = content ? incomplete() : null;
   if (why) throw new SecretError(`not saved: sutarta ${why}`);
   if (holds(rewrite ? added(file, text) : text)) throw new SecretError('refused: the text holds a value from a .env file');
@@ -118,6 +121,9 @@ export function rememberNode(data, execPath) {
   if (!data) return;
   const file = path.join(data, 'node-path');
   try { if (fs.readFileSync(file, 'utf8').trim() === execPath) return; } catch { /* not written yet */ }
+  // Known repos only, never the folder a process happens to run in: the background check runs from the
+  // temp folder, which holds anything.
+  watch(data);
   try { put(file, execPath + '\n', { content: false }); } catch { /* not fatal */ }
 }
 // One line appended to a trace file (SUTARTA_TRACE, for measuring the hooks). Every .env value known
@@ -182,6 +188,21 @@ export function readMemory(dir, id, hostName) {
 // taken for a secret.)
 /** @param {Memory} m */
 export const keyOf = (m) => `${m.meta.id}@${shortHash(m.space || m.room?.id || '', 6)}`;
+// An earlier version kept its records by id alone. Each moves to the rule's key where one rule has that
+// id; where two do, there's no telling whose it was, and it is dropped.
+/** @template {Record<string, unknown>} T @param {T} map @param {Memory[]} rules @returns {T} */
+export function rekey(map, rules) {
+  const moved = /** @type {Record<string, unknown>} */ (map);
+  for (const id of new Set(rules.map((m) => m.meta.id))) {
+    if (!(id in moved)) continue;
+    const keys = [...new Set(rules.filter((m) => m.meta.id === id).map(keyOf))];
+    if (keys.length === 1 && !(keys[0] in moved)) moved[keys[0]] = moved[id];
+    delete moved[id];
+  }
+  return map;
+}
+/** The same for a list of ids. @param {string[]} list @param {Memory[]} rules */
+export const rekeyed = (list, rules) => Object.keys(rekey(Object.fromEntries(list.map((x) => [x, true])), rules));
 
 export function newId(now = new Date()) {
   return localDate(now).replace(/-/g, '') + '-' + crypto.randomBytes(4).toString('hex');
@@ -224,6 +245,7 @@ export class Store {
   // indexName: what the scan index is called (a shared space's id), so a copied or moved data folder keeps it.
   /** @param {StoreOptions} opts */
   constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null, indexName = null }) {
+    lookFirst(data);
     this.data = data;
     this.project = project;
     this.dir = path.join(data, 'projects', project.key);
@@ -359,7 +381,7 @@ export class Store {
     let o = null;
     try {
       const all = this.getState('team-overlay', /** @type {Record<string, Partial<Meta>>} */ ({}));
-      o = all[`${m.meta.id}@${room.id}`] || all[m.meta.id] || null; // by id alone: written by an earlier version
+      o = all[`${m.meta.id}@${room.id}`] || (this.sole(m.meta.id) ? all[m.meta.id] : null) || null; // by id alone: written by an earlier version
     } catch { /* none */ }
     return o ? { ...m, meta: { ...m.meta, ...o }, local: true } : m;
   }
@@ -583,7 +605,7 @@ export class Store {
         const was = this.readIn(room, id);
         if (!was) throw new Error(`no memory ${id}`);
         const clean = this.cleanMeta(typeof patch === 'function' ? patch(was.meta) : patch);
-        cur[key] = { ...(cur[id] || {}), ...(cur[key] || {}), ...clean };
+        cur[key] = { ...(this.sole(id) ? cur[id] : {}), ...(cur[key] || {}), ...clean };
       }, /** @type {Record<string, Partial<Meta>>} */ ({}));
       const now = this.readIn(room, id);
       if (!now) throw new Error(`no memory ${id}`);
@@ -622,6 +644,9 @@ export class Store {
   // Whether this store itself holds the memory (not a shared space's copy).
   /** @param {string} id */
   hasOwn(id) { return !!readMemory(this.memDir, id, this.hostName); }
+  // Whether at most one shared space has a file under this id: what was kept by id alone then means it.
+  /** @param {string} id */
+  sole(id) { return this.rooms.filter((r) => r.store.hasOwn(id)).length <= 1; }
 
   // A filtered listing cannot prove the whole room is ours. Count only visible rules,
   // but refuse removal if any file is outside this host's scope or cannot be checked.
@@ -852,6 +877,7 @@ export function readIdentity(data, dir) {
 export function writeIdentity(data, dir, project) {
   const text = JSON.stringify(project) + '\n';
   if (findSecrets(text).length || holds(text)) return; // a project path that looks like a secret: just don't cache it
+  lookFirst(data);
   put(identityFile(data, dir), text, { content: false });
 }
 
@@ -859,6 +885,7 @@ export function writeIdentity(data, dir, project) {
 // sessions older than SESSION_TTL_MS.
 /** @param {string} file @param {import('./walk.js').WalkLists} lists */
 export function saveWalks(file, lists) {
+  lookFirst(path.dirname(path.dirname(file))); // <data>/cache/walks-<session>.json
   const text = JSON.stringify(lists) + '\n';
   if (findSecrets(text).length || holds(text)) return; // a path that looks like a secret: walked again instead
   if (!fs.existsSync(file)) {

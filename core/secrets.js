@@ -14,6 +14,7 @@
 //   3. Long random-looking tokens (high entropy, letters mixed with digits).
 // Ordinary values such as DB_PATH=data/app.sqlite or PORT=3000 are not secrets and stay usable.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -219,7 +220,7 @@ const entered = (name) => !ENV_SKIP.has(name);
 // The env files of each root, with the folders they were found by. keepEnvLists: where that is kept
 // between runs (store.js), so that a repo seen before is only stat'ed, not walked again. Paths and
 // folder times only, never a value.
-/** @typedef {{ scope: string, dirs: [string, number|null][], files: string[] }} EnvList */
+/** @typedef {{ v?: string, scope: string, dirs: [string, number|null][], files: string[] }} EnvList */
 /** @type {{ load: (root: string) => EnvList|null, save: (root: string, list: EnvList) => void }|null} */
 let lists = null;
 /** @param {typeof lists} io */
@@ -232,6 +233,9 @@ export function pinned(fn) { const had = pin; pin = had || new Map(); try { retu
 /** @param {[string, number|null][]} dirs */
 const unchanged = (dirs) => dirs.every(([d, m]) => { const st = statOf(d); return st ? st.mtimeMs === m : m === null; });
 
+// Which code finds .env files, by its own text: nobody has to remember to number it.
+let scannerId = '';
+const scanner = () => (scannerId ||= crypto.createHash('sha256').update(['./secrets.js', './walk.js'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')).join('')).digest('hex').slice(0, 12));
 /** @param {string} root @returns {string[]} */
 function envFiles(root) {
   const had = pin?.get(root);
@@ -239,12 +243,13 @@ function envFiles(root) {
   const scope = walkScope(root);
   const kept = lists?.load(root);
   let files;
-  if (kept && kept.scope === scope && kept.dirs.length && unchanged(kept.dirs)) files = kept.files;
+  // A list another scanner made (an older build) may leave files out: walked again.
+  if (kept && kept.v === scanner() && kept.scope === scope && kept.dirs.length && unchanged(kept.dirs)) files = kept.files;
   else {
     const found = recorded(() => collectGaps(() => findEnvFiles(root, scope === 'tree')));
     files = found.value.value;
     // A walk that missed something is not kept: walked again, until it can be read.
-    if (!found.value.gaps.length) lists?.save(root, { scope, dirs: found.dirs, files });
+    if (!found.value.gaps.length) lists?.save(root, { v: scanner(), scope, dirs: found.dirs, files });
     else return files;
   }
   pin?.set(root, files);

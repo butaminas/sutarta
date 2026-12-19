@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { dirLock, writeChecked, writeMark, moveDir, removeDir, removeFile, messageOf, codeOf } from '../store.js';
 import { parse } from '../frontmatter.js';
 import { findSecrets, ordinaryValue } from '../secrets.js';
-import { watch, secrets, incomplete } from '../secretset.js';
+import { watch, secrets, incomplete, namesSecret } from '../secretset.js';
 import { runSelf } from '../out.js';
 
 /** @import { EnvValue, Meta } from '../types.js' */
@@ -105,6 +105,8 @@ function upstream(dir) {
 export function ensureClone(data, cfg, { timeout = 15000 } = {}) {
   const dir = clonePath(data, cfg);
   if (hasClone(dir)) return { dir };
+  watch(data);
+  if (namesSecret(cfg.url)) return { error: 'its address holds a value from a .env file, so nothing is cloned or kept' };
   const tmp = `${dir}.tmp-${process.pid}`;
   removeDir(tmp);
   writeMark(path.join(teamRoot(data, cfg), 'README'), 'The Sutarta plugin keeps a clone of a shared space git repo here.\n');
@@ -195,6 +197,8 @@ export function unsent(dir) {
 /** @param {string} dir @param {{ timeout?: number, wait?: boolean }} [opts] @returns {Done} */
 export function pull(dir, { timeout = 3000, wait = true } = {}) {
   return lock(dir, () => {
+    const bad = badRemote(dir);
+    if (bad) return { error: bad };
     const f = run(dir, ['fetch', '--quiet', 'origin'], { timeout });
     if (!f.ok) return { error: why(f) };
     return memLock(dir, () => mergeUp(dir));
@@ -206,6 +210,29 @@ export function pull(dir, { timeout = 3000, wait = true } = {}) {
 function blocked(dir) {
   watch(path.resolve(dir, '../../..'));
   return incomplete();
+}
+// The clone keeps its address in its git config, and git is handed it at every fetch and push.
+/** @param {string} dir @returns {string|null} */
+function badRemote(dir) {
+  watch(path.resolve(dir, '../../..'));
+  return namesSecret(run(dir, ['config', '--get-regexp', '^remote\\..*url$']).out) ? `the address of the clone in ${dir} holds a value from a .env file, so nothing is fetched or sent` : null;
+}
+// The names a push would send: every path of every commit not sent yet, less what the other side has.
+// A renamed file reuses its blob, so its new name is only in a tree.
+/** @param {string} dir @param {string|null} up @returns {string[]|null} */
+function newNames(dir, up) {
+  const commits = run(dir, ['rev-list', 'HEAD', ...(up ? [`^${up}`] : ['--not', '--remotes'])]);
+  if (!commits.ok) return null;
+  const paths = (/** @type {string} */ at) => { const r = run(dir, ['ls-tree', '-r', '-t', '-z', '--name-only', '--full-tree', at]); return r.ok ? r.out.split('\0').filter(Boolean) : null; };
+  const had = new Set(up ? paths(up) || [] : []);
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const c of commits.out.split('\n').filter(Boolean)) {
+    const at = paths(c);
+    if (!at) return null;
+    for (const p of at) if (!had.has(p)) out.add(p);
+  }
+  return [...out];
 }
 /** A file as git holds it (`:path` staged, `HEAD:path`, `origin/main:path`), or null. @param {string} dir @param {string} at */
 const shown = (dir, at) => { const r = run(dir, ['show', at]); return r.ok ? r.out : null; };
@@ -233,13 +260,16 @@ export function commit(dir, message, { envValues = [], wait = true, paths = null
     const names = run(dir, ['diff', '--cached', '--name-only', '--no-renames', '--', ...scope]).out.split('\n').filter(Boolean);
     if (!names.length) return { ok: true, nothing: true };
     if (leaks(message, [], envValues)) return { error: 'refused: the commit message looks like it holds a secret' };
+    // All or nothing: the other half of a rename would take the rule away.
+    if (names.some((f) => fs.existsSync(path.join(dir, f)) && namesSecret(f))) return { error: `refused: a file name in ${dir} holds a value from a .env file, so nothing is committed` };
     const { up } = upstream(dir);
     let refused = 0;
     /** @type {string[]} */
     const take = [];
     for (const f of names) {
-      const now = shown(dir, `:${f}`); // null: it is being removed
-      if (now !== null && leaks(`${f}\n${now}`, [f, shown(dir, `HEAD:${f}`), up ? shown(dir, `${up}:${f}`) : null], envValues)) { run(dir, ['reset', '-q', '--', f]); refused++; } else take.push(f);
+      const now = shown(dir, `:${f}`);
+      const gone = !fs.existsSync(path.join(dir, f)); // being removed; one that is there must be readable
+      if (!gone && (now === null || leaks(`${f}\n${now}`, [f, shown(dir, `HEAD:${f}`), up ? shown(dir, `${up}:${f}`) : null], envValues))) { run(dir, ['reset', '-q', '--', f]); refused++; } else take.push(f);
     }
     if (refused === names.length) return { error: 'refused: a staged file looks like it holds a secret' };
     const c = run(dir, ['commit', '--quiet', '-m', message, '--', ...take], { env: identity(dir) });
@@ -254,7 +284,13 @@ export function commit(dir, message, { envValues = [], wait = true, paths = null
 function outgoing(dir) {
   const stop = blocked(dir);
   if (stop) return `not pushed: sutarta ${stop}`;
-  const { up } = upstream(dir);
+  const remote = badRemote(dir);
+  if (remote) return `not pushed: ${remote}`;
+  const { up, branch } = upstream(dir);
+  if (namesSecret(branch)) return 'not pushed: the branch name of the clone holds a value from a .env file';
+  const paths = newNames(dir, up);
+  if (!paths) return 'not pushed: git could not list what would be sent';
+  if (paths.some(namesSecret)) return `not pushed: a file or folder name in a commit not sent yet holds a value from a .env file, so nothing was sent. Take it out of that history in ${dir} (git reset --soft ${up || '<before it>'}, rename it, commit), then sync again.`;
   const list = run(dir, ['rev-list', '--objects', 'HEAD', ...(up ? [`^${up}`] : ['--not', '--remotes'])]);
   if (!list.ok) return 'not pushed: git could not list what would be sent';
   const names = new Map(list.out.split('\n').filter(Boolean).map((l) => { const i = l.indexOf(' '); return /** @type {[string, string]} */ (i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1)]); }));
@@ -330,6 +366,7 @@ export function main(argv) {
     /** @type {SyncResult} */
     let out = {};
     try {
+      watch(data);
       if (!hasClone(dir)) {
         writeMark(mark, `${new Date().toISOString()}\n`);
         const c = ensureClone(data, t, { timeout: 10 * 60 * 1000 });
@@ -353,6 +390,7 @@ export function main(argv) {
     const [, data, url, id] = argv;
     if (!data || !url || !id) return 0;
     const t = { url, id };
+    watch(data);
     const c = ensureClone(data, t, { timeout: 10 * 60 * 1000 });
     removeDir(path.join(teamRoot(data, t), 'cloning'));
     if (c.error) { try { writeMark(failedFile(data, t), `${new Date().toISOString()}\n${c.error}\n`); } catch { /* none */ } }
@@ -422,6 +460,8 @@ export function gitTransport(loc, data) {
     // {} (nothing to do or say) | { cloneError } | { pending } | { job: { first, done(), result() } }.
     begin({ source } = {}) {
       source = source || 'startup';
+      watch(data);
+      if (namesSecret(t.url)) return { error: 'its address holds a value from a .env file, so it is not used' };
       const root = teamRoot(data, t);
       const failedBefore = fs.existsSync(failedFile(data, t));
       if (!hasClone(dir)) {

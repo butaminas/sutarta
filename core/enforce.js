@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
-import { shortHash, keyOf } from './store.js';
+import { shortHash, keyOf, rekey } from './store.js';
 import { conditionMet, endHere, commitTouches, pushTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
@@ -33,13 +33,15 @@ export function refresh(store, root, now = new Date()) {
   let cache = {};
   let before = '{}';
   try { cache = store.getState('branches', cache); before = JSON.stringify(cache); } catch { /* none */ }
-  for (const m of store.list({ kind: KEPT })) {
+  const kept = store.list({ kind: KEPT });
+  rekey(cache, kept);
+  for (const m of kept) {
     if (m.meta.kind === 'hold' || (m.meta.until && (m.meta.kind === 'task' || m.meta.kind === 'moment'))) {
-      const done = conditionMet(endHere(m, store), { root, now, cache });
+      const done = conditionMet(endHere(m, store), { root, now, cache, key: keyOf(m) });
       if (done) {
         // The file that was listed is the one ended, and only if, read again, it is still done.
         const file = store.again(m);
-        if (!store.readOnly && file && conditionMet(endHere(file, store), { root, now, cache })) { try { store.endMemory(file, { by: 'sutarta', why: done }); } catch { /* next time */ } }
+        if (!store.readOnly && file && conditionMet(endHere(file, store), { root, now, cache, key: keyOf(file) })) { try { store.endMemory(file, { by: 'sutarta', why: done }); } catch { /* next time */ } }
         continue;
       }
     }
@@ -58,7 +60,7 @@ export function refresh(store, root, now = new Date()) {
       const every = metas.some((m) => (m.files || []).length) || words.some((w) => !/^[a-z0-9]{2,}$/.test(w));
       store.setHot(out.hold.length > 0 || metas.length > 0, { prefixes: every ? null : out.hold.flatMap((h) => (h.meta.paths || []).map(globPrefix)), words: every ? [] : [...new Set(words)] });
     } catch { /* optional */ }
-    const live = Object.fromEntries(Object.entries(cache).filter(([id]) => out.hold.some((h) => h.meta.id === id)));
+    const live = Object.fromEntries(Object.entries(cache).filter(([key]) => out.hold.some((h) => keyOf(h) === key)));
     if (JSON.stringify(live) !== before) { try { store.setState('branches', live); } catch { /* next time */ } }
   }
   return out;
@@ -67,7 +69,7 @@ export function refresh(store, root, now = new Date()) {
 // A rule as it is brought up. asked: only listed, on a question about the rules: that is no use of it.
 /** @param {Memory} m @param {string} root @param {{ asked?: boolean }} [opts] */
 function said(m, root, { asked = false } = {}) {
-  if (!asked) cameUp.add(m.meta.id);
+  if (!asked) cameUp.add(keyOf(m));
   const me = whoami(root);
   const why = m.meta.why ? `: ${m.meta.why}` : '';
   return `${m.meta.audience === 'team' ? 'shared rule ' : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${why}`;
@@ -127,7 +129,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
   if (!due.length) return { text: '', ids: [] };
   const me = whoami(root);
   const shown = due.slice(0, NOTES_SHOWN);
-  for (const m of shown) cameUp.add(m.meta.id);
+  for (const m of shown) cameUp.add(keyOf(m));
   const names = new Set(shown.map((m) => m.meta.repo).filter(Boolean));
   const more = due.length - shown.length;
   const lines = shown.map((m) => `- ${m.meta.repo ? `from ${m.meta.repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
@@ -353,7 +355,7 @@ export function momentBookkeeping({ rules, root, command, cur }) {
     if (!before || !run) continue;
     const ran = cur.moments || (cur.moments = {});
     const ranBefore = triggerIndex(command, before) >= 0;
-    if (ranBefore) { delete ran[keyOf(m)]; cameUp.add(m.meta.id); continue; }
+    if (ranBefore) { delete ran[keyOf(m)]; cameUp.add(keyOf(m)); continue; }
     const want = leaves(run, root);
     const now = new Set(leaves(command, root));
     const was = ran[keyOf(m)];
