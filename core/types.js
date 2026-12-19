@@ -54,7 +54,8 @@
  * @property {string[]} [pending]      the repos a convention still has to be placed in
  * @property {Record<string, string|Placed>} [placed]  where it was placed (a date, or who, when and the line's hash)
  * @property {Record<string, Declined>} [declined]
- * @property {string} [group]          memories recorded in one go
+ * @property {string} [link]           the parts of one rule split over shared spaces: an end reaches them all
+ * @property {string} [group]          the same as 0.3.0 wrote it; never read, its parts may be moved ones
  * @property {string} [ended_at]
  * @property {string|null} [ended_by]
  * @property {string|null} [ended_why]

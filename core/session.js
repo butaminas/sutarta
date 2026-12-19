@@ -21,7 +21,6 @@ import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats } from './stats.js';
-import { clearEnded } from './ended.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId } from './remarks.js';
 import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { git } from './git.js';
@@ -33,7 +32,7 @@ import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines, onlyWhen } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey, roomAccepted, partPrint } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups, linkKey, roomAccepted, partPrint } from './route.js';
 import { matches } from './glob.js';
 import { sharedRules, sharedTriggers, ruleBlock, SHARED_MAX } from './shared-rules.js';
 import { syncListing } from './listing.js';
@@ -215,14 +214,14 @@ function endTravelled(store, host) {
       /** @type {string[]} */
       const done = [];
       for (const m of at.listOwn({ kind: ['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision'] })) {
-        // Linked by what the split wrote into each part (group), and by saying the same (the print).
-        const parts = m.meta.group ? ended.get(groupKey(m.meta)) : null;
+        // Linked by what the split wrote into each part (link), and by saying the same (the print).
+        const parts = m.meta.link ? ended.get(linkKey(m.meta)) : null;
         const id = m.meta.id;
         const others = parts?.filter((p) => p.m.meta.id !== id || p.room.id !== room.id) || [];
         if (!others.length) continue;
         // Read again from its file: it has to say what the ended part says.
         const file = readMemory(at.memDir, id, host.name);
-        const print = file && file.meta.group === m.meta.group ? partPrint(file) : null;
+        const print = file && file.meta.link === m.meta.link ? partPrint(file) : null;
         const e = others.find((p) => p.print === print);
         if (!e) { unlike[`${room.id}:${id}`] = `${P}not ended: ${id} in ${room.name} belongs to a rule split over several shared spaces that was ended, but its file doesn't match the ended part (id or text), so it stays in force. Tell the person; if it is over too: sutarta end ${id} --why '…'.`; continue; }
         // A space not said yes to changes nothing but this machine's view of its own copy.
@@ -656,7 +655,6 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
   // session reaches them (a link to a checkout).
   if (ctx.adopt) { try { hotExtra(ctx, store); } catch { /* reads still go through Node where a rule is */ } }
   try { endTravelled(store, host); } catch { /* next session */ }
-  if (source === 'startup') { try { clearEnded(store, host); } catch { /* next time */ } }
   try { refresh(store, project.root); } catch { /* holds are checked again on use */ }
   /** @type {Result} */
   const out = {};

@@ -40,7 +40,7 @@ function fixture() {
 
 test('session start propagates an ending only to siblings with the same host scope', () => {
   const { room, start, cli } = fixture();
-  const part = (scope) => room.write({ ...hold, group: 'split', for: scope }, 'Leave backend alone').meta.id;
+  const part = (scope) => room.write({ ...hold, link: 'split', for: scope }, 'Leave backend alone').meta.id;
   const source = part(['claude-code', 'codex']), same = part(['codex', 'claude-code']), open = part(), narrower = part(['claude-code']);
   room.end(source, { by: 'backend', why: 'private review' });
   start();
@@ -60,8 +60,8 @@ test('session start propagates an ending only to siblings with the same host sco
 
 test('ending by ID never passes a restricted reason to an unrestricted sibling', () => {
   const { start, prompt, tool, room } = fixture();
-  const id = room.write({ ...hold, group: 'split', for: ['claude-code'] }, 'Private').meta.id;
-  const open = room.write({ ...hold, group: 'split' }, 'Public').meta.id;
+  const id = room.write({ ...hold, link: 'split', for: ['claude-code'] }, 'Private').meta.id;
+  const open = room.write({ ...hold, link: 'split' }, 'Public').meta.id;
   start();
   prompt('p1', 'The review is done.');
   const r = tool('end', id, '--why', 'private review');

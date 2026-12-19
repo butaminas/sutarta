@@ -19,3 +19,24 @@ A second kind of background judge (core/judge.js), asked over HTTP instead of a 
   `judges()` list, so this is one more entry in front of Haiku plus an HTTP runner beside the command one.
 - **Measure before shipping:** the blind set (tests/blind), caught and wrongly flagged against Haiku and
   keywords, and the cost per message.
+
+## Future: take long-ended rules out of shared spaces
+
+Ended rules stay in a shared space for ever. A first attempt (a setting `ended_days`, default 90, at
+least 14, 0 never; a git space records the removal, a folder moves the file to `removed/`) was cut
+from 0.3.1 before release: the review found the cases below, and nothing could be 90 days ended yet.
+Start from them, with a failing test for each. File and line numbers are those of commit `a4fd80d`.
+
+- **A file is lost for good.** An expired memory that git doesn't track, because an ignore rule
+  matches `*.md`, is permanently deleted when staging fails (`core/transports/git.js:259-261`,
+  `core/ended.js:61-66`): the result of `git add` was not looked at before the file was removed.
+- **A removed block comes back.** When one teammate modified a block while another cleaned it up, the
+  merge takes the modified side and the block is in force again (`core/transports/git.js:124-131,158`:
+  a missing side ranks below every file).
+- **A split rule stays in force.** With parts in spaces A, B and C and C not readable on this machine,
+  A and B are removed and C stays active with nothing left to tell it that the rule ended
+  (`core/ended.js:47-53`).
+- **A setting of the wrong type is accepted.** `ended_days: [1]` is read as 1
+  (`adapters/claude-code/host.js:53`, `core/ended.js:20`): only a real positive number may turn
+  removal on.
+

@@ -63,8 +63,8 @@ test('rooms: no one room lists them all: one part per room, linked; ending one e
   assert.match(outp, /Applies in: submodule-a, submodule-b \(kept in shared\); submodule-c \(kept in restricted, which will show it was said in main\)\. Left out: frontend \(no shared space you can read lists it\)\./);
   assert.match(outp, /Tell the person where it applies and what was left out\./);
   const [s1] = roomFiles(w.shared), [r1] = roomFiles(w.restricted);
-  const group = /group: "([0-9a-f]+)"/.exec(s1.text)[1];
-  assert.match(r1.text, new RegExp(`group: "${group}"`));
+  const link = /^link: "([0-9a-f]+)"/m.exec(s1.text)[1];
+  assert.match(r1.text, new RegExp(`link: "${link}"`));
   assert.doesNotMatch(s1.text, /submodule-c/, 'the shared part never names submodule-c');
   const id = s1.file.replace(/\.md$/, '');
   const b = session(w.b, data, w.env);

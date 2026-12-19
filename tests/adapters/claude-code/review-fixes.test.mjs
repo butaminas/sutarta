@@ -1,63 +1,38 @@
-// Cleanup, secrets across the repos a rule reaches, and delivery of shared rules: the cases a review
-// of them found.
+// Secrets across the repos a rule reaches, and delivery of shared rules: the cases a review of them found.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { project, session, ctxOf, nudgeOf, denied, write, git, later } from './flow.mjs';
+import { project, session, ctxOf, nudgeOf, denied, write, git } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { workspace, roomFiles } from '../../lib/workspace.mjs';
 
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
 const idOf = (out) => out.match(/\b\d{8}-[0-9a-f]{8}\b/)[0];
-const ago = (days) => new Date(Date.now() - days * 864e5).toISOString();
-const endedOn = (file, days) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^ended_at: .*$/m, `ended_at: ${JSON.stringify(ago(days))}`));
 const moment = (s, text, ...more) => idOf(ok(s.sutarta('remember', '--kind', 'moment', '--text', text, '--who', 'me', '--why', 'none', '--before', 'git commit', '--run', 'make lint', ...more)));
 const place = (s, text, ...more) => s.sutarta('place', '--kind', 'convention', '--text', text, '--who', 'me', '--why', 'none', ...more);
 const inBackend = (s) => ctxOf(s.pre('Bash', { command: 'cd backend && npm test' }));
 const held = (...dirs) => dirs.flatMap((d) => roomFiles(d)).map((f) => f.text).join('\n');
 
-test('cleanup removes by file name: an old ended file that carries an active rule\'s id takes only itself', () => {
-  const w = workspace();
-  const data = tmpdir();
-  const a = session(w.a, data, w.env);
-  const memories = path.join(w.shared, 'memories');
-  const old = moment(a, 'Lint the old way before a commit');
-  ok(a.sutarta('end', old, '--why', 'none needed'));
-  const active = moment(a, 'Lint always before a commit');
-  const file = path.join(memories, `${old}.md`);
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(old, active));
-  endedOn(file, 200);
-  session(w.a, data, { ...w.env, CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '90' });
-  assert.ok(fs.existsSync(path.join(memories, `${active}.md`)), 'the active rule stays');
-  assert.ok(!fs.existsSync(file) && fs.existsSync(path.join(w.shared, 'removed', `${old}.md`)));
-});
-
-test('cleanup of a git space commits only what it removed: a staged README stays staged', async () => {
-  const bare = path.join(tmpdir(), 'clean.git');
+test('a commit in a git space takes only sutarta\'s own files: a staged README stays staged', async () => {
+  const bare = path.join(tmpdir(), 'team.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
   const ana = project();
   git(ana, 'remote', 'add', 'origin', 'https://example.invalid/acme/shop.git');
   const data = tmpdir();
-  const env = { SUTARTA_SHARED: `file://${bare}` };
-  const a = session(ana, data, env);
+  const a = session(ana, data, { SUTARTA_SHARED: `file://${bare}` });
   ok(a.sutarta('team', 'connect'));
   const id = moment(a, 'Lint before a commit');
-  ok(a.sutarta('end', id, '--why', 'none needed'));
   const clone = fs.readdirSync(data, { recursive: true }).map(String).filter((p) => path.basename(p) === '.git').map((p) => path.join(data, path.dirname(p)))[0];
   assert.ok(clone, 'the clone of the space');
-  endedOn(path.join(clone, 'memories', `${id}.md`), 200);
-  git(clone, 'commit', '-qam', 'ages');
-  git(clone, 'push', '-q', 'origin', 'HEAD:main');
   fs.writeFileSync(path.join(clone, 'README.md'), 'a draft of my own\n');
   git(clone, 'add', 'README.md');
 
-  later(data);
-  session(ana, data, { ...env, CLAUDE_PLUGIN_OPTION_ENDED_DAYS: '90' });
+  ok(a.sutarta('end', id, '--why', 'none needed'));
   const log = () => execFileSync('git', ['log', '--format=%s', '--name-status', 'main'], { cwd: bare }).toString();
-  for (let i = 0; i < 100 && !/remove 1 rule/.test(log()); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.match(log(), /remove 1 rule that ended/);
+  for (let i = 0; i < 100 && !/sutarta: end/.test(log()); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.match(log(), /sutarta: end moment/);
   assert.doesNotMatch(log(), /README\.md/);
   assert.equal(git(clone, 'diff', '--cached', '--name-only').trim(), 'README.md');
 });
@@ -167,19 +142,6 @@ test('an end also reaches a part this repo\'s own space holds for other repos', 
   assert.match(held(w.shared), /status: "active"/);
   session(w.backend, data, w.env); // listed in shared, where the part is for submodule-a only
   assert.match(held(w.shared), /status: "ended"/);
-});
-
-test('cleanup keeps an ended part of a split rule where the other part cannot be seen, so its end can still travel', () => {
-  const w = workspace();
-  const data = tmpdir();
-  ok(place(session(w.main, data, w.env), 'Say member, not user', '--repos', 'submodule-a,submodule-c'));
-  const [here] = roomFiles(w.shared);
-  const onlyShared = { SUTARTA_SHARED: w.shared };
-  const one = session(w.a, tmpdir(), onlyShared);
-  ok(one.sutarta('end', here.file.slice(0, -3), '--why', 'none needed'));
-  endedOn(path.join(w.shared, 'memories', here.file), 200);
-  session(w.a, one.data, onlyShared);
-  assert.equal(roomFiles(w.shared).length, 1);
 });
 
 test('a line in the instruction file drops a shared rule only when it says the same, not when it contains it', () => {
@@ -328,24 +290,6 @@ test('end on this machine leaves a part with other text, and says so', () => {
   assert.equal(statusOf(partThere), 'active');
 });
 
-const endedRule = () => {
-  const w = workspace();
-  const data = tmpdir();
-  const a = session(w.a, data, w.env);
-  const id = moment(a, 'Lint before a commit');
-  ok(a.sutarta('end', id, '--why', 'none needed'));
-  const file = path.join(w.shared, 'memories', `${id}.md`);
-  endedOn(file, 100);
-  return { w, data, file };
-};
-
-test('cleanup never takes out a memory written in a newer format', () => {
-  const { w, data, file } = endedRule();
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^format: 1$/m, 'format: 2'));
-  session(w.a, data, w.env);
-  assert.ok(fs.existsSync(file));
-});
-
 test('a tag changed on the same line means a --files task rule applies', () => {
   const root = project();
   git(root, 'tag', 'v1');
@@ -380,20 +324,6 @@ test('a muted remark does not quiet a rule added inside its sentence, after what
   s.prompt(`${base}, but not on Fridays.`);
   assert.match(nudgeOf(s.stop()), /save or skip/);
 });
-
-// Saved as 0 (never remove), in a settings file that can't be read: nothing is taken out.
-const SAVED_NEVER = JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { ended_days: 0 } } } });
-for (const [name, broken] of [['is not JSON', (f) => fs.writeFileSync(f, SAVED_NEVER.slice(0, -1))], ['cannot be opened', (f) => fs.chmodSync(f, 0)], ['holds something else where the options belong', (f) => fs.writeFileSync(f, JSON.stringify({ pluginConfigs: 'never' }))]]) {
-  test(`cleanup removes nothing when the settings file ${name} and no option is exported`, () => {
-    const { w, data, file } = endedRule();
-    const cfg = tmpdir();
-    const settings = path.join(cfg, 'settings.json');
-    fs.writeFileSync(settings, SAVED_NEVER);
-    broken(settings);
-    session(w.a, data, { ...w.env, CLAUDE_CONFIG_DIR: cfg });
-    assert.ok(fs.existsSync(file));
-  });
-}
 
 test('a muted long message said again stays muted when the judge answers late', async () => {
   const root = project();

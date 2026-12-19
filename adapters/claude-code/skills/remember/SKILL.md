@@ -75,7 +75,7 @@ sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<c
 - `--files '<globs>'` (moment or task): when the rule applies only to a change that touches some files ("before a commit that touches the migrations" → `--files 'db/migrations/**'`). A change that touches none of them is not stopped: a moment rule at a commit is judged by the files it takes, at a push by the commits it sends; a task rule by the whole change (the branch's commits and what is not committed yet; on the default branch, everything since the last tag); when sutarta can't tell, it applies. Leave it out when the rule is for every change.
 
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.
-When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids).
+When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids). If it says the id names two rules, ask the person which one and add `--in` as it lists them.
 
 ## When sutarta asks you to save or skip
 

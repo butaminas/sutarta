@@ -208,10 +208,6 @@ export function newId(now = new Date()) {
   return localDate(now).replace(/-/g, '') + '-' + crypto.randomBytes(4).toString('hex');
 }
 
-// Whether cleanup may take a file out: only one this version wrote or can read in full.
-/** @param {Meta} meta */
-const understood = (meta) => Number.isInteger(meta.format) && meta.format >= 1 && meta.format <= FORMAT && KINDS.has(String(meta.kind)) && Number.isFinite(Date.parse(String(meta.ended_at || '')));
-
 // State files that keep something said, so that nothing new goes in while the set of values is incomplete.
 const CONTENT_STATE = new Set(['remarks', 'team-overlay', 'pending-here']);
 /** @template T @param {T[]} extra @param {T[]} known */
@@ -423,13 +419,6 @@ export class Store {
   read(id) {
     const own = readMemory(this.memDir, id, this.hostName);
     return own ? { ...own, space: this.space } : this.teamRead(id);
-  }
-  // What an id the person typed means: the rule in force under it, wherever it is kept, before an ended one.
-  /** @param {string} id @returns {Memory|null} */
-  find(id) {
-    const own = readMemory(this.memDir, id, this.hostName);
-    const all = [own ? { ...own, space: this.space } : null, ...this.rooms.map((r) => { try { return this.readIn(r, id); } catch { return null; } })].flatMap((m) => (m ? [m] : []));
-    return all.find((m) => m.meta.status === 'active') || all[0] || null;
   }
 
   // Own memories and those of the rooms. Only two files that say the very same are listed once: an id
@@ -664,37 +653,6 @@ export class Store {
     return { active, ended, removable };
   }
 
-  // Ended memories by file name: cleanup goes by the file, never by the id written inside it, which a
-  // copied file can share with a rule still in force.
-  /** @returns {{ file: string, meta: Meta }[]} */
-  endedFiles() {
-    /** @type {{ file: string, meta: Meta }[]} */
-    const out = [];
-    for (const f of fs.readdirSync(this.memDir)) {
-      if (!ID_FILE.test(f)) continue;
-      const file = f.slice(0, -3), m = readMemory(this.memDir, file, this.hostName);
-      if (m && understood(m.meta) && m.meta.status === 'ended') out.push({ file, meta: m.meta });
-    }
-    return out;
-  }
-  // One of those files taken out (to `to`, or for good), only if, read again under the lock, it is
-  // still ended and still due.
-  /** @param {string} file @param {(meta: Meta) => boolean} due @param {string|null} [to] @returns {boolean} */
-  removeEnded(file, due, to = null) {
-    if (this.readOnly) return false;
-    return this.withLock(() => {
-      const m = readMemory(this.memDir, file, this.hostName);
-      if (!m || !understood(m.meta) || m.meta.status !== 'ended' || !due(m.meta)) return false;
-      if (!to) fs.rmSync(this.memoryFile(file), { force: true });
-      else {
-        fs.mkdirSync(to, { recursive: true });
-        const kept = path.join(to, `${file}.md`); // one removed before under this name stays
-        fs.renameSync(this.memoryFile(file), fs.existsSync(kept) ? path.join(to, `${file}-${Date.now()}.md`) : kept);
-      }
-      return true;
-    });
-  }
-
   // A memory taken out: a personal one that moved to the team.
   /** @param {string} id */
   remove(id) {
@@ -703,15 +661,15 @@ export class Store {
   }
 
   // Record a change in the shared space (git: a commit); send it in the background unless the caller sends it itself.
-  /** wait: for the lock, though the send itself is left to the background. paths: commit only these files.
-   * @param {string} what @param {Room|null} [room] @param {boolean} [wait] @param {string[]|null} [paths] @returns {SendResult} */
-  teamChanged(what, room = this.team, wait = false, paths = null) {
+  /** wait: for the lock, though the send itself is left to the background.
+   * @param {string} what @param {Room|null} [room] @param {boolean} [wait] @returns {SendResult} */
+  teamChanged(what, room = this.team, wait = false) {
     if (!room) return { error: 'no shared space lists this project' };
     /** @type {SendResult} */
     let r;
     // Busy (a sync in progress) or failing: the file stays in memories/ and the next sync commits it.
     const t = room.transport;
-    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: wait || room.push !== 'later', ...(paths ? { paths } : {}) }); } catch (e) { r = { error: messageOf(e) }; }
+    try { r = t.record(`sutarta: ${what}`, { envValues: this.envValues, wait: wait || room.push !== 'later' }); } catch (e) { r = { error: messageOf(e) }; }
     if (r.error && room.push === 'later') t.sendLater();
     room.lastCommit = r;
     if (!r.error && !r.nothing && room.push === 'later') t.sendLater();

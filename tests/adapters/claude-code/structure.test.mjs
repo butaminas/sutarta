@@ -139,7 +139,7 @@ test('a room nobody said yes to never ends a personal hold, whatever file name i
   const data = tmpdir();
   const id = holdOn(session(root, data));
   const own = memoryOf(data, id);
-  const part = { format: 1, kind: 'hold', group: '0a1b2c3d', said_at: '2026-12-01', until: 'the launch', audience: 'team', repos: ['shop'] };
+  const part = { format: 1, kind: 'hold', link: '0a1b2c3d', said_at: '2026-12-01', until: 'the launch', audience: 'team', repos: ['shop'] };
   const accepted = room('mine', KEY);
   writeAt(accepted, '20261201-bbbbbbbb', { ...part, status: 'ended', ended_at: new Date().toISOString() }, 'Keep the old banner');
   const bare = path.join(tmpdir(), 'theirs.git');

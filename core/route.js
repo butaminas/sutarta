@@ -10,7 +10,7 @@
 //
 // A memory for other repos (sutarta remember --repos) is kept in a shared space (a room) that lists
 // every repo it is for. When no one room lists them all, it is split per repo, one part per room, the
-// parts linked by `group`. A repo that no room this machine can read lists is left out, and said.
+// parts linked by `link`. A repo that no room this machine can read lists is left out, and said.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -452,8 +452,8 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
   return { parts: [...by.values()], left };
 }
 
-// A group id for the parts of one split memory.
-export const newGroup = () => crypto.randomBytes(4).toString('hex');
+// What links the parts of one split memory.
+export const newLink = () => crypto.randomBytes(4).toString('hex');
 
 // "Applies in: …" for the person: where a memory applies and where it is kept.
 /** @param {Plan} plan */
@@ -546,14 +546,14 @@ export function findInRooms(data, env, id, hostName, room) {
 }
 // A split rule can pass its end (including who and why) only to the same audience.
 /** @param {Meta} meta */
-export const groupKey = (meta) => JSON.stringify([meta.group, meta.kind, meta.for && [...new Set(meta.for)].sort()]);
+export const linkKey = (meta) => JSON.stringify([meta.link, meta.kind, meta.for && [...new Set(meta.for)].sort()]);
 
 // What a rule says, apart from where: the parts of a split rule were written with the same.
 /** @param {{ meta: Meta, body: string }} m */
 export const partPrint = ({ meta, body }) => JSON.stringify([meta.kind, String(body).replace(/\s+/g, ' ').trim(), meta.said_at, meta.decided_by, meta.why, meta.before, meta.run, meta.trigger, meta.task, meta.until]);
 
 // The split memories with an ended part, in every room this machine reads, from each room's index
-// (one pass, not a parse of every file per rule): Map groupKey → [{ room, m, print }]. A part counts
+// (one pass, not a parse of every file per rule): Map linkKey → [{ room, m, print }]. A part counts
 // only from the file its id names. opened: stores already open for some rooms ([{ id, store }]), reused.
 /** @param {string} data @param {Env} env @param {{ project: Project, envValues?: EnvEntry[], hostName?: string|null, opened?: { id: string, store: Store }[] }} opts */
 export function endedGroups(data, env, { project, envValues = [], hostName = null, opened = [] }) {
@@ -565,24 +565,25 @@ export function endedGroups(data, env, { project, envValues = [], hostName = nul
     let list = [];
     try { list = st.listOwn({ status: 'ended' }); } catch { continue; }
     for (const m of list) {
-      if (!m.meta.group) continue;
+      if (!m.meta.link) continue;
       const file = readMemory(path.join(r.dir, 'memories'), m.meta.id, hostName);
-      if (!file || file.meta.status !== 'ended' || file.meta.group !== m.meta.group) continue;
-      const key = groupKey(m.meta);
+      // A part that moved to someone's own rules ended nothing else (an older version keeps the link).
+      if (!file || file.meta.status !== 'ended' || file.meta.link !== m.meta.link || file.meta.ended_why === 'moved to personal') continue;
+      const key = linkKey(m.meta);
       out.set(key, [...(out.get(key) || []), { room: r, m, print: partPrint(file) }]);
     }
   }
   return out;
 }
 // The other active parts of a split memory that this host can end.
-/** @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id @param {string} hostName @param {string} [room] */
-export function siblings(data, env, group, id, hostName, room) {
-  return group ? otherParts(data, env, group, id, hostName, room).filter((p) => p.m.meta.status === 'active') : [];
+/** @param {string|null} data @param {Env} env @param {string|undefined} link @param {string} id @param {string} hostName @param {string} [room] */
+export function siblings(data, env, link, id, hostName, room) {
+  return link ? otherParts(data, env, link, id, hostName, room).filter((p) => p.m.meta.status === 'active') : [];
 }
 // Every other part of a split memory this machine can see, whatever its status. A part is its space and
 // its file: room says which space `id` is in (a file of the same name elsewhere is another part).
-/** @param {string|null} data @param {Env} env @param {string} group @param {string} id @param {string} hostName @param {string} [room] */
-export function otherParts(data, env, group, id, hostName, room) {
+/** @param {string|null} data @param {Env} env @param {string} link @param {string} id @param {string} hostName @param {string} [room] */
+export function otherParts(data, env, link, id, hostName, room) {
   /** @type {{ room: ReadableRoom, m: Memory }[]} */
   const out = [];
   for (const r of rooms(data, env)) {
@@ -593,7 +594,7 @@ export function otherParts(data, env, group, id, hostName, room) {
     for (const f of names) {
       const mid = f.slice(0, -3);
       const m = readMemory(d, mid, hostName);
-      if (m && m.meta.group === group) out.push({ room: r, m });
+      if (m && m.meta.link === link) out.push({ room: r, m });
     }
   }
   return out;

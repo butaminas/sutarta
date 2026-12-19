@@ -59,8 +59,8 @@ export function sharedRules(store, root, host) {
   return out.sort((a, b) => (newestFirst(a) < newestFirst(b) ? 1 : -1));
 }
 
-/** A rule's words, for telling whether two say the same. @param {string} t */
-const saidAs = (t) => String(t).toLowerCase().replace(/[`*]+/g, '').replace(/\s+/g, ' ').replace(/[\s.;,!]+$/, '').trim();
+/** A rule's words, for telling whether two say the same: as written, so foo*bar is not foobar. @param {string} t */
+const saidAs = (t) => String(t).toLowerCase().replace(/\s+/g, ' ').replace(/[\s.;,!]+$/, '').trim();
 
 // Where a kept rule applies and where it was said: not the same thing, and shown as two.
 /** @param {Meta} meta @returns {{ applies: string, said: string }} */

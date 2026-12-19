@@ -122,7 +122,7 @@ claude plugin update sutarta@sutarta
 
 Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
 
-Six optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, when ended rules leave a shared space, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
+Five optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
 
 ## Your data
 

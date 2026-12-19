@@ -9,7 +9,7 @@ import { beforeTool, context } from '../../core/session.js';
 import { createHost } from '../../adapters/claude-code/host.js';
 import { identify } from '../../core/project.js';
 import { Store, openStore, shortHash } from '../../core/store.js';
-import { rooms, roomStore, findInRooms, siblings, endedGroups, groupKey } from '../../core/route.js';
+import { rooms, roomStore, findInRooms, siblings, endedGroups, linkKey } from '../../core/route.js';
 
 const hostName = 'claude-code';
 const other = 'codex';
@@ -98,13 +98,13 @@ test('place --from cannot place or decline a hidden pending rule', () => {
 
 test('ending a split rule skips hidden siblings and ignores hidden ends at session start', () => {
   const { data, env, opts, room, cli } = fixture();
-  const part = (group, scope) => room.write({ ...hold, repo: 'main', group, for: scope }, 'split hold').meta.id;
+  const part = (link, scope) => room.write({ ...hold, repo: 'main', link, for: scope }, 'split hold').meta.id;
   const first = part('group-a'), visible = part('group-a'), hidden = part('group-a', [other]);
   const ended = part('group-b', [other]);
   room.end(ended, { why: 'private end' });
   assert.deepEqual(siblings(data, env, 'group-a', first, hostName).map(({ m }) => m.meta.id), [visible]);
-  assert.equal(endedGroups(data, env, opts).has(groupKey(room.read(ended).meta)), false);
-  assert.equal(endedGroups(data, env, { ...opts, hostName: other }).has(groupKey(room.read(ended).meta)), true);
+  assert.equal(endedGroups(data, env, opts).has(linkKey(room.read(ended).meta)), false);
+  assert.equal(endedGroups(data, env, { ...opts, hostName: other }).has(linkKey(room.read(ended).meta)), true);
   const r = cli('s1', 'end', first, '--why', 'done');
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, new RegExp(hidden));
@@ -112,10 +112,10 @@ test('ending a split rule skips hidden siblings and ignores hidden ends at sessi
   assert.equal(room.read(hidden).meta.status, 'active');
 });
 
-test('ending a hold cannot lift a block by group without the person asking', () => {
+test('ending a hold cannot lift a linked block without the person asking', () => {
   const { room, cli } = fixture();
-  const { id } = room.write({ ...hold, repo: 'main', group: 'group-a' }, 'hold').meta;
-  const block = room.write({ kind: 'block', repo: 'main', group: 'group-a', run: ['npm run deploy'] }, 'block').meta;
+  const { id } = room.write({ ...hold, repo: 'main', link: 'group-a' }, 'hold').meta;
+  const block = room.write({ kind: 'block', repo: 'main', link: 'group-a', run: ['npm run deploy'] }, 'block').meta;
   const r = cli('s1', 'end', id, '--why', 'done');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(room.read(block.id).meta.status, 'active');
