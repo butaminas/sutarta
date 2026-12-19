@@ -135,6 +135,8 @@
  * @property {string[]} [scoped]         folder-rule files given
  * @property {string[]} [endedTold]
  * @property {string[]} [shared]         shared rules given (<id>, or <agent>/<id> for a helper)
+ * @property {string} [version]          the plugin version whose session start ran
+ * @property {string} [restartTold]      the version a restart was asked for
  * @property {number} [skips]            asks answered with a skip
  * @property {boolean} [kept]            something was recorded in this session
  * @property {string[]} [wrote]          knowledge files this session wrote

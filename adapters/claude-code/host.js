@@ -65,6 +65,10 @@ export const words = {
   mainLine: 'a CLAUDE.md line',
   agentMemory: 'auto memory',
   keptElsewhere: 'CLAUDE.md, a rule file or auto memory',
+  reload: {
+    line: 'sutarta was loaded or updated after this session started, so the sutarta command may be missing or out of date here. If something is to be recorded and the command is not found, ask the person to restart Claude Code and say that nothing was saved: do not write it elsewhere instead, or hand it to another agent.',
+    notice: 'sutarta: loaded or updated during this session. Restart Claude Code before recording a rule.',
+  },
   editOnce: 'one Edit (old_string = the old line)',
   editLine: 'one Edit whose old_string is the old line',
   create: 'with Write',

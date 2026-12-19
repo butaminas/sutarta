@@ -568,6 +568,8 @@ export function sessionStart(ctx, { source = null, transcriptPath = null } = {})
       store.updateSession(sessionId, (cur) => {
         cur.started = cur.started || Date.now();
         cur.transcriptPath = transcriptPath;
+        // The version whose start handed the command over (prompt() compares).
+        cur.version = host.version;
         cur.inputAt = Date.now();
         // Resuming an interrupted conversation must not revive the last prompt's consent.
         if (cur.turn && source !== 'compact') cur.turn.stopped = true;
@@ -723,6 +725,17 @@ export function prompt(ctx, text) {
     try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); bump(store, 'sessions'); } catch { /* not counted */ }
   }
   const lines = [];
+  // Loaded or updated mid-session: no session start of this version handed the command over.
+  let restart = false;
+  const reload = host.words.reload;
+  if (reload && typed && sid && host.version && !store.readOnly) {
+    const s = store.getSession(sid);
+    if (s.version !== host.version && s.restartTold !== host.version) {
+      restart = true;
+      lines.push(reload.line);
+      try { store.updateSession(sid, (cur) => { cur.restartTold = host.version; }); } catch { /* told again */ }
+    }
+  }
   let rules = null;
   try { rules = refresh(store, project.root); } catch { /* none */ }
   if (rules) {
@@ -754,6 +767,7 @@ export function prompt(ctx, text) {
   /** @type {Result} */
   const out = lines.length ? contextOut(lines.join('\n')) : {};
   if (swept) out.notice = swept;
+  if (restart && reload) out.notice = [out.notice, reload.notice].filter(Boolean).join('\n');
   return Object.keys(out).length ? out : null;
 }
 

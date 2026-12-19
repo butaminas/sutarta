@@ -10,6 +10,8 @@ Never record a secret (a key, token, password or `.env` value), even when the pe
 If it only matters for the task at hand, or it is already recorded as it stands, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
 `--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. Having said it before, or being annoyed about that ("I've asked for this already"), is not a reason: `--why none` unless they also said why. sutarta refuses a reason that isn't in what they said.
 
+If `sutarta` is not found, the plugin was loaded or updated during this session: ask the person to restart Claude Code and say nothing was saved. Don't record it anywhere else.
+
 Run each `sutarta` command plainly on its own. Use literal arguments and quote patterns such as `'src/**'`. Leave out variables, wrappers, pipelines and redirects. Verify the target before asking to change it. Claude Code prompts for approval for changes beyond adding a rule or preparing its placement. If declined, stop. Never copy or reuse a token.
 
 ## 1. Pick the kind

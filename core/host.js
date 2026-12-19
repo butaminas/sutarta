@@ -91,6 +91,7 @@
  * @property {string} title           the first line of `sutarta help`
  * @property {string} mainLine        a line in the main file ("a … line")
  * @property {string} agentMemory     the agent's own memory
+ * @property {{ line: string, notice: string }} [reload]  loaded or updated mid-session: to the agent, to the person
  * @property {string} keptElsewhere   where else a recorded memory must not also go
  * @property {string} editOnce        how to make the edit sutarta place prints
  * @property {string} editLine
