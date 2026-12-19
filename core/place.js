@@ -241,7 +241,7 @@ export const HAND_LINE = 'Never add a `— name, date` ending to a line that has
 // host: the host object (host.js); heard: () => the person's words this session (a Set), or null.
 /** What place prints, and the edit it stands for. @typedef {{ text: string, target: string, line: string, replaces?: Same|null, after?: Same }} Placing */
 /** @param {Options} opt @param {{ root: string, host: Host, envValues?: EnvEntry[], now?: Date, heard?: () => Set<string>|null }} ctx @returns {Placing} */
-export function place(opt, { root, host, envValues = [], now = new Date(), heard = () => null }) {
+export function place(opt, { root, host, envValues = [], now = new Date(), heard }) {
   const files = host.files, words = host.words;
   const { kind, text, why } = opt;
   if (typeof kind !== 'string' || !['decision', 'convention', 'lesson'].includes(kind)) {
@@ -254,7 +254,7 @@ export function place(opt, { root, host, envValues = [], now = new Date(), heard
   if (!failed && (!opt.who || opt.who === true)) throw new Refusal(2, `sutarta place: add --who '<who decided or said it>' (me = the person you are talking to; several: 'Ana, me')${kind === 'lesson' ? ", or --failed '<the command that failed>' for a lesson learned from a failure" : ''}`);
   if (typeof why !== 'string' || !why) throw new Refusal(2, "sutarta place: add --why '<the reason they gave>', or --why none if they gave none");
   // A lesson's reason comes from the failure and the code, not from the person.
-  if (kind !== 'lesson' && unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
+  if (kind !== 'lesson' && heard && unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
   const date = resolveWhen(opt.when ?? 'today', now);
   if (!date) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
   const said = [opt.text, opt.who, opt.why, opt.where, opt.failed].filter((x) => typeof x === 'string').join('\n');

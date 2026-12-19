@@ -48,6 +48,7 @@ test('it is written only when a rule changes, and goes when the last rule ends',
   const at = fs.statSync(file).mtimeMs;
   s.prompt('Run the tests.'); s.stop(); s.start();
   assert.equal(fs.statSync(file).mtimeMs, at, 'a session changes nothing');
+  s.prompt('Leave the docs alone.');
   const b = id(hold(s, { text: 'Leave the docs alone', paths: 'docs/**' }));
   assert.ok(index(s).includes(a) && index(s).includes(b));
   s.sutarta('end', b, '--why', 'done');
@@ -114,18 +115,25 @@ test('sutarta check: a hold that waits for a branch lets that branch work, and e
   assert.equal(machine(s, 'check').status, 0, 'merged: the hold is over for everyone');
 });
 
-test('the git hook: installed only when the person asks, stops a real commit, never when the tool is gone', () => {
+test('the git hook: installed only with permission, stops a real commit, never when the tool is gone', () => {
   const root = project();
   const said = path.join(tmpdir(), 't.jsonl');
   const s = session(root, undefined, { SUTARTA_TRANSCRIPT: said });
   const h = path.join(root, '.git/hooks/pre-commit');
   s.say('Rename the column.');
-  assert.equal(s.sutarta('hook', 'install').status, 4);
+  assert.equal(s.unapproved('hook', 'install').status, 4);
   assert.ok(!fs.existsSync(h));
   s.say('Install the sutarta commit check in this repo, please.');
-  assert.match(ok(s.sutarta('hook', 'install')), /Installed/, 'said as "commit check"');
+  assert.match(ok(s.sutarta('hook', 'install')), /Installed/, 'approved installation');
+  assert.equal(s.unapproved('hook', 'remove').status, 4, 'installation is not removal');
+  s.say('Read the backend tests.');
+  assert.equal(s.unapproved('hook', 'remove').status, 4, 'unrelated turn');
+  assert.equal(s.unapproved('hook', 'install').status, 4, 'previous consent expired');
+  s.say('Please remove the pre-commit hook.');
   assert.equal(s.sutarta('hook', 'remove').status, 0);
   s.say('Can you check our commits against the rules before they go in?');
+  assert.equal(s.unapproved('hook', 'install').status, 4);
+  s.say('Please install the pre-commit hook.');
   assert.match(ok(s.sutarta('hook', 'install')), /Installed/);
   s.say("Ana said: don't touch the billing folder until the audit is done.");
   id(hold(s));
@@ -140,9 +148,11 @@ test('the git hook: installed only when the person asks, stops a real commit, ne
   const gone = commit(root);
   assert.equal(gone.status, 0);
   assert.match(gone.stderr, /skipped/);
+  s.say('Remove the sutarta hook.');
   assert.match(ok(s.sutarta('hook', 'remove')), /Taken out/);
   // Another tool's hook is never overwritten.
   fs.writeFileSync(h, '#!/bin/sh\nexit 0\n');
+  s.say('Install the commit check.');
   const other = s.sutarta('hook', 'install');
   assert.equal(other.status, 2);
   assert.match(other.stderr, /left as it is[\s\S]*check \|\| exit 1/);

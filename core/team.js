@@ -304,7 +304,7 @@ export function pathsFor(paths, names) {
 }
 // A memory recorded for some agents only (`for`) is left out for the others.
 /** @param {Meta} meta @param {string|null} host */
-export const forHost = (meta, host) => !Array.isArray(meta.for) || !host || meta.for.includes(host);
+export const forHost = (meta, host) => meta.for === undefined || (Array.isArray(meta.for) && !!host && meta.for.includes(host));
 
 
 // Session start: every shared space syncs at once (what teammates pushed comes in; what waits goes
@@ -387,7 +387,6 @@ export function pickTeam(cfg, want) {
 // as accepted on this machine.
 // `join`: the name of a project already in repos.json (say the UI repo) that this repo (the API) is part of:
 // the two then share one memory.
-// consent(team): the reason it may not be added, or null (a git repo needs the person's own words).
 // as: the name of a listed entry this repo is the same repo as (an ssh alias, an old entry): allowed
 // only for a near miss, so it can't merge two different repos into one entry for everyone.
 /**
@@ -397,12 +396,11 @@ export function pickTeam(cfg, want) {
  * @property {string|null} [as]
  * @property {string|null} [team]
  * @property {EnvValue[]} [envValues]
- * @property {((t: Location) => string|null)|null} [consent]
  */
 /** @typedef {{ dir: string, id: string, name: string, url: string, already?: boolean, inFolder: boolean, pushed?: boolean, pushError?: string, error?: undefined, refused?: undefined, listedIn?: undefined }} Connected */
 /** @typedef {{ error: string, refused?: boolean, listedIn?: string }} NotConnected */
 /** @param {string} data @param {TeamConfig} cfg @param {Project} project @param {ConnectOptions} [opts] @returns {Connected|NotConnected} */
-export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [], consent = null } = {}) {
+export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [] } = {}) {
   const key = repoKey(project);
   if (!key) return { error: 'this project has no git history yet, so other checkouts could not recognise it. Commit once, then connect.' };
   const best = bestTeam(data, cfg, key);
@@ -410,7 +408,6 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
   const pick = fits ? { team: fits } : pickTeam(cfg, team);
   if (!pick.team) return { error: pick.error };
   const t = pick.team;
-  if (consent) { const no = consent(t); if (no) return { error: no, refused: true }; }
   if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta shared connect --team ${best.url}`, listedIn: best.url };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });

@@ -130,7 +130,7 @@ Five optional settings in `/config` (search "sutarta"): the shared space, the en
 - **A shared space** gets the rules meant for other repos. A folder stays on this machine; a git repo reaches whoever can read it. Nothing is sent anywhere else.
 - **One small model call per message you type.** Claude Haiku reads it in the background, through your own Claude Code login, to spot a rule said in passing. Keys, passwords and `.env` values are taken out first. About $0.0002 a message; set **Who checks your messages for rules** to `off` and only clear wordings ("from now on", "we agreed") count.
 - **Secrets are never stored.** A rule holding a key, token or password is refused, and one Claude writes into an instruction file is replaced with `[removed]`.
-- **Usage stats are off** unless you turn them on. On, sutarta counts what it did (numbers only, never sent), and `sutarta report` prints a summary you can paste. Turning them off deletes them.
+- **Usage stats are off** unless you turn them on. On, sutarta counts what it did (numbers only, never sent), and `sutarta report` prints a summary you can paste. Turning off collection in `/config` keeps existing counts. Run `sutarta stats off` to delete counts and timings.
 - **Cost:** about 350 tokens of context at the start of each session, plus the background check above. Each hook takes about 0.1 s.
 - **To remove it:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The lines in `CLAUDE.md` are yours and stay, and so does a shared space until you ask Claude to remove it or delete it yourself.
 

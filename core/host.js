@@ -15,6 +15,9 @@
  * @property {string|null} dataRoot   where sutarta keeps its store; null when unknown (core never
  *                                    picks a default)
  * @property {Env} env
+ * @property {boolean} [inHost]  a host marker rules out the standalone terminal shortcut
+ * @property {string} [hostSessionId]  session reported independently by the host
+ * @property {string[]} [sessionVariables]  host variables a shell call must leave alone
  * @property {HostFiles} files        the host's instruction files
  * @property {(abs: string, root: string, afterText?: string|null) => WriteKind} writeKind
  *                                    what a write to abs is: 'automem' (the agent's own memory),
@@ -28,19 +31,20 @@
  * @property {(abs: string, root: string) => boolean} [isSwept]  a file of a kind the sweep checks once this session
  *                                    writes it (the person's own profile files only then)
  * @property {RegExp} writesKnowledge a shell command that writes into one of those files
- * @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; 'yes!' when a message agreed to what was asked)
- * @property {() => Set<string>|null} [lastHeard]  the same, for the person's last message only
+ * @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens)
  * @property {() => string|null} [personSet]  the shared space locations the person saved in the
  *                                    host's own setting for the plugin, '' when none, null when
  *                                    unreadable (never one a project's settings can set); a git one
  *                                    there needs no other yes
  * @property {(value: string) => SaveResult} [saveShared]  save that setting
  * @property {(on: boolean) => SaveResult} [saveStats]  save "Keep usage stats" (usage_stats); env SUTARTA_STATS=on is the setting as read
- * @property {(call: ToolCall, cwd: string) => string|null} [guardSetting]  why a call may not run: it would change that
+ * @property {(call: ToolCall, cwd: string) => string|{ ask: string }|null} [guardSetting]  why a call may not run: it would change that
  *                                    setting some other way
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
+ * @property {(sessionId: string) => { id: string, command?: string }|null} [currentInput]  latest human turn, with the exact command if entered directly
+ * @property {(sessionId: string) => { command: string, timestamp: number }|null} [pendingCommand]  direct input running before any prompt hook
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)
  * @property {(root: string) => ScopedRule[]} [folderRules]  the instruction files that hold for some paths only
