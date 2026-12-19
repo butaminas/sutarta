@@ -88,15 +88,20 @@ export function writeScript(file, text) {
   atomicWrite(file, text);
   fs.chmodSync(file, 0o755);
 }
-// One line appended to a trace file (SUTARTA_TRACE, for measuring the hooks): a line that would hold
-// a secret is written without its `input`.
-// known: fields that are ours and never secret (a transcript's path, a tool call's id: they look random),
-// written as they are and left out of the check.
-/** @param {string} file @param {Record<string, unknown>} obj @param {Record<string, unknown>} [known] */
-export function appendTrace(file, obj, known = {}) {
-  let line = JSON.stringify(obj);
-  if (findSecrets(line).length) { const { input, ...rest } = obj; line = JSON.stringify({ ...rest, input: null }); if (findSecrets(line).length) return; }
-  if (Object.keys(known).length) line = JSON.stringify({ ...JSON.parse(line), ...known });
+// One line appended to a trace file (SUTARTA_TRACE, for measuring the hooks). Every .env value known
+// on this machine is taken out of it first; a line that would still hold something shaped like a secret
+// is written without its `input`.
+// known: fields that are ours (a transcript's path, a tool call's id: they look random), left out of
+// the check for shapes. where: the data folder and the folder the call ran in.
+/** @param {string} file @param {Record<string, unknown>} obj @param {Record<string, unknown>} [known] @param {{ data?: string|null, root?: string|null }} [where] */
+export function appendTrace(file, obj, known = {}, { data = null, root = null } = {}) {
+  if (data) keepEnvLists(envListsIn(data));
+  const envValues = knownSecrets(data || '', root).env;
+  const clean = redactDeep({ obj, known }, { envValues, kinds: ['env'] }).value;
+  let line = JSON.stringify(clean.obj);
+  if (findSecrets(line).length) { const { input, ...rest } = clean.obj; line = JSON.stringify({ ...rest, input: null }); if (findSecrets(line).length) return; }
+  if (Object.keys(known).length) line = JSON.stringify({ ...JSON.parse(line), ...clean.known });
+  if (findSecrets(line, { envValues, envOnly: true }).length) return; // one that is a key's name, say
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, line + '\n');
 }

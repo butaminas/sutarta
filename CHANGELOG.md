@@ -23,6 +23,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Secrets are checked against the `.env` values of every repo and worktree sutarta knows on this machine (linked checkouts and `.env` links included), on everything it writes and before a message goes to the background check. Before, only the current folder's own plain files were checked, so a value from another repo or worktree could be kept or sent.
 - In a git shared space, sutarta commits only its own files; other changes you had staged in that clone are no longer committed and pushed with them.
 - A rule split over two shared spaces and ended where only one is read now ends in the other too, at the next session start of a machine that reads both. A part whose text is no longer the same stays in force and you are told, so an edited or copied file can't end another rule.
+- The `SUTARTA_TRACE` measuring log no longer records known `.env` values, including for the calls answered without Node.
 - A hold whose own condition isn't met is no longer ended because a copy of its file says it is done.
 - A `--files` rule also applies when the same command line first changes the index, HEAD, a branch or a file's mode, changes a tag, and at a push of work already tagged. A task rule's trigger command as written (`git push -v`, a bare `git tag`) is no longer taken for read-only.
 - After `/reload-plugins` (the plugin loaded or updated during a session), you and Claude are told to restart Claude Code, instead of the `sutarta` command failing without a word.

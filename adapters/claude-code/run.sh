@@ -11,6 +11,8 @@ event=$1
 data=${SUTARTA_DATA:-${CLAUDE_PLUGIN_DATA:-}}
 [ -n "$data" ] && export SUTARTA_DATA="$data"
 input=$(cat)
+# Set when a call needs nothing but its trace line: Node writes it, with known secrets taken out.
+fast=
 
 # Fast path: a Read only matters where a hold or a note can come up. Each project with one has a file
 # in hot/ listing the folders a read can bring something up under (a line "*": every read); a Read of
@@ -35,16 +37,9 @@ case "$event" in PreToolUse|PostToolUse)
       done < "$f"
     done
     if [ -z "$hot" ]; then
-      # SUTARTA_TRACE (measuring only): a read answered here, without Node, with its input (one line
-      # of JSON from Claude Code; a read's input is a path and ids) so a replay can time it.
-      if [ -n "${SUTARTA_TRACE:-}" ]; then
-        case "$input" in
-          *'
-'*|'') printf '{"event":"PreToolUse","tool":"Read","fast":true}\n' >> "$SUTARTA_TRACE" ;;
-          *) printf '{"event":"PreToolUse","tool":"Read","fast":true,"input":%s}\n' "$input" >> "$SUTARTA_TRACE" ;;
-        esac
-      fi
-      exit 0
+      # SUTARTA_TRACE (measuring only): a read answered here is traced too, so a replay can time it.
+      [ -n "${SUTARTA_TRACE:-}" ] || exit 0
+      fast=fast
     fi ;;
   esac ;;
 esac
@@ -126,14 +121,8 @@ case "$event" in PostToolUse)
     fi
     if [ -z "$why" ]; then case "$body" in *'sutarta '*) why=sutarta ;; esac; fi
     if [ -z "$why" ]; then
-      if [ -n "${SUTARTA_TRACE:-}" ]; then
-        case "$input" in
-          *'
-'*|'') printf '{"event":"PostToolUse","tool":"%s","fast":true}\n' "$tool" >> "$SUTARTA_TRACE" ;;
-          *) printf '{"event":"PostToolUse","tool":"%s","fast":true,"input":%s}\n' "$tool" "$input" >> "$SUTARTA_TRACE" ;;
-        esac
-      fi
-      exit 0
+      [ -n "${SUTARTA_TRACE:-}" ] || exit 0
+      fast=fast
     fi
     fi
   fi ;;
@@ -144,7 +133,7 @@ export SUTARTA_AFTER_WHY="$why"
 if [ -z "${SUTARTA_NODE:-}" ] && [ -n "$data" ] && [ -f "$data/node-path" ]; then
   IFS= read -r np < "$data/node-path" || true
   if [ -n "$np" ] && [ -x "$np" ]; then
-    printf '%s' "$input" | "$np" "$root/core/entry.cjs" hook claude-code "$event"
+    printf '%s' "$input" | "$np" "$root/core/entry.cjs" hook claude-code "$event" $fast
     [ $? -eq 0 ] && exit 0
   fi
 fi
@@ -162,7 +151,7 @@ candidates() {
 list=$(candidates)
 while IFS= read -r c; do
   [ -n "$c" ] && [ -x "$c" ] || continue
-  printf '%s' "$input" | "$c" "$root/core/entry.cjs" hook claude-code "$event"
+  printf '%s' "$input" | "$c" "$root/core/entry.cjs" hook claude-code "$event" $fast
   # entry.cjs exits 0 for every hook it ran. Anything else (86: too old; 126/127: a version manager's
   # shim with no version set) means this Node didn't run it: try the next.
   [ $? -eq 0 ] && exit 0

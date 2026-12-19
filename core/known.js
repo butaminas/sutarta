@@ -58,6 +58,7 @@ export function knownRoots(data, root) {
     try { seen.add(fs.realpathSync(p)); } catch { /* gone */ }
   };
   if (root) [root, ...around(root)].forEach(add);
+  if (!data) return [...seen].flatMap((r) => [r, ...worktrees(r)]);
   for (const key of listed(path.join(data, 'projects'))) {
     const p = json(path.join(data, 'projects', key, 'project.json'));
     if (p) [p.root, ...(Array.isArray(p.roots) ? p.roots : [])].forEach(add);

@@ -402,7 +402,7 @@ From the same runs, with the three shared spaces (the slowest of three runs):
 
 All the hooks together took 7% to 10% of the session's wall time.
 
-How: every hook of the real session is written to a trace (`SUTARTA_TRACE`). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. Before timing a hook, the replay checks that it takes the same path it took in the run (Node or not), and P4 fails if any doesn't. "Warm" means the shared spaces are already on disk and their index is built, as in any session after the first.
+How: every hook of the real session is written to a trace (`SUTARTA_TRACE`, with every known `.env` value taken out). The trace is then replayed through `run.sh` (`tests/bench/replay.mjs`): one pass that isn't timed, then each hook 5 times, timed from outside, so the times include starting Node. Before timing a hook, the replay checks that it takes the same path it took in the run (Node or not), and P4 fails if any doesn't. "Warm" means the shared spaces are already on disk and their index is built, as in any session after the first.
 
 **In a large repo (0.2.8).** A shallow checkout of kubernetes v1.32.0 (Apache 2.0, 26,242 files), each hook called 40 times through `run.sh` with no model (`tests/bench/large.mjs --repo <checkout> --runs 40`), on an M-series Mac with Node 26.15, on the released 0.2.8 code (p95 by nearest rank). Every hook is within its budget; the sum for a turn with 50 rules and three shared spaces is 3% over its 10% (an earlier 0.2.8 run measured 949 ms, 9.5%). p50 / p95:
 

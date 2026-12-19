@@ -108,11 +108,13 @@ export async function handle(event, input, env = process.env) {
 }
 
 /** @param {string[]} args */
-export async function main([event]) {
+export async function main([event, fast]) {
   const raw = await readStdin();
   /** @type {HookInput} */
   let input = {};
   try { input = raw.trim() ? JSON.parse(raw) : {}; } catch { return 0; }
+  // run.sh answered this call without the engine and SUTARTA_TRACE is set: only its line is wanted.
+  if (fast === 'fast') { trace(event, input, null, 0, true); return 0; }
   const t0 = process.hrtime.bigint();
   const out = await handle(event, input);
   if (out) process.stdout.write(JSON.stringify(out));
@@ -124,10 +126,14 @@ export async function main([event]) {
 // the characters put into context, why an after-hook started Node, and the input, so a run can be
 // replayed through run.sh). For
 // measuring only; reads (Read) that run.sh answers without Node are traced there.
-/** @param {string} event @param {HookInput} input @param {HookOutput|null} out @param {number} ms */
-function trace(event, input, out, ms) {
+/** @param {string} event @param {HookInput} input @param {HookOutput|null} out @param {number} ms @param {boolean} [fast] */
+function trace(event, input, out, ms, fast = false) {
   try {
     const env = process.env;
+    const where = { data: env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || null, root: input.cwd || null };
+    const own = { transcript: input.transcript_path || null, tool_use_id: input.tool_use_id || null };
+    const sent = { ...input, transcript_path: undefined, tool_use_id: undefined };
+    if (fast) { appendTrace(env.SUTARTA_TRACE || '', { event, tool: input.tool_name || null, fast: true, input: sent }, own, where); return; }
     let rooms = 0;
     try { const c = teamConfig(coreEnv(env, input.transcript_path || null)); rooms = c && c.error === undefined ? c.teams.length : 0; } catch { /* none */ }
     const ctx = (out?.hookSpecificOutput?.additionalContext || '').length + (out?.systemMessage || '').length + (out?.reason || '').length + (out?.hookSpecificOutput?.permissionDecisionReason || '').length;
@@ -136,7 +142,7 @@ function trace(event, input, out, ms) {
       ms: Math.round(ms * 10) / 10, rooms, ctx, decision: out?.hookSpecificOutput?.permissionDecision || (out?.decision === 'block' ? 'block' : null),
       // Why run.sh started Node after a tool call (it skips Node when nothing needs it).
       ...(event === 'PostToolUse' ? { why: env.SUTARTA_AFTER_WHY || null } : {}),
-      cwd: input.cwd || null, input: { ...input, transcript_path: undefined, tool_use_id: undefined },
-    }, { transcript: input.transcript_path || null, tool_use_id: input.tool_use_id || null });
+      cwd: input.cwd || null, input: sent,
+    }, own, where);
   } catch { /* tracing never breaks a hook */ }
 }

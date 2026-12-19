@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { project, session } from './flow.mjs';
+import { project, session, write } from './flow.mjs';
 import { tmpdir, REPO } from '../../helpers.mjs';
 
 test('trace: every hook is traced (reads answered without Node too), and the trace replays through run.sh', () => {
@@ -64,4 +64,20 @@ test('trace: a transcript path and a tool call id in their real shapes (random-l
   assert.equal(a.transcript, transcript);
   assert.equal(a.tool_use_id, 'toolu_01XojRDDrbPLceNxRMxveoTN');
   assert.equal(b.input, null, 'an input holding a secret is still left out');
+});
+
+test('trace: a known .env value is never written, on the paths through Node and the ones answered without it', () => {
+  const other = project(), root = project();
+  write(other, '.env', 'STAGING_PASSWORD=bluefish43\n');
+  const data = tmpdir();
+  session(other, data); // the repo that holds it, known on this machine
+  const trace = path.join(tmpdir(), 'trace.jsonl');
+  const s = session(root, data, { SUTARTA_TRACE: trace });
+  s.prompt('Set up staging with bluefish43.');
+  s.pre('Read', { file_path: path.join(root, 'bluefish43.txt') });
+  s.post('Bash', { command: 'cat notes.txt' }, { stdout: 'it takes bluefish43' });
+  const text = fs.readFileSync(trace, 'utf8');
+  assert.doesNotMatch(text, /bluefish43/);
+  const last = text.trim().split('\n').slice(-2).map((l) => JSON.parse(l));
+  assert.deepEqual(last.map((l) => [l.tool, l.fast, !!l.input, !!l.transcript]), [['Read', true, true, true], ['Bash', true, true, true]], 'still replayable');
 });
