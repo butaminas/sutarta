@@ -14,6 +14,7 @@
   ```
   then restart Claude Code.
 - Details: docs/releasing.md. Rules for options and stored data across releases: docs/reference.md, "Rules for future releases".
+- A conditional rule (--files on a moment or task rule) is skipped only when sutarta is certain the condition is false; whenever it cannot be sure, the rule applies — Mindaugas Kristutis, 2026-12-19: stop chasing edge cases
 
 ## Lessons
 

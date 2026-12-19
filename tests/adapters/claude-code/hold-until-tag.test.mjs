@@ -78,12 +78,21 @@ test('a tag that already exists is refused: the hold would end at once', () => {
 
 test('a tag name is taken in full, and no day is read out of it', () => {
   const root = project(), now = new Date('2026-12-19T12:00:00');
-  for (const [until, tag] of [['we tag v2.0.0+build.7', 'v2.0.0+build.7'], ['v3.0.0-rc-1+exp.5 is tagged.', 'v3.0.0-rc-1+exp.5'], ["we tag 'release-2027-01-05'", 'release-2027-01-05'], ['we tag release-2027-01-05', 'release-2027-01-05'], ['release-2026-12 is tagged', 'release-2026-12'], ['app/v1.2.0 is tagged', 'app/v1.2.0']]) {
+  for (const [until, tag] of [['we tag v2.0.0+build.7', 'v2.0.0+build.7'], ['v3.0.0-rc.1 is tagged.', 'v3.0.0-rc.1'], ["'v3.0.0-rc-1+exp.5' is tagged", 'v3.0.0-rc-1+exp.5'], ["we tag 'v2.0.0-'", 'v2.0.0-'], ["we tag 'release-2027-01-05'", 'release-2027-01-05'], ['`release-2026-12` is tagged', 'release-2026-12'], ['"app/v1.2.0" is tagged', 'app/v1.2.0']]) {
     const end = parseUntil(until, { root, now });
     assert.equal(end.tag, tag, until);
     assert.equal(end.last_day, undefined, until);
     assert.equal(conditionMet(end, { root, now: new Date('2027-02-01T12:00:00') }), null, `${until}: no tag yet, so it holds`);
   }
+  // Unquoted, only a plain version is a tag name. Anything else is no tag end, and no day is read out of it.
+  for (const until of ['we tag v2.0.0-', 'we tag release-2027-01-05', 'release-2026-12 is tagged', 'app/v1.2.0 is tagged', 'we tag v2.0.0_final', "we tag 'v2.0.0."]) {
+    const end = parseUntil(until, { root, now });
+    assert.equal(end.tag, undefined, until);
+    assert.equal(end.last_day, undefined, until);
+  }
+  const refused = hold(session(project()), 'we tag release-2027-01-05');
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /in quotes/);
   // A day said beside the tag, or a release on a day, is still a day.
   assert.equal(parseUntil("we tag 'release-2027-01-05' or 2027-03-01", { root, now }).last_day, '2027-03-01');
   assert.deepEqual(parseUntil('we release on 2027-01-05', { root, now }), { last_day: '2027-01-05' });
