@@ -37,7 +37,7 @@ You talk to Claude as usual. Claude runs sutarta for you.
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
 
-Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"), and a command that failed and then worked another way is written down as a lesson.
+Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is asked whether that is a lesson to keep.
 
 <p align="center">
   <img src="./assets/readme/edit-hold.png" width="755" alt="Claude leaves the footer unchanged and names the hold, who is working on it and the branch that ends it."><br>
@@ -136,7 +136,7 @@ Five optional settings in `/config` (search "sutarta"): the shared space, the en
 
 ## Proof
 
-Real Claude Code sessions (Sonnet) in staged repos, each scenario three times, the same words in both arms. Out of the box is Claude Code as it comes, with auto memory on.
+Real Claude Code sessions (Sonnet) in staged repos, each scenario three times, the same words in both arms. Out of the box is Claude Code as it comes, with auto memory on. Measured on sutarta 0.2.8. The full comparison hasn't been repeated; of five scenarios run again for 0.3.1, two about lessons from failures passed less often, on 0.3.0 as well ([numbers](docs/proof/pending.md)).
 
 | | Out of the box | Sutarta |
 |---|---|---|

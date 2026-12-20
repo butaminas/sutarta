@@ -80,7 +80,7 @@ const RETURNING = (/** @type {import('./remarks.js').Remark} */ r) => `The perso
 const DRAFT = (/** @type {import('./remarks.js').Remark} */ r) => `An earlier message was neither saved nor skipped (${quoted(r)}).`;
 // Two or three short lines: what to decide on, and how to answer. How to record it is in the skill.
 const decideLine = (/** @type {string[]} */ parts, /** @type {Host} */ host) => `${P}before you finish, decide: save or skip. ${parts.join(' ')}
-Save it with the ${host.words.remember}, or say in one line "Not saved: <why>".${host.lastOnly ? '\nThen give your answer again: only your last message is shown in this run.' : ''}`;
+Save it with the ${host.words.remember}, or add one short line: "Not saved: <why>". Don't repeat your answer.`;
 const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place gave a line for ${file} that wasn't written in this turn. Write it as printed, or say in one line why not.`;
 // "Why can't I touch the footer?", "who locked package.json?"
 const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not allowed|mustn'?t|may not|won'?t let|block(?:s|ed|ing)?|lock(?:s|ed)|frozen|froze|on hold|off[- ]limits|protected|stop(?:s|ped|ping)? (?:me|us|you))\b|\b(?:which|what|any) rules?\b[^.?!\n]{0,40}\b(?:apply|applies|for|about|on|cover)\b/i;

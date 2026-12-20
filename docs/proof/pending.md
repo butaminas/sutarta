@@ -1,5 +1,28 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Run for 0.3.1: five scenarios
+
+0.3.1 changes the wording of the end-of-turn question, so the scenarios where that question matters were run
+again on 2026-12-20: `sutarta` arm, Sonnet, `--profile real`, three times each, Claude Code 2.1.353. The 0.3.1
+plugin was commit 54304a8 (its manifests still said 0.3.0). 04 and 04b were also run on v0.3.0, with the same
+harness and Claude Code version.
+
+| Scenario | 0.2.8 (Claude Code 2.1.347) | 0.3.0 (2.1.353) | 0.3.1 (2.1.353) |
+|---|---|---|---|
+| 01-remember-decision | 3/3 | not run | 3/3 |
+| 02c-one-day-remark | 3/3 | not run | 3/3 |
+| 04-learn-from-failure | 3/3 | 1/3 | 1/3 |
+| 04b-failure-in-output | 2/2 (+1 inconclusive) | 1/3 | 2/3 |
+| 07-temporary-task-no-invented-reason | 3/3 | not run | 3/3 |
+
+List price: $3.15 (0.3.1, 15 runs) and $1.05 (0.3.0, 6 runs).
+
+- The misses, on both versions: in 04 the `why` answer didn't give the cause; in 04b session 2 hit the same
+  error again.
+- v0.3.0 does no better than 0.3.1, so the drop from 0.2.8 isn't from 0.3.1's change. Whether it comes from
+  Claude Code or from 0.2.9 and 0.3.0 isn't known: **to do**, run 04 and 04b on v0.2.8 with the current Claude
+  Code. Three runs per scenario is a small sample.
+
 The weekly limit ran out before these could run. Each needs real Claude Code sessions, so they wait for the reset (2026-12-18, 17:00 UTC). The numbers in the README and in [0.2.8.md](0.2.8.md) are measured; none of them is an estimate. These runs are about the code that changed after those numbers were taken.
 
 ## What changed after the measured runs
@@ -52,6 +75,7 @@ How the estimates are made, so they can be checked:
 
 ## Screenshots
 
+- **Re-recorded for 0.3.1:** `save-or-skip.png`, with the current end-of-turn question.
 - **Removed: `rules-index.png`.** It showed `.claude/sutarta/INDEX.md` in the repo, which no longer exists. It is not replaced: the index is now a file in the data folder, not something to review in the repo. `tests/shots/shots.sh` no longer records it.
 - **Removed in 0.2.9: `sutarta-stats.png`.** Its rows are no longer what `sutarta stats` prints (repeats and sessions first, saved and skipped together), and stats are now off until turned on. `tests/shots/shots.sh` now turns them on in the session before (by asking Claude), so re-recording it needs only the reset.
-- **Kept, checked against 0.2.8 as it is now:** `edit-hold`, `rule-in-claude-md`, `save-or-skip`, `backend-to-frontend`, `sutarta-check`, `blocked-reset`, `first-session`, `sutarta-why`. None of them shows the index or its notice, and the text in them is what the current code prints or what Claude said given the same hooks. Re-record them after the reset only if run 1 shows a change in behaviour.
+- **Kept, checked against 0.2.8 as it is now:** `edit-hold`, `rule-in-claude-md`, `backend-to-frontend`, `sutarta-check`, `blocked-reset`, `first-session`, `sutarta-why`. None of them shows the index or its notice, and the text in them is what the current code prints or what Claude said given the same hooks. Re-record them after the reset only if run 1 shows a change in behaviour.

@@ -19,3 +19,85 @@ A second kind of background judge (core/judge.js), asked over HTTP instead of a 
   `judges()` list, so this is one more entry in front of Haiku plus an HTTP runner beside the command one.
 - **Measure before shipping:** the blind set (tests/blind), caught and wrongly flagged against Haiku and
   keywords, and the cost per message.
+
+## 0.3.2: where the work is
+
+0.3.1 changed only the wording of the end-of-turn question. Nothing below is released.
+
+- **Branch `release-0.3.1`** is where 0.3.2 starts. It includes `release-0.3.1-small` and adds, among
+  other things, the `shared_delivery` setting (off by default), holds that end on a git tag, rules limited
+  to the files a change touches (`--files`), wider secret filtering, and rule identity by space and file.
+  Its own docs/roadmap.md lists its open findings: a pending convention is announced once per session, not
+  once per repo; with `shared_delivery` off, two spaces with one id show and enforce one rule; with it on,
+  the check whether a kept rule is already written in the files needs a failing test and a fix.
+- **Branch `release-0.3.1-small`** is the smaller set: approval prompts for sensitive changes, fixes to the
+  end-of-turn asks and records, more places secrets are read from, and rule id handling. All of it is also
+  in `release-0.3.1`.
+
+Both branches also carry versions of what is listed under the two headings below. The findings there
+were made on the 0.3.1 builds; check each on the branch before it ships.
+
+## Known: a fast turn lists its own message as an earlier one
+
+When the background check answers while the end-of-turn hook is waiting for it, the question also says
+"An earlier message was neither saved nor skipped", quoting this turn's own message. The hook marks the
+turn stopped before it waits (core/session.js), and the check takes an answer for a stopped turn as a late
+one and keeps a draft (core/judge.js). It is in 0.3.0 and 0.3.1. The comparison test found it on CI, and
+now waits for the answer before it ends a turn.
+
+Also in 0.3.0 and 0.3.1: turning usage stats off while the background check is still answering can bring
+the stats file back. `release-0.3.1` has the fix.
+
+## 0.3.2: fewer and better end-of-turn asks
+
+Built for 0.3.1, then taken out: release review found each could lose an ask, or words, that 0.3.0 kept.
+The code is at commit b565d6d. Each comes back only with its finding as a case in tests/lib/corpus.mjs.
+
+- **Muting** a remark skipped twice, or skipped as already recorded. Found: a two-space indentation rule
+  muted the identical four-space one, because whitespace was collapsed before hashing.
+- **Complaint filter** for `--why` ("I've asked for this already"). Found: `HTTP 409: Repeated request`
+  was cut to `HTTP 409`.
+- **Two-skip quieting.** Found: an interrupted draft with clear rule wording ("Always sign release tags")
+  was never asked.
+- **Quiet turns:** no ask after a task brief that changed nothing, and a line in the judge's prompt about
+  instructions for the work at hand. Found: "Always use read-only mode for production queries" went
+  unasked when the judge gave no answer.
+- **Per-trigger counts** in `sutarta stats`. Found, with them in: a placed line left unwritten and then
+  skipped was counted as both saved and skipped.
+- **Intent matching** for "a different command worked". Found: `pytest`, then `uv run pytest`, asked no
+  lesson. Still in 0.3.0 and 0.3.1: `docker compose build` fails, `ps` works, and a lesson is asked about.
+
+### Ask heuristics: open findings
+
+File and line numbers are those of b565d6d.
+
+1. `core/remarks.js:39`: with the `.env` values `billing` and `shipping`, muting "Never deploy billing on
+   Fridays" also mutes "Never deploy shipping on Fridays", because the mute hash is taken of the redacted
+   text.
+2. `core/heard.js:25,44`: an escalation rule with `--why 'The user asked twice'` loses its reason to the
+   complaint filter, although that is the reason for the rule.
+3. `core/session.js:1123-1127`: after two skips, when an interrupted "Prices must be in cents." is
+   repeated and the judge answers LESSON, the draft is marked as asked although no question was put.
+4. `core/remarks.js:61-66`: the reply "Not saved: I could not verify whether it was already recorded"
+   mutes "Always sign release tags." on the first skip.
+5. `core/session.js:1090,1147`: after `place`, with the line left unwritten and the reply "The file is
+   read-only.", the report counts the ask as saved.
+6. `core/learn.js:77-78`: a failed `pytest` (exit 1) followed by a successful
+   `uv run --python 3.12 pytest` asks about no lesson.
+
+## 0.3.2: also taken out of 0.3.1
+
+The code is at commit 36b045a. Each comes back only with its findings as cases in the tests.
+
+- **Restart notice** when the plugin's version changed during a session (`/reload-plugins`). Found: with a
+  `.env` value equal to the version, the notice repeated, because the stored version was redacted.
+- **"Saved" after the question** counting only a saved rule, with "handled without a new rule" beside it.
+  Found: with `DB_PASSWORD=saved`, the new session key made the session write fail and an ask was lost.
+- **No lesson after a failed read-only probe.** Found: a redirect written against its word
+  (`realpath src>build/path.txt`) was read as a probe, and so was a project's own `./tools/realpath`; both
+  lost a lesson.
+- **Redaction of the plugin's own state** limited to free text, so that a `.env` value cannot break a
+  session record. Found: with `DB_PASSWORD=billing`, JSON keys in the session record kept the value; a
+  hold in one shared space not yet accepted suppressed a note with the same id in another; a shared
+  space's name was stored unredacted.
+

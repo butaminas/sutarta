@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- The end-of-turn question asks for one short line, and never for the answer again.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

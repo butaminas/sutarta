@@ -47,7 +47,6 @@
  * @property {RegExp} [agentCommit]   matches the message of a commit the agent made
  * @property {string} [pluginDir]     the folder the plugin runs from
  * @property {string} [version]       the plugin's version ('' when unknown)
- * @property {boolean} [lastOnly]     only the agent's last message reaches whoever started the run (headless)
  * @property {(info: HandOff) => void} handOff at session start, give the sutarta command what it needs to run
  *                                    in the agent's shell
  * @property {HostScoped} [scoped]    optional: folder rules the shell would otherwise miss
