@@ -12,7 +12,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- A `.env` value is treated as a secret only when it has 8 characters or more and is not a common word, name or default (`postgres`, `password`, `admin`, `root`, `localhost`, `true`) or a plain number. Shorter passwords and PINs in `.env` are no longer filtered out of what sutarta keeps or prints; keys, tokens, URL passwords and secrets given in words are filtered as before.
+- What in a `.env` counts as a secret now depends on its name. Where the name holds PASSWORD, PASS, PWD, SECRET, TOKEN, KEY, PIN, AUTH, CREDENTIAL or PRIVATE anywhere, any value of 4 characters or more is one. Under any other name it takes 8 characters or more and something that is not a number, port, hostname, path or URL without credentials. A user and password in a URL are always caught. Common defaults (postgres, password, admin, root, secret, changeme, test, example, localhost, true and the like) are no secret, so your rules can name them.
 - When an id names two rules (your own and a shared one, or one in each of two shared spaces), `sutarta end`, `move` and `place --from` change neither and list both; `--in me` or `--in <space>` says which.
 - The parts of a rule that 0.3.0 split over two shared spaces are no longer tied together: end each on its own. An end travels between parts only for rules recorded from this version on, so that a part moved to yourself on 0.3.0 can't end the shared one.
 - A rule from a shared space now shows where it applies and, separately, where it was said (`sutarta list`, `sutarta why`, the rules index, and after saving).

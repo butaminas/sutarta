@@ -37,7 +37,7 @@ add(
 // --- what counts as a secret -------------------------------------------------------------------------
 add(
   {
-    id: 'ordinary-words', reason: 'a .env value of under 8 characters or a common word (postgres, admin, root) is no secret: 0.3.0 took it out of what it said',
+    id: 'ordinary-words', reason: 'a common default (postgres, admin, root) is no secret under any name: 0.3.0 took it out of what it said',
     same: { base: [/\[removed\]|\b(?:admin|postgres|root)\b/g, '§'], branch: [/\b(?:admin|postgres|root)\b/g, '§'] },
   },
   { id: 'stored-text', reason: 'stored text is never rewritten: 0.3.0 wrote [removed] into the rule it was updating', scenario: ONE, step: /push --force anyway/, lines: [['-', /^changed data\/projects\/\w+\/memories\/<new\d>\.md: -Do not force push to main as root or admin$/], ['-', /^changed data\/projects\/\w+\/memories\/<new\d>\.md: \+Do not force push to main as root or \[removed\]$/]] },

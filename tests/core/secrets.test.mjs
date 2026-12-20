@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { findSecrets, redact, envSecrets, looksRandom, parseEnv, secretName, secretEnvName, strongValue, firmValue } from '../../core/secrets.js';
+import { findSecrets, redact, envSecrets, looksRandom, parseEnv, secretName, secretEnvName, secretValue, storeSecrets, strongValue, firmValue } from '../../core/secrets.js';
 import { tmpdir } from '../helpers.mjs';
 
 const appKey = 'base64:' + crypto.randomBytes(32).toString('base64');
@@ -143,7 +143,8 @@ test('weak .env values: matched as a word in knowledge, not in code; stock defau
   fs.writeFileSync(path.join(dir, 'server/.env'), 'MAIL_PASS="hunter2hunter2" # dev only\n');
   const env = envSecrets(dir);
   const values = env.map((e) => e.value).sort();
-  assert.deepEqual(values, ['hunter2hunter2', 'supersecret']);
+  // AUTH_URL, SSH_KEY_PATH and AUTHOR_NAME hold a secret word; SESSION_COOKIE_NAME only names a cookie.
+  assert.deepEqual(values, ['Jonas Jonaitis', 'http://localhost:3000/auth/callback', 'hunter2hunter2', 'supersecret', '~/.ssh/id_ed25519']);
   assert.ok(redact('the db password is supersecret', { envValues: env }).removed > 0);
   assert.equal(redact('supersecrets are fine; supersecret_url too', { envValues: env }).removed, 0);
   assert.equal(redact('The database is postgres 16.', { envValues: env }).removed, 0);
@@ -164,8 +165,8 @@ test('names are not strong; random and base64 values are firm', () => {
 test('secret names', () => {
   for (const n of ['api_key', 'apiKey', 'token', 'client-secret', 'DB_PASSWORD', 'STAGING_TOKEN', 'accessToken']) assert.ok(secretName(n), n);
   for (const n of ['tokenizer', 'Keybinding', 'author', 'Authorization', 'authHeaders', 'password_hash', 'key']) assert.ok(!secretName(n), n);
-  for (const n of ['API_KEY', 'DB_PASS', 'JWT_SECRET', 'SECRET_KEY_BASE', 'APP_KEY']) assert.ok(secretEnvName(n), n);
-  for (const n of ['AUTHOR_NAME', 'SSH_KEY_PATH', 'SESSION_COOKIE_NAME', 'AUTH_URL', 'DB_PATH']) assert.ok(!secretEnvName(n), n);
+  for (const n of ['API_KEY', 'DB_PASS', 'JWT_SECRET', 'SECRET_KEY_BASE', 'APP_KEY', 'PINCODE', 'db_pwd', 'oauthClient', 'PRIVATEKEY', 'AUTHOR_NAME', 'SSH_KEY_PATH', 'AUTH_URL', 'SENTRY_DSN']) assert.ok(secretEnvName(n), n);
+  for (const n of ['SESSION_COOKIE_NAME', 'DB_PATH', 'DB_HOST', 'APP_NAME', 'S3_BUCKET']) assert.ok(!secretEnvName(n), n);
 });
 
 test('random values that once read as words or paths: hex with short digit runs, base64 with a slash first or no digit', () => {
@@ -185,4 +186,29 @@ test('a weak .env value glued to a one-letter flag is still found (mysql -phunte
     assert.ok(findSecrets(t, { envValues: ev }).length, t);
   }
   for (const t of ['see issue 4821x', 'v14821', 'x-phunter2']) assert.equal(findSecrets(t, { envValues: ev }).length, 0, t);
+});
+
+test('what counts as a secret depends on the name it is under', () => {
+  for (const [v, key] of [['hunter2', 'DB_PASSWORD'], ['4821', 'ADMIN_PIN'], ['7q~z', 'admin_pin'], ['s3cr', 'API_TOKEN'], ['ABCD-EFGH', 'LICENSE'], ['a1b2c3d4e5', 'APP_CODE']]) {
+    assert.ok(secretValue(v, key), `${key}=${v}`);
+  }
+  for (const [v, key] of [['abc', 'API_KEY'], ['postgres', 'DB_PASSWORD'], ['password', 'DB_PASSWORD'], ['admin', 'ADMIN_PASSWORD'], ['root', 'MYSQL_PWD'], ['secret', 'JWT_SECRET'],
+    ['changeme', 'APP_KEY'], ['test', 'API_TOKEN'], ['example', 'API_KEY'], ['localhost', 'AUTH_HOST'], ['true', 'AUTH_ENABLED'],
+    ['hunter2', 'APP_CODE'], ['postgres', 'DB_DRIVER'], ['12345678', 'APP_ID'], ['10.0.12.34', 'APP_ADDR'], ['db.internal:5432', 'DB_ENDPOINT'], ['api.example.com', 'API_BASE'],
+    ['/var/lib/acme/data9', 'DATA'], ['./storage/app2', 'DATA'], ['https://api.example.com/v1', 'API_BASE']]) {
+    assert.ok(!secretValue(v, key), `${key}=${v}`);
+  }
+});
+
+test('a user and password in a URL are secrets however short, and the URL form under any words', () => {
+  for (const url of ['redis://:9x@cache:6379', 'postgres://postgres:postgres@localhost/db', 'https://a:b@example.com']) {
+    assert.ok(redact(`use ${url} here`).removed > 0, url);
+  }
+  const dir = tmpdir();
+  fs.writeFileSync(path.join(dir, '.env'), 'DATABASE_URL=' + ['postgres://reports', 'pw1'].join(':') + '@db.internal/acme\nDEV_URL=postgres://postgres:postgres@localhost/db\n');
+  const env = envSecrets(dir);
+  assert.deepEqual(env.map((e) => e.value), ['pw1']);
+  assert.ok(redact('log in with pw1', { envValues: env }).removed > 0);
+  const kept = storeSecrets(dir).map((e) => e.value).sort();
+  assert.deepEqual(kept, ['pw1', 'reports']);
 });

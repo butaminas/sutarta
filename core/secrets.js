@@ -7,7 +7,7 @@
 //   1. Values from the project's .env files. A *strong* value (random-looking, base64:, or long and
 //      mixed) is matched whole, without a `base64:` prefix, and by any 12-character window (a slice
 //      still leaks), everywhere. A *weak* one (a short value under a secret-sounding name, such as
-//      DB_PASSWORD=postgres) is matched whole, as a word, in knowledge only: the store, instruction
+//      DB_PASSWORD=hunter2) is matched whole, as a word, in knowledge only: the store, instruction
 //      files, skills and the agent's own memory. In ordinary code a word like `postgres` is not a leak.
 //   2. Known shapes: provider key prefixes, JWTs, PEM private keys, credentials in URLs, bearer
 //      tokens, `NAME_TOKEN=value` assignments.
@@ -27,16 +27,22 @@ import { walkTree, walkScope, recorded, note, absent } from './walk.js';
 export const REMOVED = '[removed]';
 const WINDOW = 12;
 const PIECE = WINDOW / 2;
-const SECRET_WORD = /(?:KEY|TOKEN|TOK|SECRET|PASSWORD|PASSWD|PASSPHRASE|PASS|PWD|PW|PIN|OTP|AUTH|CREDENTIALS?|PRIVATE|DSN|COOKIE|SALT|SIGNATURE|CERT)\d*$/i;
+// An .env name that holds one of these anywhere says its value is secret: DB_PASSWORD, APIKEY,
+// AUTH_URL, PINCODE. The rarer words count only as the end of a segment, and not before a suffix that
+// says what the value is instead (SESSION_COOKIE_NAME).
+const SECRET_IN_NAME = /PASS|PWD|SECRET|TOKEN|KEY|PIN|AUTH|CREDENTIAL|PRIVATE/i;
+const SECRET_WORD = /(?:TOK|PW|OTP|DSN|COOKIE|SALT|SIGNATURE|CERT)\d*$/i;
 const NOT_SECRET_SUFFIX = /_(?:NAME|PATH|URL|URI|FILE|DIR|TTL|LENGTH|LEN|HEADER|DRIVER|GUARD|HOST|PORT|TYPE|MODE|ENABLED|TIMEOUT|EXPIRY|EXPIRES|ID_FIELD|ALGO|ALGORITHM)$/i;
 
-// Does an .env name say its value is secret? A segment must end with the word: API_KEY, DB_PASS,
-// JWT_SECRET, SECRET_KEY_BASE, APIKEY. Not AUTHOR_NAME, SSH_KEY_PATH, SESSION_COOKIE_NAME.
 /** @param {string} name */
 export function secretEnvName(name) {
+  if (SECRET_IN_NAME.test(name)) return true;
   if (NOT_SECRET_SUFFIX.test(name)) return false;
   return String(name).split(/[_.]+/).some((seg) => SECRET_WORD.test(seg));
 }
+// The same, or a licence or serial: what the store treats as a secret's name.
+/** @param {string} name */
+const secretKey = (name) => secretEnvName(name) || /(?:^|_)(?:LICEN[CS]E|SERIAL)$/i.test(name);
 
 // Does a code or config name say its value is secret? The *last* word of the name must be one:
 // api_key, apiKey, token, client-secret, DB_PASSWORD. Not tokenizer, Keybinding, author,
@@ -65,7 +71,7 @@ const SHAPES = [
 ];
 // Groups: 1 = the part kept, 2 = the secret.
 const KEEP_PREFIX = [
-  /([a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)([^\s@/]{3,})(?=@)/gi,                  // a password inside a URL, before the @
+  /([a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)([^\s@/]+)(?=@)/gi,                  // a password inside a URL, before the @
   /(\b(?:Bearer|Basic|Token)\s+)((?=[A-Za-z0-9._~+/=-]*[0-9])[A-Za-z0-9._~+/=-]{12,}|[A-Za-z0-9._~+/=-]{20,})/g, // Authorization headers
   /(\b([A-Za-z][A-Za-z0-9_.-]*)["']?\s*[:=]\s*["']?)([^\s"'`,;]{8,})/g,  // name = value, when the name says secret
 ];
@@ -135,13 +141,30 @@ export function strongValue(v, key = '') {
 // Stock development defaults (DB_PASSWORD=postgres): ordinary words in any project, never tracked.
 const STOCK = new Set(['postgres', 'postgresql', 'mysql', 'mariadb', 'mongodb', 'redis', 'sqlite', 'root', 'admin', 'administrator', 'password', 'secret', 'changeme', 'localhost', 'database', 'homestead', 'laravel', 'sail', 'guest', 'testing', 'example', 'development', 'production', 'staging', 'docker', 'default']);
 
-// What a .env value must be to count as a secret at all: 8 characters or more, and not a word, a name,
-// a default or a plain number. Anything less turns up in ordinary text (a path named postgres/, the
-// admin screens), and treating it as a secret damages the rules that say it.
-const ORDINARY = new Set([...STOCK, 'password1', 'password123', 'passw0rd', 'p@ssw0rd', 'changeit', 'change_me', 'change-me', 'changethis', 'letmein1', 'qwerty123', 'admin123', 'root1234', 'rootroot', 'postgres123', 'secret123', 'secretkey', 'test1234', 'testtest', 'username', 'your-secret', 'your_secret']);
+// Words and defaults that are no secret under any name: treating one as a secret damages every rule
+// that says it (a path named postgres/, the admin screens).
+const ORDINARY = new Set([...STOCK, 'password1', 'password123', 'passw0rd', 'p@ssw0rd', 'changeit', 'change_me', 'change-me', 'changethis', 'letmein1', 'qwerty123', 'admin123', 'root1234', 'rootroot', 'postgres123', 'secret123', 'secretkey', 'test1234', 'testtest', 'username', 'your-secret', 'your_secret',
+  'test', 'tests', 'demo', 'dummy', 'sample', 'local', 'user', 'users', 'pass', 'main', 'node', 'token', 'bearer', 'basic', 'string', 'value', 'empty', 'app', 'api', 'web', 'dev', 'git', 'deploy']);
 const BOOLEANISH = /^(?:true|false|null|none|yes|no|on|off|enabled|disabled|undefined)$/i;
 /** @param {string} v */
-export const secretValue = (v) => v.length >= 8 && !ORDINARY.has(v.toLowerCase()) && !BOOLEANISH.test(v) && !/^\d+(?:[.,]\d+)*$/.test(v);
+const common = (v) => ORDINARY.has(v.toLowerCase()) || BOOLEANISH.test(v);
+// A number or port, a host, a path, or a URL without credentials: a setting, unless it is a random value.
+const STRUCTURAL = [
+  /^\d+(?:[.,:]\d+)*$/,
+  /^(?:(?:localhost|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?|[a-z0-9-]+:\d+)$/i,
+  /^(?:~|\.{1,2})?\//,
+  /^[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*(?:[/?#]\S*)?$/i,
+];
+// Is this value, under this name, a secret at all? Under a secret name: 4 characters or more and no
+// common default (a PIN is one). Under any other: 8 or more, no common word, and not structural.
+/** @param {string} v @param {string} [key] */
+export const secretValue = (v, key = '') => !common(v) && (secretKey(key)
+  ? v.length >= 4
+  : v.length >= 8 && (firmValue(v) || !STRUCTURAL.some((re) => re.test(v))));
+// The user and password of a URL (user:pass@) are secrets however short and under whatever name. The
+// URL itself is caught at any length (KEEP_PREFIX); alone, from 3 characters and unless a common word.
+/** @param {string} v */
+const credential = (v) => v.length >= 3 && !common(v);
 
 // A secret given in words: "the staging DB password is bluefish43", "PIN: 4821", "the API key for
 // prod is `abc…`". The value must look like one (a digit, mixed case, or quoted), so "the password is
@@ -361,19 +384,18 @@ export function envSecrets(root) {
   const cached = envCache.get(root);
   if (cached && cached.stamp === stamp) return cached.values;
   const values = new Map();
-  const add = (/** @type {string} */ value, /** @type {boolean} */ strong) => { if (secretValue(value) && (!values.has(value) || strong)) values.set(value, strong); };
+  const add = (/** @type {string} */ value, /** @type {boolean} */ strong) => { if (!values.has(value) || strong) values.set(value, strong); };
   let missed = false;
   for (const f of files) {
     const text = envText(path.join(root, f));
     if (text === null) { missed = true; continue; }
     for (const { key, value } of parseEnv(text)) {
       const u = urlParts(value);
-      if (u.password) add(u.password, strongValue(u.password));
-      for (const q of u.query) if (secretEnvName(q.key)) add(q.value, strongValue(q.value));
-      if (!secretValue(value)) continue;
+      if (u.password && credential(u.password)) add(u.password, strongValue(u.password));
+      for (const q of u.query) if (secretEnvName(q.key) && secretValue(q.value, q.key)) add(q.value, strongValue(q.value));
+      if (!secretValue(value, key)) continue;
       const strong = strongValue(value, key);
       if (!strong && !secretEnvName(key)) continue;
-      if (!strong && /^[a-z][a-z0-9+.-]*:\/\/[^\s:@]+$/i.test(value)) continue; // a URL without credentials
       add(value, strong);
       const bare = value.replace(/^base64:/, '');
       if (bare !== value && bare.length >= 8) add(bare, true);
@@ -387,8 +409,8 @@ export function envSecrets(root) {
   return list;
 }
 
-// What may not go into instruction and memory files: envSecrets, plus every value under a secret
-// name (secretValue), however weak it looks.
+// What may not go into instruction and memory files: envSecrets, plus every secret under a secret
+// name, however weak it looks.
 /** @type {Map<string, EnvCache>} */
 const guardCache = new Map();
 /** @param {string|null|undefined} root @returns {EnvEntry[]} */
@@ -401,7 +423,7 @@ export function guardSecrets(root) {
   const seen = new Set(base.map((e) => e.value));
   const values = [...base];
   for (const { key, value } of envEntries(root)) {
-    if (!secretValue(value) || seen.has(value)) continue;
+    if (!secretValue(value, key) || seen.has(value)) continue;
     if (!secretEnvName(key)) continue;
     seen.add(value);
     values.push({ value, strong: false, firm: false, key });
@@ -426,14 +448,13 @@ export function storeSecrets(root) {
   if (cached && cached.stamp === stamp) return cached.values;
   const seen = new Set(base.map((e) => e.value));
   const values = [...base];
-  const add = (/** @type {string|null} */ value, /** @type {string} */ key) => { if (value && secretValue(value) && !seen.has(value)) { seen.add(value); values.push({ value, strong: false, firm: false, key }); } };
+  const add = (/** @type {string} */ value, /** @type {string} */ key) => { if (!seen.has(value)) { seen.add(value); values.push({ value, strong: false, firm: false, key }); } };
   for (const { key, value } of envEntries(root)) {
     const u = urlParts(value);
-    add(u.user, key);
-    for (const q of u.query) add(q.value, key);
-    const named = secretEnvName(key) || /(?:^|_)(?:LICEN[CS]E|SERIAL)$/i.test(key);
+    if (u.user && credential(u.user)) add(u.user, key);
+    for (const q of u.query) if (secretValue(q.value, q.key)) add(q.value, key);
     const mixed = /\d/.test(value) && /[A-Za-z]/.test(value) && !/[/:.\s@]/.test(value) && !NAME_LIKE.test(key);
-    if (named || mixed) add(value, key);
+    if ((secretKey(key) || mixed) && secretValue(value, key)) add(value, key);
   }
   storeCache.set(root, { stamp, values });
   return values;

@@ -15,7 +15,7 @@ function branch(world, repo, name) {
   world.write(`repos/${repo}/wip.txt`, `${name}\n`);
   git(world, repo, 'add', 'wip.txt'); git(world, repo, 'commit', '-qm', name); git(world, repo, 'checkout', '-q', 'main');
 }
-// Common values a development .env holds, and one real secret.
+// Common values a development .env holds, and real secrets: a key, and a short password and PIN.
 export const STOCK_ENV = 'DB_PASSWORD=postgres\nDB_USER=root\nADMIN_PASSWORD=admin\nAPP_ENV=production\nDEBUG=true\n';
 export const SECRET = 'Zq8vN3kT1wYb6RmP4xHc9LdF';
 
@@ -80,7 +80,7 @@ export const SCENARIOS = [
       await remember(run, 'shop', 'moment', 'Tests pass before a commit', ['--before', 'git commit', '--run', 'npm test']);
       await remember(run, 'shop', 'task', 'A release gets a changelog line for production', ['--task', 'cut a release', '--trigger', 'git tag']);
       w.write('repos/shop/CLAUDE.md', '# shop\n\n- Money is integers in cents — Ana, 2026-12-01: admin reports round\n');
-      dotEnv(w, 'shop', `${STOCK_ENV}API_TOKEN=${SECRET}\n`);
+      dotEnv(w, 'shop', `${STOCK_ENV}API_TOKEN=${SECRET}\nDEPLOY_PASSWORD=hunter2\nADMIN_PIN=4821\n`);
     },
     steps: (w) => [
       start('shop'),
@@ -106,6 +106,9 @@ export const SCENARIOS = [
       prompt('shop', 'The redesign shipped, lift the billing hold.'),
       sutarta('shop', ['end', idOf(w, 'Leave billing alone'), '--why', 'The redesign shipped']),
       edit('shop', 'src/billing/invoice.js', 'export const total = 3;\n', ' after the end'),
+      // A short password and a PIN are refused by both.
+      edit('shop', 'CLAUDE.md', '# shop\n\n- Deploys sign in with hunter2\n'),
+      sutarta('shop', ['remember', '--kind', 'convention', '--text', 'The admin screens open with pin 4821', '--who', 'me', '--why', 'none']),
       sutarta('shop', ['list', '--all']),
     ],
   },
