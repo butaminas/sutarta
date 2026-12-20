@@ -39,5 +39,20 @@ The code is at commit b565d6d. Each comes back only with its finding as a case i
 - **Intent matching** for "a different command worked". Found: `pytest`, then `uv run pytest`, asked no
   lesson. Still in 0.3.0 and 0.3.1: `docker compose build` fails, `ps` works, and a lesson is asked about.
 
-A last review of b565d6d passed these examples and found six further losses in muting, the complaint
-filter, two-skip quieting and intent matching. Get those examples before building any of the four again.
+### Ask heuristics: open findings
+
+File and line numbers are those of b565d6d.
+
+1. `core/remarks.js:39`: with the `.env` values `billing` and `shipping`, muting "Never deploy billing on
+   Fridays" also mutes "Never deploy shipping on Fridays", because the mute hash is taken of the redacted
+   text.
+2. `core/heard.js:25,44`: an escalation rule with `--why 'The user asked twice'` loses its reason to the
+   complaint filter, although that is the reason for the rule.
+3. `core/session.js:1123-1127`: after two skips, when an interrupted "Prices must be in cents." is
+   repeated and the judge answers LESSON, the draft is marked as asked although no question was put.
+4. `core/remarks.js:61-66`: the reply "Not saved: I could not verify whether it was already recorded"
+   mutes "Always sign release tags." on the first skip.
+5. `core/session.js:1090,1147`: after `place`, with the line left unwritten and the reply "The file is
+   read-only.", the report counts the ask as saved.
+6. `core/learn.js:77-78`: a failed `pytest` (exit 1) followed by a successful
+   `uv run --python 3.12 pytest` asks about no lesson.
