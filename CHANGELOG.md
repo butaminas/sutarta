@@ -16,13 +16,16 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Quoting or escaping part of a command no longer gets past the settings guard, and mentioning sutarta commands in a commit message or a quoted argument no longer trips it.
 - Rules kept for another agent stay private, also when looked up by id.
 - Only your saved setting turns usage stats on, and starting a session or viewing a report no longer deletes counts (`sutarta stats off` does).
-- A failed command is no longer taken for a lesson when what worked next was not for the same thing.
+- A failed command is less often taken for a lesson: what worked next has to be for the same thing. Two subcommands of one tool (`docker compose build`, then `ps`) can still pass for it.
 - A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as its reason.
 - "Saved" after the question counts only rules counted as saved; a note in Claude's own memory or an ended rule is shown as handled without a new rule.
-- After a `/reload-plugins` load or update, you are told to restart Claude Code.
+- When the plugin's version has changed since the session started (an update or first install, then `/reload-plugins`), you are told to restart Claude Code. A reload of the same version says nothing.
 - What a command reads and writes through `<` and `>` counts: `node < format.js` no longer passes for a required `node < lint.js`, and a step that only writes a file is part of a lesson again.
 - A reason that gives a cause is kept even when it starts like a complaint ("repeated request IDs cause duplicate payments").
 - Moving a rule of your own removes only that rule's file, whatever its metadata says.
+- An expired hold in a shared space ends that hold, not another space's memory with the same id.
+- A required command still counts as run when a word of it is also a value in `.env`.
+- `node gen.js 2> schema.json` no longer passes for a required `node gen.js > schema.json`.
 
 ## [0.3.0] - 2026-12-16
 

@@ -41,7 +41,7 @@ export function refresh(store, root, now = new Date()) {
       const away = m.meta.branch && m.meta.ends_in && !(m.room ? m.room.names : [store.team?.name || '']).includes(m.meta.ends_in);
       const done = conditionMet(away ? { ...m.meta, branch: null } : m.meta, { root, now, cache });
       if (done) {
-        if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
+        if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }, m.room); } catch { /* next time */ } }
         continue;
       }
     }
@@ -136,7 +136,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
   for (const m of shown) cameUp.add(m.meta.id);
   const names = new Set(shown.map((m) => m.meta.repo).filter(Boolean));
   const more = due.length - shown.length;
-  const lines = shown.map((m) => `- ${m.meta.repo ? `from ${m.meta.repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
+  const lines = shown.map((m) => `- ${m.meta.repo ? `from ${printed(m.meta).repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
   return {
     ids: due.map((m) => m.meta.id),
     text: `${P}the shared space keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nIt is a fact about the system this code is part of. Let it shape what you build here, without being asked (for example handle the case it describes), and tell the person in one line how it did. Don't record it again.`,
@@ -173,14 +173,14 @@ export const runsOf = (b) => (Array.isArray(b.meta.run) ? b.meta.run.filter((r) 
 // A moment rule: its command is about to run without the precondition. Denied (at most twice per
 // prompt, so a precondition that can't run doesn't trap the agent), unless it ran earlier in the
 // session since the last time, or runs first in the same command line.
-/** @param {Where & { command: string, session: SessionState, turnKey: string }} input @returns {Refused|null} */
-export function checkMoment({ rules, root, command, session, turnKey, repo = null }) {
+/** @param {Where & { command: string, session: SessionState, turnKey: string, scratch: Store }} input @returns {Refused|null} */
+export function checkMoment({ rules, root, command, session, turnKey, scratch, repo = null }) {
   for (const m of rules.moment) {
     const { before, run } = momentOf(m);
     if (!before || !run || triggerIndex(command, before) < 0) continue;
     if (chainedBefore(command, run, before, root)) continue;
     const ran = (session.moments || {})[m.meta.id];
-    if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => ran.includes(x)))) continue;
+    if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => ran.some((k) => scratch.same(k, x))))) continue;
     const key = `m:${turnKey}:${m.meta.id}`;
     const n = (session.refused || []).filter((k) => k === key).length;
     if (n >= 2) continue;
@@ -262,7 +262,7 @@ export function blockBookkeeping({ rules, root, cwd, command, parts, file, store
   if (!rules.block.length || store.readOnly) return;
   const hit = blockHit({ rules, root, cwd, command, parts, file });
   if (!hit || hit.b.meta.state === 'active') return;
-  try { store.update(hit.b.meta.id, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString(), ...(store.hostName ? { breach_host: store.hostName } : {}) })); } catch { /* next time */ }
+  try { store.update(hit.b.meta.id, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString(), ...(store.hostName ? { breach_host: store.hostName } : {}) }), hit.b.room); } catch { /* next time */ }
 }
 
 // --- a prompt -------------------------------------------------------------------------------------
@@ -339,8 +339,8 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
 // --- after a tool call -----------------------------------------------------------------------------
 
 // After a shell command succeeded: a precondition that ran counts until its moment's command runs.
-/** @param {{ rules: Rules, root: string, command: string, cur: SessionState }} input */
-export function momentBookkeeping({ rules, root, command, cur }) {
+/** @param {{ rules: Rules, root: string, command: string, cur: SessionState, scratch: Store }} input */
+export function momentBookkeeping({ rules, root, command, cur, scratch }) {
   for (const m of rules.moment) {
     const { before, run } = momentOf(m);
     if (!before || !run) continue;
@@ -351,7 +351,7 @@ export function momentBookkeeping({ rules, root, command, cur }) {
     const now = new Set(leaves(command, root, true));
     const was = ran[m.meta.id];
     const had = Array.isArray(was) ? was : [];
-    const got = want.filter((x) => now.has(x) || had.includes(x));
+    const got = want.filter((x) => now.has(x) || had.some((k) => scratch.same(k, x)));
     if (got.length) ran[m.meta.id] = got;
   }
 }

@@ -20,26 +20,35 @@ const envs = {
   linked: (root) => { const f = path.join(tmpdir(), 'the-env'); fs.writeFileSync(f, ENV); fs.symlinkSync(f, path.join(root, '.env')); },
 };
 
-test('what enforcement reads is stored the same with and without any .env', () => {
+test('a session record holds no .env value, and what it compares is the same with and without one', () => {
   const state = {
-    moments: { '20261201-aaaaaaaa': ['make billing'] }, refused: ['task:billing'], told: ['billing'], scoped: ['billing/RULES.md'],
-    pending: ['billing'], notes: ['billing'], endedTold: ['billing'], crons: ['billing'], wrote: ['/x/billing'], lines: { billing: ['billing'] },
-    near: { key: 'billing', list: [{ root: '/x/billing', via: 'billing' }] }, turn: { p: 'abc', placed: 'billing/CLAUDE.md', said: 'run make billing' },
+    moments: { '20261201-aaaaaaaa': ['make billing'] }, refused: ['task:20261201-aaaaaaaa'], scoped: ['billing/RULES.md'], wrote: ['/x/billing'],
+    near: { key: 'billing', list: [{ root: '/x/billing', via: 'billing' }] },
+    turn: { p: 'abc', placed: 'billing/CLAUDE.md', said: 'run make billing', failed: 'make billing', failedFor: ['billing'] },
   };
-  const branches = { 'refs/heads/billing': { tip: 'billing' } };
+  const branches = { '20261201-aaaaaaaa': { k: 'abc', r: 'the branch billing was merged', t: 'def' } };
   for (const [name, put] of Object.entries(envs)) {
-    const root = project();
+    const root = project(), data = tmpdir();
     put(root);
-    const store = open(root);
+    const store = open(root, data);
     store.setSession('s1', state);
     store.setState('branches', branches);
-    store.setState('hot-extra', ['/x/billing']);
+    store.setState('hot-extra', ['/x/billing', '/x/other']);
     const got = store.getSession('s1');
-    assert.deepEqual({ ...got, turn: { ...got.turn, said: 0 } }, { ...state, turn: { ...state.turn, said: 0 } }, name);
-    assert.deepEqual(store.getState('branches', {}), branches, name);
-    assert.deepEqual(store.getState('hot-extra', []), ['/x/billing'], name);
-    // The person's words are not something enforcement reads: they are cleaned.
-    assert.equal(got.turn.said, name === 'none' ? 'run make billing' : 'run make [removed]', name);
+    // Read again by a store over the same data, then written once more: nothing drifts.
+    open(root, data).setSession('s1', got);
+    assert.deepEqual(store.getSession('s1'), got, name);
+    const onDisk = fs.readFileSync(store.sessionFile('s1'), 'utf8') + JSON.stringify([store.getState('branches', {}), store.getState('hot-extra', [])]);
+    assert.equal(onDisk.includes('billing'), name === 'none', `${name}: ${onDisk}`);
+    for (const [kept, live] of [[got.moments['20261201-aaaaaaaa'][0], 'make billing'], [got.scoped[0], 'billing/RULES.md'], [got.turn.failed, 'make billing'], [got.turn.failedFor[0], 'billing']]) {
+      assert.ok(store.same(kept, live), `${name}: ${live}`);
+      assert.ok(!store.same(kept, live + 'x'), name);
+    }
+    assert.deepEqual(got.refused, state.refused, name);
+    assert.deepEqual(store.getState('hot-extra', []), name === 'none' ? ['/x/billing', '/x/other'] : ['*', '/x/other'], name);
+    // A record made before .env had the value, or after it lost it, still answers.
+    fs.rmSync(path.join(root, '.env'), { force: true });
+    assert.ok(open(root, data).same(got.moments['20261201-aaaaaaaa'][0], 'make billing'), name);
   }
 });
 

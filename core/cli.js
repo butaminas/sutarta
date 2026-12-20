@@ -697,20 +697,22 @@ const commands = {
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared space' : 'just yours'}.`); return 0; }
     // The copy would have to be rewritten and the original ended: neither is done to what is stored.
     const kept = cur.room ? cur.room.store.read(id) : readMemory(store.memDir, id, host.name);
-    let held = !!kept && (!!kept.meta.masked || store.cleanText(kept.body) !== kept.body);
-    try { if (kept) store.cleanMeta(kept.meta); } catch { held = true; }
-    // From now on it is shown cleaned, as 0.3.0's copy was; what is stored keeps its words.
-    if (held && !cur.room) { try { store.update(id, {}); } catch { /* shown as it was */ } }
+    // Decided by what is secret now: a value that has left .env holds nothing back.
+    let held = !!kept && store.cleanText(kept.body) !== kept.body;
+    try { if (kept) { const { masked: _m, ...stored } = kept.meta; store.cleanMeta(stored); } } catch { held = true; }
+    if (held && !cur.room) { try { store.keptFromMoving(id); } catch { /* shown as stored */ } }
     if (held) throw new Refusal(3, `sutarta move: ${id} holds what is now known to be secret, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.`);
-    const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
+    // The copy takes the words as stored, not as shown. A room's memory keeps the paths it has here.
+    const from = cur.room || !kept ? cur : kept;
+    const { id: _id, status: _s, audience: _a, repo: _r, masked: _k, ...rest } = from.meta;
     if (to === 'team') {
       // The selected file's id, not one its metadata names: that may be another rule's.
-      const r = store.write({ ...rest, id, audience: 'team' }, cur.body);
+      const r = store.write({ ...rest, id, audience: 'team' }, from.body);
       store.remove(id);
       out(`Moved ${id} to the shared space (${cur.meta.kind}: "${cur.body.split('\n')[0]}").${r.team ? shareNote(store) : ''}`);
     } else {
       const by = whoami(project.root);
-      const { meta: mine } = store.write({ ...rest, audience: 'me' }, cur.body);
+      const { meta: mine } = store.write({ ...rest, audience: 'me' }, from.body);
       store.end(id, { by, why: 'moved to personal' });
       out(`Kept just for you as ${mine.id}; ended in the shared space.${shareNote(store).replace('Sent to', 'Ended in')}`);
     }

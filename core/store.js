@@ -177,9 +177,10 @@ function asRead(m) {
   return { ...m, meta: /** @type {Meta} */ (meta), body: typeof masked.body === 'string' ? masked.body : m.body };
 }
 
-// Session fields and state files that decide what a rule does.
-const ENFORCED = new Set(['moments', 'refused', 'told', 'notes', 'scoped', 'endedTold', 'pending', 'crons', 'wrote', 'near', 'lines', 'prev']);
-const ENFORCED_STATE = new Set(['branches', 'hot-extra', 'hot-roots', 'team-overlay']);
+// Session fields that hold only ids, hashes and counts the plugin made itself: no one's words.
+const OWN_FIELDS = ['refused', 'told', 'notes', 'endedTold', 'pending', 'crons', 'lines', 'prev', 'version', 'restartTold', 'after_cleared'];
+// A sealed string: the cleaned words, then a keyed hash of what they were (Store.seal).
+const SEALED = /\u0001[0-9a-f]{16}$/;
 
 export class Store {
   // envValues: what the store itself must never hold (strict). guardValues: what may not go into the
@@ -217,6 +218,10 @@ export class Store {
     this.alias = null;
     /** @type {Scan|undefined} */
     this._scan = undefined;
+    /** Rules a move was refused for, read on first use. @type {Set<string>|undefined} */
+    this.kept = undefined;
+    /** The key of seal(), read on first use. @type {string|undefined} */
+    this.key = undefined;
     /** @type {{ key: string|undefined, tkey: string, list: Memory[] }|undefined} */
     this._notes = undefined;
     this.envValues = envValues;
@@ -231,6 +236,30 @@ export class Store {
   clean(value) { return redactDeep(value, { envValues: this.envValues }).value; }
   /** @param {string} text */
   cleanText(text) { return redact(text, { envValues: this.envValues }).text; }
+  // A session record keeps no secret, and a check still has to know a command or a path it saw: where
+  // cleaning changes it, what is kept is the cleaned text and a keyed hash of the words as they were.
+  // same() hashes the words asked about, so the answer doesn't depend on what .env holds now.
+  /** @param {string} text */
+  seal(text) {
+    if (SEALED.test(text)) return text;
+    const c = this.cleanText(text);
+    return c === text ? text : `${c}\u0001${this.mac(text)}`;
+  }
+  /** @param {string} kept @param {string} live */
+  same(kept, live) { return kept === live || (SEALED.test(kept) && kept.endsWith(`\u0001${this.mac(live)}`)); }
+  // One key for the data folder, so that every store over it reads the others' records.
+  /** @param {string} text */
+  mac(text) {
+    const file = path.join(this.data, 'seal.key');
+    if (!this.key) {
+      try { this.key = fs.readFileSync(file, 'utf8'); } catch {
+        fs.mkdirSync(this.data, { recursive: true });
+        try { fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 }); } catch { /* another hook made it */ }
+        this.key = fs.readFileSync(file, 'utf8');
+      }
+    }
+    return crypto.createHmac('sha256', this.key).update(text).digest('hex').slice(0, 16);
+  }
   /** @param {string} text */
   assertClean(text) {
     if (findSecrets(text, { envValues: this.envValues }).length) throw new SecretError('refused: the text still looks like it holds a secret');
@@ -319,7 +348,10 @@ export class Store {
     if (!m || !room || room.accepted) return m;
     /** @type {Partial<Meta>|null} */
     let o = null;
-    try { o = this.getState('team-overlay', /** @type {Record<string, Partial<Meta>>} */ ({}))[m.meta.id]; } catch { /* none */ }
+    try {
+      const all = this.getState('team-overlay', /** @type {Record<string, Partial<Meta>>} */ ({}));
+      o = all[`${room.id}/${m.meta.id}`] || all[m.meta.id];
+    } catch { /* none */ }
     return o ? { ...m, meta: { ...m.meta, ...o }, local: true } : m;
   }
   // A room's memory as this project reads it: cleaned, with this machine's changes over it, its paths
@@ -352,7 +384,7 @@ export class Store {
   /** @param {string} id @returns {Memory|null} */
   read(id) {
     const own = readMemory(this.memDir, id, this.hostName);
-    return own ? asRead(own) : this.teamRead(id);
+    return own ? this.shown(own) : this.teamRead(id);
   }
 
   /** @param {ListOptions} [opts] @returns {Memory[]} */
@@ -420,7 +452,7 @@ export class Store {
       if (meta.format > FORMAT) continue; // written by a newer version: leave it alone
       if (status && meta.status !== status) continue;
       if (kind && (Array.isArray(kind) ? !kind.includes(meta.kind) : meta.kind !== kind)) continue;
-      out.push(asRead({ meta: { ...meta }, body }));
+      out.push(this.shown({ meta: { ...meta }, body }));
     }
     return out;
   }
@@ -507,18 +539,22 @@ export class Store {
 
   // patch: the fields to change, or a function from the current fields to them (read under the lock,
   // so a count such as breaches isn't lost when two agents raise it at once).
-  /** @param {string} id @param {Partial<Meta>|((cur: Meta) => Partial<Meta>)} patch @returns {Memory} */
-  update(id, patch) {
-    const room = this.rooms.length && !this.hasOwn(id) ? this.roomOf(id) : null;
+  // at: the room the memory was read from. Another room may hold a file with the same id.
+  /** @param {string} id @param {Partial<Meta>|((cur: Meta) => Partial<Meta>)} patch @param {Room|null} [at] @returns {Memory} */
+  update(id, patch, at = null) {
+    const room = at || (this.rooms.length && !this.hasOwn(id) ? this.roomOf(id) : null);
     if (room) {
       if (!room.accepted) { // not shared from this machine: the change stays here
+        const read = () => this.fromRoom(room, room.store.read(id));
+        // Two rooms with this id: the change is kept for this room's only.
+        const key = this.rooms.filter((r) => r.store.read(id)).length > 1 ? `${room.id}/${id}` : id;
         this.updateState('team-overlay', (cur) => {
-          const was = this.teamRead(id);
+          const was = read();
           if (!was) throw new Error(`no memory ${id}`);
           const clean = this.cleanMeta(typeof patch === 'function' ? patch(was.meta) : patch);
-          cur[id] = { ...(cur[id] || {}), ...clean };
+          cur[key] = { ...(cur[key] || {}), ...clean };
         }, /** @type {Record<string, Partial<Meta>>} */ ({}));
-        const now = this.teamRead(id);
+        const now = read();
         if (!now) throw new Error(`no memory ${id}`);
         return { ...now, local: true };
       }
@@ -530,8 +566,11 @@ export class Store {
       const cur = readMemory(this.memDir, id, this.hostName);
       if (!cur) throw new Error(`no memory ${id}`);
       if (cur.meta.format > FORMAT) throw new Error(`memory ${id} was written by a newer version`);
+      // A teammate's note that holds a value of this machine's .env is left as it is, as 0.3.0 left it.
+      if (this.shared && cur.meta.kind === 'note' && (this.cleanText(cur.body) !== cur.body || JSON.stringify(this.clean(cur.meta)) !== JSON.stringify(cur.meta))) throw new SecretError('refused: this shared note holds a value from this machine\'s .env');
       // Only the new fields are checked (refused otherwise). What is stored is never rewritten, whatever
-      // has since turned out to be secret: the rule keeps its words and paths, and can still be ended.
+      // has since turned out to be secret: a rule of the person's own keeps its words and paths, and can
+      // still be ended.
       const change = this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch);
       const meta = { ...cur.meta, ...change, id: cur.meta.id };
       // A shared space's files are cleaned as they are read (team.js sanitize).
@@ -541,6 +580,22 @@ export class Store {
       // What is returned gets printed, so it is cleaned.
       return this.shared ? { meta: this.clean(meta), body: this.cleanText(cur.body) } : asRead({ meta, body: cur.body });
     });
+  }
+
+  // A rule whose move was refused is shown as 0.3.0 showed the copy it made: cleaned, for as long as
+  // .env holds the value. Only its id is kept for that; the rule itself is not touched.
+  /** @param {Memory} m @returns {Memory} */
+  shown(m) {
+    if (!this.shared) {
+      this.kept = this.kept || new Set(this.getState('move-refused', /** @type {string[]} */ ([])));
+      const masked = this.kept.has(m.meta.id) ? this.maskOf(m.meta, m.body, []) : null;
+      if (masked) return asRead({ ...m, meta: { ...m.meta, masked } });
+    }
+    return asRead(m);
+  }
+  /** @param {string} id */
+  keptFromMoving(id) {
+    this.kept = new Set(this.updateState('move-refused', (cur) => [...new Set([...cur, id])], /** @type {string[]} */ ([])));
   }
 
   // What this change would have made of the record had it rewritten it, where that differs: printed in
@@ -560,9 +615,9 @@ export class Store {
     return Object.keys(out).length ? out : null;
   }
 
-  /** @param {string} id @param {{ by?: string|null, why?: string|null }} opts */
-  end(id, { by, why }) {
-    return this.update(id, { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null, ...(this.hostName ? { ended_host: this.hostName } : {}) });
+  /** @param {string} id @param {{ by?: string|null, why?: string|null }} opts @param {Room|null} [at] */
+  end(id, { by, why }, at = null) {
+    return this.update(id, { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null, ...(this.hostName ? { ended_host: this.hostName } : {}) }, at);
   }
 
   // Whether this store itself holds the memory (not a shared space's copy).
@@ -617,9 +672,14 @@ export class Store {
   setState(name, value) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error('bad state name');
     const file = path.join(this.dir, 'state', name + '.json');
-    // What enforcement reads is never redacted: a value that reads like a branch or a folder of a
-    // rule would change what the rule does.
-    if (ENFORCED_STATE.has(name)) { if (!this.readOnly) atomicWrite(file, JSON.stringify(value) + '\n'); return; }
+    const write = (/** @type {unknown} */ v) => { if (!this.readOnly) atomicWrite(file, JSON.stringify(v) + '\n'); };
+    // A teammate's memory as this machine changed it: memory text, checked on the way in (cleanMeta)
+    // and not rewritten after.
+    if (name === 'team-overlay') return write(value);
+    // A folder that would have to be cleaned is kept as "every folder" (setHot).
+    if ((name === 'hot-extra' || name === 'hot-roots') && Array.isArray(value)) return write(value.map((p) => (this.cleanText(String(p)) === p ? p : '*')));
+    // k and t are hashes; r is a sentence that names the branch.
+    if (name === 'branches') return write(Object.fromEntries(Object.entries(/** @type {Record<string, { r: string|null }>} */ (value)).map(([id, e]) => [id, { ...e, r: e.r && this.cleanText(e.r) }])));
     this.safeWrite(file, JSON.stringify(this.clean(value)) + '\n');
   }
   // Read it, change it and write it in one locked step (hooks run in parallel). fn may mutate or return a new value.
@@ -659,6 +719,7 @@ export class Store {
     // Spellings seen before are kept while they exist (the sutarta command knows only the root; a hook knows both).
     const trim = (/** @type {string} */ r) => String(r).replace(/\/+$/, '') || '/';
     const known = this.getState('hot-roots', /** @type {string[]} */ ([]));
+    const every = Array.isArray(known) && known.includes('*');
     const roots = [...new Set([...(Array.isArray(known) ? known : []), this.project.root, this.alias || ''].filter(Boolean).map(trim))].filter((r) => fs.existsSync(r)).slice(0, 8);
     if (JSON.stringify(roots) !== JSON.stringify(known)) { try { this.setState('hot-roots', roots); } catch { /* next time */ } }
     const rels = prefixes === null ? [''] : [...new Set(prefixes.map((p) => String(p).replace(/^\.?\/+/, '').replace(/\/+$/, '')))];
@@ -666,7 +727,7 @@ export class Store {
     const lines = [...new Set([...roots.flatMap((r) => rels.map((p) => (p ? `${r}/${p}` : r))), ...extra.map(trim), ...words.filter((w) => /^[a-z0-9]+$/.test(w)).map(either)])];
     let text = lines.join('\n') + '\n';
     if (!lines.length) text = '*\n';
-    if (lines.length > 32 || lines.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length) text = '*\n';
+    if (every || lines.includes('*') || lines.length > 32 || lines.some((r) => /["\\\u0000-\u001f]/.test(r) || this.cleanText(r) !== r) || findSecrets(text).length) text = '*\n';
     if (cur !== text) atomicWrite(f, text);
   }
 
@@ -698,22 +759,31 @@ export class Store {
   /** @param {string|null|undefined} sessionId @param {SessionState} value */
   setSession(sessionId, value) {
     if (this.readOnly) return;
-    // As in appendTrace, a host-generated transcript path can look random. Keep
-    // the other secret checks on it. What enforcement reads is kept as it is (commands a rule names,
-    // ids, hashes); the person's words and anything else are filtered.
+    // On disk a session is as cleaned as 0.3.0 kept it, except ids and hashes of the plugin's own, and
+    // what a check compares is sealed. As in appendTrace, a host-generated transcript path can look
+    // random: the other secret checks stay on it.
     const { transcriptPath, ...fields } = value;
     const rest = /** @type {Record<string, unknown>} */ (fields);
-    const kept = /** @type {Record<string, unknown>} */ ({}), other = /** @type {Record<string, unknown>} */ ({});
-    for (const [k, v] of Object.entries(rest)) (ENFORCED.has(k) ? kept : other)[k] = v;
+    const clean = /** @type {Record<string, unknown>} */ (this.clean(rest));
+    // A cache of paths that are opened: kept only when nothing in it would be cleaned.
+    if (fields.near && JSON.stringify(clean.near) !== JSON.stringify(fields.near)) delete clean.near;
+    // (The keyed hashes of a record sealed before look random; they are not secrets.)
+    this.assertClean(JSON.stringify(clean).replace(/\\u0001[0-9a-f]{16}(?=")/g, ''));
+    for (const k of OWN_FIELDS) if (k in rest) clean[k] = rest[k];
+    const sealed = (/** @type {string[]} */ list) => [...new Set(list.map((x) => this.seal(x)))];
+    if (fields.moments) clean.moments = Object.fromEntries(Object.entries(fields.moments).map(([id, ran]) => [id, Array.isArray(ran) ? sealed(ran) : ran]));
+    if (fields.scoped) clean.scoped = sealed(fields.scoped);
     for (const k of /** @type {const} */ (['turn', 'last'])) {
       const turn = fields[k];
       if (!turn) continue;
-      delete other[k];
-      kept[k] = typeof turn.said === 'string' ? { ...turn, said: this.cleanText(turn.said) } : turn;
+      clean[k] = {
+        ...turn,
+        ...(typeof turn.said === 'string' ? { said: this.cleanText(turn.said) } : {}),
+        ...(typeof turn.placed === 'string' ? { placed: this.cleanText(turn.placed) } : {}),
+        ...(typeof turn.failed === 'string' ? { failed: this.seal(turn.failed) } : {}),
+        ...(turn.failedFor ? { failedFor: sealed(turn.failedFor) } : {}),
+      };
     }
-    const filtered = this.clean(other);
-    this.assertClean(JSON.stringify(filtered));
-    const clean = { ...filtered, ...kept };
     const valid = typeof transcriptPath === 'string' && path.isAbsolute(transcriptPath)
       && !findSecrets(transcriptPath, { envValues: this.envValues, kinds: ['env', 'shape', 'assignment', 'said'] }).length;
     atomicWrite(this.sessionFile(sessionId), JSON.stringify(valid ? { ...clean, transcriptPath } : clean) + '\n');

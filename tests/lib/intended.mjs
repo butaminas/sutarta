@@ -540,7 +540,6 @@ at("moving rules", "shop: sutarta move <id> --to shared (the postgres hold)", [r
     "command: SUTARTA_TOKEN=<token> sutarta move '<kept1>' '--to' 'shared'",
     "status: 3",
     "err: sutarta move: <kept1> holds what is now known to be secret, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.",
-    "changed data/projects/<store>/memories/<kept1>.md: +masked: {\"body\":\"The [removed] folder waits\"}",
   ]);
 at("moving rules", "shop: sutarta move <id> --to shared (the docs hold)", [token, approval].join('; '), [
     "permissionDecision: allow",
@@ -580,4 +579,103 @@ at("moving rules", "shop: sutarta list --all", [readOnly, refused].join('; '), [
   ], [
     "permissionDecisionReason: sutarta: read-only command",
     "out: <kept1>  hold  [just you]  you, today (<today>) covers db/seed/**; until: end of 2027-06-01 (ends by itself after 2027-06-01)",
+  ]);
+
+// --- session records, the same id in two spaces, descriptors, refused moves ---
+at("a command named like a value of .env", "shop: git commit -am work", '7: the session record is sealed, so a command that ran still counts (0.3.0 cleaned it and lost it)', [
+    "permissionDecision: deny",
+    "permissionDecisionReason: sutarta: this project has a rule for this moment, before `git commit`: \"Billing builds before a commit\" — you, today (<today>). Run `make billing` first and fix what it reports, then run this again (or chain them: `make billing && …`).",
+  ], []);
+at("an expired hold and a note with one id", "shop: session startup", 'pre-existing: ending acts on the hold itself (0.3.0 reached for the note that carries its id, was refused and left the hold)', [], [
+    "changed spaces/omega/memories/20261201-cccccccc.md: -status: \"active\"",
+    "changed spaces/omega/memories/20261201-cccccccc.md: +status: \"ended\"",
+    "changed spaces/omega/memories/20261201-cccccccc.md: +ended_at: \"<time>\"",
+    "changed spaces/omega/memories/20261201-cccccccc.md: +ended_by: \"sutarta\"",
+    "changed spaces/omega/memories/20261201-cccccccc.md: +ended_why: \"the day it was for (2026-12-01) is over\"",
+    "changed spaces/omega/memories/20261201-cccccccc.md: +ended_host: \"claude-code\"",
+  ]);
+at("an expired hold and a note with one id", "shop: sutarta list --all", readOnly, [
+    "permissionDecisionReason: sutarta: recording command",
+  ], [
+    "permissionDecisionReason: sutarta: read-only command",
+  ]);
+at("rules from a repo named like a .env value", "shop: sutarta list", readOnly, [
+    "permissionDecisionReason: sutarta: recording command",
+  ], [
+    "permissionDecisionReason: sutarta: read-only command",
+  ]);
+at("rules from a repo named like a .env value", "shop: sutarta why src/billing/invoice.js", readOnly, [
+    "permissionDecisionReason: sutarta: recording command",
+  ], [
+    "permissionDecisionReason: sutarta: read-only command",
+  ]);
+at("rules from a repo named like a .env value", "shop: sutarta report", readOnly, [], [
+    "permissionDecision: allow",
+    "permissionDecisionReason: sutarta: read-only command",
+  ]);
+at("a write to another descriptor is another command", "shop: git tag v1 after the output went to the file", 'a write of the errors to their own file does not stop the output counting', [
+    "permissionDecision: deny",
+    "permissionDecisionReason: sutarta: this project has a rule for this moment, before `git tag`: \"The schema is written before a tag\" — you, today (<today>). Run `node gen.js > schema.json` first and fix what it reports, then run this again (or chain them: `node gen.js > schema.json && …`).",
+  ], []);
+at("a move refused, then the value leaves .env", "shop: sutarta move <id> --to shared", [refused, token, approval].join('; '), [
+    "permissionDecision: allow",
+    "permissionDecisionReason: sutarta: recording command",
+    "status: 0",
+    "out: Moved <kept1> to the shared space (hold: \"The postgres folder waits\"). Sent to the shared space.",
+    "deleted data/projects/<store>/memories/<kept1>.md",
+    "created data/shared/<store>/repo/memories/<kept1>.md: ---",
+    "created data/shared/<store>/repo/memories/<kept1>.md: format: 1",
+    "created data/shared/<store>/repo/memories/<kept1>.md: id: \"<kept1>\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: status: \"active\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: audience: \"team\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: recorded_at: \"<time>\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: kind: \"hold\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: decided_by: [\"Dev One\"]",
+    "created data/shared/<store>/repo/memories/<kept1>.md: said_at: \"<today>\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: recorded_by: \"Dev One\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: why: null",
+    "created data/shared/<store>/repo/memories/<kept1>.md: personal: true",
+    "created data/shared/<store>/repo/memories/<kept1>.md: paths: [\"db/seed/**\"]",
+    "created data/shared/<store>/repo/memories/<kept1>.md: until: \"end of 2027-06-01\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: last_day: \"2027-06-01\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: host: \"claude-code\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: repo: \"shop\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: ---",
+    "created data/shared/<store>/repo/memories/<kept1>.md: The [removed] folder waits",
+  ], [
+    "permissionDecision: ask",
+    "permissionDecisionReason: sutarta: Move this rule? This changes who shares it and can lift a shared block.",
+    "command: SUTARTA_TOKEN=<token> sutarta move '<kept1>' '--to' 'shared'",
+    "status: 3",
+    "err: sutarta move: <kept1> holds what is now known to be secret, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.",
+  ]);
+at("a move refused, then the value leaves .env", "shop: sutarta move <id> --to shared again", ['7: a refused move is decided again, and goes through once the value has left .env', token, approval].join('; '), [
+    "permissionDecision: allow",
+    "permissionDecisionReason: sutarta: recording command",
+    "out: <kept1> is already in the shared space.",
+  ], [
+    "permissionDecision: ask",
+    "permissionDecisionReason: sutarta: Move this rule? This changes who shares it and can lift a shared block.",
+    "command: SUTARTA_TOKEN=<token> sutarta move '<kept1>' '--to' 'shared'",
+    "out: Moved <kept1> to the shared space (hold: \"The postgres folder waits\"). Sent to the shared space.",
+    "deleted data/projects/<store>/memories/<kept1>.md",
+    "created data/shared/<store>/repo/memories/<kept1>.md: ---",
+    "created data/shared/<store>/repo/memories/<kept1>.md: format: 1",
+    "created data/shared/<store>/repo/memories/<kept1>.md: id: \"<kept1>\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: status: \"active\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: audience: \"team\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: recorded_at: \"<time>\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: kind: \"hold\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: decided_by: [\"Dev One\"]",
+    "created data/shared/<store>/repo/memories/<kept1>.md: said_at: \"<today>\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: recorded_by: \"Dev One\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: why: null",
+    "created data/shared/<store>/repo/memories/<kept1>.md: personal: true",
+    "created data/shared/<store>/repo/memories/<kept1>.md: paths: [\"db/seed/**\"]",
+    "created data/shared/<store>/repo/memories/<kept1>.md: until: \"end of 2027-06-01\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: last_day: \"2027-06-01\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: host: \"claude-code\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: repo: \"shop\"",
+    "created data/shared/<store>/repo/memories/<kept1>.md: ---",
+    "created data/shared/<store>/repo/memories/<kept1>.md: The postgres folder waits",
   ]);

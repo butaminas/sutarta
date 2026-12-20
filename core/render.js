@@ -24,8 +24,9 @@ export function relativeDay(ymd, now = new Date()) {
 }
 
 // "Ana, yesterday (2026-12-04)" / "you, today (2026-12-05)" / "Ana and Ben, 2026-11-20"
-/** @param {Partial<import('./types.js').Meta>} meta @param {{ now?: Date, me?: string|null }} [opts] */
-export function attribution(meta, { now = new Date(), me = null } = {}) {
+/** @param {Partial<import('./types.js').Meta>} stored @param {{ now?: Date, me?: string|null }} [opts] */
+export function attribution(stored, { now = new Date(), me = null } = {}) {
+  const meta = stored.masked ? { ...stored, ...stored.masked } : stored;
   const names = (meta.decided_by && meta.decided_by.length ? meta.decided_by : [meta.recorded_by || 'someone'])
     .map((n) => (me && n === me ? 'you' : n));
   const who = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];

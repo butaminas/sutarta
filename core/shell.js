@@ -50,7 +50,7 @@ export function scanWords(text) {
   const tokens = [];
   /** @type {string[]} */
   const argv = [];
-  /** @type {{ op: string, target: string, body?: string }[]} */
+  /** @type {{ op: string, target: string, body?: string, fd?: string }[]} */
   const redirects = [];
   let cur = '', quote = '', has = false, literal = true;
   let dynamic = false, substitution = false, incomplete = false, pending = false;
@@ -87,12 +87,14 @@ export function scanWords(text) {
     if (c === '`' || (next === '(' && (c === '$' || (!quote && /[<>]/.test(c))))) substitution = true;
     if (!quote && (c === '>' || c === '<') && next !== '(') {
       // A file descriptor adjoining the operator isn't an argument.
-      if (literal && /^\d+$/.test(cur)) { has = false; cur = ''; }
+      let fd = '';
+      if (literal && /^\d+$/.test(cur)) { fd = cur; has = false; cur = ''; }
       push();
       if (pending) incomplete = true;
       const op = text.slice(i).match(/^(?:<<<|<<-?|>>|>\||[<>]&|<>|[<>])/)?.[0] || c;
       tokens.push(op);
-      redirects.push({ op, target: '' });
+      // `1>` is `>` and `0<` is `<`: only another descriptor is kept.
+      redirects.push({ op, target: '', ...(fd && fd !== (op.startsWith('>') ? '1' : '0') ? { fd } : {}) });
       pending = true;
       i += op.length - 1;
       continue;
@@ -330,15 +332,21 @@ export function expand(line, root, depth = 0) {
 
 // The words a command is matched by: its argv, and what its redirections read and write
 // (`node < lint.js` is not `node < format.js`). Duplicated descriptors and /dev/null change nothing.
-// writes: false leaves out what it writes to: `npm test > log` still runs the tests.
-/** @param {Command} c @param {{ writes?: boolean }} [opts] @returns {string[]} */
+// writes: false leaves out what it writes to (`npm test > log` still runs the tests); 'stdout' keeps
+// the output's and leaves out other descriptors' (`gen > schema.json 2> log` still writes the schema).
+/** @param {Command} c @param {{ writes?: boolean|'stdout' }} [opts] @returns {string[]} */
 export function matched(c, { writes = true } = {}) {
-  return [...c.argv, ...(c.redirects || []).flatMap(({ op, target, body }) => {
+  return [...c.argv, ...redirected(c, { writes }).flat()];
+}
+// Each redirection as the pair it is matched by: the operator with its descriptor, and the operand.
+/** @param {Command} c @param {{ writes?: boolean|'stdout' }} [opts] @returns {[string, string][]} */
+export function redirected(c, { writes = true } = {}) {
+  return (c.redirects || []).flatMap(({ op, target, body, fd = '' }) => {
     if ((op.endsWith('&') && /^[0-9-]+$/.test(target)) || target === '/dev/null') return [];
-    if (!writes && op.startsWith('>')) return [];
-    if (op.startsWith('<<') && op !== '<<<') return ['<<', body === undefined ? target : `h:${createHash('sha256').update(body).digest('hex').slice(0, 12)}`];
-    return [op === '>|' ? '>' : op, target];
-  })];
+    if (op.startsWith('>') && (writes === false || (writes === 'stdout' && fd))) return [];
+    if (op.startsWith('<<') && op !== '<<<') return [[`${fd}<<`, body === undefined ? target : `h:${createHash('sha256').update(body).digest('hex').slice(0, 12)}`]];
+    return [[fd + (op === '>|' ? '>' : op), target]];
+  });
 }
 
 // A normalised form for comparing two runs of "the same" command: no assignments, single spaces.

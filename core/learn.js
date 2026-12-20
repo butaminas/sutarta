@@ -167,13 +167,14 @@ export function noteEdit(turn) {
 // A command that worked. Same command as a failure, and something was done differently: a step run
 // in between, a step or variable added in the line. The same line again is a flaky run; a narrower
 // run of the same command is not a lesson either.
-/** @param {Turn} turn @param {string} command */
-export function noteSuccess(turn, command) {
+// same: how a word kept in the session is compared (Store.same).
+/** @param {Turn} turn @param {string} command @param {(kept: string, live: string) => boolean} [same] */
+export function noteSuccess(turn, command, same = (kept, live) => kept === live) {
   // Another command that works counts when it was for the same thing (npm test, then make test; python,
   // then python3). The same line again is a flaky run; something else entirely says nothing.
   const did = turn.failed ? deeds(command) : null;
-  if (did && did === turn.failed) turn.failed = null;
-  else if (did && intents(command).some((w) => (turn.failedFor || []).includes(w))) { turn.retry = true; turn.failed = null; }
+  if (did && turn.failed && same(turn.failed, did)) turn.failed = null;
+  else if (did && intents(command).some((w) => (turn.failedFor || []).some((k) => same(k, w)))) { turn.retry = true; turn.failed = null; }
   if (!turn.fails || !turn.fails.length) return;
   const keys = commandKeys(command);
   if (!keys.length) {

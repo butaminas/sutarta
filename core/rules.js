@@ -9,7 +9,7 @@ import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
 import { matches, globToRegExp, expandBraces } from './glob.js';
-import { commands, expand, matched, normalise, scriptName } from './shell.js';
+import { commands, expand, matched, redirected, normalise, scriptName } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
 
@@ -464,10 +464,11 @@ export function triggerIndex(line, before) {
   const want = canonical(trigger?.argv || []);
   if (!want.length) return -1;
   // What the trigger names as redirected has to be redirected too; the order is free.
-  const moved = trigger ? matched(trigger).slice(trigger.argv.length) : [];
+  const pairs = (/** @type {Command} */ c) => redirected(c).map((p) => p.join(' '));
+  const moved = trigger ? pairs(trigger) : [];
   return commands(heredocs(line).text).findIndex((c) => {
     if (c.argv.includes('--dry-run') || !startsWith(canonical(c.argv), want)) return false;
-    const has = matched(c).slice(c.argv.length);
+    const has = pairs(c);
     return moved.every((w) => has.includes(w));
   });
 }
@@ -478,7 +479,7 @@ export function triggerIndex(line, before) {
 export function leaves(run, root, ran = false) {
   const all = expand(run, root);
   const out = all.filter((c, i) => !(all[i + 1] && all[i + 1].viaScript && scriptName(c.argv) === all[i + 1].viaScript));
-  return [...new Set(out.flatMap((c) => (ran ? [matched(c), matched(c, { writes: false })] : [matched(c)]).map((w) => canonical(w).join(' '))))];
+  return [...new Set(out.flatMap((c) => (ran ? [matched(c), matched(c, { writes: false }), matched(c, { writes: 'stdout' })] : [matched(c)]).map((w) => canonical(w).join(' '))))];
 }
 
 // Does command `a` run `b`? Same words, or the same script body (npm run x vs node scripts/x.mjs).

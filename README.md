@@ -122,7 +122,7 @@ claude plugin marketplace update sutarta
 claude plugin update sutarta@sutarta
 ```
 
-If a session is open while the plugin is updated or reloaded, sutarta tells you to restart Claude Code before recording a rule.
+If the plugin's version changes while a session is open (an update, or the first install, then `/reload-plugins`), your next message there gets a notice to restart Claude Code.
 
 Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
 

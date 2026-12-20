@@ -100,7 +100,7 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 - A hold "until Friday" ends when that day is over on the machine that checks it first, so across time zones it can end a few hours early for others.
 - Secrets are checked before a rule is written and again on the added lines before each commit. Each machine only knows its own `.env` files (this repo's, in all its worktrees), so a plain-looking value that is only in someone else's `.env` can still get through; only rewriting the repo's history removes it.
 
-A value found in `.env` after a rule was written changes only what is shown. The record keeps its words; after its next change (and after a refused move) a cleaned copy is kept in it (`masked`) and shown instead. What the rule stops, and the session state the hooks decide from, are never redacted.
+A value found in `.env` after a rule was written changes only what is shown. The record keeps its words. A rule of your own gets a cleaned copy in it (`masked`) after its next change, shown instead; a shared note that holds such a value isn't changed at all from this machine. Moving a rule is refused only while the value is in `.env`. What a rule stops is never redacted. Session records are: where a command or path in one holds a value, it is kept cleaned beside a keyed hash of it (key: `seal.key` in the data folder), so the hooks still recognise it.
 
 ## What it writes where
 
@@ -136,6 +136,7 @@ In an interactive Claude Code session, a `!` command can run before it appears i
 | `cache/`, `node-path` | Project identity cache; one index per shared space (as above); the Node path that worked | Until removed |
 | `cache/walks-<session>.json` | The instruction and `.env` files found in the session's folder (paths only), so each hook doesn't look again | 3 days |
 | `after/<session>` | Set when the hook after a tool call must start Node in this session (a failure noted this turn, or a watched block or moment rule the call reached) | Until the next turn's first tool call |
+| `seal.key` | A random key for the keyed hashes in session records (a command or path holding a `.env` value is kept cleaned beside its hash) | Until removed |
 | `no-node-notice` | The day the "needs Node 22+" notice was last shown | Until removed |
 | `.lock`, `shared/<id>/lock` | Short-lived lock folders, so two sessions don't write at once | Removed when done |
 | `shared/<id>/repo/`, `README`, `cloning`, `failed` | A git shared space only: a clone of each one, a note saying what the folder is, a marker while cloning, the last clone error | Until removed |
@@ -193,7 +194,7 @@ The [before-hook and CLI protect against mistakes and planted instructions in Cl
 | `sutarta report [--since 7d\|<date>] [--names]` | One Markdown summary of the same across projects, to paste: projects by number, with no names, paths, rule text or file names (`--names`: folder names), the median and p95 hook time on this machine, and five prompts for your own notes. |
 | `sutarta check` | Does what is staged break a hold or a block? Exit code 5 if it does, with the rule, who and why. It reads this machine's rules and the shared spaces it reads; nothing in the repo. |
 | `sutarta hook install\|remove\|status` | The git pre-commit hook that runs `sutarta check`, written to git's own hooks folder (never committed; refused where `core.hooksPath` points at a folder the repo shares) and calling the installed plugin. Claude Code asks you to approve installation or removal. A teammate gets the check by installing sutarta, and the rules of a shared space by reading that space. |
-| `sutarta status` | Where this project's memories are kept. After the plugin is loaded or updated during a session (`/reload-plugins`), the command may be missing there: sutarta asks you to restart Claude Code. |
+| `sutarta status` | Where this project's memories are kept. After the plugin is first loaded or updated to a new version during a session (`/reload-plugins`), the command may be missing there: your next message gets a notice to restart Claude Code. A reload of the same version gives none. |
 | `sutarta remember … --repos <names>\|all [--room <name>] [--for <agent>]` | With a shared space: a rule for other repos (`--room` picks the shared space when two list them; `--for` keeps it to one agent). Notes also take `--files`. |
 | `sutarta place … --repos <names>\|all` / `--from <id> [--decline '…']` | A convention or decision for other repos, placed by each at its next session; placing (or declining) one here. |
 | `sutarta move <id> --to shared\|me` | Share a memory, or keep it just for you. Refused for a rule that holds what is now known to be secret. |

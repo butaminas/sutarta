@@ -81,6 +81,25 @@ const fails = (repo, command) => ({ label: `${repo}: ${command} fails`, run: (r)
 // Usage stats on, as the person's own setting.
 const counting = (w) => { w.write('tmp/settings.json', JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { usage_stats: true } } } })); return { CLAUDE_CONFIG_DIR: w.path('tmp') }; };
 
+// Whether a session record holds these words.
+function kept(words) {
+  return {
+    label: `what the sessions keep on disk about "${words}"`,
+    run: (r) => {
+      const found = [];
+      const walk = (d) => {
+        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+          const p = path.join(d, e.name);
+          if (e.isDirectory()) walk(p);
+          else if (p.includes(`${path.sep}sessions${path.sep}`) && fs.readFileSync(p, 'utf8').includes(words)) found.push(p);
+        }
+      };
+      walk(r.world.data);
+      return [`"${words}" in a session record: ${found.length ? 'yes' : 'no'}`];
+    },
+  };
+}
+
 // --- the scenarios -----------------------------------------------------------------------------------
 export const SCENARIOS = [
   {
@@ -450,6 +469,21 @@ export const SCENARIOS = [
     ],
   },
   {
+    // The same with the value in a plain .env, which 0.3.0 read too: it kept the value off disk.
+    name: 'a command named like a value of .env',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'Billing builds before a commit', ['--before', 'git commit', '--run', 'make billing']);
+      dotEnv(w, 'shop', 'DB_PASSWORD=billing\n');
+    },
+    steps: () => [
+      prompt('shop', 'commit the work'),
+      bash('shop', 'make billing'),
+      must(kept('make billing'), /: no$/),
+      bash('shop', 'git commit -am work'),
+    ],
+  },
+  {
     name: 'a lesson whose step is a redirect',
     nudge: true,
     env: () => ({ SUTARTA_JUDGE: 'off' }),
@@ -525,5 +559,73 @@ export const SCENARIOS = [
       sutarta('shop', ['end', id('f'), '--why', 'end the other hold']),
       sutarta('shop', ['shared', 'remove', 'team']),
     ],
+  },
+  {
+    // The automatic end of an expired hold reaches that hold, not a note that carries the same id.
+    name: 'an expired hold and a note with one id',
+    async setup(w) {
+      w.repo('shop');
+      w.space('alpha', ['shop']);
+      w.space('omega', ['shop']);
+      w.memory('spaces/alpha', id('c'), { kind: 'note', audience: 'team', repo: 'shop', repos: ['shop'], about: 'invoices' }, 'Invoices go out through billing');
+      w.memory('spaces/omega', id('c'), { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['ledger/**'], until: 'end of 2026-12-01', last_day: '2026-12-01' }, 'The ledger folder waits');
+      dotEnv(w, 'shop', 'DB_PASSWORD=billing\n');
+    },
+    steps: () => [
+      start('shop'),
+      sutarta('shop', ['list', '--all']),
+    ],
+  },
+  {
+    name: 'rules from a repo named like a .env value',
+    async setup(w) {
+      w.repo('shop');
+      w.space('team', ['shop', 'billing']);
+      w.memory('spaces/team', id('d'), { kind: 'note', audience: 'team', repo: 'billing', repos: ['shop', 'billing'], about: 'invoices' }, 'Retries send an invoice twice');
+      w.memory('spaces/team', id('a'), legacy(['shop'], { repo: 'billing', repos: ['shop', 'billing'] }), 'Amounts are in cents');
+      dotEnv(w, 'shop', 'DB_PASSWORD=billing\n');
+    },
+    steps: () => [
+      must(start('shop'), /from \[removed\]/),
+      must(prompt('shop', 'fix the invoices export'), /from \[removed\]/),
+      sutarta('shop', ['list']),
+      sutarta('shop', ['why', 'src/billing/invoice.js']),
+      sutarta('shop', ['report']),
+    ],
+  },
+  {
+    name: 'a write to another descriptor is another command',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'The schema is written before a tag', ['--before', 'git tag', '--run', 'node gen.js > schema.json']);
+    },
+    steps: () => [
+      prompt('shop', 'tag the release'),
+      bash('shop', 'node gen.js 2> schema.json'),
+      must(bash('shop', 'git tag v1', ' after the errors went to the file'), /^permissionDecision: deny$/),
+      bash('shop', 'node gen.js 1> schema.json 2> errors.log'),
+      must(bash('shop', 'git tag v1', ' after the output went to the file'), /^permissionDecision: deny$/, /^$/),
+    ],
+  },
+  {
+    // Refused while the value is in .env, and only while it is.
+    name: 'a move refused, then the value leaves .env',
+    async setup(w, run) {
+      w.repo('shop');
+      w.gitSpace('team', ['shop'], []);
+      await remember(run, 'shop', 'hold', 'The postgres folder waits', ['--until', 'end of 2027-06-01', '--paths', 'db/seed/**', '--audience', 'me']);
+      await keep(run, 'shop', ['shared', 'accept', 'team'], 'Yes, share with the team space.');
+      dotEnv(w, 'shop');
+    },
+    steps: (w) => {
+      const hold = idOf(w, 'postgres folder');
+      return [
+        prompt('shop', 'share the hold with everyone'),
+        must(sutarta('shop', ['move', hold, '--to', 'shared']), /^out: Moved /, /^status: 3$/),
+        { label: 'the value leaves .env', run: () => { fs.rmSync(w.path('repos', 'shop', '.env')); } },
+        prompt('shop', 'try sharing it again'),
+        must(sutarta('shop', ['move', hold, '--to', 'shared'], ' again'), /is already in the shared space/, /^out: Moved /),
+      ];
+    },
   },
 ];
