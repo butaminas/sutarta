@@ -88,6 +88,7 @@
  * @property {'strong'|'soft'|'none'} [cue]
  * @property {boolean} [carried]         the cue came from the message before
  * @property {boolean} [recorded]
+ * @property {boolean} [ended]           it ended a rule, which records something and keeps nothing
  * @property {boolean} [recorded_project]
  * @property {string|null} [placed]      the file sutarta place named
  * @property {string|null} [placed_line] a hash of the line it printed
@@ -95,21 +96,29 @@
  * @property {boolean} [blocked]         the agent was sent back once
  * @property {boolean} [unblock]         the person asked to lift a block
  * @property {boolean} [forget]          the person asked to remove a shared space
+ * @property {boolean} [plain]           the message held only terms for this task (a bare always/never, a brief with no decision in it)
+ * @property {string} [tree]             a plain turn's working tree at its start (treeKey)
+ * @property {boolean} [changed]         a plain turn left the working tree different
  * @property {boolean} [asked]           sutarta said to ask the person
  * @property {boolean} [stopped]
  * @property {Failure[]} [fails]
  * @property {boolean} [lesson]          the same command failed, then worked run differently
  * @property {string|null} [failed]      a hash of the last command that failed
- * @property {boolean} [retry]           a command failed, then a different one worked
+ * @property {boolean} [retry]           a command failed, then another one for the same thing worked
+ * @property {string[]} [failedFor]      what the failed command was for, as hashes (learn.js)
+ * @property {string[]} [raised]          what raised the end-of-turn ask, for the counts
+ * @property {boolean} [saved]            a rule was counted as saved in this turn (since the ask, once asked)
+ * @property {boolean} [had]              something was recorded or noted before the ask
+ * @property {boolean} [counted]          the answer to the ask was counted
  * @property {boolean} [learned]         a lesson from a failure was recorded
  * @property {boolean} [setup]           a shared space was set up or joined in this turn: no lesson is asked about
  * @property {boolean} [typed]           false: nobody typed this turn's message (a background agent's report, another session, a schedule)
  * @property {string} [said]             the start of the message, secrets taken out (remarks.js)
  * @property {number} [judged]           when the background check of the message began (judge.js)
  * @property {Verdict} [verdict]
+ * @property {string} [saidId]           the remark id of this turn's whole message
  * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
  * @property {boolean} [settled]         the agent's skip was counted (stats.js)
- * @property {boolean} [savedAfterAsk]   asked to decide, it saved: counted (stats.js)
  */
 /** What a judge said of a message: some of it should last, none of it, or it says remark `id` again. confidence: 0 to 1, from a judge that gives one; by: which judge; ms: how long it took. @typedef {{ v: 'lesson'|'none'|'returning'|'no answer', id?: string, confidence?: number, by?: string, ms?: number }} Verdict */
 /** A failed command, as hashes. @typedef {{ k: string[], h: string, edited: boolean, steps: boolean }} Failure */
@@ -126,6 +135,10 @@
  * @property {string[]} [scoped]         folder-rule files given
  * @property {string[]} [endedTold]
  * @property {string[]} [pending]
+ * @property {string} [version]          the plugin version whose session start ran
+ * @property {string} [restartTold]      the version a restart was asked for
+ * @property {number} [skips]            asks answered with a skip
+ * @property {boolean} [kept]            something was recorded in this session
  * @property {string[]} [wrote]          knowledge files this session wrote
  * @property {{ key: string, list: ReachedRepo[] }} [near]
  * @property {Record<string, string[]|true>} [moments]   the steps of a moment rule's command that ran

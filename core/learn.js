@@ -42,19 +42,48 @@ export function removalLine(root, list, command, output) {
 }
 
 // Commands that only look: one that works after a failure says nothing about the way round it.
-const LOOKS = new Set(['ls', 'cat', 'grep', 'rg', 'find', 'head', 'tail', 'which', 'type', 'command', 'test', '[', 'diff', 'echo', 'printf', 'stat', 'file', 'wc', 'sutarta', 'pwd', 'sed', 'awk', 'jq', 'sort', 'uniq', 'cut', 'tr', 'date', 'whoami', 'env', 'printenv', 'less', 'tree', 'du', 'df', 'ps', 'lsof', 'man', 'cd', 'sleep', 'true', 'set', 'clear', 'kill', 'pkill']);
+const LOOKS = new Set(['ls', 'cat', 'grep', 'rg', 'find', 'head', 'tail', 'which', 'type', 'command', 'test', '[', 'diff', 'echo', 'printf', 'stat', 'file', 'wc', 'sutarta', 'pwd', 'sed', 'awk', 'jq', 'sort', 'uniq', 'cut', 'tr', 'date', 'whoami', 'env', 'printenv', 'less', 'tree', 'du', 'df', 'ps', 'lsof', 'man', 'cd', 'sleep', 'true', 'set', 'clear', 'kill', 'pkill', 'readlink', 'realpath', 'basename', 'dirname', '[[', 'xargs']);
+// A loop or case header: the commands are what follows.
+const HEADERS = new Set(['for', 'select', 'case', 'function']);
 const GIT_LOOKS = /^(?:status|log|diff|show|branch|rev-parse|ls-files|blame|remote|stash|config)$/;
-// What a line does, as a hash: its commands without the ones that only look, so the same command piped
-// into another filter is the same. null: it only looks.
+// The commands of a line that do something: not the ones that only look.
+/** @param {string} line */
+const doing = (line) => commands(String(line).replace(/\d?>&\d/g, ' ')).filter((c) => {
+  const base = path.basename(c.argv[0] || '');
+  if (HEADERS.has(base)) return false;
+  if (!base || LOOKS.has(base)) return redirects(c.argv);
+  return !(base === 'git' && GIT_LOOKS.test(c.argv.slice(1).find((x) => !x.startsWith('-')) || ''));
+});
+// What a line does, as a hash, so the same command piped into another filter is the same. null: it only looks.
 /** @param {string} line @returns {string|null} */
 function deeds(line) {
-  const did = commands(String(line).replace(/\d?>&\d/g, ' ')).filter((c) => {
-    const base = path.basename(c.argv[0] || '');
-    if (!base || LOOKS.has(base)) return redirects(c.argv);
-    return !(base === 'git' && GIT_LOOKS.test(c.argv.slice(1).find((x) => !x.startsWith('-')) || ''));
-  });
+  const did = doing(line);
   return did.length ? shortHash(did.map((c) => c.text).join('\n'), 10) : null;
 }
+
+// Programs that run something named in their arguments: that name says what the attempt was for.
+const RUNNERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'pnpx', 'bunx', 'make', 'just', 'task', 'git', 'go', 'cargo', 'docker', 'kubectl', 'dotnet', 'mix', 'bundle', 'poetry', 'uv', 'composer', 'mvn', 'gradle', 'gradlew']);
+const INTERPRETERS = new Set(['node', 'python', 'php', 'ruby', 'bash', 'sh', 'zsh', 'deno', 'perl', 'sail']);
+const TESTERS = /^(?:t|tests?|jest|vitest|pytest|phpunit|pest|rspec|unittest)$/;
+// What a command is for: its script, target or subcommand (npm test and make test), the script file or
+// module an interpreter runs, else the program itself without its version (python and python3).
+/** @param {string[]} argv @returns {string[]} */
+function intent(argv) {
+  const base = path.basename(argv[0] || '').toLowerCase().replace(/(?<=[a-z])\d+(?:\.\d+)*$/, '');
+  const args = argv.slice(1).filter((x) => !x.startsWith('-'));
+  const stem = (/** @type {string} */ x) => path.basename(x).replace(/\.(?:sh|mjs|cjs|js|ts|py|rb|php|pl)$/, '');
+  const script = scriptName(argv);
+  const mod = argv.indexOf('-m');
+  let words;
+  if (script) words = [script.split(':')[0]];
+  else if (INTERPRETERS.has(base)) words = mod > 0 && argv[mod + 1] ? [argv[mod + 1]] : args[0] === 'artisan' ? args.slice(1, 2) : args.slice(0, 1).map(stem);
+  else if (base === 'docker-compose') words = ['compose', ...args.slice(0, 1)];
+  else if (RUNNERS.has(base)) words = args.slice(0, base === 'docker' ? 2 : 1).map((x) => x.split(':')[0]);
+  else words = [stem(base)];
+  return (words.length ? words : [base]).map((w) => (TESTERS.test(w) ? 'test' : w.toLowerCase()));
+}
+/** @param {string} line */
+const intents = (line) => [...new Set(doing(line).filter((c) => !SETUP.has(path.basename(c.argv[0] || ''))).flatMap((c) => intent(c.argv)).map((w) => shortHash(w, 8)))];
 
 const READERS = new Set(['ls', 'cat', 'grep', 'rg', 'find', 'head', 'tail', 'which', 'type', 'command', 'test', '[', 'diff', 'git', 'echo', 'printf', 'stat', 'file', 'wc', 'curl', 'sutarta', 'pwd', 'sed', 'awk', 'jq', 'sort', 'uniq', 'cut', 'tr', 'date', 'whoami', 'env', 'printenv', 'less', 'tree', 'du', 'df', 'ps', 'lsof', 'open', 'man']);
 // Shell steps that set up nothing a later run depends on in a way worth a lesson.
@@ -128,7 +157,8 @@ export function noteFailure(turn, command, error, interrupted) {
   const code = exitCode(error);
   // For the question at the end of the turn (save or skip), any failure counts that another command can
   // get round, also a program that isn't there (127); a stop or a kill doesn't.
-  if (!interrupted && code !== null && code !== 130 && code !== 137 && code !== 143) turn.failed = deeds(command) || turn.failed;
+  const did = !interrupted && code !== null && code !== 130 && code !== 137 && code !== 143 ? deeds(command) : null;
+  if (did) { turn.failed = did; turn.failedFor = intents(command); }
   // No exit code (a timeout, a stop), interrupted, not found, not runnable, killed: not a lesson.
   if (interrupted || code === null || code === 127 || code === 126 || code === 130 || code === 137 || code === 143) return;
   const keys = commandKeys(command);
@@ -147,9 +177,11 @@ export function noteEdit(turn) {
 // run of the same command is not a lesson either.
 /** @param {Turn} turn @param {string} command */
 export function noteSuccess(turn, command) {
+  // Another command that works counts when it was for the same thing (npm test, then make test; python,
+  // then python3). The same line again is a flaky run; something else entirely says nothing.
   const did = turn.failed ? deeds(command) : null;
-  if (did && did !== turn.failed) turn.retry = true;
-  if (did) turn.failed = null;
+  if (did && did === turn.failed) turn.failed = null;
+  else if (did && intents(command).some((w) => (turn.failedFor || []).includes(w))) { turn.retry = true; turn.failed = null; }
   if (!turn.fails || !turn.fails.length) return;
   const keys = commandKeys(command);
   if (!keys.length) {
