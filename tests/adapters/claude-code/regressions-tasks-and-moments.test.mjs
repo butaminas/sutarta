@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { project, session, denied, ctxOf } from './flow.mjs';
+import { tmpdir } from '../../helpers.mjs';
 import { bashWrites } from '../../../core/rules.js';
 
 const ok = (r) => assert.equal(r.status, 0, r.stderr);
@@ -73,3 +74,18 @@ test('hold notes only on words that name the held path', () => {
   assert.match(ctxOf(s.prompt('Change the footer text.')), /footer.* is on hold/);
   assert.match(ctxOf(s.prompt('Add a script to package.json.')), /package\.json is on hold/);
 });
+
+test('a listing never uses up a task rule\'s reminder, however it is spelled or chained', () => {
+  const data = tmpdir(), root = project();
+  const s = session(root, data);
+  s.prompt('every release gets a changelog line');
+  s.sutarta('remember', '--kind', 'task', '--text', 'A release gets a changelog line', '--who', 'me', '--why', 'none', '--task', 'cutting a release', '--trigger', 'git tag');
+  const t = session(root, data);
+  t.prompt('Carry on.');
+  for (const command of ['git tag -l', 'git tag --sort=-v:refname', 'git tag --sort version:refname', 'git tag -n5']) assert.equal(t.pre('Bash', { command }), null, command);
+  assert.ok(denied(t.pre('Bash', { command: 'git tag' })), 'the trigger as written');
+  assert.equal(t.pre('Bash', { command: 'git tag' }), null, 'once');
+  assert.ok(denied(t.pre('Bash', { command: 'git tag -l && git tag v1.0.0' })), 'the tag behind a listing');
+  assert.equal(t.pre('Bash', { command: 'git tag v1.0.0' }), null, 'once');
+});
+

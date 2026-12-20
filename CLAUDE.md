@@ -16,7 +16,8 @@
 - Details: docs/releasing.md. Rules for options and stored data across releases: docs/reference.md, "Rules for future releases".
 - A conditional rule (--files on a moment or task rule) is skipped only when sutarta is certain the condition is false; whenever it cannot be sure, the rule applies — Mindaugas Kristutis, 2026-12-19: stop chasing edge cases
 - Main's behaviour is the default: new behaviour is opt-in or strictly additive, the secret set is a superset of main's, and stored text is never rewritten (refuse instead) — Mindaugas Kristutis, 2026-12-20: there are 8 new regressions
-- Redaction applies to text that is shown or sent, never to the paths, patterns or conditions a rule is enforced by — Mindaugas Kristutis, 2026-12-20: redaction must never change what a rule does
+- Redaction applies to text that is shown or sent, never to the paths, patterns, conditions or session state a rule is enforced by — Mindaugas Kristutis, 2026-12-20: redaction must never change what a rule does
+- Stay inside the repo and /tmp. Don't read Claude's own data folders — Mindaugas Kristutis, 2026-12-20
 
 ## Lessons
 

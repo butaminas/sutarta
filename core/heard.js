@@ -11,15 +11,23 @@ const FILLER = new Set('yet still anymore already again really actually because 
 /** @param {string} why */
 export const noReason = (why) => !why.trim() || /^(?:none|-|n\/a|no reason)$/i.test(why.trim());
 
-// Having said it before, or being fed up about that, is not why a rule holds. One clause each.
+// Having said it before, or being fed up about that, is not why a rule holds. One clause each, and
+// only one that opens as talk about the saying: a reason may well count times ("fails when acquired
+// for the second time", "it records how many times it ran").
+const OPEN = String.raw`^(?:(?:and|but|because|as|since|so|also|now) )?`;
+const SAYER = String.raw`(?:i|we|they|(?:the )?(?:person|user))(?:'ve|'m|'re| have| has| had| am| are)?`;
+const NTH = String.raw`for the (?:second|third|last) time`;
 const COMPLAINT = [
-  /\b(?:i|we|they|person|user)(?:'ve| have| has| had)?(?: already| just)? (?:asked|told|said|mentioned|requested|explained)(?: (?:you|me|us))?(?: (?:for|about))?(?: (?:this|that|it))? (?:before|already|twice|again|repeatedly|earlier|(?:many|several|\d+) times)\b/i,
-  /\b(?:i|we|they|person|user)(?:'ve| have| has| had)? already (?:told you\b|(?:asked|said|mentioned)(?: (?:for )?(?:this|that|it))?\s*$)/i,
-  /^(?:(?:and|but) )?(?:already |repeatedly )?(?:asked|told|said|mentioned)(?: you)?(?: (?:for|about))? (?:this|that|it) (?:before|already|twice|again)\b/i,
-  /\b(?:as|like) i (?:already )?(?:said|told you|mentioned|asked)\b|\bhow many times\b|\bfor the (?:second|third|last) time\b/i,
-  /\byou (?:keep|kept) (?:forgetting|doing|ignoring|missing|asking)\b/i,
-  /(?:\bi(?:'m| am)|\bperson (?:is|was)) (?:so |very )?(?:frustrated|annoyed|fed up|sick of|tired of)\b|^(?:frustration|ffs|wtf|repeated (?:request|ask|correction))\b/i,
-];
+  String.raw`${SAYER}(?: already| just)? (?:asked|told|said|mentioned|requested|explained)(?: (?:you|me|us))?(?: (?:for|about))?(?: (?:this|that|it))? (?:before|already|twice|again|repeatedly|earlier|(?:many|several|\d+) times)\b`,
+  String.raw`${SAYER} already (?:told you\b|(?:asked|said|mentioned)(?: (?:for )?(?:this|that|it))?\s*$)`,
+  String.raw`(?:already |repeatedly )?(?:asked|told|said|mentioned)(?: you)?(?: (?:for|about))? (?:this|that|it) (?:before|already|twice|again)\b`,
+  String.raw`(?:as|like) i (?:already )?(?:said|told you|mentioned|asked)\b`,
+  String.raw`how many times(?: (?:do|did|must|have|will) (?:i|we)\b.*\b(?:say|said|tell|told|ask|asked|repeat\w*|explain\w*)\b.*)?$`,
+  String.raw`(?:${SAYER}(?: already)? (?:asking|telling|saying|explaining|asked|told|said|explained)\b.*)?\b${NTH}$`,
+  String.raw`you (?:keep|kept) (?:forgetting|doing|ignoring|missing|asking)\b`,
+  String.raw`(?:i(?:'m| am)|(?:the )?person (?:is|was)) (?:so |very )?(?:frustrated|annoyed|fed up|sick of|tired of)\b`,
+  String.raw`(?:frustration|ffs|wtf|repeated (?:request|ask|correction))$`,
+].map((p) => new RegExp(OPEN + p, 'i'));
 const EMPTY = /^(?:please|seriously|again|come on|already)?$/i;
 
 // The reason without such clauses: 'none' when nothing else is in it.

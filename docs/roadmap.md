@@ -26,6 +26,19 @@ A convention 0.3.0 left pending, reached by a call into another repo, is noted i
 id alone (`core/session.js:1072-1076` at commit `e33b936`). Two repos, or two spaces, with the same
 id are told once between them. The behaviour is 0.3.0's and was left as it was.
 
+## Known: two spaces with one id show and enforce one rule (`shared_delivery` off)
+
+As in 0.3.0, a list keeps one rule per id (`core/store.js:498,511` at commit `25cca88`, `sameAs`): a
+hold in a second space with the id of one in the first is neither listed nor enforced. Commands that
+name the id ask which. On, rules are told apart by what they say.
+
+## Open: whether a kept rule is already written in the files (`shared_delivery` on)
+
+Flagged by the release gate at commit `25cca88`, `core/shared-rules.js:45,90`: a kept convention
+counts as written when one instruction file has its words and that one file is read for all of the
+rule's paths (line 45), every path covered by the file's own scope (line 90). Not fixed for 0.3.1:
+reproduce it with a failing test first.
+
 ## Future: take long-ended rules out of shared spaces
 
 Ended rules stay in a shared space for ever. A first attempt (a setting `ended_days`, default 90, at

@@ -1,5 +1,6 @@
 // 0.3.0 and this checkout, given the same data and the same work: whatever one tells the agent, stops
 // or writes that the other doesn't has to be in tests/lib/intended.mjs, with why.
+import { checkMoment, momentBookkeeping } from '../../../core/enforce.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -104,10 +105,28 @@ for (const on of [false, true]) {
       };
       const without = inputs();
       assert.equal(new Set(without.map((r) => r[0])).size, words.length * 5);
+      // And what a session keeps to enforce them: a step that ran, what was held back once, the turn.
+      const moments = words.map((w, n) => ({ meta: { id: `20261201-${String(n).padStart(8, '0')}`, kind: 'moment', before: `git commit ${w}`, run: `make ${w}` }, body: w }));
+      const session = () => {
+        reread();
+        const store = open(shop);
+        store.updateSession('s', (cur) => {
+          for (const w of words) momentBookkeeping({ rules: { hold: [], task: [], block: [], moment: moments }, root: shop, command: `make ${w}`, cur });
+          cur.refused = moments.map((m) => `m:0a1b2c3d:${m.meta.id}`);
+          cur.turn = { p: '0a1b2c3d', typed: true, cue: 'strong', placed_line: '0a1b2c3d' };
+        });
+        const { moments: ran, refused, turn } = store.getSession('s');
+        const held = moments.filter((m) => checkMoment({ rules: { hold: [], task: [], block: [], moment: [m] }, root: shop, command: m.meta.before, session: { moments: ran }, turnKey: 't' }));
+        assert.deepEqual(held, [], 'every step ran, so no moment holds its command back');
+        return { ran, refused, turn };
+      };
+      const before = session();
+      assert.equal(Object.keys(before.ran).length, moments.length);
       for (const name of ['shop', 'web']) world.write(`repos/${name}/.env`, `${lines.join('\n')}\n`);
       const withEnv = inputs();
       assert.ok(open(shop).cleanText('the value is billing here').includes('[removed]'), 'the .env is in force');
       assert.deepEqual(withEnv, without);
+      assert.deepEqual(session(), before);
     } finally { world.remove(); reread(); }
   });
 }

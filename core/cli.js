@@ -505,7 +505,9 @@ const commands = {
         const room = c.own ? null : roomOf(c);
         const meant = store.delivery ? c.m.meta.pending || c.m.meta.repos : c.m.meta.pending;
         if (!room || !['convention', 'decision'].includes(c.m.meta.kind) || !Array.isArray(meant)) return false;
-        return meant.includes('*') || meant.some((n) => namesHere(project, room).includes(n));
+        // "every repo" is every repo that space lists.
+        const names = namesHere(project, room);
+        return names.length > 0 && (meant.includes('*') || meant.some((n) => names.includes(n)));
       };
       const one = oneNamed('place', store, from, opt, forHere);
       const room = one ? roomOf(one) : null;
@@ -819,21 +821,22 @@ const commands = {
     const cur = one && !one.away ? one.m : null;
     if (!cur || cur.meta.status !== 'active') throw new Refusal(2, `sutarta move: no active memory ${id} (sutarta list shows the ids).`);
     if (store.team.inFolder && (to === 'me' || !one?.own)) { out(`${id} is already in the shared space in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
-    if (store.delivery && to === 'team' && cur.room) { out(`${id} is already in a shared space (${one?.space}). There is nothing to move.`); return 0; }
+    if (store.delivery && to === 'team' && cur.room && cur.meta.audience !== 'me') { out(`${id} is already in a shared space (${one?.space}). There is nothing to move.`); return 0; }
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared space' : 'just yours'}.`); return 0; }
-    const dest = cur.room || store.team;
+    const dest = store.team;
     if (to === 'team' && !dest.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${dest.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(dest)}, then move it.`);
     const secret = store.storedSecret(id, cur.room ? cur.room.store.memDir : store.memDir);
     if (secret) throw new Refusal(3, `sutarta move: ${id} holds ${whatSecret(secret)}, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.`);
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
-    if (to === 'team' && cur.room) {
-      // In a shared space already, marked as the person's own: shared where it is, in that file.
+    if (to === 'team' && cur.room?.id === store.team.id) {
+      // In this project's space already, marked as the person's own: shared where it is, in that file.
       store.updateMemory(cur, { audience: 'team' });
       out(`Moved ${id} to the shared space (${cur.meta.kind}: "${cur.body.split('\n')[0]}"): shared where it is, in ${cur.room.name}.${sendRoom(cur.room, `share ${cur.meta.kind} ${id}`, store.envValues)}`);
     } else if (to === 'team') {
       if (store.team.store.hasOwn(id)) throw new Refusal(2, `sutarta move: the shared space already has another rule under ${id}, so nothing was moved. Tell the person.`);
+      // A rule of another space is copied: its file there stays, and only this store's own is taken out.
       const r = store.write({ ...rest, id: cur.meta.id, audience: 'team' }, cur.body);
-      store.remove(cur.meta.id);
+      if (one?.own) store.remove(cur.meta.id);
       out(`Moved ${id} to the shared space (${cur.meta.kind}: "${cur.body.split('\n')[0]}").${r.team ? shareNote(store) : ''}`);
     } else {
       const by = whoami(project.root);

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash, keyOf, rekey, namesOf, listed, shownMeta } from './store.js';
-import { conditionMet, endHere, commitTouches, pushTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { conditionMet, endHere, commitTouches, pushTouches, changeTouches, holdFor, bashWrites, triggerIndex, triggerCommands, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
@@ -170,6 +170,11 @@ export const runsOf = (b) => (Array.isArray(b.meta.run) ? b.meta.run.filter((r) 
 /** @param {NonNullable<SessionState['moments']>} moments @param {Memory} m */
 const ranOf = (moments, m) => namesOf(m).map((n) => moments[n]).find((x) => x !== undefined);
 
+// A step that ran is kept as a hash: the session says nothing of the command, and no `.env` value
+// can change it. An earlier version kept the command itself.
+const stepOf = (/** @type {string} */ leaf) => shortHash(leaf, 16);
+const hasStep = (/** @type {string[]} */ ran, /** @type {string} */ leaf) => ran.includes(stepOf(leaf)) || ran.includes(leaf);
+
 // A moment rule: its command is about to run without the precondition. Denied (at most twice per
 // prompt, so a precondition that can't run doesn't trap the agent), unless it ran earlier in the
 // session since the last time, or runs first in the same command line.
@@ -182,7 +187,7 @@ export function checkMoment({ rules, root, cwd, command, session, turnKey, repo 
     if (!touches(m.meta, { command, root, cwd })) continue; // its condition is false for this change
     if (chainedBefore(command, run, before, root)) continue;
     const ran = ranOf(session.moments || {}, m);
-    if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => ran.includes(x)))) continue;
+    if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => hasStep(ran, x)))) continue;
     const key = `m:${turnKey}:${keyOf(m)}`;
     const keys = namesOf(m).map((x) => `m:${turnKey}:${x}`);
     const n = (session.refused || []).filter((k) => keys.includes(k)).length;
@@ -195,16 +200,21 @@ export function checkMoment({ rules, root, cwd, command, session, turnKey, repo 
   return null;
 }
 
-// `git tag -l`, `git tag --contains x`: listing, not doing the task. Only the commands that list have
-// such forms (`git push -v` and `-d` push), and the trigger as it is written is never read-only.
+// `git tag -l`, `git tag --contains x`, `git tag --sort=-v:refname`: listing, not doing the task. Only
+// the commands that list have such forms (`git push -v` and `-d` push): with one of these flags, or
+// naming nothing. The trigger as it is written is never read-only: a listing written that way ('bare')
+// is held back like the rest, but doesn't use up the reminder for the command that does the task.
 const LISTS = /^(?:git (?:tag|branch)|npm version)\b/;
 const READ_FLAGS = new Set(['-l', '--list', '-d', '--delete', '-v', '--verify', '--contains', '--no-contains', '--points-at', '--merged', '--no-merged', '-n', '--help', '-h', '--dry-run']);
-/** @param {string[]} argv @param {string} trigger */
-function readOnlyForm(argv, trigger) {
+const VALUED = new Set(['--sort', '--format', '--color', '--column', '--abbrev']);
+/** @param {string[]} argv @param {string} trigger @returns {'read'|'bare'|'does'} */
+function formOf(argv, trigger) {
   const base = canonical(commands(trigger)[0]?.argv || []);
   const rest = canonical(argv).slice(base.length);
-  const lists = LISTS.test(base.join(' '));
-  return rest.some((x) => (lists ? READ_FLAGS.has(x) : /^(?:--help|-h|--dry-run)$/.test(x)));
+  if (!LISTS.test(base.join(' '))) return rest.some((x) => /^(?:--help|-h|--dry-run)$/.test(x)) ? 'read' : 'does';
+  if (!rest.length) return 'bare';
+  const named = rest.some((x, i) => !x.startsWith('-') && !VALUED.has(rest[i - 1]));
+  return rest.some((x) => READ_FLAGS.has(x)) || !named ? 'read' : 'does';
 }
 
 // A task rule with trigger commands (e.g. `git tag`): the first trigger in a session is held back
@@ -214,11 +224,13 @@ function readOnlyForm(argv, trigger) {
 export function checkTaskTrigger({ rules, root, cwd, command, session, repo = null }) {
   for (const t of rules.task) {
     const triggers = String(t.meta.trigger || '').split(',').map((s) => s.trim()).filter(Boolean);
-    if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
+    const forms = triggers.flatMap((tr) => triggerCommands(command, tr).map((argv) => formOf(argv, tr)));
+    const does = forms.includes('does');
+    if (!does && !forms.includes('bare')) continue;
     // Its condition is false for this change, and for what a push on the line sends.
     if (!changeTouches(t.meta, { root, command, cwd }) && !(triggers.some((tr) => /^git\s+push\b/.test(tr) && triggerIndex(command, tr) >= 0) && pushTouches(t.meta, { command, root, cwd }))) continue;
-    const key = `task:${keyOf(t)}`;
-    if (listed(session.refused || [], t, 'task:')) continue;
+    const key = `${does ? 'task' : 'listing'}:${keyOf(t)}`;
+    if (listed(session.refused || [], t, 'task:') || (!does && listed(session.refused || [], t, 'listing:'))) continue;
     return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${shownMeta(t).task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
   return null;
@@ -365,8 +377,8 @@ export function momentBookkeeping({ rules, root, command, cur }) {
     const now = new Set(leaves(command, root));
     const was = ranOf(ran, m);
     const had = Array.isArray(was) ? was : [];
-    const got = want.filter((x) => now.has(x) || had.includes(x));
-    if (got.length) ran[keyOf(m)] = got;
+    const got = want.filter((x) => now.has(x) || hasStep(had, x));
+    if (got.length) ran[keyOf(m)] = got.map(stepOf);
   }
 }
 

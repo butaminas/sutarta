@@ -21,6 +21,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
+- A step that ran before a commit still counts when a word of its command is a value in some repo's `.env`.
+- A listing (`git tag`, `git tag --sort=…`, `git branch -a`) no longer uses up a task rule's reminder: the command that does the task still gets it.
 - A hold or block keeps covering its paths when a word in them is a value in some repo's `.env`. Before, the word was cut out of a shared rule's path (`src/[removed]/**`) and nothing was stopped there. It is still left out of what is shown.
 
 - Updating a rule (a second breach, a decline, an end) no longer writes `[removed]` over its stored words or paths because a word in them is a value in some `.env`. Such a rule keeps applying, and can be ended or declined.

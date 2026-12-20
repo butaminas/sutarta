@@ -280,3 +280,51 @@ at('updating in the middle of a session', 'shop: write src/admin/panel.js again'
   'permissionDecision: deny',
   'permissionDecisionReason: sutarta: src/admin/panel.js is on hold: shared rule "The [removed] folder waits" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept4> --why \'<what they said>\'.',
 ]);
+
+// --- what the gate on 25cca88 found ------------------------------------------------------------
+at('one id for every repo, in a space that lists this repo and one that does not', 'shop: sutarta place --from eeeeeeee --decline Not wanted here --in b', ask, [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: recording command',
+  'err: sutarta place: unknown option --in: nothing was done. Run: sutarta help',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: Decline this rule in this checkout?',
+  'command: SUTARTA_TOKEN=<token> sutarta place \'--from\' \'20261201-eeeeeeee\' \'--decline\' \'Not wanted here\' \'--in\' \'b\'',
+  'err: sutarta place: no 20261201-eeeeeeee there, so nothing was changed. It is: --in a (convention "Say member, not user").',
+]);
+at('one id for every repo, in a space that lists this repo and one that does not', 'shop: sutarta place --from eeeeeeee --where all after it', token, [], [
+  'command: SUTARTA_TOKEN=<token> sutarta place \'--from\' \'20261201-eeeeeeee\' \'--where\' \'all\'',
+]);
+at('sharing a personal hold of a second shared space', 'shop: sutarta move ffffffff --to shared', ask, [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: Move this rule? This changes who shares it and can lift a shared block.',
+  'command: SUTARTA_TOKEN=<token> sutarta move \'20261201-ffffffff\' \'--to\' \'shared\'',
+]);
+at('sharing a personal hold of a second shared space', 'shop: sutarta list', readOnly, [
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+]);
+at('a step another repo\'s .env names', 'shop: git commit -am work before the build', 'another repo\'s .env value is left out of what is shown; the step that ran still counts', [
+  'permissionDecisionReason: sutarta: this project has a rule for this moment, before `git commit`: "Build before a commit" — you, today (<today>). Run `make billing` first and fix what it reports, then run this again (or chain them: `make billing && …`).',
+], [
+  'permissionDecisionReason: sutarta: this project has a rule for this moment, before `git commit`: "Build before a commit" — you, today (<today>). Run `make [removed]` first and fix what it reports, then run this again (or chain them: `make [removed] && …`).',
+]);
+at('a listing before the tag a task rule is about', 'shop: git tag', 'the trigger as written is never read-only: held back once, without using up the reminder', [], [
+  'permissionDecision: deny',
+  'permissionDecisionReason: sutarta: this project has a rule for cut a release: "A release gets a changelog line" — you, today (<today>). If this command follows it, run it again; otherwise change it first.',
+]);
+at('a reason about a second time', 'shop: sutarta remember --kind hold --text Leave src/db alone --who me --why the lock fails when acquired for the second time --until end of 2027-06-01 --paths src/db/**', token, [], [
+  'command: SUTARTA_TOKEN=<token> sutarta remember \'--kind\' \'hold\' \'--text\' \'Leave src/db alone\' \'--who\' \'me\' \'--why\' \'the lock fails when acquired for the second time\' \'--until\' \'end of 2027-06-01\' \'--paths\' \'src/db/**\'',
+]);
+at('a reason about a second time', 'shop: sutarta place --kind convention --text Take the lock once --who me --why the lock fails when acquired for the second time --where all', token, [], [
+  'command: SUTARTA_TOKEN=<token> sutarta place \'--kind\' \'convention\' \'--text\' \'Take the lock once\' \'--who\' \'me\' \'--why\' \'the lock fails when acquired for the second time\' \'--where\' \'all\'',
+]);
+at('a reason about a second time', 'shop: sutarta list', readOnly, [
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+]);

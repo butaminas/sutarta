@@ -499,7 +499,14 @@ const startsWith = (argv, prefix) => prefix.length > 0 && prefix.every((w, i) =>
 export function triggerIndex(line, before) {
   const want = canonical(commands(before)[0]?.argv || []);
   if (!want.length) return -1;
-  return commands(heredocs(line).text).findIndex((c) => !c.argv.includes('--dry-run') && startsWith(canonical(c.argv), want));
+  return commands(heredocs(line).text).findIndex((c) => isTrigger(c.argv, want));
+}
+const isTrigger = (/** @type {string[]} */ argv, /** @type {string[]} */ want) => !argv.includes('--dry-run') && startsWith(canonical(argv), want);
+// Every simple command of the line that is the trigger, as its words.
+/** @param {string} line @param {string} before @returns {string[][]} */
+export function triggerCommands(line, before) {
+  const want = canonical(commands(before)[0]?.argv || []);
+  return want.length ? commands(heredocs(line).text).map((c) => c.argv).filter((argv) => isTrigger(argv, want)) : [];
 }
 
 // The simple commands a precondition comes down to (a script's body, expanded), as canonical text.

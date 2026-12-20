@@ -218,16 +218,14 @@ function judge(c, was, now, r) {
       if (created.length !== 1 || !created[0].startsWith('me/') || !now.files.get(created[0]).includes(`Rule kept in ${target}`)) wrong.push(`a personal copy of the selected rule was to be made; new files: ${created.join(', ') || 'none'}`);
     }
   } else if (c.op === 'move --to shared') {
-    if (target === 'me') {
+    if (target === 'me' || target === 'mine') {
+      // Copied into the project's space; a file of this store is taken out, one of another space stays.
       if (c.pair.includes('team')) { if (r.status === 0) wrong.push('the shared space holds another rule under this id: it had to refuse'); untouched(); }
       else {
         ok();
-        if (now.files.has(file) || !now.files.get(`team/${ID}.md`)?.includes('Rule kept in me') || created.join() !== `team/${ID}.md`) wrong.push(`the personal rule was to move to the team; changed: ${changed.join(', ')}`);
+        if (created.join() !== `team/${ID}.md` || !now.files.get(`team/${ID}.md`)?.includes(`Rule kept in ${target}`)) wrong.push(`the personal rule was to be in the team space; changed: ${changed.join(', ')}`);
+        if (target === 'me' ? now.files.has(file) : now.files.get(file) !== was.files.get(file)) wrong.push(target === 'me' ? 'the moved file was to go' : 'the file in the other space was to stay as it is');
       }
-    } else if (target === 'mine' && !c.on) {
-      ok();
-      if (created.length) wrong.push(`new files: ${created.join(', ')}`);
-      if (!/^audience: "?team/m.test(now.files.get(file) || '')) wrong.push('the selected rule was to become shared');
     } else { ok(); untouched(); }
   } else if (c.op === 'decline' && target === 'open') {
     if (r.status === 0) wrong.push('the person has not said yes to that space: it had to refuse');

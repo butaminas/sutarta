@@ -336,6 +336,84 @@ export const SCENARIOS = [
       ];
     },
   },
+  {
+    // Both say every repo; only space "a" lists this one.
+    name: 'one id for every repo, in a space that lists this repo and one that does not',
+    async setup(w) {
+      w.repo('shop'); w.repo('web');
+      w.space('a', ['shop']); w.space('b', ['web']);
+      w.memory('spaces/a', id('e'), legacy(['*']), 'Say member, not user');
+      w.memory('spaces/b', id('e'), legacy(['*'], { repo: 'web' }), 'Dates are ISO 8601');
+    },
+    steps: () => [
+      start('shop'),
+      prompt('shop', 'Not wanted here, decline it.'),
+      sutarta('shop', ['place', '--from', id('e'), '--decline', 'Not wanted here', '--in', 'b']),
+      start('shop', 'compact'),
+      sutarta('shop', ['place', '--from', id('e'), '--where', 'all'], ' after it'),
+    ],
+  },
+  {
+    // The repo's own space is a git one; the hold is the person's own, kept in a second folder.
+    name: 'sharing a personal hold of a second shared space',
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      w.gitSpace('team', ['shop', 'web'], []);
+      w.space('second', ['shop'], 'second', () => 'example.invalid/acme/*');
+      w.memory('spaces/second', id('f'), { kind: 'hold', audience: 'me', repo: 'example.invalid/acme/shop', repos: ['*'], paths: ['src/**'], until: 'end of 2027-06-01' }, 'The sources wait');
+      await keep(run, 'shop', ['shared', 'accept', 'team'], 'Yes, share with the team space.');
+    },
+    steps: () => [
+      start('shop'),
+      prompt('shop', 'share the sources hold with everyone'),
+      must(sutarta('shop', ['move', id('f'), '--to', 'shared']), /^out: Moved .* to the shared space/),
+      sutarta('shop', ['list']),
+      start('shop', 'startup', { teammate: true }),
+    ],
+  },
+  {
+    name: 'a step another repo\'s .env names',
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      await remember(run, 'shop', 'moment', 'Build before a commit', ['--before', 'git commit', '--run', 'make billing']);
+      dotEnv(w, 'web', 'DB_PASSWORD=billing\n');
+    },
+    steps: () => [
+      start('web'),
+      start('shop'),
+      prompt('shop', 'commit the change'),
+      must(bash('shop', 'git commit -am work', ' before the build'), /^permissionDecision: deny$/),
+      bash('shop', 'make billing'),
+      bash('shop', 'git commit -am work', ' after the build'),
+    ],
+  },
+  {
+    name: 'a listing before the tag a task rule is about',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'task', 'A release gets a changelog line', ['--task', 'cut a release', '--trigger', 'git tag']);
+    },
+    steps: () => [
+      start('shop'),
+      bash('shop', 'git tag -l'),
+      bash('shop', 'git tag'),
+      bash('shop', 'git tag', ' again'),
+      must(bash('shop', 'git tag v1.0.0'), /^permissionDecision: deny$/),
+      bash('shop', 'git tag v1.0.0', ' again'),
+      bash('shop', 'git tag', ' after the tag'),
+    ],
+  },
+  {
+    name: 'a reason about a second time',
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      start('shop'),
+      prompt('shop', 'Leave src/db alone until June, and always take the lock once: the lock fails when acquired for the second time.'),
+      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', 'Leave src/db alone', '--who', 'me', '--why', 'the lock fails when acquired for the second time', '--until', 'end of 2027-06-01', '--paths', 'src/db/**']), /^status: 0$/),
+      must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Take the lock once', '--who', 'me', '--why', 'the lock fails when acquired for the second time', '--where', 'all']), /^status: 0$/),
+      sutarta('shop', ['list']),
+    ],
+  },
 ];
 
 // --- with shared_delivery on -------------------------------------------------------------------------

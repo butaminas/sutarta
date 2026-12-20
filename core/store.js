@@ -20,7 +20,7 @@ import { sharedDelivery } from './delivery.js';
 import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost, KINDS } from './team.js';
 
-/** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SkippedItem, TeamMatch } from './types.js' */
+/** @import { Turn, EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SkippedItem, TeamMatch } from './types.js' */
 /** @import { SendResult } from './transports/index.js' */
 /** @import { Env } from './host.js' */
 
@@ -835,13 +835,22 @@ export class Store {
   /** @param {string|null|undefined} sessionId @param {SessionState} value */
   setSession(sessionId, value) {
     if (this.readOnly) return;
-    // As in appendTrace, a host-generated transcript path can look random. Keep
-    // the other secret checks on it and the full filter on every other field.
-    const { transcriptPath, ...other } = value;
-    const clean = this.clean(other);
-    // While the set of values is incomplete, what was said is not kept.
-    if (incomplete()) for (const turn of [clean.turn, clean.last]) if (turn) delete turn.said;
-    this.assertClean(JSON.stringify(clean));
+    // What rules are enforced by (ids, hashes, labels, yes and no) is never redacted: a word taken
+    // out of it would change what a rule does. Of a turn, only what holds words or a file's name is.
+    // As in appendTrace, a host-generated transcript path can look random: it keeps the other checks.
+    const { transcriptPath, moments, refused, turn, last, prev, ...other } = value;
+    const said = this.clean(other);
+    /** @param {Turn} t */
+    const shown = (t) => {
+      const out = { ...t };
+      for (const k of /** @type {const} */ (['said', 'placed'])) if (typeof t[k] === 'string') out[k] = this.cleanText(t[k]);
+      // While the set of values is incomplete, what was said is not kept.
+      if (incomplete()) delete out.said;
+      return out;
+    };
+    const turns = { ...(turn ? { turn: shown(turn) } : {}), ...(last ? { last: shown(last) } : {}) };
+    this.assertClean(JSON.stringify([said, ...Object.values(turns).map((t) => [t.said, t.placed])]));
+    const clean = { ...said, ...turns, ...(moments ? { moments } : {}), ...(refused ? { refused } : {}), ...(prev ? { prev } : {}) };
     const valid = typeof transcriptPath === 'string' && path.isAbsolute(transcriptPath)
       && !findSecrets(transcriptPath, { envValues: this.envValues, kinds: ['env', 'shape', 'assignment', 'said'] }).length;
     put(this.sessionFile(sessionId), JSON.stringify(valid ? { ...clean, transcriptPath } : clean) + '\n', { content: false });
