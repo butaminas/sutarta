@@ -80,3 +80,13 @@ test('8, 13: a judge command set by the repo is not run; the claude program is o
 });
 
 test('sutarta stats runs without a permission prompt', () => assert.ok(sutartaSafe('sutarta stats')));
+
+test('parsed guard words protect the store, knowledge files and piped writes', () => {
+  const data = tmpdir();
+  const envValues = [{ value: 'sample-value-1234567', strong: true, firm: true, name: 'TOKEN' }];
+  const check = (command) => checkBash({ host, command, envValues, data });
+  assert.ok(denied(check(`r"m" '${data.slice(0, -1)}'${data.slice(-1)}/entry`)));
+  assert.ok(denied(check("printf sample-value-1234567 | t'e'e CLAU\\DE.md")));
+  fs.writeFileSync(path.join(data, 'held'), '');
+  assert.ok(bashWrites("echo held | x'ar'gs rm", { root: data }).includes('held'));
+});

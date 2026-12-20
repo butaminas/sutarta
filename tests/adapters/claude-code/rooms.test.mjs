@@ -238,11 +238,13 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   const data = tmpdir();
   const transcript = path.join(tmpdir(), 'said.jsonl');
   const a = session(w.a, data, { ...env, SUTARTA_TRANSCRIPT: transcript });
+  a.prompt('Leave the billing code alone.');
   const no = hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**');
   assert.equal(no.status, 2);
   assert.match(no.stderr, /sends it off this machine, and the person hasn't said yes to that here\. Ask them; on their yes: sutarta shared accept team/);
-  assert.equal(a.sutarta('shared', 'accept', 'team').status, 2, 'not without their words');
-  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Yes, share it with the team.' } }) + '\n');
+  assert.equal(a.pre('Bash', { command: 'sutarta shared accept team' }).hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(a.unapproved('shared', 'accept', 'team').status, 4);
+  a.prompt('Yes, share it with the team.');
   ok(a.sutarta('shared', 'accept', 'team'));
   const outp = ok(hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**'));
   assert.match(outp, /Applies in: submodule-b \(kept in team, which will show it was said in submodule-a\)\./);
@@ -342,7 +344,7 @@ test('rooms: a yes given per project before it was per shared space counts once,
   later(data);
 });
 
-test('rooms: shared show says what each room holds; shared remove needs the person\'s own words', () => {
+test('rooms: shared show says what each room holds; shared remove needs approval', () => {
   const w = workspace();
   const data = tmpdir();
   const m = session(w.main, data, w.env);
@@ -351,11 +353,10 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.match(show, /^shared: .* \(a folder on this machine\)\n  repos: main, submodule-a, submodule-b, backend\n  memories: 0 in force, 0 ended/m);
   assert.match(show, /^restricted: [\s\S]*memories: 1 in force/m);
   m.prompt('What is in there?');
-  const no = m.sutarta('shared', 'remove', 'restricted');
+  const no = m.unapproved('shared', 'remove', 'restricted');
   assert.equal(no.status, 4);
-  assert.match(no.stderr, /only the person can remove a shared space/);
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
-  assert.ok(!m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'never approved by itself');
+  assert.equal(m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'ask');
   m.prompt('Please remove the restricted shared space, we are done with it.');
   // A move that fails is said as one, and nothing else is removed.
   fs.writeFileSync(path.join(data, 'removed'), 'a file in the way');
@@ -377,9 +378,9 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.ok(fs.existsSync(path.join(data, 'removed', moved, 'repos.json')));
   // "don't forget to update the shared space" is not a request to remove one.
   m.prompt("Don't forget to update the shared space when you are done.");
-  assert.equal(m.sutarta('shared', 'remove', 'shared').status, 4);
+  assert.equal(m.unapproved('shared', 'remove', 'shared').status, 4);
   m.prompt('Remember to wipe nothing; never delete the shared space.');
-  assert.equal(m.sutarta('shared', 'remove', 'shared').status, 4);
+  assert.equal(m.unapproved('shared', 'remove', 'shared').status, 4);
 });
 
 test('rooms: the start context stays small in a two-room workspace with rules in force', () => {

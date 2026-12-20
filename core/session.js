@@ -4,7 +4,7 @@
 // results into what its host reads:
 //   sessionStart(ctx, { source })   →  { context, notice }
 //   prompt(ctx, text)               →  { context }
-//   beforeTool(ctx, call)           →  { deny } | { allow } | { context }
+//   beforeTool(ctx, call)           →  { deny } | { allow } | { ask } | { context }
 //   afterTool(ctx, call)            →  { context }
 //   toolFailed(ctx, call)           →  { context }
 //   turnEnd(ctx, { quiet })         →  { block }
@@ -14,27 +14,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
+import { teamConfig, startSession, unhidden, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
-import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
+import { bump, bumpSaved, useStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
 import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
-import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
+import { issue } from './approval.js';
+import { checkWrite, checkBash, sutartaSafe, asksFirst, confirmation, authority, checkIndirect } from './guards.js';
+import { parseArgs, needsPerson } from './args.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
-import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups, groupKey } from './route.js';
 import { matches } from './glob.js';
 import { pendingFor } from './pending.js';
 import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
-import { commands } from './shell.js';
+import { commands, words, shellView } from './shell.js';
 
 /** @import { Env, Host, ToolCall } from './host.js' */
 /** @import { BadTeamConfig, Memory, Placed, Project, ReachedRepo, Rules, SessionState, TeamConfig, Turn } from './types.js' */
@@ -197,7 +199,7 @@ function endTravelled(store, host) {
   if (!split.length) return;
   const ended = endedGroups(host.dataRoot, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
   for (const m of split) {
-    const e = ended.get(m.meta.group || '');
+    const e = ended.get(groupKey(m.meta));
     if (!e || e.m.meta.id === m.meta.id) continue;
     const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
     try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
@@ -246,18 +248,6 @@ function routesOr(ctx, fn, fallback) {
 /** @param {Route} r */
 const subjectIn = (r) => `${r.s.repo || ''} ${r.file || ''}`.trim();
 
-// `sutarta team connect` to a git repo (or one that can't be told yet): not approved silently.
-/** @param {string} command @param {Host} host */
-function connectsGit(command, host) {
-  if (!/^\s*sutarta\s+(?:team|shared)\s+connect\b/.test(command)) return false;
-  try {
-    const cfg = teamConfig(host.env, { dataRoot: host.dataRoot });
-    if (!cfg || cfg.error !== undefined) return false; // refused by the command itself
-    const want = /--team[=\s]+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(command);
-    const pick = pickTeam(cfg, want ? want[1] ?? want[2] ?? want[3] : null);
-    return !(pick.team && pick.team.kind === 'folder');
-  } catch { return true; }
-}
 /** @param {string} root @param {string} cwd @param {string|undefined} file */
 const relSubject = (root, cwd, file) => { if (!file) return ''; const abs = path.resolve(cwd || root, String(file)); return relPath(root, abs) || path.basename(abs); };
 
@@ -291,7 +281,7 @@ function noteWrites(ctx, files) {
 /** @param {string} command @param {string} cwd */
 function pathsIn(command, cwd) {
   const home = os.homedir();
-  return String(command).split(/[\s'"<>|;&()=]+/).filter((t) => /[/~]/.test(t))
+  return shellView(command).text.split(/[\s'"<>|;&()=]+/).filter((t) => /[/~]/.test(t))
     .map((t) => t.replace(/^~(?=\/|$)/, home).replace(/^\$\{?HOME\}?(?=\/|$)/, home))
     .map((t) => path.resolve(cwd || '.', t));
 }
@@ -481,7 +471,7 @@ function reachAbout(ctx) {
 // A git location the person saved in the plugin's own setting is their yes to it: they chose it, in
 // the dialog or by naming it to the agent. Taken out of the setting, the yes goes too. One that
 // reaches the hooks only some other way (an environment variable, which a cloned repo's settings can
-// set) still waits for their yes in chat. Settings that can't be read change nothing.
+// set) still waits for approval. Settings that can't be read change nothing.
 /** @param {Host} host */
 function followSetting(host) {
   const value = host.personSet ? host.personSet() : null;
@@ -524,8 +514,8 @@ function aboutLine(store, project) {
 // A session starts (source: 'startup', 'resume', 'clear' or 'compact'). First the host gets what
 // the sutarta command needs (host.handOff): without it the command is not reachable and the plugin is
 // off for the session.
-/** @param {Ctx} ctx @param {{ source?: string|null }} [event] @returns {Result|null} */
-export function sessionStart(ctx, { source = null } = {}) {
+/** @param {Ctx} ctx @param {{ source?: string|null, transcriptPath?: string|null }} [event] @returns {Result|null} */
+export function sessionStart(ctx, { source = null, transcriptPath = null } = {}) {
   const { host, dir, sessionId } = ctx;
   const data = host.dataRoot;
   if (!data) throw new Error('the data folder is unknown');
@@ -539,13 +529,21 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (team) { try { shared = startSession(data, project, team, { source }); } catch (e) { shared = { error: `shared space unavailable (${messageOf(e)}).` }; } }
   const store = openStore(project, { data, env: host.env, hostName: host.name });
   store.alias = dir;
-  // Usage stats off: none kept, also not those of a version before it was a choice.
-  if (!useStats(host.env)) purgeStats(data, project.key);
   // Once per session: check every memory file, so one edited by hand is picked up.
   store.deep = true; if (store.team) store.team.store.deep = true;
   try { store.saveProject(); } catch { /* a locked or read-only store must not stop the session */ }
   if (source === 'startup') { try { store.pruneSessions(); } catch { /* next time */ } }
-  if (sessionId) { try { store.updateSession(sessionId, (cur) => { cur.started = cur.started || Date.now(); }); } catch { /* optional */ } }
+  if (sessionId) {
+    try {
+      store.updateSession(sessionId, (cur) => {
+        cur.started = cur.started || Date.now();
+        cur.transcriptPath = transcriptPath;
+        cur.inputAt = Date.now();
+        // Resuming an interrupted conversation must not revive the last prompt's consent.
+        if (cur.turn && source !== 'compact') cur.turn.stopped = true;
+      });
+    } catch { /* commands will require a verified turn */ }
+  }
   try { syncKnowledge(store, sessionId, host.knowledgeFiles(project.root), 'baseline'); } catch { /* the guards still apply */ } // nothing written yet
   if (ctx.adopt) ctx.adopt(project, store);
   // The repos this session reaches: their rules are worked out now (each keeps its hot file), and the
@@ -643,6 +641,10 @@ export function prompt(ctx, text) {
       swept = sweep(ctx, t && !t.stopped ? 'sweep' : 'baseline');
     } catch { /* the guards still apply */ }
   }
+  if (sid && !turnId && !store.readOnly) {
+    // An unidentified new prompt also ends the previous turn's authority.
+    store.updateSession(sid, (cur) => { cur.inputAt = Date.now(); if (cur.turn) cur.turn.stopped = true; });
+  }
   if (sid && turnId && !store.readOnly) {
     const p = shortHash(turnId);
     const job = typed && !nudgeOff(host) ? jobFor(ctx, prompt, p) : null;
@@ -651,6 +653,7 @@ export function prompt(ctx, text) {
     let undecided = null;
     let waved = false;
     store.updateSession(sid, (cur) => {
+      cur.inputAt = Date.now();
       // Turns nobody typed don't come between a question and the person's answer.
       const prev = (cur.turn && cur.turn.typed === false ? cur.last : cur.turn) || {};
       if (!typed) {
@@ -671,7 +674,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
+      cur.turn = { p, typed, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -687,7 +690,6 @@ export function prompt(ctx, text) {
   if (rules) {
     const r = promptLines({ rules, root: project.root, prompt, store });
     lines.push(...r.lines);
-    if (typed && rules.block.length && asksUnblock(prompt)) lines.push(UNBLOCK_LINE);
     if (r.told.length && sid && !store.readOnly) {
       try { store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; }); } catch { /* optional */ }
     }
@@ -719,8 +721,8 @@ export function prompt(ctx, text) {
 
 // Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context. The checks run
 // in every repo the call reaches (fileRoutes, shellRoutes).
-/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
-export function beforeTool(ctx, call) {
+/** @param {Ctx} ctx @param {ToolCall} call @param {string} [callId] @returns {Result|null} */
+export function beforeTool(ctx, call, callId) {
   const { host, sessionId: sid } = ctx;
   const data = host.dataRoot || null;
   const { store, project } = ctx;
@@ -755,17 +757,32 @@ export function beforeTool(ctx, call) {
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
+    const argv = sutartaSafe(command) ? words(command).slice(1) : null;
+    const indirect = !argv && checkIndirect(command, ctx.cwd, host);
+    if (indirect) {
+      const setting = changesSetting(ctx, call);
+      return setting?.deny ? { deny: indirect.deny + ' ' + setting.deny } : indirect;
+    }
     const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
     if (d) return d;
-    const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
-    if (own) return own;
-    const lift = liftsBlock(ctx, command, session);
-    if (lift) return lift;
-    // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
-    // go through the person's normal permission flow.
-    if (sutartaSafe(command) && !asksFirst(command) && !connectsGit(command, host)) {
-      return { allow: 'sutarta: recording command' };
+    const args = argv && parseArgs(argv);
+    const mutation = args && needsPerson(args.pos[0], args.pos[1]);
+    if (mutation && argv) {
+      const actor = sid && authority(host, session, sid, argv, ctx.turnId);
+      if (!actor) return { deny: "sutarta: this change needs the person's current message. Ask them again." };
+      if (actor === 'person') return { allow: 'sutarta: command entered by the person' };
     }
+    const own = changesSetting(ctx, call) || (args && checkLocation(ctx, args));
+    if (own?.deny || (args && own)) return own;
+    if (args && !mutation) return { allow: 'sutarta: read-only command' };
+    // Keep the normal shell guards and context for calls that need confirmation.
+    /** @param {Result|null} result */
+    const withToken = (result) => {
+      if (!mutation || !argv) return result;
+      const token = sid && tk && callId && issue(store, sid, tk, ctx.cwd, argv, callId);
+      return token ? { ...result, token } : { deny: 'sutarta: cannot verify this tool call. Ask the person again.' };
+    };
+    if (args && !asksFirst(command, args)) return withToken({ allow: 'sutarta: recording command' });
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
     /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string, parts?: import('./route.js').Part[] }) => T|null) => T|null} */
@@ -796,7 +813,9 @@ export function beforeTool(ctx, call) {
     }
     for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
     texts.push(...pendingReached(ctx, rs, session));
-    return texts.length ? contextOut(texts.join('\n')) : null;
+    const context = texts.length ? contextOut(texts.join('\n')) : null;
+    if (own?.ask) return { ...context, ask: own.ask };
+    return args ? withToken({ ...context, ask: confirmation(args) }) : context;
   }
   if (call.kind !== 'write') return null;
   const own = changesSetting(ctx, call);
@@ -847,48 +866,17 @@ export function beforeTool(ctx, call) {
 /** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 function changesSetting({ host, cwd }, call) {
   const why = host.guardSetting ? host.guardSetting(call, cwd) : null;
-  return why ? { deny: why } : null;
+  return typeof why === 'string' ? { deny: why } : why;
 }
-// `sutarta shared use <location>` runs only for a location the person named, and written plainly (no
-// variable, pipe or inner shell), so what is checked here is what runs. The command checks it again.
-const USE_HOW = 'To share rules, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
-const USE_PLAIN = `sutarta: run it on its own. ${USE_HOW}`;
-/** @param {Ctx} ctx @param {string} command @returns {Result|null} */
-function namesNoSpace({ host }, command) {
-  if (!/sutarta|\bcli\.js\b/.test(command)) return null;
-  // Another space, or another conversation to take the person's words from, for one command.
-  const set = /\bSUTARTA_(SHARED|TRANSCRIPT)=/.exec(command);
-  if (set) return { deny: `sutarta: SUTARTA_${set[1]} isn't set by hand. Run the sutarta command on its own, without it. ${USE_HOW}` };
-  const is = (/** @type {string|undefined} */ w, /** @type {RegExp} */ re) => re.test(w || '') || /[$`]/.test(w || '');
-  let found = false;
-  for (const { argv } of commands(command)) {
-    const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|cli\.js)$/.test(w));
-    if (i >= 0 && is(argv[i + 1], /^(?:shared|team)$/) && is(argv[i + 2], /^use$/)) found = true;
-  }
-  if (!found) return null;
-  const { argv } = commands(command)[0];
-  if (!sutartaSafe(command) || argv.length !== 4) return { deny: USE_PLAIN };
-  const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot });
-  return r.no ? { deny: `sutarta: ${r.no}` } : null;
-}
-// `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
-// here, before the command runs, so it holds however the command is spelled around it (an emptied
-// SUTARTA_SESSION, a subshell). Lifting a block is the person's.
-/** @param {Ctx} ctx @param {string} command @param {SessionState} session @returns {Result|null} */
-function liftsBlock(ctx, command, session) {
-  if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command) || turnOf(session, ctx.turnId).unblock) return null;
-  for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
-    let m = null, file = null;
-    try { m = ctx.store.read(id); if (m) file = ctx.store.memoryFile(id); } catch { /* not here */ }
-    if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
-    if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
-      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: sutarta end ${id} --why '…' in a terminal, or delete ${file}.` };
-    }
-  }
-  // An id that isn't written out (worked out by $(...) or a backtick), or the session's variable touched:
-  // what it ends can't be read here, so it waits for the person's words.
-  if (/[$`]|SUTARTA_SESSION/.test(command)) {
-    return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly." };
+// Only inspect the literal positional arguments the CLI will act on. Text
+// inside a reason or a stored rule cannot name a different action.
+/** @param {Ctx} ctx @param {import('./args.js').Args} args @returns {Result|null} */
+function checkLocation(ctx, { pos, opt }) {
+  const [name, sub] = pos;
+  if ((name === 'shared' || name === 'team') && sub === 'use') {
+    if (pos.length !== 3 || Object.keys(opt).length) return { deny: 'sutarta: run sutarta plainly with the one location the person named: sutarta shared use <folder or git URL>.' };
+    const r = mayUse(ctx.host.texts?.() ?? null, pos[2], { dataRoot: ctx.host.dataRoot });
+    return r.no ? { deny: `sutarta: ${r.no}` } : null;
   }
   return null;
 }
@@ -936,14 +924,25 @@ function placedHere(ctx, call) {
   const { placed_from: id, placed_line: line } = t;
   if (!id || !line) return;
   if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
+  const visible = store.rooms.filter((r) => r.store.hasOwn(id));
+  if (!visible.length) return;
   try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ }
-  for (const r of store.rooms) {
-    if (!r.accepted || !r.store.hasOwn(id)) continue;
+  for (const r of visible) {
+    if (!r.accepted) continue;
     try {
       r.store.update(id, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: whoami(project.root), date: new Date().toISOString().slice(0, 10) } } }));
       store.teamChanged(`placed ${id} in ${r.name}`, r);
     } catch { /* this checkout knows */ }
   }
+}
+
+// Only executed commands count as recording a rule or setting up sharing.
+/** @param {string} command */
+function recordedCommands(command) {
+  const { parts, text } = shellView(command);
+  const own = parts.filter(({ argv }) => path.basename(argv[0] || '') === 'sutarta').map(({ argv }) => parseArgs(argv.slice(1)));
+  const setup = own.some(({ pos: [name, sub] }) => (name === 'shared' || name === 'team') && ['use', 'connect', 'accept', 'cover'].includes(sub));
+  return { text, own, setup };
 }
 
 // After a tool call worked.
@@ -963,6 +962,7 @@ export function afterTool(ctx, call) {
   /** @type {string|null} */
   let context = null;
   const c = String(call.command || '');
+  const { text, own, setup } = recordedCommands(c);
   if (call.kind === 'write' && call.notebook) edited = true;
   else if (call.kind === 'write' && call.file) {
     const abs = path.resolve(ctx.cwd || project.root, call.file);
@@ -985,8 +985,9 @@ export function afterTool(ctx, call) {
       else edited = true;
     }
   } else if (shell) {
-    if (host.writesKnowledge.test(c) || /\bsutarta\s+remember\b.*--(?:failed\b|kind[= ]+['"]?lesson)/s.test(c)) learned = true;
-    if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; }
+    const knowledge = host.writesKnowledge.test(text);
+    if (knowledge || own.some(({ pos, opt }) => pos[0] === 'remember' && (opt.failed !== undefined || opt.kind === 'lesson'))) learned = true;
+    if (knowledge || own.some(({ pos }) => pos[0] === 'remember' || pos[0] === 'end')) { recorded = true; inProject = true; }
     else { try { if (bashWrites(c, { root: project.root, cwd: ctx.cwd }).some(codeEdit)) edited = true; } catch { /* not parsed */ } } // sed -i fixes count as edits
     const output = String(call.output || '');
     context = removalLine(project.root, host.files.list, c, output);
@@ -1011,8 +1012,8 @@ export function afterTool(ctx, call) {
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
-    if (turn && shell && SPACE_SETUP.test(c)) turn.setup = true;
-    if (shell && OWN.test(c)) { /* sutarta's own: neither a failure nor a fix */ }
+    if (turn && shell && setup) turn.setup = true;
+    if (shell && own.length) { /* sutarta's own: neither a failure nor a fix */ }
     else if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length || turn.failed) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
@@ -1031,11 +1032,12 @@ export function toolFailed(ctx, call) {
   const { host, store, project, sessionId: sid } = ctx;
   if (!sid || store.readOnly || call.kind !== 'shell') return null;
   const c = String(call.command || '');
+  const { own, setup } = recordedCommands(c);
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // The flag only when a failure was noted (a lesson can follow); a grep with no match notes nothing.
   let noted = false;
-  if (p && SPACE_SETUP.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.setup = true; });
-  if (p && !OWN.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
+  if (p && setup) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.setup = true; });
+  if (p && !own.length) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
   if (noted) setAfterFlag(host.dataRoot, sid, true);
   const context = removalLine(project.root, host.files.list, c, String(call.error || ''));
   return context ? contextOut(context) : null;
@@ -1059,7 +1061,10 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   if (store.readOnly) return said(null);
   try { settleWritten(store, sid); } catch { /* looked at next time */ }
   listRules(ctx);
-  if (turnId) {
+  if (!turnId) {
+    // A stop without an id cannot leave the previous turn open for commands.
+    try { store.updateSession(sid, (cur) => { if (cur.turn) cur.turn.stopped = true; }); } catch { /* optional */ }
+  } else {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }
     try { settleRemark(store, sid, turnOf(store.getSession(sid), turnId), reply); } catch { /* it stays a draft */ }
@@ -1103,7 +1108,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
       if ((t.lesson || t.retry) && !t.learned && !t.setup) parts.push(lessonLine(host.words, !!t.lesson));
       if (parts.length) back.text = decideLine(parts, host);
     }
-    if (back.text) t.blocked = true;
+    if (back.text) { t.blocked = true; t.stopped = false; } // the same turn continues to save or skip
   });
   if (back.text) bump(store, 'asked');
   if (back.text && returning) bump(store, 'returning');

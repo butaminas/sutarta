@@ -10,6 +10,8 @@ Never record a secret (a key, token, password or `.env` value), even when the pe
 If it only matters for the task at hand, or it is already recorded as it stands, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
 `--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. sutarta refuses a reason that isn't in what they said.
 
+Run each `sutarta` command plainly on its own. Use literal arguments and quote patterns such as `'src/**'`. Leave out variables, wrappers, pipelines and redirects. Verify the target before asking to change it. Claude Code prompts for approval for changes beyond adding a rule or preparing its placement. If declined, stop. Never copy or reuse a token.
+
 ## 1. Pick the kind
 
 | It is | Kind | Example |
@@ -90,13 +92,13 @@ When they ask to cover every repo of an owner ("cover all our repos in acme", "e
 
 1. The owner must be in their own words. "All my repos" names none: ask which owner (their GitHub user or organisation), in a plain message.
 2. Say this one line back first, with their owner: "Every repo in github.com/<owner> now shares rules here, including their own holds and blocks, visible to everyone with access to the space."
-3. Then run `sutarta shared cover github.com/<owner>/*` (the host their repos are on; `--team <url>` when several shared spaces are set). It adds the pattern to `repos.json`, commits and pushes. A repo listed on its own keeps its entry. Never edit `repos.json` yourself.
+3. Then run `sutarta shared cover 'github.com/<owner>/*'` (the host their repos are on; `--team <url>` when several shared spaces are set). It adds the pattern to `repos.json`, commits and pushes. A repo listed on its own keeps its entry. Never edit `repos.json` yourself.
 
 When sutarta asks for a repo's one line (after it is connected, or at its first session through a pattern): read its README, or the description in its package file, and run `sutarta shared about '<what the repo is, at most 80 characters>'`. Plain words from those files, no secrets, no guesses. If they say nothing useful, skip it. sutarta never writes over a line that is already there.
 
 ## Usage stats
 
-Off unless the person turns them on. When they ask to turn sutarta's usage stats on or off: `sutarta stats on` or `sutarta stats off`, on its own, and tell them in one line what it printed. Never change the setting any other way. When they ask what sutarta did, or for a summary to share: `sutarta stats` (`--all`, `--since 7d`) or `sutarta report`; show what it printed as it stands.
+Usage stats are off by default. When asked, run `sutarta stats on` or `sutarta stats off` on its own and let Claude Code ask for approval. Explain that `off` deletes all saved counts and timings on this machine. To stop counting but keep previous data, the person can turn off collection in `/config`. Never change the setting any other way. For a summary, run `sutarta stats` (`--all`, `--since 7d`) or `sutarta report` and show what it printed.
 
 ## Other repos (with a shared space)
 
@@ -121,7 +123,7 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 - `--paths`: the exact files it protects, not whole folders. Reading or copying them stays allowed.
 - `--start strict`: the person said it outright ("never run …", "never touch …"). It is stopped from the first attempt. Leave it out when you are inferring the rule from an objection to something you did once: then the next attempt is held back once, and a second breach blocks.
 - `--written`: the file that already held the rule (a README, `docs/…`). It was the reminder and it was broken, so the block applies at once.
-- Only the person can lift a block, in their own message. Never lift one for them, and "just this once" is not lifting it.
+- Only the person can approve lifting a block. Explain which block would end and who it affects. “Just this once” leaves the block in force.
 
 ## 5. Replace, never add
 

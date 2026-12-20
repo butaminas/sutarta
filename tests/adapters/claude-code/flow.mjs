@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { needsPerson, parseArgs } from '../../../core/args.js';
 import { REPO, PLUGIN, tmpdir } from '../../helpers.mjs';
 
 export function project() {
@@ -21,32 +22,57 @@ export function hook(event, input, env) {
   return r.stdout ? JSON.parse(r.stdout) : null;
 }
 
+// Simulate the person approving an ask. Pass the updated command's
+// assignment to the real CLI. A refused or missing
+// hook result leaves the CLI to enforce the boundary independently.
+export function toolEnv(base, pid, args, env) {
+  const { pos } = parseArgs(args);
+  if (!needsPerson(pos[0], pos[1])) return {};
+  const quote = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
+  const command = ['sutarta', args[0], ...args.slice(1).map(quote)].join(' ');
+  const out = hook('PreToolUse', { ...base, prompt_id: pid, tool_name: 'Bash', tool_use_id: crypto.randomUUID(), tool_input: { command } }, env);
+  const token = /^SUTARTA_TOKEN=(\S+) /.exec(out?.hookSpecificOutput?.updatedInput?.command)?.[1];
+  return { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: base.session_id, SUTARTA_TOKEN: token };
+}
+
 export function session(root, data = tmpdir(), extra = {}) {
   const env = { CLAUDE_PLUGIN_DATA: data, CLAUDE_PROJECT_DIR: root, CLAUDE_ENV_FILE: path.join(tmpdir(), 'env'), ...extra };
   const sid = crypto.randomUUID();
   // The transcript sits in Claude Code's config folder (a test may give one: CLAUDE_CONFIG_DIR).
   const base = { session_id: sid, cwd: root, transcript_path: path.join(extra.CLAUDE_CONFIG_DIR || tmpdir(), 'projects/x', sid + '.jsonl') };
-  // The person's messages, as the CLI reads them (a test may give its own transcript instead).
-  const said = extra.SUTARTA_TRANSCRIPT || path.join(tmpdir(), 'said.jsonl');
-  const say = (text) => fs.appendFileSync(said, JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
+  if (extra.SUTARTA_TRANSCRIPT) base.transcript_path = extra.SUTARTA_TRANSCRIPT;
   const first = hook('SessionStart', { ...base, source: 'startup' }, env);
   let pid;
+  function user(text) {
+    fs.mkdirSync(path.dirname(base.transcript_path), { recursive: true });
+    fs.appendFileSync(base.transcript_path, JSON.stringify({ type: 'user', sessionId: sid, promptId: pid, message: { role: 'user', content: text } }) + '\n');
+  }
+  function prompt(text) {
+    pid = crypto.randomUUID();
+    user(text);
+    return hook('UserPromptSubmit', { ...base, prompt: text, prompt_id: pid }, env);
+  }
   return {
-    data, env, base,
-    prompt(text) { pid = crypto.randomUUID(); return hook('UserPromptSubmit', { ...base, prompt: text, prompt_id: pid }, env); },
-    say,
-    pre(tool, input) { return hook('PreToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input }, env); },
+    data, env, base, prompt, say: prompt,
+    toolEnv: (args) => toolEnv(base, pid, args, env),
+    pre(tool, input) { return hook('PreToolUse', { ...base, prompt_id: pid, tool_use_id: crypto.randomUUID(), tool_name: tool, tool_input: input }, env); },
     post(tool, input, response = {}) { return hook('PostToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input, tool_response: response }, env); },
     fail(command, error) { return hook('PostToolUseFailure', { ...base, prompt_id: pid, tool_name: 'Bash', tool_input: { command }, error }, env); },
     first, // what the first SessionStart (made here) returned
     start() { return hook('SessionStart', { ...base, source: 'startup' }, env); },
     stop(active = false, reply = undefined) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}) }, env); },
+    unapproved(...args) {
+      return spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8',
+        env: { ...process.env, ...extra, CLAUDECODE: '1', SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid } });
+    },
     sutarta(...args) {
-      // Sharing needs the person's yes in their last message: given here, unless the test gives its own transcript.
-      // (Only there: other commands read the transcript only when a test gives one.)
-      const connecting = args[0] === 'team' && args[1] === 'connect' && !extra.SUTARTA_TRANSCRIPT;
-      if (connecting) say('Yes, share it with the team.');
-      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}) } });
+      // Supply the fixture's stated reason. Tests of what was actually said provide
+      // their own transcript (including an explicitly missing one), which we never supplement.
+      const fixture = !Object.hasOwn(extra, 'SUTARTA_TRANSCRIPT');
+      const reason = fixture && ['remember', 'place'].includes(args[0]) && args.includes('--why') && args[args.indexOf('--why') + 1];
+      if (fixture && !pid && ['place', 'remember', 'end', 'move', 'shared', 'team'].includes(args[0])) prompt('Continue.');
+      if (reason && reason !== 'none') user(reason);
+      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, ...toolEnv(base, pid, args, env), SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, SUTARTA_TRANSCRIPT: base.transcript_path } });
       return r;
     },
   };

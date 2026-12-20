@@ -5,9 +5,8 @@
 // `sutarta report` read every project in the data folder. A count that fails to be written is lost,
 // never retried.
 //
-// Off unless the person turned it on (option "Keep usage stats"; SUTARTA_STATS=on): then nothing is
-// counted and no hook time is kept, and what was kept is deleted (purgeStats). What other features need
-// stays either way: when each rule last came up (unused.js), skipped remarks and drafts (remarks.js).
+// Disabled collection leaves existing data alone. Only an authorized stats off
+// command purges counts. Other features keep their own state independently.
 //
 // The report is for the person to paste where they choose: by default it names no project, path, rule
 // text or file, only numbers ("project 1"); --names puts the folder names in.
@@ -30,15 +29,14 @@ let on = false;
 export function useStats(env) { on = String((env || {}).SUTARTA_STATS || '') === 'on'; return on; }
 export const statsKept = () => on;
 
-// Delete every count and hook time kept in a data folder (turned off, or kept by 0.2.8 before it was
-// a choice). Only the given project's when one is named.
-/** @param {string|null|undefined} data @param {string|null} [projectKey] */
-export function purgeStats(data, projectKey = null) {
+// Delete all counts and hook times after explicit approval.
+/** @param {string|null|undefined} data */
+export function purgeStats(data) {
   if (!data) return;
   const dir = path.join(data, 'projects');
   /** @type {string[]} */
   let keys = [];
-  try { keys = projectKey ? [projectKey] : fs.readdirSync(dir); } catch { /* none */ }
+  try { keys = fs.readdirSync(dir); } catch { /* none */ }
   for (const k of keys) removeFile(path.join(dir, k, 'state', 'stats.json'));
   removeFile(path.join(data, TIMES));
 }
@@ -143,8 +141,8 @@ function add(a, b) {
 // --- every project on this machine ----------------------------------------------------------------
 
 /** @typedef {{ key: string, name: string, store: Store }} Known */
-/** The projects in a data folder, each with a read-only view of its store. @param {string} data @returns {Known[]} */
-export function projectsIn(data) {
+/** The projects in a data folder, each with a read-only view of its store. @param {string} data @param {string|null} [hostName] @returns {Known[]} */
+export function projectsIn(data, hostName = null) {
   const dir = path.join(data, 'projects');
   let keys = [];
   try { keys = fs.readdirSync(dir); } catch { return []; }
@@ -155,7 +153,7 @@ export function projectsIn(data) {
     try { p = JSON.parse(fs.readFileSync(path.join(dir, key, 'project.json'), 'utf8')); } catch { continue; }
     if (!p || typeof p !== 'object') continue;
     const project = { ...p, key };
-    try { out.push({ key, name: path.basename(String(p.root || key)), store: new Store({ data, project }) }); } catch { /* unreadable */ }
+    try { out.push({ key, name: path.basename(String(p.root || key)), store: new Store({ data, project, hostName }) }); } catch { /* unreadable */ }
   }
   return out;
 }
@@ -219,9 +217,9 @@ export function statsText(s, { title }) {
 
 // --- the report -----------------------------------------------------------------------------------
 
-/** @param {string} data @param {{ since: string|null, names?: boolean, version?: string }} o */
-export function report(data, { since, names = false, version = '' }) {
-  const all = projectsIn(data).map((p) => ({ ...p, s: summarize(p.store, since) }))
+/** @param {string} data @param {{ since: string|null, names?: boolean, version?: string, hostName?: string|null }} o */
+export function report(data, { since, names = false, version = '', hostName = null }) {
+  const all = projectsIn(data, hostName).map((p) => ({ ...p, s: summarize(p.store, since) }))
     .filter((p) => sum(p.s.counts) || sum(p.s.holdsEnded) || p.s.drafts || p.s.neverCameUp)
     .sort((a, b) => (b.s.counts.sessions || 0) - (a.s.counts.sessions || 0) || (a.key < b.key ? -1 : 1));
   const total = all.reduce((t, p) => add(t, p.s), /** @type {Summary} */ ({ counts: {}, holdsEnded: {}, drafts: 0, neverCameUp: 0 }));
