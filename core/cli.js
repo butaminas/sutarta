@@ -6,13 +6,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { Store, openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
+import { Store, openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks, readMemory } from './store.js';
 import { walkSession } from './walk.js';
 import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
 import { findSecrets, envNamesIn } from './secrets.js';
-import { TEMP, PROV, rulePart, normLine } from './text.js';
+import { TEMP, PROV, rulePart, normLine, printed } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
@@ -696,14 +696,17 @@ const commands = {
     if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${store.team.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(store.team)}, then move it.`);
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared space' : 'just yours'}.`); return 0; }
     // The copy would have to be rewritten and the original ended: neither is done to what is stored.
-    const kept = cur.room ? cur.room.store.read(id) : cur;
-    let held = !!kept && store.cleanText(kept.body) !== kept.body;
+    const kept = cur.room ? cur.room.store.read(id) : readMemory(store.memDir, id, host.name);
+    let held = !!kept && (!!kept.meta.masked || store.cleanText(kept.body) !== kept.body);
     try { if (kept) store.cleanMeta(kept.meta); } catch { held = true; }
+    // From now on it is shown cleaned, as 0.3.0's copy was; what is stored keeps its words.
+    if (held && !cur.room) { try { store.update(id, {}); } catch { /* shown as it was */ } }
     if (held) throw new Refusal(3, `sutarta move: ${id} holds what is now known to be secret, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.`);
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
     if (to === 'team') {
-      const r = store.write({ ...rest, id: cur.meta.id, audience: 'team' }, cur.body);
-      store.remove(cur.meta.id);
+      // The selected file's id, not one its metadata names: that may be another rule's.
+      const r = store.write({ ...rest, id, audience: 'team' }, cur.body);
+      store.remove(id);
       out(`Moved ${id} to the shared space (${cur.meta.kind}: "${cur.body.split('\n')[0]}").${r.team ? shareNote(store) : ''}`);
     } else {
       const by = whoami(project.root);
@@ -841,7 +844,7 @@ const commands = {
     try { if (dataRoot) store = openStore(identify(root), { data: dataRoot, env: host.env, push: 'none', hostName: host.name }); } catch { /* the index alone */ }
     const r = checkStaged({ root, store, host });
     if (!r) { err('sutarta check: git could not list what is staged.'); return 2; }
-    for (const m of r.own) out(`sutarta check: "${m.body.split('\n')[0]}" doesn't stop you: it waits for the branch you are on (${m.meta.branch}).`);
+    for (const m of r.own) out(`sutarta check: "${m.body.split('\n')[0]}" doesn't stop you: it waits for the branch you are on (${printed(m.meta).branch}).`);
     if (!r.broken.length) { out(r.files.length ? 'sutarta check: nothing staged breaks a rule.' : 'sutarta check: nothing is staged.'); return 0; }
     /** @type {Map<Memory, string[]>} */
     const by = new Map();
@@ -934,7 +937,8 @@ const commands = {
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
     if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
-    for (const { meta, body } of items) {
+    for (const { meta: held, body } of items) {
+      const meta = printed(held);
       const until = meta.until ? `; until: ${meta.until} (${endsWhen(meta)})` : '';
       const extra = meta.kind === 'hold' ? ` covers ${(meta.paths || []).join(', ')}${until}`
         : meta.kind === 'task' ? ` for: ${meta.task}${until}`

@@ -21,7 +21,7 @@ import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId } from './remarks.js';
-import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
+import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT, printed } from './text.js';
 import { git } from './git.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { issue } from './approval.js';
@@ -1195,9 +1195,10 @@ function inForceLines(ctx, { loads = true } = {}) {
   const { store, project, host } = ctx;
   const rules = refresh(store, project.root);
   const what = (/** @type {Memory} */ m) => {
-    const at = (m.meta.paths || []).join(', ');
-    if (m.meta.kind === 'task') return `for ${m.meta.task}: `;
-    if (m.meta.kind === 'moment') return `before \`${m.meta.before}\`: `;
+    const meta = printed(m.meta);
+    const at = (meta.paths || []).join(', ');
+    if (meta.kind === 'task') return `for ${meta.task}: `;
+    if (meta.kind === 'moment') return `before \`${meta.before}\`: `;
     return at ? `${at}: ` : '';
   };
   const list = [...rules.block, ...rules.hold, ...rules.moment, ...rules.task].map((m) => `- ${what(m)}${cut(unhidden(m.body.split('\n')[0]), 200)}${m.meta.until ? ` (until ${m.meta.until})` : ''}`);

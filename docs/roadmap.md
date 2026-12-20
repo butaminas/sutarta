@@ -19,3 +19,10 @@ A second kind of background judge (core/judge.js), asked over HTTP instead of a 
   `judges()` list, so this is one more entry in front of Haiku plus an HTTP runner beside the command one.
 - **Measure before shipping:** the blind set (tests/blind), caught and wrongly flagged against Haiku and
   keywords, and the cost per message.
+
+## Known: a different subcommand taken for the fix (lessons)
+
+`docker compose build` fails, `docker compose ps` works, and the end of the turn says "a different
+command worked". The two share `compose` as their intent (core/learn.js `intent` and `noteSuccess`),
+because a runner such as docker is keyed on its first two words. It is there in 0.3.0 too. The fix is to
+skip a runner's grouping word (`compose`) and compare what follows it.

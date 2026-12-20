@@ -6,6 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
+import { printed } from './text.js';
 import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
@@ -74,11 +75,15 @@ function said(m, root, { asked = false } = {}) {
   return `${m.meta.audience === 'team' ? 'shared rule ' : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${why}`;
 }
 
+// A path under a rule's globs, as printed: the globs' cleaned form where they hold a secret.
+/** @param {Memory} m @param {string} where */
+const named = (m, where) => (m.meta.masked?.paths ? (printed(m.meta).paths || []).join(', ') : where);
+
 // repo: the repo the path is in, when it isn't the session's (its rules apply there).
 /** @param {string|null|undefined} repo */
 const inRepo = (repo) => (repo ? ` (in ${repo})` : '');
 /** @param {Memory} m @param {string} root @param {string} where @param {string|null} [repo] */
-const holdNote = (m, root, where, repo = null) => `${P}${where}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end ${m.meta.id} --why '<what they said>'.`;
+const holdNote = (m, root, where, repo = null) => `${P}${named(m, where)}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end ${m.meta.id} --why '<what they said>'.`;
 
 // Results in core's own terms (see host.js); the adapter turns them into what its host reads.
 /** @param {string} reason @returns {Result} */
@@ -110,7 +115,7 @@ export function endedHoldNote({ store, root, cwd, file, told = [], now = new Dat
   const recent = ended.filter((m) => m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && !told.includes(m.meta.id));
   const h = holdFor(recent, r);
   if (!h) return null;
-  return { id: h.meta.id, text: `${P}${r} was on hold: ${said(h, root)}. That hold ended on ${String(h.meta.ended_at).slice(0, 10)} (${h.meta.ended_why || 'lifted'}), so this change can go ahead. Tell the person in one line that the hold is over and why.` };
+  return { id: h.meta.id, text: `${P}${named(h, r)} was on hold: ${said(h, root)}. That hold ended on ${String(h.meta.ended_at).slice(0, 10)} (${h.meta.ended_why || 'lifted'}), so this change can go ahead. Tell the person in one line that the hold is over and why.` };
 }
 
 const NOTES_SHOWN = 3;
@@ -180,7 +185,7 @@ export function checkMoment({ rules, root, command, session, turnKey, repo = nul
     const n = (session.refused || []).filter((k) => k === key).length;
     if (n >= 2) continue;
     return {
-      out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${before}\`: ${said(m, root)}. Run \`${run}\` first and fix what it reports, then run this again (or chain them: \`${run} && …\`).`),
+      out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${printed(m.meta).before}\`: ${said(m, root)}. Run \`${printed(m.meta).run}\` first and fix what it reports, then run this again (or chain them: \`${printed(m.meta).run} && …\`).`),
       keys: [key],
     };
   }
@@ -204,7 +209,7 @@ export function checkTaskTrigger({ rules, root, command, session, repo = null })
     if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
     const key = `task:${t.meta.id}`;
     if ((session.told || []).includes(t.meta.id) || (session.refused || []).includes(key)) continue;
-    return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
+    return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${printed(t.meta).task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
   return null;
 }
@@ -224,12 +229,12 @@ function blockHit({ rules, root, cwd, command, parts, file }) {
     const paths = (b.meta.paths || []).filter((g) => typeof g === 'string' && !EVERYTHING.test(g.trim()));
     if (command) {
       const r = runs.length ? runsBlocked(command, parts ? runs.filter((x) => !namesPackage(x, root)) : runs, root) || partsBlocked(parts || [], runs, root) : null;
-      if (r) return { b, what: `\`${r}\`` };
-      for (const p of bashWrites(command, { root, cwd })) { const g = hitsPath(p, paths, root); if (g) return { b, what: p.startsWith(':') || p === '.' ? `this command (it would change ${g})` : p }; }
+      if (r) return { b, what: `\`${printed(b.meta).run?.[(b.meta.run || []).indexOf(r)] ?? r}\`` };
+      for (const p of bashWrites(command, { root, cwd })) { const g = hitsPath(p, paths, root); if (g) return { b, what: p.startsWith(':') || p === '.' ? `this command (it would change ${named(b, g)})` : named(b, p) }; }
     }
     if (file) {
       const r = relPath(root, path.resolve(cwd || root, file));
-      if (r && hitsPath(r, paths, root)) return { b, what: r };
+      if (r && hitsPath(r, paths, root)) return { b, what: named(b, r) };
     }
   }
   return null;
@@ -295,7 +300,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
   for (const t of rules.task) {
     if (told.length >= TASKS_SHOWN) break;
     if (taskMatches(prompt, t.meta.task, t.meta.also)) {
-      lines.push(`${P}${here} has a rule for ${t.meta.task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
+      lines.push(`${P}${here} has a rule for ${printed(t.meta).task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
       told.push(t.meta.id);
     }
   }
@@ -320,7 +325,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
       } catch { /* none */ }
     }
     if (kept.length || recent.length) {
-      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
+      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${printed(m.meta).task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${printed(m.meta).before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
       const rows = [
         ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
         ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),
@@ -343,7 +348,7 @@ export function momentBookkeeping({ rules, root, command, cur }) {
     const ranBefore = triggerIndex(command, before) >= 0;
     if (ranBefore) { delete ran[m.meta.id]; cameUp.add(m.meta.id); continue; }
     const want = leaves(run, root);
-    const now = new Set(leaves(command, root));
+    const now = new Set(leaves(command, root, true));
     const was = ran[m.meta.id];
     const had = Array.isArray(was) ? was : [];
     const got = want.filter((x) => now.has(x) || had.includes(x));

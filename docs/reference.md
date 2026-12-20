@@ -100,6 +100,8 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 - A hold "until Friday" ends when that day is over on the machine that checks it first, so across time zones it can end a few hours early for others.
 - Secrets are checked before a rule is written and again on the added lines before each commit. Each machine only knows its own `.env` files (this repo's, in all its worktrees), so a plain-looking value that is only in someone else's `.env` can still get through; only rewriting the repo's history removes it.
 
+A value found in `.env` after a rule was written changes only what is shown. The record keeps its words; after its next change (and after a refused move) a cleaned copy is kept in it (`masked`) and shown instead. What the rule stops, and the session state the hooks decide from, are never redacted.
+
 ## What it writes where
 
 **In your project**, by Claude, through normal Edit and Write, so you see every change:
@@ -111,7 +113,7 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 The plugin itself edits instruction and memory files (these, Claude's auto memory for the project, and your own `~/.claude` files this session wrote) only to replace a secret added during the turn with `[removed]`, and it says each one (file and line). It never edits a settings file; `.claude/settings.local.json` is where Claude may put a key you ask it to.
 
-**Checking your words.** Sutarta reads the last 16 MB of the session transcript in memory. Only your messages count as evidence for a reason. Claude can record your words or give no reason. Having said it before, or being annoyed about that, is not a reason and is left out.
+**Checking your words.** Sutarta reads the last 16 MB of the session transcript in memory. Only your messages count as evidence for a reason. Claude can record your words or give no reason. Having said it before, or being annoyed about that, is not a reason and is left out, when that is all a clause says: one that gives a cause stays.
 
 In an interactive Claude Code session, a `!` command can run before it appears in the transcript. For changes, sutarta also checks the last entry in Claude Code’s `history.jsonl` (reading at most 16 KB). It must match this session and the exact command, be at most ten seconds old and be newer than the transcript and the last input sutarta handled. Sutarta keeps only the timestamp to prevent reuse. History never supplies words for Claude’s own commands.
 

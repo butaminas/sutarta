@@ -361,6 +361,8 @@ export const SCENARIOS = [
     steps: () => [
       prompt('shop', "I've asked for this already: always use squash merges."),
       sutarta('shop', ['place', '--kind', 'convention', '--text', 'Use squash merges', '--who', 'me', '--why', "I've asked for this already", '--where', 'all']),
+      prompt('shop', 'Never retry a charge blindly. Repeated request IDs cause duplicate payments.'),
+      must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Never retry a charge blindly', '--who', 'me', '--why', 'Repeated request IDs cause duplicate payments', '--where', 'all']), /^out: - Never retry a charge blindly.*Repeated request IDs/),
     ],
   },
   {
@@ -393,6 +395,135 @@ export const SCENARIOS = [
       prompt('shop', 'The ledger screens are free, end that hold.'),
       sutarta('shop', ['end', idOf(w, 'ledger screens'), '--why', 'the screens are free']),
       sutarta('shop', ['list', '--all']),
+    ],
+  },
+  {
+    // Stored text stays as written; what is shown is what 0.3.0 showed, which rewrote it.
+    name: 'rules changed after a value of theirs became secret',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'block', 'Seed rows belong to admin', ['--run', 'psql -U admin', '--paths', 'db/admin/**']);
+      await remember(run, 'shop', 'hold', 'The admin pages wait for the audit', ['--until', 'end of 2027-06-01', '--paths', 'src/admin/**']);
+      dotEnv(w, 'shop', 'DB_PASSWORD=admin\n');
+    },
+    steps: (w) => [
+      start('shop'),
+      edit('shop', 'db/admin/seed.sql', 'select 1;\n'),
+      edit('shop', 'db/admin/seed.sql', 'select 1;\n', ' anyway'),
+      start('shop', 'compact'),
+      sutarta('shop', ['list']),
+      prompt('shop', 'The audit is done, end that hold.'),
+      sutarta('shop', ['end', idOf(w, 'admin pages wait'), '--why', 'The audit is done']),
+      sutarta('shop', ['list', '--all']),
+      sutarta('shop', ['why', 'db/admin/seed.sql']),
+    ],
+  },
+  {
+    name: 'redirects tell commands apart',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'Lint passes before a commit', ['--before', 'git commit', '--run', 'node < lint.js']);
+      await remember(run, 'shop', 'block', 'Never drop the tables', ['--run', 'psql < drop.sql', '--start', 'strict']);
+    },
+    steps: () => [
+      prompt('shop', 'commit the work'),
+      bash('shop', 'node < format.js'),
+      must(bash('shop', 'git commit -am work', ' after the formatter'), /^permissionDecision: deny$/),
+      bash('shop', 'node < lint.js'),
+      must(bash('shop', 'git commit -am work', ' after the linter'), /^$/),
+      must(bash('shop', 'psql < keep.sql'), /^$/),
+      must(bash('shop', 'psql < drop.sql'), /^permissionDecision: deny$/),
+    ],
+  },
+  {
+    name: 'a command named like a value of a linked .env',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'Billing builds before a commit', ['--before', 'git commit', '--run', 'make billing']);
+      w.write('tmp/linked-env', 'DB_PASSWORD=billing\n');
+      fs.symlinkSync(w.path('tmp', 'linked-env'), w.path('repos', 'shop', '.env'));
+    },
+    steps: () => [
+      prompt('shop', 'commit the work'),
+      bash('shop', 'make billing'),
+      must(bash('shop', 'git commit -am work'), /^$/),
+    ],
+  },
+  {
+    name: 'a lesson whose step is a redirect',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'build it'),
+      fails('shop', 'make build'),
+      bash('shop', "echo '{}' > build/manifest.json"),
+      bash('shop', 'make build'),
+      must(stop('shop', 'worked after the file was written'), /a lesson/),
+    ],
+  },
+  {
+    // 0.3.0 removed the file the metadata named: another rule's.
+    name: 'moving a file whose metadata names another',
+    async setup(w, run) {
+      w.repo('shop');
+      w.gitSpace('team', ['shop'], []);
+      await remember(run, 'shop', 'hold', 'The first folder waits', ['--until', 'end of 2027-06-01', '--paths', 'first/**', '--audience', 'me']);
+      await remember(run, 'shop', 'hold', 'The second folder waits', ['--until', 'end of 2027-06-01', '--paths', 'second/**', '--audience', 'me']);
+      await keep(run, 'shop', ['shared', 'accept', 'team'], 'Yes, share with the team space.');
+      const [first, second] = [idOf(w, 'first folder'), idOf(w, 'second folder')];
+      const file = w.path(w.ownStore(), 'memories', `${first}.md`);
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(first, second));
+      w.files = { first, second };
+    },
+    steps: (w) => [
+      prompt('shop', 'share the first hold with everyone'),
+      sutarta('shop', ['move', w.files.first, '--to', 'shared']),
+      must({ label: 'shop: what is left', run: () => [`second is ${fs.existsSync(w.path(w.ownStore(), 'memories', `${w.files.second}.md`)) ? 'there' : 'gone'}`] }, /gone$/, /there$/),
+    ],
+  },
+  {
+    name: 'counts kept while usage stats are off',
+    nudge: true,
+    env: counting,
+    async setup(w) { w.repo('shop'); },
+    steps: (w) => [
+      prompt('shop', RULE),
+      stop('shop', 'asked'),
+      stop('shop', 'skipped', 'Not saved: only for now.'),
+      { label: 'the person turns usage stats off in the settings', run: () => { w.write('tmp/settings.json', '{}'); } },
+      start('shop', 'compact'),
+      sutarta('shop', ['report'], ' while off'),
+      { label: 'the person turns usage stats on again', run: () => { counting(w); } },
+      must(sutarta('shop', ['stats'], ' after'), /asked to save or skip +0 /, /asked to save or skip +1 /),
+    ],
+  },
+  {
+    name: 'usage stats asked for by the environment alone',
+    env: (w) => ({ CLAUDE_CONFIG_DIR: w.path('tmp'), SUTARTA_STATS: 'on', CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'how did we do?'),
+      sutarta('shop', ['stats']),
+    ],
+  },
+  {
+    name: 'rules kept for another agent',
+    env: counting,
+    async setup(w, run) {
+      w.repo('shop');
+      w.space('team', ['shop']);
+      await remember(run, 'shop', 'hold', 'The ledger folder waits', ['--until', 'end of 2027-06-01', '--paths', 'ledger/**']);
+      w.memory('spaces/team', id('e'), { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['other/**'], until: 'end of 2027-06-01', for: ['codex'], status: 'ended', ended_at: '2026-12-02T10:00:00.000Z', ended_by: 'Ana' }, 'Only for the other agent, ended');
+      w.memory('spaces/team', id('f'), { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['other/**'], until: 'end of 2027-06-01', for: ['codex'] }, 'Only for the other agent');
+    },
+    steps: () => [
+      start('shop'),
+      sutarta('shop', ['report']),
+      sutarta('shop', ['stats', '--all']),
+      prompt('shop', 'end the other hold, and stop using the team space'),
+      sutarta('shop', ['end', id('f'), '--why', 'end the other hold']),
+      sutarta('shop', ['shared', 'remove', 'team']),
     ],
   },
 ];

@@ -9,6 +9,7 @@
 // Nothing in the text depends on the day or the machine.
 import path from 'node:path';
 import { removeFile, SecretError, shortHash } from './store.js';
+import { printed } from './text.js';
 import { findSecrets } from './secrets.js';
 import { unhidden } from './team.js';
 import { pendingFor } from './pending.js';
@@ -48,7 +49,7 @@ function endsOf(m) {
 
 /** @param {Memory} m @returns {string[]} */
 function entryLines(m) {
-  const { meta } = m;
+  const meta = printed(m.meta);
   /** @type {[string, string][]} */
   const f = [];
   const runs = Array.isArray(meta.run) ? meta.run : [];

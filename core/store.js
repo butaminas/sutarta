@@ -16,7 +16,7 @@ import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
 import { redact, redactDeep, findSecrets, guardSecrets, storeSecrets } from './secrets.js';
 import { localDate } from './render.js';
-import { teamsFor, sanitize, appliesIn, pathsFor, forHost } from './team.js';
+import { teamsFor, sanitize, appliesIn, pathsFor, forHost, WORDS } from './team.js';
 
 /** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SkippedItem, TeamMatch } from './types.js' */
 /** @import { SendResult } from './transports/index.js' */
@@ -166,6 +166,21 @@ export function newId(now = new Date()) {
  * @property {string|null} [hostName]
  * @property {string|null} [indexName]
  */
+// A memory as it is read and printed: the words about it cleaned where the record says so (masked).
+// What steers it stays as stored; print those with printed() (text.js).
+/** @param {Memory} m @returns {Memory} */
+function asRead(m) {
+  const masked = m.meta.masked;
+  if (!masked) return m;
+  const meta = /** @type {Record<string, unknown>} */ ({ ...m.meta });
+  for (const [k, v] of Object.entries(masked)) if (WORDS.has(k)) meta[k] = v;
+  return { ...m, meta: /** @type {Meta} */ (meta), body: typeof masked.body === 'string' ? masked.body : m.body };
+}
+
+// Session fields and state files that decide what a rule does.
+const ENFORCED = new Set(['moments', 'refused', 'told', 'notes', 'scoped', 'endedTold', 'pending', 'crons', 'wrote', 'near', 'lines', 'prev']);
+const ENFORCED_STATE = new Set(['branches', 'hot-extra', 'hot-roots', 'team-overlay']);
+
 export class Store {
   // envValues: what the store itself must never hold (strict). guardValues: what may not go into the
   // project's instruction files (stock words like `postgres` allowed there).
@@ -315,8 +330,10 @@ export class Store {
     if (!m || (scoped && !appliesIn(m.meta, room.names))) return null;
     const c = this.teamOverlay(sanitize(m, this.envValues, this.ownValues), room);
     if (!c || !forHost(c.meta, this.hostName)) return null;
-    if (Array.isArray(c.meta.paths)) c.meta.paths = pathsFor(c.meta.paths, room.names);
-    if (Array.isArray(c.meta.files)) c.meta.files = pathsFor(c.meta.files, room.names);
+    for (const at of [c.meta, c.meta.masked]) {
+      if (at && Array.isArray(at.paths)) at.paths = pathsFor(at.paths, room.names);
+      if (at && Array.isArray(at.files)) at.files = pathsFor(at.files, room.names);
+    }
     c.room = room;
     return c;
   }
@@ -334,7 +351,8 @@ export class Store {
 
   /** @param {string} id @returns {Memory|null} */
   read(id) {
-    return readMemory(this.memDir, id, this.hostName) || this.teamRead(id);
+    const own = readMemory(this.memDir, id, this.hostName);
+    return own ? asRead(own) : this.teamRead(id);
   }
 
   /** @param {ListOptions} [opts] @returns {Memory[]} */
@@ -402,7 +420,7 @@ export class Store {
       if (meta.format > FORMAT) continue; // written by a newer version: leave it alone
       if (status && meta.status !== status) continue;
       if (kind && (Array.isArray(kind) ? !kind.includes(meta.kind) : meta.kind !== kind)) continue;
-      out.push({ meta: { ...meta }, body });
+      out.push(asRead({ meta: { ...meta }, body }));
     }
     return out;
   }
@@ -514,11 +532,32 @@ export class Store {
       if (cur.meta.format > FORMAT) throw new Error(`memory ${id} was written by a newer version`);
       // Only the new fields are checked (refused otherwise). What is stored is never rewritten, whatever
       // has since turned out to be secret: the rule keeps its words and paths, and can still be ended.
-      const meta = { ...cur.meta, ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
+      const change = this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch);
+      const meta = { ...cur.meta, ...change, id: cur.meta.id };
+      // A shared space's files are cleaned as they are read (team.js sanitize).
+      const masked = this.shared ? null : this.maskOf(meta, cur.body, Object.keys(change));
+      if (masked) meta.masked = masked; else delete meta.masked;
       this.safeWrite(this.memoryFile(id), serialize(meta, cur.body), { rewrite: true });
       // What is returned gets printed, so it is cleaned.
-      return { meta: this.clean(meta), body: this.cleanText(cur.body) };
+      return this.shared ? { meta: this.clean(meta), body: this.cleanText(cur.body) } : asRead({ meta, body: cur.body });
     });
+  }
+
+  // What this change would have made of the record had it rewritten it, where that differs: printed in
+  // place of the stored words from now on. Once cleaned, a field stays so.
+  /** @param {Meta} meta @param {string} body @param {string[]} changed @returns {Record<string, unknown>|null} */
+  maskOf(meta, body, changed) {
+    const was = meta.masked || {};
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const [k, v] of Object.entries(meta)) {
+      if (k === 'masked') continue;
+      const c = this.clean(!changed.includes(k) && Object.hasOwn(was, k) ? was[k] : v);
+      if (JSON.stringify(c) !== JSON.stringify(v)) out[k] = c;
+    }
+    const text = this.cleanText(typeof was.body === 'string' ? was.body : body);
+    if (text !== body) out.body = text;
+    return Object.keys(out).length ? out : null;
   }
 
   /** @param {string} id @param {{ by?: string|null, why?: string|null }} opts */
@@ -577,7 +616,11 @@ export class Store {
   /** @param {string} name @param {unknown} value */
   setState(name, value) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error('bad state name');
-    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(this.clean(value)) + '\n');
+    const file = path.join(this.dir, 'state', name + '.json');
+    // What enforcement reads is never redacted: a value that reads like a branch or a folder of a
+    // rule would change what the rule does.
+    if (ENFORCED_STATE.has(name)) { if (!this.readOnly) atomicWrite(file, JSON.stringify(value) + '\n'); return; }
+    this.safeWrite(file, JSON.stringify(this.clean(value)) + '\n');
   }
   // Read it, change it and write it in one locked step (hooks run in parallel). fn may mutate or return a new value.
   /** @template T @param {string} name @param {(cur: T) => T|void} fn @param {T} fallback @returns {T} */
@@ -656,10 +699,21 @@ export class Store {
   setSession(sessionId, value) {
     if (this.readOnly) return;
     // As in appendTrace, a host-generated transcript path can look random. Keep
-    // the other secret checks on it and the full filter on every other field.
-    const { transcriptPath, ...other } = value;
-    const clean = this.clean(other);
-    this.assertClean(JSON.stringify(clean));
+    // the other secret checks on it. What enforcement reads is kept as it is (commands a rule names,
+    // ids, hashes); the person's words and anything else are filtered.
+    const { transcriptPath, ...fields } = value;
+    const rest = /** @type {Record<string, unknown>} */ (fields);
+    const kept = /** @type {Record<string, unknown>} */ ({}), other = /** @type {Record<string, unknown>} */ ({});
+    for (const [k, v] of Object.entries(rest)) (ENFORCED.has(k) ? kept : other)[k] = v;
+    for (const k of /** @type {const} */ (['turn', 'last'])) {
+      const turn = fields[k];
+      if (!turn) continue;
+      delete other[k];
+      kept[k] = typeof turn.said === 'string' ? { ...turn, said: this.cleanText(turn.said) } : turn;
+    }
+    const filtered = this.clean(other);
+    this.assertClean(JSON.stringify(filtered));
+    const clean = { ...filtered, ...kept };
     const valid = typeof transcriptPath === 'string' && path.isAbsolute(transcriptPath)
       && !findSecrets(transcriptPath, { envValues: this.envValues, kinds: ['env', 'shape', 'assignment', 'said'] }).length;
     atomicWrite(this.sessionFile(sessionId), JSON.stringify(valid ? { ...clean, transcriptPath } : clean) + '\n');

@@ -28,7 +28,7 @@ import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
 /** A piece of a command line and the folder it runs in. every: in every package there. @typedef {{ dir: string, text: string, every?: boolean }} Part */
 import { transportFor } from './transports/index.js';
 import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
-import { splitCommands, simple, expand, scriptName } from './shell.js';
+import { splitCommands, simple, expand, matched, scriptName } from './shell.js';
 import { canonical, covers, spellings } from './rules.js';
 import { Store, roomYes, messageOf, readMemory } from './store.js';
 import { walkScope } from './walk.js';
@@ -245,7 +245,7 @@ export function partsBlocked(parts, runs, root) {
   });
   const have = parts.map((p) => {
     const dir = realish(p.dir);
-    const argvs = expand(p.text, dir).map((c) => canonical(c.argv));
+    const argvs = expand(p.text, dir).map((c) => canonical(matched(c)));
     return { dir, every: !!p.every, argvs, rooted: dir === top ? argvs : argvs.map((a) => canonical(fromRoot(a, dir))) };
   });
   for (const r of runs) {

@@ -3,6 +3,7 @@
 // leading VAR=value assignments and wrappers, and resolve package-manager scripts to their bodies.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 /** @import { Command } from './types.js' */
 
@@ -49,7 +50,7 @@ export function scanWords(text) {
   const tokens = [];
   /** @type {string[]} */
   const argv = [];
-  /** @type {{ op: string, target: string }[]} */
+  /** @type {{ op: string, target: string, body?: string }[]} */
   const redirects = [];
   let cur = '', quote = '', has = false, literal = true;
   let dynamic = false, substitution = false, incomplete = false, pending = false;
@@ -242,10 +243,12 @@ export function commands(line, depth = 0, all) {
     const base = path.basename(argv[0]);
     const shell = /^(ba|z|da|k)?sh$/.test(base);
     if (depth < 6) {
-      for (const { op, target } of parsed.redirects) {
+      for (const redirect of parsed.redirects) {
+        const { op, target } = redirect;
         if (!op.startsWith('<<')) continue;
         const input = op === '<<<' ? target : source?.bodies[body++];
         if (!input) continue;
+        if (op !== '<<<') redirect.body = input;
         if (shell) out.push(...commands(input, depth + 1, all));
         else if (/^(?:python[\d.]*|perl|ruby|node)$/.test(base)) parsed.tokens.push(input);
       }
@@ -325,8 +328,21 @@ export function expand(line, root, depth = 0) {
   return out;
 }
 
+// The words a command is matched by: its argv, and what its redirections read and write
+// (`node < lint.js` is not `node < format.js`). Duplicated descriptors and /dev/null change nothing.
+// writes: false leaves out what it writes to: `npm test > log` still runs the tests.
+/** @param {Command} c @param {{ writes?: boolean }} [opts] @returns {string[]} */
+export function matched(c, { writes = true } = {}) {
+  return [...c.argv, ...(c.redirects || []).flatMap(({ op, target, body }) => {
+    if ((op.endsWith('&') && /^[0-9-]+$/.test(target)) || target === '/dev/null') return [];
+    if (!writes && op.startsWith('>')) return [];
+    if (op.startsWith('<<') && op !== '<<<') return ['<<', body === undefined ? target : `h:${createHash('sha256').update(body).digest('hex').slice(0, 12)}`];
+    return [op === '>|' ? '>' : op, target];
+  })];
+}
+
 // A normalised form for comparing two runs of "the same" command: no assignments, single spaces.
 /** @param {string} line */
 export function normalise(line) {
-  return commands(line).map((c) => c.argv.join(' ')).join(' && ');
+  return commands(line).map((c) => matched(c).join(' ')).join(' && ');
 }

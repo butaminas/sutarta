@@ -9,7 +9,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Claude Code asks you to approve the exact command before a rule is ended, moved or declined, before sharing or usage stats change, and before the commit hook is installed or removed. Each approval works once.
 - Claude can change rules only in a turn you typed; without a session, changes need a terminal. Listing, reports and the pre-commit check still work in scripts, and a `!` command you type still counts as your instruction.
 - The end-of-turn question asks for one short line, never for the answer again, and comes less often: not for a turn that changed nothing and only set terms for the task; once per message; a remark skipped twice, or skipped as already recorded, is left alone in the same words; after two skips with nothing saved, only a repeat or clear rule wording is asked. `sutarta stats` shows what raised each ask.
-- Secrets are also read from `.env` files that are links and from the repo's other worktrees. What is already stored is never rewritten, and moving a rule is refused when that would rewrite it.
+- Secrets are also read from `.env` files that are links and from the repo's other worktrees. What is already stored is never rewritten (what you are shown still has the value removed), and moving a rule is refused when that would rewrite it. A value in `.env` no longer changes what a rule stops.
 
 ### Fixed
 
@@ -20,6 +20,9 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as its reason.
 - "Saved" after the question counts only rules counted as saved; a note in Claude's own memory or an ended rule is shown as handled without a new rule.
 - After a `/reload-plugins` load or update, you are told to restart Claude Code.
+- What a command reads and writes through `<` and `>` counts: `node < format.js` no longer passes for a required `node < lint.js`, and a step that only writes a file is part of a lesson again.
+- A reason that gives a cause is kept even when it starts like a complaint ("repeated request IDs cause duplicate payments").
+- Moving a rule of your own removes only that rule's file, whatever its metadata says.
 
 ## [0.3.0] - 2026-12-16
 

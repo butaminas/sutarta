@@ -24,6 +24,7 @@
  * @property {string[]} [decided_by]   who said it
  * @property {string} [said_at]        YYYY-MM-DD
  * @property {string|null} [why]
+ * @property {Record<string, any>} [masked]   fields (and body) as printed, where what is stored holds a value since found to be secret
  * @property {string} [host]           the agent it was recorded with
  * @property {string[]} [for]          the only agents it is for
  * @property {string[]} [paths]        a hold's globs (<repo>:<glob> for one repo of a shared space)
@@ -222,7 +223,7 @@
  * @typedef {object} Command
  * @property {string[]} wrappers
  * @property {string[]} tokens             parsed words before removing wrappers, assignments and redirects
- * @property {{ op: string, target: string }[]} redirects
+ * @property {{ op: string, target: string, body?: string }[]} redirects
  * @property {string[]} argv
  * @property {Record<string, string>} env   its leading VAR=value
  * @property {string} text

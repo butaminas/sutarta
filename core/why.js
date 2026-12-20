@@ -12,7 +12,7 @@ import { provenanceLines, folderOf, stripFrontmatter } from './lines.js';
 import { matchesAny } from './glob.js';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
-import { PROV, rulePart } from './text.js';
+import { PROV, rulePart, printed } from './text.js';
 
 // A reason ends with one full stop, whether or not it was given with one.
 const stop = (/** @type {string} */ t) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
@@ -42,8 +42,10 @@ export function whyPath(target, { host, own }) {
     const add = (/** @type {Memory} */ m, /** @type {string} */ what, /** @type {string} */ does) => out.push(`- ${what}${where}: "${first(m.body)}"\n  ${who(m)}\n  ${does} Id: ${m.meta.id}.`);
     for (const m of inForce({ root, store, host, kind: ['hold', 'block', 'note'] })) {
       const { meta } = m;
-      const hit = hitsPath(rel, meta.kind === 'note' ? meta.files : meta.paths, root);
-      if (!hit) continue;
+      const key = meta.kind === 'note' ? 'files' : 'paths';
+      const under = hitsPath(rel, meta[key], root);
+      if (!under) continue;
+      const hit = meta.masked?.[key] ? (printed(meta)[key] || []).join(', ') : under;
       if (meta.kind === 'hold') add(m, 'On hold', `It covers ${hit}: ${host.words.agent} may read it and doesn't change it until: ${meta.until || 'someone lifts it'}.`);
       else if (meta.kind === 'block') add(m, 'Blocked', `It covers ${hit}: ${meta.state === 'active' ? 'every change to it is stopped' : 'the first change to it is held back as a reminder, the next one is stopped'}. Only the person can lift it.`);
       else add(m, 'A fact to account for', 'It comes up when this file is worked on.');

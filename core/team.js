@@ -624,9 +624,10 @@ const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/
 // A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
 /** @param {unknown} v */
 export const unhidden = (v) => (typeof v === 'string' ? v.replace(HIDDEN, '') : '');
-const WORDS = new Set(['why', 'until', 'decided_by', 'recorded_by', 'ended_by', 'ended_why', 'declined', 'placed']);
-// steering: the values taken out of what a rule does (paths, patterns, names): this checkout's own, so
-// that a value found further away never makes a shared rule stop less.
+export const WORDS = new Set(['why', 'until', 'decided_by', 'recorded_by', 'ended_by', 'ended_why', 'declined', 'placed']);
+// What a rule does (paths, patterns, names) keeps its words whatever .env holds, so that no value makes
+// a shared rule stop less. steering: the values taken out of those where they are printed (masked):
+// this checkout's own, as before.
 /** @param {{ meta: Meta, body: string }} m @param {EnvValue[]} [envValues] @param {EnvValue[]} [steering] @returns {Memory|null} */
 export function sanitize(m, envValues = [], steering = envValues) {
   const meta = /** @type {Record<string, unknown>} */ ({ ...m.meta }); // nothing here is known to be what Meta says yet
@@ -634,10 +635,12 @@ export function sanitize(m, envValues = [], steering = envValues) {
   if (LISTS.some((k) => meta[k] != null && !strings(meta[k])) || !runOk(meta.kind, meta.run)) return null;
   if (TEXTS.some((k) => meta[k] != null && typeof meta[k] !== 'string')) return null;
   if (Object.entries(SCOPES).some(([k, ok]) => { const v = meta[k]; return v != null && !(strings(v) && v.length <= 50 && v.every(ok)); })) return null;
-  const keep = Object.entries(meta).filter(([k, v]) => !(HOSTS.includes(k) && !(typeof v === 'string' && HOST.test(v))) && !(k === 'placed' && !placedOk(v)));
+  const keep = Object.entries(meta).filter(([k, v]) => k !== 'masked' && !(HOSTS.includes(k) && !(typeof v === 'string' && HOST.test(v))) && !(k === 'placed' && !placedOk(v)));
   const cleanText = (/** @type {string} */ v, values = envValues) => redact(v.replace(HIDDEN, ''), { envValues: values }).text;
   /** @type {(v: unknown, values: EnvValue[]) => unknown} */
   const clean = (v, values) => (typeof v === 'string' ? cleanText(v, values) : Array.isArray(v) ? v.map((x) => clean(x, values)) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, values)])) : v);
-  const checked = /** @type {Record<string, unknown>} */ (Object.fromEntries(keep.map(([k, v]) => [k, clean(v, WORDS.has(k) ? envValues : steering)])));
+  const checked = /** @type {Record<string, unknown>} */ (Object.fromEntries(keep.map(([k, v]) => [k, clean(v, WORDS.has(k) ? envValues : [])])));
+  const masked = Object.fromEntries(keep.filter(([k]) => !WORDS.has(k)).map(([k, v]) => [k, clean(v, steering)]).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(checked[String(k)])));
+  if (Object.keys(masked).length) checked.masked = masked;
   return { meta: /** @type {Meta} */ (checked), body: cleanText(m.body).slice(0, 600) };
 }
