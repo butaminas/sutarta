@@ -186,27 +186,86 @@ export function parseEnv(text) {
 const ENV_SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'venv', 'target']);
 
 const ENV_NAME = /^(?:\.env(?:\..+)?|.+\.env|\.envrc)$/;
-// The project's env files: four levels down, not into dot folders (~/.ssh, ~/.aws, .git, .venv), bounded
-// and kept for the session (core/walk.js); outside a git work tree, only the folder's own.
+const MAX_ENV = 40;
+/** @param {string} file */
+const isFile = (file) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
+/** @param {string} file */
+const isLink = (file) => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
+// The env files of one checkout: four levels down, not into dot folders (~/.ssh, ~/.aws, .git, .venv),
+// bounded and kept for the session (core/walk.js); outside a git work tree, only the folder's own. A
+// link to a file counts, and has its own share, so that it never takes a file's place.
 /** @param {string} root */
 function envFiles(root) {
-  return cachedList('env', root, () => {
+  return cachedList('env+links', root, () => {
     /** @type {string[]} */
     const out = [];
+    /** @type {string[]} */
+    const links = [];
     walkTree(root, {
       maxDepth: walkScope(root) === 'tree' ? 4 : 0,
       enter: (e) => !ENV_SKIP.has(e.name) && !e.name.startsWith('.'),
       file: (e, rel) => {
-        if (e.isFile() && ENV_NAME.test(e.name) && !/\.(example|sample|template|dist)$/.test(e.name) && !/^\.env\.(example|sample|template)/.test(e.name)) out.push(rel);
-        return out.length < 40;
+        if (ENV_NAME.test(e.name) && !/\.(example|sample|template|dist)$/.test(e.name) && !/^\.env\.(example|sample|template)/.test(e.name)) {
+          if (e.isFile()) { if (out.length < MAX_ENV) out.push(rel); }
+          else if (e.isSymbolicLink() && links.length < MAX_ENV && isFile(path.join(root, rel))) links.push(rel);
+        }
+        return out.length < MAX_ENV || links.length < MAX_ENV;
       },
     });
-    return out;
+    return [...out, ...links];
   });
 }
 
-/** @param {string} root @param {string[]} files */
-const stampOf = (root, files) => files.map((f) => { try { return f + ':' + fs.statSync(path.join(root, f)).mtimeMs; } catch { return f; } }).join('|');
+/** @param {string} file */
+const readOr = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+
+// The other checkouts of the repo that holds root (its main one and its worktrees), from git's own files.
+/** @param {string} root @returns {string[]} */
+function otherCheckouts(root) {
+  if (walkScope(root) !== 'tree') return [];
+  let top = root;
+  try { top = fs.realpathSync(root); } catch { return []; }
+  while (!fs.existsSync(path.join(top, '.git')) && path.dirname(top) !== top) top = path.dirname(top);
+  const dotgit = path.join(top, '.git');
+  let gitdir = dotgit;
+  if (isFile(dotgit)) {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readOr(dotgit));
+    if (!m) return [];
+    gitdir = path.resolve(top, m[1]);
+  }
+  const common = path.resolve(gitdir, readOr(path.join(gitdir, 'commondir')).trim() || '.');
+  // A submodule's main checkout is named in its config, not by where its git folder is.
+  const named = /^\s*worktree\s*=\s*(.+?)\s*$/m.exec(readOr(path.join(common, 'config')));
+  const all = named ? [path.resolve(common, named[1])] : path.basename(common) === '.git' ? [path.dirname(common)] : [];
+  /** @type {string[]} */
+  let names = [];
+  try { names = fs.readdirSync(path.join(common, 'worktrees')); } catch { /* none */ }
+  for (const name of names) {
+    const at = readOr(path.join(common, 'worktrees', name, 'gitdir')).trim();
+    if (at) all.push(path.dirname(path.resolve(common, 'worktrees', name, at)));
+  }
+  const seen = new Set([top]);
+  return all.flatMap((dir) => {
+    let real;
+    try { real = fs.realpathSync(dir); } catch { return []; }
+    if (seen.has(real)) return [];
+    seen.add(real);
+    return [real];
+  });
+}
+
+// Every env file whose values count, as absolute paths. own: only the regular files of this checkout,
+// which is what decides what a shared rule's paths and patterns are read as (team.js sanitize).
+/** @param {string} root @param {boolean} [own] */
+function sources(root, own = false) {
+  const here = envFiles(root).map((f) => path.join(root, f));
+  if (own) return here.filter((f) => !isLink(f));
+  return [...new Set([...here, ...otherCheckouts(root).flatMap((r) => envFiles(r).map((f) => path.join(r, f)))])];
+}
+
+/** @param {string[]} files */
+const stampOf = (files) => files.map((f) => { try { return f + ':' + fs.statSync(f).mtimeMs; } catch { return f; } }).join('|');
 
 // The credential parts of a URL value: its password, its user when there is a password, and the
 // values of its query parameters (a password given before the host: the password, and the user
@@ -220,15 +279,11 @@ function urlParts(value) {
   return { password: m[2] ? dec(m[2]) : null, user: m[2] && m[1] ? dec(m[1]) : null, query };
 }
 
-// Every value of the project's env files with its name, for the stricter lists below.
-/** @param {string} root */
-function envEntries(root) {
+// Every value of the env files with its name, for the stricter lists below.
+/** @param {string[]} files */
+function envEntries(files) {
   const out = [];
-  for (const f of envFiles(root)) {
-    let text;
-    try { text = fs.readFileSync(path.join(root, f), 'utf8'); } catch { continue; }
-    for (const e of parseEnv(text)) out.push(e);
-  }
+  for (const f of files) for (const e of parseEnv(readOr(f))) out.push(e);
   return out;
 }
 
@@ -238,21 +293,19 @@ const BOOLEANISH = /^(?:true|false|null|none|yes|no|on|off|0|1)$/i;
 /** @param {string} v */
 const plainWord = (v) => /^[a-z]{1,7}$/.test(v);
 
-// Values from the project's .env files (root and two levels down; not .env.example and friends),
-// as [{value, strong}]. Ordinary settings (paths, ports, URLs without credentials) are left out.
-/** @param {string|null|undefined} root @returns {EnvEntry[]} */
-export function envSecrets(root) {
+// Values from the repo's .env files (every checkout of it, links included; not .env.example and
+// friends), as [{value, strong}]. Ordinary settings (paths, ports, URLs without credentials) are left out.
+/** @param {string|null|undefined} root @param {boolean} [own] @returns {EnvEntry[]} */
+export function envSecrets(root, own = false, files = root ? sources(root, own) : []) {
   if (!root) return [];
-  const files = envFiles(root);
-  const stamp = stampOf(root, files);
-  const cached = envCache.get(root);
+  const stamp = stampOf(files);
+  const at = own ? `${root}\0own` : root;
+  const cached = envCache.get(at);
   if (cached && cached.stamp === stamp) return cached.values;
   const values = new Map();
   const add = (/** @type {string} */ value, /** @type {boolean} */ strong) => { if (!values.has(value) || strong) values.set(value, strong); };
   for (const f of files) {
-    let text;
-    try { text = fs.readFileSync(path.join(root, f), 'utf8'); } catch { continue; }
-    for (const { key, value } of parseEnv(text)) {
+    for (const { key, value } of parseEnv(readOr(f))) {
       const u = urlParts(value);
       if (u.password && u.password.length >= 3 && !STOCK.has(u.password.toLowerCase())) add(u.password, u.password.length >= 8 && strongValue(u.password));
       for (const q of u.query) if (secretEnvName(q.key) && q.value.length >= 3) add(q.value, q.value.length >= 8 && strongValue(q.value));
@@ -267,9 +320,9 @@ export function envSecrets(root) {
   }
   /** @type {EnvEntry[]} */
   const list = [...values].map(([value, strong]) => ({ value, strong, firm: strong && firmValue(value) }));
-  const named = new Map(); for (const e of envEntries(root)) named.set(e.value, e.key);
+  const named = new Map(); for (const e of envEntries(files)) named.set(e.value, e.key);
   for (const e of list) e.key = named.get(e.value) || [...named].find(([v]) => v.includes(e.value))?.[1];
-  envCache.set(root, { stamp, values: list });
+  envCache.set(at, { stamp, values: list });
   return list;
 }
 
@@ -278,22 +331,23 @@ export function envSecrets(root) {
 // words (DB_PASSWORD=test), and a URL's password.
 /** @type {Map<string, EnvCache>} */
 const guardCache = new Map();
-/** @param {string|null|undefined} root @returns {EnvEntry[]} */
-export function guardSecrets(root) {
+/** @param {string|null|undefined} root @param {boolean} [own] @returns {EnvEntry[]} */
+export function guardSecrets(root, own = false, files = root ? sources(root, own) : []) {
   if (!root) return [];
-  const base = envSecrets(root);
-  const stamp = stampOf(root, envFiles(root));
-  const cached = guardCache.get(root);
+  const base = envSecrets(root, own, files);
+  const stamp = stampOf(files);
+  const at = own ? `${root}\0own` : root;
+  const cached = guardCache.get(at);
   if (cached && cached.stamp === stamp) return cached.values;
   const seen = new Set(base.map((e) => e.value));
   const values = [...base];
-  for (const { key, value } of envEntries(root)) {
+  for (const { key, value } of envEntries(files)) {
     if (value.length < 3 || seen.has(value) || BOOLEANISH.test(value) || STOCK.has(value.toLowerCase()) || plainWord(value)) continue;
     if (!secretEnvName(key)) continue;
     seen.add(value);
     values.push({ value, strong: false, firm: false, key });
   }
-  guardCache.set(root, { stamp, values });
+  guardCache.set(at, { stamp, values });
   return values;
 }
 
@@ -304,17 +358,19 @@ export function guardSecrets(root) {
 // name (AWS_REGION=eu-west-1). Paths, URLs without credentials and plain words stay usable.
 /** @type {Map<string, EnvCache>} */
 const storeCache = new Map();
-/** @param {string|null|undefined} root @returns {EnvEntry[]} */
-export function storeSecrets(root) {
+/** @param {string|null|undefined} root @param {boolean} [own] @returns {EnvEntry[]} */
+export function storeSecrets(root, own = false) {
   if (!root) return [];
-  const base = guardSecrets(root);
-  const stamp = stampOf(root, envFiles(root));
-  const cached = storeCache.get(root);
+  const files = sources(root, own);
+  const base = guardSecrets(root, own, files);
+  const stamp = stampOf(files);
+  const at = own ? `${root}\0own` : root;
+  const cached = storeCache.get(at);
   if (cached && cached.stamp === stamp) return cached.values;
   const seen = new Set(base.map((e) => e.value));
   const values = [...base];
   const add = (/** @type {string|null} */ value, /** @type {string} */ key) => { if (value && value.length >= 3 && !seen.has(value) && !BOOLEANISH.test(value)) { seen.add(value); values.push({ value, strong: false, firm: false, key }); } };
-  for (const { key, value } of envEntries(root)) {
+  for (const { key, value } of envEntries(files)) {
     const u = urlParts(value);
     add(u.user, key);
     for (const q of u.query) add(q.value, key);
@@ -323,7 +379,7 @@ export function storeSecrets(root) {
     if (named && !(plainWord(value) && COMMON.has(value))) add(value, key);
     else if (mixed) add(value, key);
   }
-  storeCache.set(root, { stamp, values });
+  storeCache.set(at, { stamp, values });
   return values;
 }
 

@@ -695,6 +695,11 @@ const commands = {
     if (store.team.inFolder && (to === 'me' || !store.hasOwn(id))) { out(`${id} is already in the shared space in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
     if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${store.team.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(store.team)}, then move it.`);
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared space' : 'just yours'}.`); return 0; }
+    // The copy would have to be rewritten and the original ended: neither is done to what is stored.
+    const kept = cur.room ? cur.room.store.read(id) : cur;
+    let held = !!kept && store.cleanText(kept.body) !== kept.body;
+    try { if (kept) store.cleanMeta(kept.meta); } catch { held = true; }
+    if (held) throw new Refusal(3, `sutarta move: ${id} holds what is now known to be secret, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.`);
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
     if (to === 'team') {
       const r = store.write({ ...rest, id: cur.meta.id, audience: 'team' }, cur.body);

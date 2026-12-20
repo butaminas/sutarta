@@ -43,6 +43,14 @@ function atomicWrite(file, text) {
   fs.renameSync(tmp, file);
 }
 
+// The lines of text that the file doesn't have yet.
+/** @param {string} file @param {string} text */
+function added(file, text) {
+  let had;
+  try { had = new Set(fs.readFileSync(file, 'utf8').split('\n')); } catch { return text; }
+  return text.split('\n').filter((l) => !had.has(l)).join('\n');
+}
+
 /** What a file of our own holds: its shape is the caller's word for it. @template T @param {string} file @param {T} fallback @returns {T} */
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
@@ -150,6 +158,7 @@ export function newId(now = new Date()) {
  * @property {Project} project
  * @property {EnvEntry[]} [envValues]
  * @property {EnvEntry[]} [guardValues]
+ * @property {EnvEntry[]} [ownValues]   this checkout's own, for what a shared rule does (team.js sanitize)
  * @property {string|null} [memDir]
  * @property {string|null} [lockDir]
  * @property {number} [lockStaleMs]
@@ -168,7 +177,7 @@ export class Store {
   // hostName: the agent this store writes for (stamped on what it writes; a memory `for` other hosts is left out).
   // indexName: what the scan index is called (a shared space's id), so a copied or moved data folder keeps it.
   /** @param {StoreOptions} opts */
-  constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null, indexName = null }) {
+  constructor({ data, project, envValues = [], guardValues = envValues, ownValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null, indexName = null }) {
     this.data = data;
     this.project = project;
     this.dir = path.join(data, 'projects', project.key);
@@ -197,6 +206,7 @@ export class Store {
     this._notes = undefined;
     this.envValues = envValues;
     this.guardValues = guardValues;
+    this.ownValues = ownValues;
     // A store written by a newer version of the plugin is left alone: every write becomes a no-op.
     this.readOnly = (readJson(path.join(this.dir, 'project.json'), /** @type {ProjectFile} */ ({})).format || 0) > FORMAT;
   }
@@ -210,10 +220,11 @@ export class Store {
   assertClean(text) {
     if (findSecrets(text, { envValues: this.envValues }).length) throw new SecretError('refused: the text still looks like it holds a secret');
   }
-  /** @param {string} file @param {string} text */
-  safeWrite(file, text) {
+  // rewrite: the file is there already; only the lines it doesn't have yet are checked.
+  /** @param {string} file @param {string} text @param {{ rewrite?: boolean }} [opts] */
+  safeWrite(file, text, { rewrite = false } = {}) {
     if (this.readOnly) return;
-    this.assertClean(text);
+    this.assertClean(rewrite ? added(file, text) : text);
     atomicWrite(file, text);
   }
   // Fields that steer the plugin (a hold's condition, a block's pattern) must never be half-redacted:
@@ -302,7 +313,7 @@ export class Store {
   /** @param {Room} room @param {Memory|null} m @param {{ scoped?: boolean }} [opts] @returns {Memory|null} */
   fromRoom(room, m, { scoped = true } = {}) {
     if (!m || (scoped && !appliesIn(m.meta, room.names))) return null;
-    const c = this.teamOverlay(sanitize(m, this.envValues), room);
+    const c = this.teamOverlay(sanitize(m, this.envValues, this.ownValues), room);
     if (!c || !forHost(c.meta, this.hostName)) return null;
     if (Array.isArray(c.meta.paths)) c.meta.paths = pathsFor(c.meta.paths, room.names);
     if (Array.isArray(c.meta.files)) c.meta.files = pathsFor(c.meta.files, room.names);
@@ -501,14 +512,12 @@ export class Store {
       const cur = readMemory(this.memDir, id, this.hostName);
       if (!cur) throw new Error(`no memory ${id}`);
       if (cur.meta.format > FORMAT) throw new Error(`memory ${id} was written by a newer version`);
-      // The new fields must be clean (refused otherwise); what was stored before is redacted if a .env
-      // value has since appeared in it, so a rule can always be ended.
-      const meta = { ...this.clean(cur.meta), ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
-      const body = this.cleanText(cur.body);
-      // A teammate's rule is never rewritten with parts of it removed by this machine's .env.
-      if (this.shared && (body !== cur.body || JSON.stringify(this.clean(cur.meta)) !== JSON.stringify(cur.meta))) throw new SecretError('refused: this shared rule holds a value from this machine\'s .env');
-      this.safeWrite(this.memoryFile(id), serialize(meta, body));
-      return { meta, body };
+      // Only the new fields are checked (refused otherwise). What is stored is never rewritten, whatever
+      // has since turned out to be secret: the rule keeps its words and paths, and can still be ended.
+      const meta = { ...cur.meta, ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
+      this.safeWrite(this.memoryFile(id), serialize(meta, cur.body), { rewrite: true });
+      // What is returned gets printed, so it is cleaned.
+      return { meta: this.clean(meta), body: this.cleanText(cur.body) };
     });
   }
 
@@ -747,13 +756,14 @@ export function sweepLines(file, envValues, keep = null) {
 export function openStore(project, { data, env = process.env, push = 'later', hostName = null } = {}) {
   if (!data) throw new Error('the data folder is unknown');
   const envValues = storeSecrets(project.root), guardValues = guardSecrets(project.root);
-  const store = new Store({ data, project, envValues, guardValues, hostName });
   // Each shared space that lists the project: a second store over its memories/. Sending memory to
   // a git repo needs the person's yes, given once per shared space on this machine (sutarta shared
   // accept, or connect); a folder stays on this machine, so being listed is the yes.
   /** @type {TeamMatch[]} */
   let found = [];
   try { found = teamsFor(project, data, env); } catch { /* an unreadable shared space: none for this session */ }
+  const ownValues = found.length ? storeSecrets(project.root, true) : envValues;
+  const store = new Store({ data, project, envValues, guardValues, ownValues, hostName });
   if (found.length) {
     // A yes given before it was per shared space (per project, by connect) still counts, once.
     /** @type {string|null} */

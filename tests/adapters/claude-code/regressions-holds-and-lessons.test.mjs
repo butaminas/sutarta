@@ -42,7 +42,7 @@ test('a hold ends even when a word in it later became a .env value', () => {
   const e = s.sutarta('end', id, '--why', 'Ana said go');
   assert.equal(e.status, 0, e.stderr);
   assert.ok(!denied(s.pre('Edit', { file_path: path.join(root, 'ui/src/components/footer/StatusFooter.js'), old_string: 'a', new_string: 'b' })));
-  assert.ok(!stored(s.data).includes('rewriting'));
+  assert.match(stored(s.data), /she is rewriting it/, 'what was stored keeps its words');
 });
 
 test('a brace glob is one glob, a broken one is refused, and nothing switches the checks off', () => {

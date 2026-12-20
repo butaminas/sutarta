@@ -624,17 +624,20 @@ const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/
 // A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
 /** @param {unknown} v */
 export const unhidden = (v) => (typeof v === 'string' ? v.replace(HIDDEN, '') : '');
-/** @param {{ meta: Meta, body: string }} m @param {EnvValue[]} [envValues] @returns {Memory|null} */
-export function sanitize(m, envValues = []) {
+const WORDS = new Set(['why', 'until', 'decided_by', 'recorded_by', 'ended_by', 'ended_why', 'declined', 'placed']);
+// steering: the values taken out of what a rule does (paths, patterns, names): this checkout's own, so
+// that a value found further away never makes a shared rule stop less.
+/** @param {{ meta: Meta, body: string }} m @param {EnvValue[]} [envValues] @param {EnvValue[]} [steering] @returns {Memory|null} */
+export function sanitize(m, envValues = [], steering = envValues) {
   const meta = /** @type {Record<string, unknown>} */ ({ ...m.meta }); // nothing here is known to be what Meta says yet
   if (!KINDS.has(String(meta.kind)) || typeof m.body !== 'string') return null;
   if (LISTS.some((k) => meta[k] != null && !strings(meta[k])) || !runOk(meta.kind, meta.run)) return null;
   if (TEXTS.some((k) => meta[k] != null && typeof meta[k] !== 'string')) return null;
   if (Object.entries(SCOPES).some(([k, ok]) => { const v = meta[k]; return v != null && !(strings(v) && v.length <= 50 && v.every(ok)); })) return null;
   const keep = Object.entries(meta).filter(([k, v]) => !(HOSTS.includes(k) && !(typeof v === 'string' && HOST.test(v))) && !(k === 'placed' && !placedOk(v)));
-  const cleanText = (/** @type {string} */ v) => redact(v.replace(HIDDEN, ''), { envValues }).text;
-  /** @type {(v: unknown) => unknown} */
-  const clean = (v) => (typeof v === 'string' ? cleanText(v) : Array.isArray(v) ? v.map(clean) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
-  const checked = /** @type {Record<string, unknown>} */ (Object.fromEntries(keep.map(([k, v]) => [k, clean(v)])));
+  const cleanText = (/** @type {string} */ v, values = envValues) => redact(v.replace(HIDDEN, ''), { envValues: values }).text;
+  /** @type {(v: unknown, values: EnvValue[]) => unknown} */
+  const clean = (v, values) => (typeof v === 'string' ? cleanText(v, values) : Array.isArray(v) ? v.map((x) => clean(x, values)) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, values)])) : v);
+  const checked = /** @type {Record<string, unknown>} */ (Object.fromEntries(keep.map(([k, v]) => [k, clean(v, WORDS.has(k) ? envValues : steering)])));
   return { meta: /** @type {Meta} */ (checked), body: cleanText(m.body).slice(0, 600) };
 }
