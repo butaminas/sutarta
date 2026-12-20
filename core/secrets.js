@@ -27,19 +27,25 @@ import { walkTree, walkScope, recorded, note, absent } from './walk.js';
 export const REMOVED = '[removed]';
 const WINDOW = 12;
 const PIECE = WINDOW / 2;
-// An .env name that holds one of these anywhere says its value is secret: DB_PASSWORD, APIKEY,
-// AUTH_URL, PINCODE. The rarer words count only as the end of a segment, and not before a suffix that
-// says what the value is instead (SESSION_COOKIE_NAME).
-const SECRET_IN_NAME = /PASS|PWD|SECRET|TOKEN|KEY|PIN|AUTH|CREDENTIAL|PRIVATE/i;
-const SECRET_WORD = /(?:TOK|PW|OTP|DSN|COOKIE|SALT|SIGNATURE|CERT)\d*$/i;
+// Does an .env name say its value is secret? One of its segments (split on _ - . and camelCase) is
+// one of these words: API_KEY, dbPassword, GITHUB_TOKEN; not AUTHOR_NAME, SHIPPING_ZONE, MAX_TOKENS.
+// The long words also count glued to what comes before (PGPASSWORD, NGROK_AUTHTOKEN). The rarer ones
+// don't count before a suffix that says what the value is instead (SESSION_COOKIE_NAME).
+const SECRET_SEGMENT = /(?:PASSWORD|PASSWD|SECRET|TOKEN)\d*$|^(?:PASS|PWD|APIKEY|KEY|PIN|AUTH|CREDENTIALS?|PRIVATE)\d*$/i;
+const RARE_SEGMENT = /^(?:PASSPHRASE|PINCODE|PASSCODE|TOK|PW|OTP|DSN|COOKIE|SALT|SIGNATURE|CERT)\d*$/i;
+const PIN_SEGMENT = /^(?:PIN|PINCODE|PASSCODE|OTP)\d*$/i;
 const NOT_SECRET_SUFFIX = /_(?:NAME|PATH|URL|URI|FILE|DIR|TTL|LENGTH|LEN|HEADER|DRIVER|GUARD|HOST|PORT|TYPE|MODE|ENABLED|TIMEOUT|EXPIRY|EXPIRES|ID_FIELD|ALGO|ALGORITHM)$/i;
+/** @param {string} name */
+const segments = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/[\s_.-]+/);
 
 /** @param {string} name */
 export function secretEnvName(name) {
-  if (SECRET_IN_NAME.test(name)) return true;
-  if (NOT_SECRET_SUFFIX.test(name)) return false;
-  return String(name).split(/[_.]+/).some((seg) => SECRET_WORD.test(seg));
+  const parts = segments(name);
+  return parts.some((x) => SECRET_SEGMENT.test(x)) || (!NOT_SECRET_SUFFIX.test(name) && parts.some((x) => RARE_SEGMENT.test(x)));
 }
+// A name whose value may be a plain number and still a secret.
+/** @param {string} name */
+const pinName = (name) => !NOT_SECRET_SUFFIX.test(name) && segments(name).some((x) => PIN_SEGMENT.test(x));
 // The same, or a licence or serial: what the store treats as a secret's name.
 /** @param {string} name */
 const secretKey = (name) => secretEnvName(name) || /(?:^|_)(?:LICEN[CS]E|SERIAL)$/i.test(name);
@@ -148,17 +154,18 @@ const ORDINARY = new Set([...STOCK, 'password1', 'password123', 'passw0rd', 'p@s
 const BOOLEANISH = /^(?:true|false|null|none|yes|no|on|off|enabled|disabled|undefined)$/i;
 /** @param {string} v */
 const common = (v) => ORDINARY.has(v.toLowerCase()) || BOOLEANISH.test(v);
-// A number or port, a host, a path, or a URL without credentials: a setting, unless it is a random value.
+// A plain number (a port, a limit, an address) is a setting under every name but a PIN's.
+const NUMBER = /^\d+(?:[.,:]\d+)*$/;
+// A host, a path, or a URL without credentials: a setting too, unless it is a random value.
 const STRUCTURAL = [
-  /^\d+(?:[.,:]\d+)*$/,
   /^(?:(?:localhost|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?|[a-z0-9-]+:\d+)$/i,
   /^(?:~|\.{1,2})?\//,
   /^[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*(?:[/?#]\S*)?$/i,
 ];
 // Is this value, under this name, a secret at all? Under a secret name: 4 characters or more and no
-// common default (a PIN is one). Under any other: 8 or more, no common word, and not structural.
+// common default. Under any other: 8 or more, no common word, and not structural.
 /** @param {string} v @param {string} [key] */
-export const secretValue = (v, key = '') => !common(v) && (secretKey(key)
+export const secretValue = (v, key = '') => !common(v) && (!NUMBER.test(v) || pinName(key)) && (secretKey(key)
   ? v.length >= 4
   : v.length >= 8 && (firmValue(v) || !STRUCTURAL.some((re) => re.test(v))));
 // The user and password of a URL (user:pass@) are secrets however short and under whatever name. The

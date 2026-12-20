@@ -143,8 +143,8 @@ test('weak .env values: matched as a word in knowledge, not in code; stock defau
   fs.writeFileSync(path.join(dir, 'server/.env'), 'MAIL_PASS="hunter2hunter2" # dev only\n');
   const env = envSecrets(dir);
   const values = env.map((e) => e.value).sort();
-  // AUTH_URL, SSH_KEY_PATH and AUTHOR_NAME hold a secret word; SESSION_COOKIE_NAME only names a cookie.
-  assert.deepEqual(values, ['Jonas Jonaitis', 'http://localhost:3000/auth/callback', 'hunter2hunter2', 'supersecret', '~/.ssh/id_ed25519']);
+  // AUTH_URL and SSH_KEY_PATH hold a secret word as a segment; AUTHOR_NAME and SESSION_COOKIE_NAME don't.
+  assert.deepEqual(values, ['http://localhost:3000/auth/callback', 'hunter2hunter2', 'supersecret', '~/.ssh/id_ed25519']);
   assert.ok(redact('the db password is supersecret', { envValues: env }).removed > 0);
   assert.equal(redact('supersecrets are fine; supersecret_url too', { envValues: env }).removed, 0);
   assert.equal(redact('The database is postgres 16.', { envValues: env }).removed, 0);
@@ -165,8 +165,8 @@ test('names are not strong; random and base64 values are firm', () => {
 test('secret names', () => {
   for (const n of ['api_key', 'apiKey', 'token', 'client-secret', 'DB_PASSWORD', 'STAGING_TOKEN', 'accessToken']) assert.ok(secretName(n), n);
   for (const n of ['tokenizer', 'Keybinding', 'author', 'Authorization', 'authHeaders', 'password_hash', 'key']) assert.ok(!secretName(n), n);
-  for (const n of ['API_KEY', 'DB_PASS', 'JWT_SECRET', 'SECRET_KEY_BASE', 'APP_KEY', 'PINCODE', 'db_pwd', 'oauthClient', 'PRIVATEKEY', 'AUTHOR_NAME', 'SSH_KEY_PATH', 'AUTH_URL', 'SENTRY_DSN']) assert.ok(secretEnvName(n), n);
-  for (const n of ['SESSION_COOKIE_NAME', 'DB_PATH', 'DB_HOST', 'APP_NAME', 'S3_BUCKET']) assert.ok(!secretEnvName(n), n);
+  for (const n of ['API_KEY', 'DB_PASS', 'JWT_SECRET', 'SECRET_KEY_BASE', 'APP_KEY', 'PINCODE', 'db_pwd', 'OAuthClient', 'PRIVATE_KEY', 'SSH_KEY_PATH', 'AUTH_URL', 'SENTRY_DSN']) assert.ok(secretEnvName(n), n);
+  for (const n of ['SESSION_COOKIE_NAME', 'DB_PATH', 'DB_HOST', 'APP_NAME', 'S3_BUCKET', 'AUTHOR_NAME', 'MONKEY_MODE', 'BYPASS_CACHE']) assert.ok(!secretEnvName(n), n);
 });
 
 test('random values that once read as words or paths: hex with short digit runs, base64 with a slash first or no digit', () => {
@@ -211,4 +211,19 @@ test('a user and password in a URL are secrets however short, and the URL form u
   assert.ok(redact('log in with pw1', { envValues: env }).removed > 0);
   const kept = storeSecrets(dir).map((e) => e.value).sort();
   assert.deepEqual(kept, ['pw1', 'reports']);
+});
+
+test('a secret name is a whole segment of it, split on _ - . and camelCase', () => {
+  for (const n of ['AUTHOR_NAME', 'SHIPPING_ZONE', 'MAX_TOKENS']) assert.ok(!secretEnvName(n), n);
+  for (const n of ['API_KEY', 'dbPassword', 'GITHUB_TOKEN', 'APIKey', 'client-secret', 'app.auth', 'PGPASSWORD', 'DB_PASSWORD2']) assert.ok(secretEnvName(n), n);
+  const dir = tmpdir();
+  fs.writeFileSync(path.join(dir, '.env'), 'AUTHOR_NAME=Jonas\nSHIPPING_ZONE=north\nMAX_TOKENS=4096\nAPI_KEY=k3yv\ndbPassword=hunter2\nGITHUB_TOKEN=t0kv\n');
+  assert.deepEqual(storeSecrets(dir).map((e) => e.value).sort(), ['hunter2', 'k3yv', 't0kv']);
+});
+
+test('a plain number is a setting under every name but a PIN', () => {
+  for (const [v, key] of [['4821', 'ADMIN_PIN'], ['4821', 'pinCode'], ['493021', 'BACKUP_OTP']]) assert.ok(secretValue(v, key), `${key}=${v}`);
+  for (const [v, key] of [['4096', 'MAX_TOKEN'], ['3600', 'SESSION_TOKEN_TTL'], ['84913275', 'DB_PASSWORD'], ['8080', 'AUTH_PORT'], ['3600', 'PIN_TIMEOUT']]) {
+    assert.ok(!secretValue(v, key), `${key}=${v}`);
+  }
 });
