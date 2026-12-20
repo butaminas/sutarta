@@ -281,7 +281,7 @@ at('updating in the middle of a session', 'shop: write src/admin/panel.js again'
   'permissionDecisionReason: sutarta: src/admin/panel.js is on hold: shared rule "The [removed] folder waits" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept4> --why \'<what they said>\'.',
 ]);
 
-// --- what the gate on 25cca88 found ------------------------------------------------------------
+// --- found in review at 25cca88 ----------------------------------------------------------------
 at('one id for every repo, in a space that lists this repo and one that does not', 'shop: sutarta place --from eeeeeeee --decline Not wanted here --in b', ask, [
   'permissionDecision: allow',
   'permissionDecisionReason: sutarta: recording command',

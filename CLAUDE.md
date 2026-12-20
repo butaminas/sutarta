@@ -26,3 +26,4 @@
 - A background judge can answer after Stop began, so a message must never be asked about as its own "earlier message" (`remarkId`) — learned when the same remark was asked twice in one nudge, 2026-12-18: the judge kept it as a draft while Stop was asking.
 - A hold `--until` that says merge must name a branch git can check, so a test that records one creates the branch first — learned when four tests recorded "until the redesign branch is merged" on a repo with no such branch, 2026-12-18: such a hold is now refused.
 - Write a script that mentions `sutarta end` to a file before running it — learned when a shell heredoc with that text and a backtick was refused by the plugin's own guard, 2026-12-18: the guard cannot tell a patch from a command that lifts a block.
+- The repo is public, so branch names, PR titles and bodies, commit messages and docs never mention internal context (competitions, clients, people's workplaces) — Mindaugas Kristutis, 2026-12-20

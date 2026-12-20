@@ -34,7 +34,7 @@ name the id ask which. On, rules are told apart by what they say.
 
 ## Open: whether a kept rule is already written in the files (`shared_delivery` on)
 
-Flagged by the release gate at commit `25cca88`, `core/shared-rules.js:45,90`: a kept convention
+Found in review at commit `25cca88`, `core/shared-rules.js:45,90`: a kept convention
 counts as written when one instruction file has its words and that one file is read for all of the
 rule's paths (line 45), every path covered by the file's own scope (line 90). Not fixed for 0.3.1:
 reproduce it with a failing test first.
