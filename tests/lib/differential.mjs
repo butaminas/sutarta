@@ -17,7 +17,9 @@ import { REPO, tmpdir } from '../helpers.mjs';
 export const BASELINE = 'v0.3.0';
 
 const DATE = '2026-12-01T10:00:00Z';
-const GIT = { GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid', GIT_AUTHOR_DATE: DATE, GIT_COMMITTER_DATE: DATE };
+// No housekeeping in the background: it repacks a repo while the folder is being copied.
+const QUIET_GIT = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_VALUE_0: '0', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false' };
+const GIT = { GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid', GIT_AUTHOR_DATE: DATE, GIT_COMMITTER_DATE: DATE, ...QUIET_GIT };
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, env: { ...process.env, ...GIT }, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
 
 /** Check the release out into a folder of its own; call remove() when done. */

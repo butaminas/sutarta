@@ -137,6 +137,8 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
   const first = session(root, data, ON);
   first.prompt('I told you, tests sit next to the code.');
   assert.ok(statsFiles(data).length >= 2, statsFiles(data).join());
+  // The turn ends once the background check has answered: its count would otherwise land after the removal.
+  first.stop();
   // Off: the next session start removes them, and nothing is written again.
   const s = session(root, data);
   assert.deepEqual(statsFiles(data), []);

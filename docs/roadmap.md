@@ -45,6 +45,9 @@ turn stopped before it waits (core/session.js), and the check takes an answer fo
 one and keeps a draft (core/judge.js). It is in 0.3.0 and 0.3.1. The comparison test found it on CI, and
 now waits for the answer before it ends a turn.
 
+Also in 0.3.0 and 0.3.1: turning usage stats off while the background check is still answering can bring
+the stats file back. `release-0.3.1` has the fix.
+
 ## 0.3.2: fewer and better end-of-turn asks
 
 Built for 0.3.1, then taken out: release review found each could lose an ask, or words, that 0.3.0 kept.
