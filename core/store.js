@@ -50,8 +50,8 @@ function added(file, text) {
 // content: something new to keep (a rule, a remark, a trace line), refused too while the set of values
 // is incomplete; the rest is sutarta's own bookkeeping (locks, marks, paths, counts). rewrite: a file
 // that already has lines, which are not looked at again (a person's instruction file, a log).
-/** @param {string} file @param {string} text @param {{ content?: boolean, rewrite?: boolean, append?: boolean }} [opts] */
-function put(file, text, { content = true, rewrite = false, append = false } = {}) {
+/** @param {string} file @param {string} text @param {{ content?: boolean, rewrite?: boolean, append?: boolean, once?: boolean }} [opts] */
+function put(file, text, { content = true, rewrite = false, append = false, once = false } = {}) {
   if (!watched()) throw new SecretError('refused: nothing is written before the known values are looked up');
   // A memory's file name travels to whoever shares it.
   if (path.basename(path.dirname(file)) === 'memories' && namesSecret(path.basename(file))) throw new SecretError('refused: the file name holds a value from a .env file');
@@ -61,7 +61,12 @@ function put(file, text, { content = true, rewrite = false, append = false } = {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (append) { fs.appendFileSync(file, text); return; }
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, text);
+  fs.writeFileSync(tmp, text, once ? { mode: 0o600 } : undefined);
+  if (once) {
+    // Kept as it is when another process made it first.
+    try { fs.linkSync(tmp, file); } catch (e) { if (/** @type {any} */ (e).code !== 'EEXIST') fs.renameSync(tmp, file); } finally { fs.rmSync(tmp, { force: true }); }
+    return;
+  }
   fs.renameSync(tmp, file);
 }
 
@@ -238,6 +243,9 @@ const withKnown = (extra, known) => (extra.length ? [...known, ...extra] : known
  * @property {string|null} [hostName]
  * @property {string|null} [indexName]
  */
+// A sealed string: the cleaned words, then a keyed hash of what they were (Store.seal).
+const SEALED = /\u0001[0-9a-f]{16}$/;
+
 export class Store {
   // envValues: what the store itself must never hold (strict). guardValues: what may not go into the
   // project's instruction files (stock words like `postgres` allowed there). The caller gives this
@@ -278,6 +286,10 @@ export class Store {
     this.deep = false;
     /** The project's folder as the host names it. @type {string|null} */
     this.alias = null;
+    /** The key of seal(), read on first use. @type {string|undefined} */
+    /** Own rules a move was refused for, read on first use. @type {Set<string>|undefined} */
+    this.refused = undefined;
+    this.key = undefined;
     /** @type {Scan|undefined} */
     this._scan = undefined;
     /** @type {{ key: string|undefined, tkey: string, list: Memory[] }|undefined} */
@@ -297,6 +309,29 @@ export class Store {
   // --- filtering -------------------------------------------------------------------------------
   /** @template T @param {T} value @returns {T} */
   clean(value) { return redactDeep(value, { envValues: this.envValues }).value; }
+  // A session record keeps no secret, and a check still has to know a command or a path it saw: where
+  // cleaning changes it, what is kept is the cleaned text and a keyed hash of the words as they were.
+  // same() hashes the words asked about, so the answer doesn't depend on what .env holds now.
+  /** @param {string} text */
+  seal(text) {
+    if (SEALED.test(text)) return text;
+    const c = this.cleanText(text);
+    return c === text ? text : `${c}\u0001${this.mac(text)}`;
+  }
+  /** @param {string} kept @param {string} live */
+  same(kept, live) { return kept === live || (SEALED.test(kept) && kept.endsWith(`\u0001${this.mac(live)}`)); }
+  // One key for the data folder, so that every store over it reads the others' records.
+  /** @param {string} text */
+  mac(text) {
+    const file = path.join(this.data, 'seal.key');
+    if (!this.key) {
+      try { this.key = fs.readFileSync(file, 'utf8'); } catch {
+        put(file, crypto.randomBytes(32).toString('hex'), { content: false, once: true });
+        this.key = fs.readFileSync(file, 'utf8');
+      }
+    }
+    return crypto.createHmac('sha256', this.key).update(text).digest('hex').slice(0, 16);
+  }
   /** @param {string} text */
   cleanText(text) { return redact(text, { envValues: this.envValues }).text; }
   /** @param {string} text */
@@ -392,14 +427,27 @@ export class Store {
     return /** @type {string[]} */ (envNamesIn(serialize(raw.meta, raw.body), envValues));
   }
 
-  // 0.3.0 wrote [removed] into an own rule whenever it updated it (a breach, its end). Nothing stored is
-  // rewritten now, so the same words are left out where such a rule is shown. Only its words and its
-  // reason: paths, patterns and conditions are enforced as written.
+  // 0.3.0 wrote [removed] into an own rule whenever it updated it (a breach, its end), and into the
+  // copy a move made. Nothing stored is rewritten now, so the same words are left out where such a
+  // rule is shown: its words and reason here, and every printed field through `printed` (shownMeta),
+  // which is worked out on each read and never saved. What a rule does is read from meta, as written.
   /** @param {Memory} m @returns {Memory} */
   asShown(m) {
-    if (this.shared || !((m.meta.breaches || 1) > 1 || m.meta.status === 'ended')) return m;
+    if (this.shared || !((m.meta.breaches || 1) > 1 || m.meta.status === 'ended' || this.refusedMove(m.meta.id))) return m;
     const cut = (/** @type {string} */ t) => redact(t, { envValues: this.extraEnv }).text;
-    return { ...m, body: cut(m.body), meta: typeof m.meta.why === 'string' ? { ...m.meta, why: cut(m.meta.why) } : m.meta };
+    const meta = typeof m.meta.why === 'string' ? { ...m.meta, why: cut(m.meta.why) } : m.meta;
+    return { ...m, body: cut(m.body), meta, printed: /** @type {Meta} */ (redactDeep(meta, { envValues: this.extraEnv }).value) };
+  }
+  // A rule whose move was refused is shown cleaned too, for as long as .env holds the value. Only its
+  // id is kept for that.
+  /** @param {string} id */
+  refusedMove(id) {
+    this.refused = this.refused || new Set(this.getState('move-refused', /** @type {string[]} */ ([])));
+    return this.refused.has(id);
+  }
+  /** @param {string} id */
+  keptFromMoving(id) {
+    this.refused = new Set(this.updateState('move-refused', (cur) => [...new Set([...cur, id])], /** @type {string[]} */ ([])));
   }
 
   // A teammate's memory for this project, or null. On a machine that hasn't said yes to sharing this
@@ -757,7 +805,9 @@ export class Store {
   /** @param {string} name @param {unknown} value */
   setState(name, value) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error('bad state name');
-    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(this.clean(value)) + '\n', { content: CONTENT_STATE.has(name) });
+    // A folder that would have to be cleaned is kept as "every folder" (setHot).
+    const kept = (name === 'hot-extra' || name === 'hot-roots') && Array.isArray(value) ? value.map((p) => (this.cleanText(String(p)) === p ? p : '*')) : this.clean(value);
+    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(kept) + '\n', { content: CONTENT_STATE.has(name) });
   }
   // Read it, change it and write it in one locked step (hooks run in parallel). fn may mutate or return a new value.
   /** @template T @param {string} name @param {(cur: T) => T|void} fn @param {T} fallback @returns {T} */
@@ -835,22 +885,26 @@ export class Store {
   /** @param {string|null|undefined} sessionId @param {SessionState} value */
   setSession(sessionId, value) {
     if (this.readOnly) return;
-    // What rules are enforced by (ids, hashes, labels, yes and no) is never redacted: a word taken
-    // out of it would change what a rule does. Of a turn, only what holds words or a file's name is.
+    // On disk a session is cleaned, except the ids and hashes the plugin made itself (refused, prev).
+    // What a check compares is sealed, so cleaning it doesn't change what a rule does.
     // As in appendTrace, a host-generated transcript path can look random: it keeps the other checks.
-    const { transcriptPath, moments, refused, turn, last, prev, ...other } = value;
+    const { transcriptPath, moments, refused, turn, last, prev, scoped, ...other } = value;
     const said = this.clean(other);
+    const sealed = (/** @type {string[]} */ list) => [...new Set(list.map((x) => this.seal(x)))];
     /** @param {Turn} t */
     const shown = (t) => {
       const out = { ...t };
       for (const k of /** @type {const} */ (['said', 'placed'])) if (typeof t[k] === 'string') out[k] = this.cleanText(t[k]);
+      if (typeof t.failed === 'string') out.failed = this.seal(t.failed);
+      if (t.failedFor) out.failedFor = sealed(t.failedFor);
       // While the set of values is incomplete, what was said is not kept.
       if (incomplete()) delete out.said;
       return out;
     };
     const turns = { ...(turn ? { turn: shown(turn) } : {}), ...(last ? { last: shown(last) } : {}) };
     this.assertClean(JSON.stringify([said, ...Object.values(turns).map((t) => [t.said, t.placed])]));
-    const clean = { ...said, ...turns, ...(moments ? { moments } : {}), ...(refused ? { refused } : {}), ...(prev ? { prev } : {}) };
+    const ran = moments && Object.fromEntries(Object.entries(moments).map(([key, list]) => [key, Array.isArray(list) ? sealed(list) : list]));
+    const clean = { ...said, ...turns, ...(ran ? { moments: ran } : {}), ...(refused ? { refused } : {}), ...(prev ? { prev } : {}), ...(scoped ? { scoped: sealed(scoped) } : {}) };
     const valid = typeof transcriptPath === 'string' && path.isAbsolute(transcriptPath)
       && !findSecrets(transcriptPath, { envValues: this.envValues, kinds: ['env', 'shape', 'assignment', 'said'] }).length;
     put(this.sessionFile(sessionId), JSON.stringify(valid ? { ...clean, transcriptPath } : clean) + '\n', { content: false });
@@ -878,7 +932,7 @@ export class Store {
 // A rule's fields as they are printed: a shared rule's with this repo's .env values left out, as 0.3.0
 // showed them. What it is enforced by stays as written (m.meta).
 /** @param {Memory} m @returns {Meta} */
-export const shownMeta = (m) => (m.room ? m.room.store.clean(m.meta) : m.meta);
+export const shownMeta = (m) => (m.room ? m.room.store.clean(m.meta) : m.printed || m.meta);
 
 // What a memory says, to tell two files that say the very same.
 /** @param {Memory} m */

@@ -69,6 +69,27 @@ const edit = (repo, file, text, label = '') => ({ label: `${repo}: write ${file}
 const read = (repo, file) => ({ label: `${repo}: read ${file}`, run: (r) => call(r, repo, 'Read', { file_path: r.world.path('repos', repo, file) }) });
 const sutarta = (repo, args, label = '') => ({ label: `${repo}: sutarta ${args.join(' ')}${label}`.replace(/20261201-/g, '').replace(/\d{8}-[0-9a-f]{8}/g, '<id>'), run: (r) => r.sutarta(session(r, repo), args) });
 const UPGRADE = { label: 'upgrade', upgrade: true };
+// With `nudge`, the turn's end and a failed command.
+const stop = (repo, label, reply) => ({ label: `${repo}: turn ends (${label})`, run: (r) => observe(r.stop(session(r, repo), reply)) });
+const fails = (repo, command) => ({ label: `${repo}: ${command} fails`, run: (r) => observe(r.fail(session(r, repo), command, 'Exit code 1')) });
+// Whether a session record holds these words.
+function kept(words) {
+  return {
+    label: `what the sessions keep on disk about "${words}"`,
+    run: (r) => {
+      const found = [];
+      const walk = (d) => {
+        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+          const p = path.join(d, e.name);
+          if (e.isDirectory()) walk(p);
+          else if (p.includes(`${path.sep}sessions${path.sep}`) && fs.readFileSync(p, 'utf8').includes(words)) found.push(p);
+        }
+      };
+      walk(r.world.data);
+      return [`"${words}" in a session record: ${found.length ? 'yes' : 'no'}`];
+    },
+  };
+}
 // A step that must do what the corpus says it does, so that no case passes by doing nothing:
 // `base` and `branch` each match a line of that run.
 /** @returns {Step} */
@@ -412,6 +433,182 @@ export const SCENARIOS = [
       must(sutarta('shop', ['remember', '--kind', 'hold', '--text', 'Leave src/db alone', '--who', 'me', '--why', 'the lock fails when acquired for the second time', '--until', 'end of 2027-06-01', '--paths', 'src/db/**']), /^status: 0$/),
       must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Take the lock once', '--who', 'me', '--why', 'the lock fails when acquired for the second time', '--where', 'all']), /^status: 0$/),
       sutarta('shop', ['list']),
+    ],
+  },
+  {
+    // Stored text stays as written; what is shown is what 0.3.0 showed, which rewrote it.
+    name: 'rules changed after a value of theirs became secret',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'block', 'Seed rows belong to admin', ['--run', 'psql -U admin', '--paths', 'db/admin/**']);
+      await remember(run, 'shop', 'hold', 'The admin pages wait for the audit', ['--until', 'end of 2027-06-01', '--paths', 'src/admin/**']);
+      dotEnv(w, 'shop', 'DB_PASSWORD=admin\n');
+    },
+    steps: (w) => [
+      start('shop'),
+      edit('shop', 'db/admin/seed.sql', 'select 1;\n'),
+      edit('shop', 'db/admin/seed.sql', 'select 1;\n', ' anyway'),
+      start('shop', 'compact'),
+      sutarta('shop', ['list']),
+      prompt('shop', 'The audit is done, end that hold.'),
+      sutarta('shop', ['end', idOf(w, 'admin pages wait'), '--why', 'The audit is done']),
+      sutarta('shop', ['list', '--all']),
+      sutarta('shop', ['why', 'db/admin/seed.sql']),
+    ],
+  },
+  {
+    name: 'redirects tell commands apart',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'Lint passes before a commit', ['--before', 'git commit', '--run', 'node < lint.js']);
+      await remember(run, 'shop', 'block', 'Never drop the tables', ['--run', 'psql < drop.sql', '--start', 'strict']);
+    },
+    steps: () => [
+      prompt('shop', 'commit the work'),
+      bash('shop', 'node < format.js'),
+      must(bash('shop', 'git commit -am work', ' after the formatter'), /^permissionDecision: deny$/),
+      bash('shop', 'node < lint.js'),
+      must(bash('shop', 'git commit -am work', ' after the linter'), /^$/),
+      must(bash('shop', 'psql < keep.sql'), /^$/),
+      must(bash('shop', 'psql < drop.sql'), /^permissionDecision: deny$/),
+    ],
+  },
+  {
+    name: 'a command named like a value of a linked .env',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'Billing builds before a commit', ['--before', 'git commit', '--run', 'make billing']);
+      w.write('tmp/linked-env', 'DB_PASSWORD=billing\n');
+      fs.symlinkSync(w.path('tmp', 'linked-env'), w.path('repos', 'shop', '.env'));
+    },
+    steps: () => [
+      prompt('shop', 'commit the work'),
+      bash('shop', 'make billing'),
+      must(bash('shop', 'git commit -am work'), /^$/),
+    ],
+  },
+  {
+    // The same with the value in a plain .env, which 0.3.0 read too: it kept the value off disk.
+    name: 'a command named like a value of .env',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'Billing builds before a commit', ['--before', 'git commit', '--run', 'make billing']);
+      dotEnv(w, 'shop', 'DB_PASSWORD=billing\n');
+    },
+    steps: () => [
+      prompt('shop', 'commit the work'),
+      bash('shop', 'make billing'),
+      must(kept('make billing'), /: no$/),
+      bash('shop', 'git commit -am work'),
+    ],
+  },
+  {
+    name: 'a lesson whose step is a redirect',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'build it'),
+      fails('shop', 'make build'),
+      bash('shop', "echo '{}' > build/manifest.json"),
+      bash('shop', 'make build'),
+      must(stop('shop', 'worked after the file was written'), /a lesson/),
+    ],
+  },
+  {
+    // 0.3.0 removed the file the metadata named: another rule's.
+    name: 'moving a file whose metadata names another',
+    async setup(w, run) {
+      w.repo('shop');
+      w.gitSpace('team', ['shop'], []);
+      await remember(run, 'shop', 'hold', 'The first folder waits', ['--until', 'end of 2027-06-01', '--paths', 'first/**', '--audience', 'me']);
+      await remember(run, 'shop', 'hold', 'The second folder waits', ['--until', 'end of 2027-06-01', '--paths', 'second/**', '--audience', 'me']);
+      await keep(run, 'shop', ['shared', 'accept', 'team'], 'Yes, share with the team space.');
+      const [first, second] = [idOf(w, 'first folder'), idOf(w, 'second folder')];
+      const file = w.path(w.ownStore(), 'memories', `${first}.md`);
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(first, second));
+      w.files = { first, second };
+    },
+    steps: (w) => [
+      prompt('shop', 'share the first hold with everyone'),
+      sutarta('shop', ['move', w.files.first, '--to', 'shared']),
+      must({ label: 'shop: what is left', run: () => [`second is ${fs.existsSync(w.path(w.ownStore(), 'memories', `${w.files.second}.md`)) ? 'there' : 'gone'}`] }, /gone$/, /there$/),
+    ],
+  },
+  {
+    // The automatic end of an expired hold reaches that hold, not a note that carries the same id.
+    name: 'an expired hold and a note with one id',
+    async setup(w) {
+      w.repo('shop');
+      w.space('alpha', ['shop']);
+      w.space('omega', ['shop']);
+      w.memory('spaces/alpha', id('c'), { kind: 'note', audience: 'team', repo: 'shop', repos: ['shop'], about: 'invoices' }, 'Invoices go out through billing');
+      w.memory('spaces/omega', id('c'), { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['ledger/**'], until: 'end of 2026-12-01', last_day: '2026-12-01' }, 'The ledger folder waits');
+      dotEnv(w, 'shop', 'DB_PASSWORD=billing\n');
+    },
+    steps: () => [
+      start('shop'),
+      sutarta('shop', ['list', '--all']),
+    ],
+  },
+  {
+    name: 'rules from a repo named like a .env value',
+    async setup(w) {
+      w.repo('shop');
+      w.space('team', ['shop', 'billing']);
+      w.memory('spaces/team', id('d'), { kind: 'note', audience: 'team', repo: 'billing', repos: ['shop', 'billing'], about: 'invoices' }, 'Retries send an invoice twice');
+      w.memory('spaces/team', id('a'), legacy(['shop'], { repo: 'billing', repos: ['shop', 'billing'] }), 'Amounts are in cents');
+      dotEnv(w, 'shop', 'DB_PASSWORD=billing\n');
+    },
+    steps: () => [
+      must(start('shop'), /from \[removed\]/),
+      must(prompt('shop', 'fix the invoices export'), /from \[removed\]/),
+      sutarta('shop', ['list']),
+      sutarta('shop', ['why', 'src/billing/invoice.js']),
+      sutarta('shop', ['report']),
+    ],
+  },
+  {
+    name: 'a write to another descriptor is another command',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'The schema is written before a tag', ['--before', 'git tag', '--run', 'node gen.js > schema.json']);
+    },
+    steps: () => [
+      prompt('shop', 'tag the release'),
+      bash('shop', 'node gen.js 2> schema.json'),
+      must(bash('shop', 'git tag v1', ' after the errors went to the file'), /^permissionDecision: deny$/),
+      bash('shop', 'node gen.js 1> schema.json 2> errors.log'),
+      must(bash('shop', 'git tag v1', ' after the output went to the file'), /^permissionDecision: deny$/, /^$/),
+    ],
+  },
+  {
+    // Refused while the value is in .env, and only while it is.
+    name: 'a move refused, then the value leaves .env',
+    async setup(w, run) {
+      w.repo('shop');
+      w.gitSpace('team', ['shop'], []);
+      await remember(run, 'shop', 'hold', 'The postgres folder waits', ['--until', 'end of 2027-06-01', '--paths', 'db/seed/**', '--audience', 'me']);
+      await keep(run, 'shop', ['shared', 'accept', 'team'], 'Yes, share with the team space.');
+      dotEnv(w, 'shop');
+    },
+    steps: (w) => {
+      const hold = idOf(w, 'postgres folder');
+      return [
+        prompt('shop', 'share the hold with everyone'),
+        must(sutarta('shop', ['move', hold, '--to', 'shared']), /^out: Moved /, /^status: 3$/),
+        { label: 'the value leaves .env', run: () => { fs.rmSync(w.path('repos', 'shop', '.env')); } },
+        prompt('shop', 'try sharing it again'),
+        must(sutarta('shop', ['move', hold, '--to', 'shared'], ' again'), /is already in the shared space/, /^out: Moved /),
+      ];
+    },
+  },
+  {
+    name: 'a reason that only sounds like a complaint',
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'Never retry a charge blindly. Repeated request IDs cause duplicate payments.'),
+      must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Never retry a charge blindly', '--who', 'me', '--why', 'Repeated request IDs cause duplicate payments', '--where', 'all']), /^out: - Never retry a charge blindly.*Repeated request IDs/),
     ],
   },
 ];

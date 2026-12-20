@@ -379,9 +379,9 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null,
 
 // --- conventions 0.3.0 left to be placed (pending.js), as the session gives them: as 0.3.0 did --------
 /** @param {Memory} m */
-const homeOf = (m) => String(m.meta.repo || 'another repo').split('/').pop();
+const homeOf = (m) => String(shownMeta(m).repo || 'another repo').split('/').pop();
 /** @param {Pending} c */
-const pendingItem = (c) => `- ${c.meta.kind} ${c.meta.id} from ${homeOf(c)} (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}): "${cut(c.body.split('\n')[0])}"${c.placedBy ? ` (placed${c.placedBy.by ? ` by ${c.placedBy.by}` : ''} on ${c.placedBy.date}; it arrives with their change: don't place it again)` : ''}`;
+const pendingItem = (c) => `- ${c.meta.kind} ${c.meta.id} from ${homeOf(c)} (${(shownMeta(c).decided_by || []).join(', ') || shownMeta(c).recorded_by}, ${shownMeta(c).said_at}): "${cut(c.body.split('\n')[0])}"${c.placedBy ? ` (placed${c.placedBy.by ? ` by ${c.placedBy.by}` : ''} on ${c.placedBy.date}; it arrives with their change: don't place it again)` : ''}`;
 // At a session start in the repo: one short line each, and one how-to.
 /** @param {Pending[]} list @param {number} extra */
 function pendingLines(list, extra) {
@@ -392,7 +392,7 @@ function pendingLines(list, extra) {
 }
 // When a call reaches another repo: what it has pending, for this work there.
 /** @param {Memory} c @param {string|null} repo */
-const pendingThere = (c, repo) => `${P}${repo} has a ${c.meta.kind} from ${homeOf(c)} not yet in its instruction files: "${cut(c.body.split('\n')[0])}" (${(c.meta.decided_by || []).join(', ') || c.meta.recorded_by}, ${c.meta.said_at}). Follow it in this work on ${repo}; it is placed in a session there.`;
+const pendingThere = (c, repo) => `${P}${repo} has a ${c.meta.kind} from ${homeOf(c)} not yet in its instruction files: "${cut(c.body.split('\n')[0])}" (${(shownMeta(c).decided_by || []).join(', ') || shownMeta(c).recorded_by}, ${shownMeta(c).said_at}). Follow it in this work on ${repo}; it is placed in a session there.`;
 const PENDING_SHOWN = 3;
 
 // --- rules kept in a shared space (shared-rules.js), as the session gives them ------------------------
@@ -985,14 +985,14 @@ export function beforeTool(ctx, call, callId) {
     }
     const held = each((a) => checkHoldBash(a));
     if (held) return held;
-    const rule = each((a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
+    const rule = each((a) => checkMoment({ ...a, session, turnKey, same: (kept, live) => store.same(kept, live) }) || checkTaskTrigger({ ...a, session }));
     if (rule) { remember(rule.keys); return rule.out; }
     noteWrites(ctx, pathsIn(command, ctx.cwd));
     /** @type {string[]} */
     const texts = [];
     if (host.scoped) {
       try {
-        const due = host.scoped.due(command, { root, cwd: ctx.cwd, told: session.scoped || [] });
+        const due = host.scoped.due(command, { root, cwd: ctx.cwd, told: [] }).filter((r) => !(session.scoped || []).some((k) => store.same(k, r.file)));
         if (due.length) {
           if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.scoped = [...new Set([...(cur.scoped || []), ...due.map((r) => r.file)])]; });
           texts.push(host.scoped.text(due));
@@ -1246,7 +1246,7 @@ export function afterTool(ctx, call) {
     if (shell && own.length) { /* sutarta's own: neither a failure nor a fix */ }
     else if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length || turn.failed) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
-    if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
+    if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur, same: (kept, live) => store.same(kept, live) }); }
   });
   if (settled) { try { dropRemark(store, settled); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');

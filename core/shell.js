@@ -3,6 +3,7 @@
 // leading VAR=value assignments and wrappers, and resolve package-manager scripts to their bodies.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 /** @import { Command } from './types.js' */
 
@@ -49,7 +50,7 @@ export function scanWords(text) {
   const tokens = [];
   /** @type {string[]} */
   const argv = [];
-  /** @type {{ op: string, target: string }[]} */
+  /** @type {{ op: string, target: string, body?: string, fd?: string }[]} */
   const redirects = [];
   let cur = '', quote = '', has = false, literal = true;
   let dynamic = false, substitution = false, incomplete = false, pending = false;
@@ -86,12 +87,14 @@ export function scanWords(text) {
     if (c === '`' || (next === '(' && (c === '$' || (!quote && /[<>]/.test(c))))) substitution = true;
     if (!quote && (c === '>' || c === '<') && next !== '(') {
       // A file descriptor adjoining the operator isn't an argument.
-      if (literal && /^\d+$/.test(cur)) { has = false; cur = ''; }
+      let fd = '';
+      if (literal && /^\d+$/.test(cur)) { fd = cur; has = false; cur = ''; }
       push();
       if (pending) incomplete = true;
       const op = text.slice(i).match(/^(?:<<<|<<-?|>>|>\||[<>]&|<>|[<>])/)?.[0] || c;
       tokens.push(op);
-      redirects.push({ op, target: '' });
+      // `1>` is `>` and `0<` is `<`: only another descriptor is kept.
+      redirects.push({ op, target: '', ...(fd && fd !== (op.startsWith('>') ? '1' : '0') ? { fd } : {}) });
       pending = true;
       i += op.length - 1;
       continue;
@@ -242,10 +245,12 @@ export function commands(line, depth = 0, all) {
     const base = path.basename(argv[0]);
     const shell = /^(ba|z|da|k)?sh$/.test(base);
     if (depth < 6) {
-      for (const { op, target } of parsed.redirects) {
+      for (const redirect of parsed.redirects) {
+        const { op, target } = redirect;
         if (!op.startsWith('<<')) continue;
         const input = op === '<<<' ? target : source?.bodies[body++];
         if (!input) continue;
+        if (op !== '<<<') redirect.body = input;
         if (shell) out.push(...commands(input, depth + 1, all));
         else if (/^(?:python[\d.]*|perl|ruby|node)$/.test(base)) parsed.tokens.push(input);
       }
@@ -325,8 +330,27 @@ export function expand(line, root, depth = 0) {
   return out;
 }
 
+// The words a command is matched by: its argv, and what its redirections read and write
+// (`node < lint.js` is not `node < format.js`). Duplicated descriptors and /dev/null change nothing.
+// writes: false leaves out what it writes to (`npm test > log` still runs the tests); 'stdout' keeps
+// the output's and leaves out other descriptors' (`gen > schema.json 2> log` still writes the schema).
+/** @param {Command} c @param {{ writes?: boolean|'stdout' }} [opts] @returns {string[]} */
+export function matched(c, { writes = true } = {}) {
+  return [...c.argv, ...redirected(c, { writes }).flat()];
+}
+// Each redirection as the pair it is matched by: the operator with its descriptor, and the operand.
+/** @param {Command} c @param {{ writes?: boolean|'stdout' }} [opts] @returns {[string, string][]} */
+export function redirected(c, { writes = true } = {}) {
+  return (c.redirects || []).flatMap(({ op, target, body, fd = '' }) => {
+    if ((op.endsWith('&') && /^[0-9-]+$/.test(target)) || target === '/dev/null') return [];
+    if (op.startsWith('>') && (writes === false || (writes === 'stdout' && fd))) return [];
+    if (op.startsWith('<<') && op !== '<<<') return [/** @type {[string, string]} */ ([`${fd}<<`, body === undefined ? target : `h:${createHash('sha256').update(body).digest('hex').slice(0, 12)}`])];
+    return [/** @type {[string, string]} */ ([fd + (op === '>|' ? '>' : op), target])];
+  });
+}
+
 // A normalised form for comparing two runs of "the same" command: no assignments, single spaces.
 /** @param {string} line */
 export function normalise(line) {
-  return commands(line).map((c) => c.argv.join(' ')).join(' && ');
+  return commands(line).map((c) => matched(c).join(' ')).join(' && ');
 }

@@ -71,15 +71,23 @@ export function refresh(store, root, now = new Date()) {
 function said(m, root, { asked = false } = {}) {
   if (!asked) cameUp.add(keyOf(m));
   const me = whoami(root);
-  const why = m.meta.why ? `: ${m.meta.why}` : '';
-  return `${m.meta.audience === 'team' ? 'shared rule ' : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${why}`;
+  const why = shownMeta(m).why ? `: ${shownMeta(m).why}` : '';
+  return `${m.meta.audience === 'team' ? 'shared rule ' : ''}"${m.body.split('\n')[0]}" — ${attribution(shownMeta(m), { me })}${why}`;
 }
 
 // repo: the repo the path is in, when it isn't the session's (its rules apply there).
 /** @param {string|null|undefined} repo */
 const inRepo = (repo) => (repo ? ` (in ${repo})` : '');
+// A path under a rule's globs, as printed: the globs' cleaned form where they hold a secret.
+/** @param {Memory} m @param {string} where */
+const under = (m, where) => {
+  if (!m.printed) return where;
+  const paths = shownMeta(m).paths || [];
+  return JSON.stringify(paths) === JSON.stringify(m.meta.paths || []) ? where : paths.join(', ');
+};
+
 /** @param {Memory} m @param {string} root @param {string} where @param {string|null} [repo] */
-const holdNote = (m, root, where, repo = null) => `${P}${where}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end ${m.meta.id} --why '<what they said>'.`;
+const holdNote = (m, root, where, repo = null) => `${P}${where}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${shownMeta(m).until}. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end ${m.meta.id} --why '<what they said>'.`;
 
 // Results in core's own terms (see host.js); the adapter turns them into what its host reads.
 /** @param {string} reason @returns {Result} */
@@ -94,7 +102,7 @@ export function checkHoldWrite({ rules, root, cwd, file, repo = null }) {
   if (!rules.hold.length || !file) return null;
   const r = relPath(root, path.resolve(cwd || root, file));
   const h = holdFor(rules.hold, r);
-  return h && r ? denyOut(holdNote(h, root, r, repo)) : null;
+  return h && r ? denyOut(holdNote(h, root, under(h, r), repo)) : null;
 }
 
 // A write under a hold that ended in the last week: said once per session, so the agent can tell the
@@ -111,7 +119,7 @@ export function endedHoldNote({ store, root, cwd, file, told = [], now = new Dat
   const recent = ended.filter((m) => m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && !listed(told, m));
   const h = holdFor(recent, r);
   if (!h) return null;
-  return { id: keyOf(h), text: `${P}${r} was on hold: ${said(h, root)}. That hold ended on ${String(h.meta.ended_at).slice(0, 10)} (${h.meta.ended_why || 'lifted'}), so this change can go ahead. Tell the person in one line that the hold is over and why.` };
+  return { id: keyOf(h), text: `${P}${under(h, r)} was on hold: ${said(h, root)}. That hold ended on ${String(h.meta.ended_at).slice(0, 10)} (${shownMeta(h).ended_why || 'lifted'}), so this change can go ahead. Tell the person in one line that the hold is over and why.` };
 }
 
 const NOTES_SHOWN = 3;
@@ -132,7 +140,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
   for (const m of shown) cameUp.add(keyOf(m));
   const names = new Set(shown.map((m) => m.meta.repo).filter(Boolean));
   const more = due.length - shown.length;
-  const lines = shown.map((m) => `- ${m.meta.repo ? `from ${m.meta.repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
+  const lines = shown.map((m) => `- ${m.meta.repo ? `from ${shownMeta(m).repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(shownMeta(m), { me })}${m.meta.why ? `: ${shownMeta(m).why}` : ''}`);
   return {
     ids: due.map(keyOf),
     text: `${P}the shared space keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nIt is a fact about the system this code is part of. Let it shape what you build here, without being asked (for example handle the case it describes), and tell the person in one line how it did. Don't record it again.`,
@@ -144,7 +152,7 @@ export function checkHoldRead({ rules, root, cwd, file, repo = null }) {
   if (!rules.hold.length || !file) return null;
   const r = relPath(root, path.resolve(cwd || root, file));
   const h = holdFor(rules.hold, r);
-  return h && r ? contextOut(holdNote(h, root, r, repo)) : null;
+  return h && r ? contextOut(holdNote(h, root, under(h, r), repo)) : null;
 }
 
 /** @param {Where & { command: string }} input */
@@ -153,7 +161,7 @@ export function checkHoldBash({ rules, root, cwd, command, repo = null }) {
   for (const p of bashWrites(command, { root, cwd })) {
     for (const h of rules.hold) {
       const g = hitsPath(p, h.meta.paths, root);
-      if (g) return denyOut(holdNote(h, root, p.startsWith(':') || p === '.' ? `${g} (this command would change it)` : p, repo));
+      if (g) return denyOut(holdNote(h, root, under(h, p.startsWith(':') || p === '.' ? `${g} (this command would change it)` : p), repo));
     }
   }
   return null;
@@ -169,17 +177,13 @@ export const runsOf = (b) => (Array.isArray(b.meta.run) ? b.meta.run.filter((r) 
 // What a moment rule's precondition has run of, this session.
 /** @param {NonNullable<SessionState['moments']>} moments @param {Memory} m */
 const ranOf = (moments, m) => namesOf(m).map((n) => moments[n]).find((x) => x !== undefined);
-
-// A step that ran is kept as a hash: the session says nothing of the command, and no `.env` value
-// can change it. An earlier version kept the command itself.
-const stepOf = (/** @type {string} */ leaf) => shortHash(leaf, 16);
-const hasStep = (/** @type {string[]} */ ran, /** @type {string} */ leaf) => ran.includes(stepOf(leaf)) || ran.includes(leaf);
+const equal = (/** @type {string} */ kept, /** @type {string} */ live) => kept === live;
 
 // A moment rule: its command is about to run without the precondition. Denied (at most twice per
 // prompt, so a precondition that can't run doesn't trap the agent), unless it ran earlier in the
 // session since the last time, or runs first in the same command line.
-/** @param {Where & { command: string, session: SessionState, turnKey: string }} input @returns {Refused|null} */
-export function checkMoment({ rules, root, cwd, command, session, turnKey, repo = null }) {
+/** @param {Where & { command: string, session: SessionState, turnKey: string, same?: (kept: string, live: string) => boolean }} input @returns {Refused|null} */
+export function checkMoment({ rules, root, cwd, command, session, turnKey, repo = null, same = equal }) {
   for (const m of rules.moment) {
     const { before, run } = momentOf(m);
     if (!before || !run || triggerIndex(command, before) < 0) continue;
@@ -187,13 +191,13 @@ export function checkMoment({ rules, root, cwd, command, session, turnKey, repo 
     if (!touches(m.meta, { command, root, cwd })) continue; // its condition is false for this change
     if (chainedBefore(command, run, before, root)) continue;
     const ran = ranOf(session.moments || {}, m);
-    if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => hasStep(ran, x)))) continue;
+    if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => ran.some((k) => same(k, x))))) continue;
     const key = `m:${turnKey}:${keyOf(m)}`;
     const keys = namesOf(m).map((x) => `m:${turnKey}:${x}`);
     const n = (session.refused || []).filter((k) => keys.includes(k)).length;
     if (n >= 2) continue;
     return {
-      out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${before}\`: ${said(m, root)}. Run \`${run}\` first and fix what it reports, then run this again (or chain them: \`${run} && …\`).`),
+      out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${shownMeta(m).before}\`: ${said(m, root)}. Run \`${shownMeta(m).run}\` first and fix what it reports, then run this again (or chain them: \`${shownMeta(m).run} && …\`).`),
       keys: [key],
     };
   }
@@ -351,7 +355,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
       } catch { /* none */ }
     }
     if (kept.length || recent.length) {
-      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${shownMeta(m).task}${onlyWhen(shownMeta(m))}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${shownMeta(m).before}\`${onlyWhen(shownMeta(m))}${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
+      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(shownMeta(m).until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${shownMeta(m).task}${onlyWhen(shownMeta(m))}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${shownMeta(m).before}\`${onlyWhen(shownMeta(m))}${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
       const rows = [
         ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
         ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),
@@ -365,8 +369,8 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
 // --- after a tool call -----------------------------------------------------------------------------
 
 // After a shell command succeeded: a precondition that ran counts until its moment's command runs.
-/** @param {{ rules: Rules, root: string, command: string, cur: SessionState }} input */
-export function momentBookkeeping({ rules, root, command, cur }) {
+/** @param {{ rules: Rules, root: string, command: string, cur: SessionState, same?: (kept: string, live: string) => boolean }} input */
+export function momentBookkeeping({ rules, root, command, cur, same = equal }) {
   for (const m of rules.moment) {
     const { before, run } = momentOf(m);
     if (!before || !run) continue;
@@ -374,11 +378,11 @@ export function momentBookkeeping({ rules, root, command, cur }) {
     const ranBefore = triggerIndex(command, before) >= 0;
     if (ranBefore) { for (const n of namesOf(m)) delete ran[n]; cameUp.add(keyOf(m)); continue; }
     const want = leaves(run, root);
-    const now = new Set(leaves(command, root));
+    const now = new Set(leaves(command, root, true));
     const was = ranOf(ran, m);
     const had = Array.isArray(was) ? was : [];
-    const got = want.filter((x) => now.has(x) || hasStep(had, x));
-    if (got.length) ran[keyOf(m)] = got.map(stepOf);
+    const got = want.filter((x) => now.has(x) || had.some((k) => same(k, x)));
+    if (got.length) ran[keyOf(m)] = got;
   }
 }
 

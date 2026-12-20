@@ -71,6 +71,7 @@
  * @typedef {object} Memory
  * @property {Meta} meta
  * @property {string} body
+ * @property {Meta} [printed]      an own rule's fields as they are shown, where they differ from what is stored (store.js asShown)
  * @property {Room} [room]        the shared space it came from
  * @property {string} [space]     which store's folder it is in (store.js, keyOf)
  * @property {boolean} [local]    a change kept on this machine only (no yes to sharing yet)
@@ -229,7 +230,7 @@
  * @typedef {object} Command
  * @property {string[]} wrappers
  * @property {string[]} tokens             parsed words before removing wrappers, assignments and redirects
- * @property {{ op: string, target: string }[]} redirects
+ * @property {{ op: string, target: string, body?: string, fd?: string }[]} redirects
  * @property {string[]} argv
  * @property {Record<string, string>} env   its leading VAR=value
  * @property {string} text

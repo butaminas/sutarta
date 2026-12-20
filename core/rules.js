@@ -9,7 +9,7 @@ import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
 import { matches, globToRegExp, expandBraces } from './glob.js';
-import { commands, expand, normalise, scriptName } from './shell.js';
+import { commands, expand, normalise, scriptName, matched, redirected } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
 
@@ -497,24 +497,38 @@ const startsWith = (argv, prefix) => prefix.length > 0 && prefix.every((w, i) =>
 // The index of the first simple command in `line` that is the moment's trigger (e.g. git commit).
 /** @param {string} line @param {string} before */
 export function triggerIndex(line, before) {
-  const want = canonical(commands(before)[0]?.argv || []);
-  if (!want.length) return -1;
-  return commands(heredocs(line).text).findIndex((c) => isTrigger(c.argv, want));
+  const is = triggerOf(before);
+  return is ? commands(heredocs(line).text).findIndex(is) : -1;
 }
-const isTrigger = (/** @type {string[]} */ argv, /** @type {string[]} */ want) => !argv.includes('--dry-run') && startsWith(canonical(argv), want);
+// Whether a command is the trigger: its words first, and what the trigger names as redirected is
+// redirected too (the order is free). null: no trigger.
+const pairs = (/** @type {Command} */ c) => redirected(c).map((p) => p.join(' '));
+/** @param {string} before @returns {((c: Command) => boolean)|null} */
+function triggerOf(before) {
+  const trigger = commands(before)[0];
+  const want = canonical(trigger?.argv || []);
+  if (!trigger || !want.length) return null;
+  const moved = pairs(trigger);
+  return (c) => {
+    if (c.argv.includes('--dry-run') || !startsWith(canonical(c.argv), want)) return false;
+    const has = pairs(c);
+    return moved.every((w) => has.includes(w));
+  };
+}
 // Every simple command of the line that is the trigger, as its words.
 /** @param {string} line @param {string} before @returns {string[][]} */
 export function triggerCommands(line, before) {
-  const want = canonical(commands(before)[0]?.argv || []);
-  return want.length ? commands(heredocs(line).text).map((c) => c.argv).filter((argv) => isTrigger(argv, want)) : [];
+  const is = triggerOf(before);
+  return is ? commands(heredocs(line).text).filter(is).map((c) => c.argv) : [];
 }
 
 // The simple commands a precondition comes down to (a script's body, expanded), as canonical text.
-/** @param {string} run @param {string} root */
-export function leaves(run, root) {
+// ran: the line is one that ran, not a precondition: it also counts without what it wrote to.
+/** @param {string} run @param {string} root @param {boolean} [ran] */
+export function leaves(run, root, ran = false) {
   const all = expand(run, root);
   const out = all.filter((c, i) => !(all[i + 1] && all[i + 1].viaScript && scriptName(c.argv) === all[i + 1].viaScript));
-  return [...new Set(out.map((c) => canonical(c.argv).join(' ')))];
+  return [...new Set(out.flatMap((c) => (ran ? [matched(c), matched(c, { writes: false }), matched(c, { writes: 'stdout' })] : [matched(c)]).map((w) => canonical(w).join(' '))))];
 }
 
 // Does command `a` run `b`? Same words, or the same script body (npm run x vs node scripts/x.mjs).
@@ -522,7 +536,7 @@ export function leaves(run, root) {
 /** @param {string} a @param {string} b @param {string} root */
 export function runsCommand(a, b, root) {
   if (normalise(a) === normalise(b)) return true;
-  const A = new Set(leaves(a, root));
+  const A = new Set(leaves(a, root, true));
   const B = leaves(b, root);
   return B.length > 0 && B.every((x) => A.has(x));
 }
@@ -535,7 +549,7 @@ export function chainedBefore(line, run, before, root) {
   const at = triggerIndex(line, before);
   if (at <= 0) return false;
   if (cs.slice(1, at + 1).some((c) => c.op !== '&&')) return false;
-  return runsCommand(cs.slice(0, at).map((c) => c.argv.join(' ')).join(' && '), run, root);
+  return runsCommand(cs.slice(0, at).map((c) => matched(c).join(' ')).join(' && '), run, root);
 }
 
 // --- tasks ----------------------------------------------------------------------------------------
@@ -614,10 +628,10 @@ export function taskMatches(prompt, task, also = '') {
 /** @param {string} run @param {string} root */
 export function spellings(run, root) {
   const top = commands(run);
-  if (top.length !== 1) return top.map((c) => canonical(c.argv));
-  const out = [canonical(top[0].argv)];
+  if (top.length !== 1) return top.map((c) => canonical(matched(c)));
+  const out = [canonical(matched(top[0]))];
   const inner = expand(run, root).slice(1);
-  if (inner.length === 1) out.push(canonical(inner[0].argv));
+  if (inner.length === 1) out.push(canonical(matched(inner[0])));
   return out;
 }
 
@@ -661,7 +675,7 @@ const inRepo = (root) => (/** @type {string} */ x, /** @type {number} */ i) => {
 };
 /** @param {string} line @param {string[]} runs @param {string} root */
 export function runsBlocked(line, runs, root) {
-  const have = expand(line, root).map((c) => canonical(c.argv.map(inRepo(root))));
+  const have = expand(line, root).map((c) => canonical(matched(c).map(inRepo(root))));
   for (const r of runs) {
     for (const want of spellings(r, root)) {
       if (want.length && have.some((h) => covers(h, want))) return r;

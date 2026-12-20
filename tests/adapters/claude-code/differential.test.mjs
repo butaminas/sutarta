@@ -111,12 +111,12 @@ for (const on of [false, true]) {
         reread();
         const store = open(shop);
         store.updateSession('s', (cur) => {
-          for (const w of words) momentBookkeeping({ rules: { hold: [], task: [], block: [], moment: moments }, root: shop, command: `make ${w}`, cur });
+          for (const w of words) momentBookkeeping({ rules: { hold: [], task: [], block: [], moment: moments }, root: shop, command: `make ${w}`, cur, same: (k, x) => store.same(k, x) });
           cur.refused = moments.map((m) => `m:0a1b2c3d:${m.meta.id}`);
           cur.turn = { p: '0a1b2c3d', typed: true, cue: 'strong', placed_line: '0a1b2c3d' };
         });
         const { moments: ran, refused, turn } = store.getSession('s');
-        const held = moments.filter((m) => checkMoment({ rules: { hold: [], task: [], block: [], moment: [m] }, root: shop, command: m.meta.before, session: { moments: ran }, turnKey: 't' }));
+        const held = moments.filter((m) => checkMoment({ rules: { hold: [], task: [], block: [], moment: [m] }, root: shop, command: m.meta.before, session: { moments: ran }, turnKey: 't', same: (k, x) => store.same(k, x) }));
         assert.deepEqual(held, [], 'every step ran, so no moment holds its command back');
         return { ran, refused, turn };
       };
@@ -126,7 +126,12 @@ for (const on of [false, true]) {
       const withEnv = inputs();
       assert.ok(open(shop).cleanText('the value is billing here').includes('[removed]'), 'the .env is in force');
       assert.deepEqual(withEnv, without);
-      assert.deepEqual(session(), before);
+      // On disk the record now holds no value: what is cleaned there carries a keyed hash of the words.
+      const after = session();
+      assert.deepEqual({ ...after, ran: Object.keys(after.ran) }, { ...before, ran: Object.keys(before.ran) });
+      const store = open(shop);
+      for (const [id, steps] of Object.entries(after.ran)) assert.ok(steps.every((k, i) => store.same(k, before.ran[id][i])), id);
+      assert.ok(!JSON.stringify(after.ran).includes('billing'), 'no value in the record');
     } finally { world.remove(); reread(); }
   });
 }
@@ -142,7 +147,8 @@ for (const scenario of SCENARIOS) {
       await t.test(label, () => {
         dump.push({ scenario: scenario.name, step: label, base, branch });
         for (const [side, lines] of [['base', base], ['branch', branch]]) {
-          if (expect[side]) assert.ok(lines.some((l) => expect[side].test(l)), `the case doesn't do what it says (${side}, ${expect[side]}):\n${lines.join('\n')}`);
+          // A step that says nothing is matched as an empty line.
+          if (expect[side]) assert.ok((lines.length ? lines : ['']).some((l) => expect[side].test(l)), `the case doesn't do what it says (${side}, ${expect[side]}):\n${lines.join('\n')}`);
         }
         const left = unexplained(scenario.name, label, base, branch).map(([side, l]) => `${side === '-' ? '0.3.0 only:' : 'this only: '} ${l}`);
         assert.equal(left.length, 0, `differs from 0.3.0 and tests/lib/intended.mjs doesn't say it should:\n${left.join('\n')}`);

@@ -186,31 +186,24 @@ at('moving rules', 'shop: sutarta move <id> --to shared (the docs hold)', token,
 at('moving rules', 'shop: sutarta list', readOnly, ['permissionDecisionReason: sutarta: recording command'], ['permissionDecisionReason: sutarta: read-only command']);
 at('moving rules', 'shop: sutarta list', kept, [
   'out: <kept1>  hold  [team]  you, today (<today>) covers db/seed/**; until: end of 2027-06-01 (ends by itself after 2027-06-01)',
-  'out:   The [removed] folder waits',
 ], [
   'out: <kept1>  hold  [just you]  you, today (<today>) covers db/seed/**; until: end of 2027-06-01 (ends by itself after 2027-06-01)',
-  'out:   The postgres folder waits',
 ]);
 at('moving rules', 'shop: sutarta move <id> --to me (the docs hold)', ask, [], [...MOVE]);
 at('moving rules', 'shop: sutarta move <id> --to me (the docs hold)', token, [], [run('move \'<kept2>\' \'--to\' \'me\'')]);
 at('moving rules', 'shop: sutarta move <id> --to me (the uuid rule)', ask, [], [...MOVE]);
 at('moving rules', 'shop: sutarta move <id> --to me (the uuid rule)', token, [], [run('move \'<kept3>\' \'--to\' \'me\'')]);
-at('moving rules', 'shop: session compact', kept, ['additionalContext: - db/seed/**: The [removed] folder waits (until end of 2027-06-01)'], ['additionalContext: - db/seed/**: The postgres folder waits (until end of 2027-06-01)']);
 at('moving rules', 'shop: sutarta list at the end', readOnly, ['permissionDecisionReason: sutarta: recording command'], ['permissionDecisionReason: sutarta: read-only command']);
 at('moving rules', 'shop: sutarta list at the end', kept, [
   'out: <kept1>  hold  [team]  you, today (<today>) covers db/seed/**; until: end of 2027-06-01 (ends by itself after 2027-06-01)',
-  'out:   The [removed] folder waits',
 ], [
   'out: <kept1>  hold  [just you]  you, today (<today>) covers db/seed/**; until: end of 2027-06-01 (ends by itself after 2027-06-01)',
-  'out:   The postgres folder waits',
 ]);
 at('moving rules', 'shop: sutarta list --all', readOnly, ['permissionDecisionReason: sutarta: recording command'], ['permissionDecisionReason: sutarta: read-only command']);
 at('moving rules', 'shop: sutarta list --all', kept, [
   'out: <kept1>  hold  [team]  you, today (<today>) covers db/seed/**; until: end of 2027-06-01 (ends by itself after 2027-06-01)',
-  'out:   The [removed] folder waits',
 ], [
   'out: <kept1>  hold  [just you]  you, today (<today>) covers db/seed/**; until: end of 2027-06-01 (ends by itself after 2027-06-01)',
-  'out:   The postgres folder waits',
 ]);
 
 // --- one id in two places ----------------------------------------------------------------------
@@ -327,4 +320,212 @@ at('a reason about a second time', 'shop: sutarta list', readOnly, [
   'permissionDecisionReason: sutarta: recording command',
 ], [
   'permissionDecisionReason: sutarta: read-only command',
+]);
+at('rules changed after a value of theirs became secret', 'shop: write db/admin/seed.sql anyway', 'stored text is never rewritten: 0.3.0 wrote [removed] into the rule it was updating', [
+  'changed data/projects/<store>/memories/<kept1>.md: -run: ["psql -U admin"]',
+  'changed data/projects/<store>/memories/<kept1>.md: -paths: ["db/admin/**"]',
+  'changed data/projects/<store>/memories/<kept1>.md: -Seed rows belong to admin',
+  'changed data/projects/<store>/memories/<kept1>.md: +run: ["psql -U [removed]"]',
+  'changed data/projects/<store>/memories/<kept1>.md: +paths: ["db/[removed]/**"]',
+  'changed data/projects/<store>/memories/<kept1>.md: +Seed rows belong to [removed]',
+], []);
+at('rules changed after a value of theirs became secret', 'shop: sutarta list', 'listing and reports change nothing and are said to be read-only', [
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+]);
+at('rules changed after a value of theirs became secret', 'shop: sutarta end <id> --why The audit is done', 'stored text is never rewritten: 0.3.0 wrote [removed] into the rule it was updating; ending, moving and declining a rule are approved by the person, call by call, with a one-use token', [
+  'changed data/projects/<store>/memories/<kept2>.md: -paths: ["src/admin/**"]',
+  'changed data/projects/<store>/memories/<kept2>.md: -The admin pages wait for the audit',
+  'changed data/projects/<store>/memories/<kept2>.md: +paths: ["src/[removed]/**"]',
+  'changed data/projects/<store>/memories/<kept2>.md: +The [removed] pages wait for the audit',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: End this rule, including any linked parts? This can lift a block for everyone who shares it.',
+  'command: SUTARTA_TOKEN=<token> sutarta end \'<kept2>\' \'--why\' \'The audit is done\'',
+]);
+at('rules changed after a value of theirs became secret', 'shop: sutarta list --all', 'listing and reports change nothing and are said to be read-only', [
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+]);
+at('rules changed after a value of theirs became secret', 'shop: sutarta why db/admin/seed.sql', 'listing and reports change nothing and are said to be read-only; the rule keeps its paths, so why still finds it (0.3.0 rewrote them and lost it), printed cleaned', [
+  'permissionDecisionReason: sutarta: recording command',
+  'out: No rule sutarta knows is about db/admin/seed.sql, or about the whole project.',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+  'out: Rules about db/admin/seed.sql:',
+  'out: - Blocked: "Seed rows belong to [removed]"',
+  'out:   you, today (<today>). Why: no reason was given.',
+  'out:   It covers db/[removed]/**: every change to it is stopped. Only the person can lift it. Id: <kept1>.',
+]);
+at('redirects tell commands apart', 'shop: psql < drop.sql', 'a block is lifted by approving the command', [
+  'permissionDecisionReason: sutarta: stopped before it ran: `psql < drop.sql` breaks a rule of this project: "Never drop the tables" — you, today (<today>). Nothing ran. Don\'t try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end <kept2> --why \'<their words>\').',
+], [
+  'permissionDecisionReason: sutarta: stopped before it ran: `psql < drop.sql` breaks a rule of this project: "Never drop the tables" — you, today (<today>). Nothing ran. Don\'t try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can approve lifting it (sutarta end <kept2> --why \'<their words>\').',
+]);
+at('a command named like a value of .env', 'shop: git commit -am work', 'the session keeps the step under a keyed hash, so a command that ran still counts (0.3.0 cleaned its record and lost it)', [
+  'permissionDecision: deny',
+  'permissionDecisionReason: sutarta: this project has a rule for this moment, before `git commit`: "Billing builds before a commit" — you, today (<today>). Run `make billing` first and fix what it reports, then run this again (or chain them: `make billing && …`).',
+], []);
+at('a lesson whose step is a redirect', 'shop: turn ends (worked after the file was written)', 'a lesson is asked for in one short line, without repeating the answer', [
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], [
+  'additionalContext: Save it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.',
+]);
+at('moving a file whose metadata names another', 'shop: prompt "share the first hold with everyone"', 'a move acts only on the selected file, whatever id its metadata names (0.3.0 removed the other rule\'s file)', [
+  'additionalContext: sutarta: first/** is on hold: "The first folder waits" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept2> --why \'<what they said>\'.',
+], [
+  'additionalContext: sutarta: first/** is on hold: "The first folder waits" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept1> --why \'<what they said>\'.',
+]);
+at('moving a file whose metadata names another', 'shop: sutarta move <id> --to shared', 'a move acts only on the selected file, whatever id its metadata names (0.3.0 removed the other rule\'s file); ending, moving and declining a rule are approved by the person, call by call, with a one-use token', [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: recording command',
+  'deleted data/projects/<store>/memories/<kept2>.md',
+  'created data/shared/<store>/repo/memories/<kept2>.md: ---',
+  'created data/shared/<store>/repo/memories/<kept2>.md: format: 1',
+  'created data/shared/<store>/repo/memories/<kept2>.md: id: "<kept2>"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: status: "active"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: audience: "team"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: recorded_at: "<time>"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: kind: "hold"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: decided_by: ["Dev One"]',
+  'created data/shared/<store>/repo/memories/<kept2>.md: said_at: "<today>"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: recorded_by: "Dev One"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: why: null',
+  'created data/shared/<store>/repo/memories/<kept2>.md: personal: true',
+  'created data/shared/<store>/repo/memories/<kept2>.md: paths: ["first/**"]',
+  'created data/shared/<store>/repo/memories/<kept2>.md: until: "end of 2027-06-01"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: last_day: "2027-06-01"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: host: "claude-code"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: repo: "shop"',
+  'created data/shared/<store>/repo/memories/<kept2>.md: ---',
+  'created data/shared/<store>/repo/memories/<kept2>.md: The first folder waits',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: Move this rule? This changes who shares it and can lift a shared block.',
+  'command: SUTARTA_TOKEN=<token> sutarta move \'<kept1>\' \'--to\' \'shared\'',
+  'deleted data/projects/<store>/memories/<kept1>.md',
+  'created data/shared/<store>/repo/memories/<kept1>.md: ---',
+  'created data/shared/<store>/repo/memories/<kept1>.md: format: 1',
+  'created data/shared/<store>/repo/memories/<kept1>.md: id: "<kept1>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: status: "active"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: audience: "team"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: recorded_at: "<time>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: kind: "hold"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: decided_by: ["Dev One"]',
+  'created data/shared/<store>/repo/memories/<kept1>.md: said_at: "<today>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: recorded_by: "Dev One"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: why: null',
+  'created data/shared/<store>/repo/memories/<kept1>.md: personal: true',
+  'created data/shared/<store>/repo/memories/<kept1>.md: paths: ["first/**"]',
+  'created data/shared/<store>/repo/memories/<kept1>.md: until: "end of 2027-06-01"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: last_day: "2027-06-01"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: host: "claude-code"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: repo: "shop"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: ---',
+  'created data/shared/<store>/repo/memories/<kept1>.md: The first folder waits',
+]);
+at('moving a file whose metadata names another', 'shop: what is left', 'a move acts only on the selected file, whatever id its metadata names (0.3.0 removed the other rule\'s file)', [
+  'second is gone',
+], [
+  'second is there',
+]);
+at('an expired hold and a note with one id', 'shop: session startup', 'the hold itself is ended: 0.3.0 reached for the note that carries its id and ended nothing', [], [
+  'changed spaces/omega/memories/20261201-cccccccc.md: -status: "active"',
+  'changed spaces/omega/memories/20261201-cccccccc.md: +status: "ended"',
+  'changed spaces/omega/memories/20261201-cccccccc.md: +ended_at: "<time>"',
+  'changed spaces/omega/memories/20261201-cccccccc.md: +ended_by: "sutarta"',
+  'changed spaces/omega/memories/20261201-cccccccc.md: +ended_why: "the day it was for (2026-12-01) is over"',
+  'changed spaces/omega/memories/20261201-cccccccc.md: +ended_host: "claude-code"',
+]);
+at('an expired hold and a note with one id', 'shop: sutarta list --all', 'listing and reports change nothing and are said to be read-only', [
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+]);
+at('rules from a repo named like a .env value', 'shop: sutarta list', 'listing and reports change nothing and are said to be read-only', [
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+]);
+at('rules from a repo named like a .env value', 'shop: sutarta why src/billing/invoice.js', 'listing and reports change nothing and are said to be read-only; the path asked about is cleaned like any other output', [
+  'permissionDecisionReason: sutarta: recording command',
+  'out: No rule sutarta knows is about src/billing/invoice.js, or about the whole project.',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+  'out: No rule sutarta knows is about src/[removed]/invoice.js, or about the whole project.',
+]);
+at('rules from a repo named like a .env value', 'shop: sutarta report', 'listing and reports change nothing and are said to be read-only', [], [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: read-only command',
+]);
+at('a write to another descriptor is another command', 'shop: git tag v1 after the output went to the file', 'errors sent to their own file leave the output where the step says, so it counts', [
+  'permissionDecision: deny',
+  'permissionDecisionReason: sutarta: this project has a rule for this moment, before `git tag`: "The schema is written before a tag" — you, today (<today>). Run `node gen.js > schema.json` first and fix what it reports, then run this again (or chain them: `node gen.js > schema.json && …`).',
+], []);
+at('a move refused, then the value leaves .env', 'shop: sutarta move <id> --to shared', 'a move that would have to rewrite stored text is refused; ending, moving and declining a rule are approved by the person, call by call, with a one-use token', [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: recording command',
+  'status: 0',
+  'out: Moved <kept1> to the shared space (hold: "The postgres folder waits"). Sent to the shared space.',
+  'deleted data/projects/<store>/memories/<kept1>.md',
+  'created data/shared/<store>/repo/memories/<kept1>.md: ---',
+  'created data/shared/<store>/repo/memories/<kept1>.md: format: 1',
+  'created data/shared/<store>/repo/memories/<kept1>.md: id: "<kept1>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: status: "active"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: audience: "team"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: recorded_at: "<time>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: kind: "hold"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: decided_by: ["Dev One"]',
+  'created data/shared/<store>/repo/memories/<kept1>.md: said_at: "<today>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: recorded_by: "Dev One"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: why: null',
+  'created data/shared/<store>/repo/memories/<kept1>.md: personal: true',
+  'created data/shared/<store>/repo/memories/<kept1>.md: paths: ["db/seed/**"]',
+  'created data/shared/<store>/repo/memories/<kept1>.md: until: "end of 2027-06-01"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: last_day: "2027-06-01"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: host: "claude-code"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: repo: "shop"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: ---',
+  'created data/shared/<store>/repo/memories/<kept1>.md: The [removed] folder waits',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: Move this rule? This changes who shares it and can lift a shared block.',
+  'command: SUTARTA_TOKEN=<token> sutarta move \'<kept1>\' \'--to\' \'shared\'',
+  'status: 3',
+  'err: sutarta move: <kept1> holds the value of DB_PASSWORD from .env, now known to be a secret, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.',
+]);
+at('a move refused, then the value leaves .env', 'shop: sutarta move <id> --to shared again', 'a refused move is decided again, and goes through once the value has left .env; ending, moving and declining a rule are approved by the person, call by call, with a one-use token', [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: recording command',
+  'out: <kept1> is already in the shared space.',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: Move this rule? This changes who shares it and can lift a shared block.',
+  'command: SUTARTA_TOKEN=<token> sutarta move \'<kept1>\' \'--to\' \'shared\'',
+  'out: Moved <kept1> to the shared space (hold: "The postgres folder waits"). Sent to the shared space.',
+  'deleted data/projects/<store>/memories/<kept1>.md',
+  'created data/shared/<store>/repo/memories/<kept1>.md: ---',
+  'created data/shared/<store>/repo/memories/<kept1>.md: format: 1',
+  'created data/shared/<store>/repo/memories/<kept1>.md: id: "<kept1>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: status: "active"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: audience: "team"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: recorded_at: "<time>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: kind: "hold"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: decided_by: ["Dev One"]',
+  'created data/shared/<store>/repo/memories/<kept1>.md: said_at: "<today>"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: recorded_by: "Dev One"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: why: null',
+  'created data/shared/<store>/repo/memories/<kept1>.md: personal: true',
+  'created data/shared/<store>/repo/memories/<kept1>.md: paths: ["db/seed/**"]',
+  'created data/shared/<store>/repo/memories/<kept1>.md: until: "end of 2027-06-01"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: last_day: "2027-06-01"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: host: "claude-code"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: repo: "shop"',
+  'created data/shared/<store>/repo/memories/<kept1>.md: ---',
+  'created data/shared/<store>/repo/memories/<kept1>.md: The postgres folder waits',
+]);
+at('a reason that only sounds like a complaint', 'shop: sutarta place --kind convention --text Never retry a charge blindly --who me --why Repeated request IDs cause duplicate payments --where all', 'ending, moving and declining a rule are approved by the person, call by call, with a one-use token', [], [
+  'command: SUTARTA_TOKEN=<token> sutarta place \'--kind\' \'convention\' \'--text\' \'Never retry a charge blindly\' \'--who\' \'me\' \'--why\' \'Repeated request IDs cause duplicate payments\' \'--where\' \'all\'',
 ]);

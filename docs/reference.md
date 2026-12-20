@@ -133,6 +133,7 @@ In an interactive Claude Code session, a `!` command can run before it appears i
 | `projects/<key>/state/stats.json` | Only with usage stats on: counts per day (sessions, repeats, rules saved by kind, decisions asked, saved and skipped, background check answers, blocks hit and lifted, holds started and ended, asks waved off, rules retired). Numbers only | The last 400 days; deleted by `sutarta stats off` |
 | `timings.log` | Only with usage stats on: one line per hook that ran Node: the time, the hook, how many milliseconds. For the hook times in `sutarta report` | About 256 KB, then the older half goes; deleted by `sutarta stats off` |
 | `projects/<key>/cache/` | An index of the parsed memories, so hooks don't reread every file. A memory that would put a secret in it is listed by name only and read from its file. | Rebuilt when memories change |
+| `seal.key` | A random key for the keyed hashes in session records | Until removed |
 | `hot/<key>` | The folders under which a file read can bring something up (a hold's folders, or the whole repo while a note can come up; `*` for every read); a read anywhere else doesn't start Node | While one is active |
 | `cache/`, `node-path` | Project identity cache; one index per shared space (as above); the Node path that worked | Until removed |
 | `cache/walks-<session>.json` | The instruction files found in the session's folder (paths only), so each hook doesn't look again | 3 days |
@@ -145,7 +146,7 @@ In an interactive Claude Code session, a `!` command can run before it appears i
 | `shared/<id>/attempt` | When this machine last tried to sync it (a session started within 90 seconds of that doesn't try again) | Replaced at each try |
 | `removed/<name>-<date>-…/` | What `sutarta shared remove` moved out of a shared space folder (`repos.json`, `memories/`), so it can be put back | Until you delete it |
 
-Nothing stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
+A value found in `.env` after a rule was written changes only what is shown: the rule keeps its stored words, paths and commands, and they are what it is enforced by. In session records, a command or path that holds such a value is stored cleaned beside a keyed hash of it (the key is `seal.key`), so the hooks still recognise it. A rule written before its value was known still holds it; nothing else stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
 
 **On uninstall**, Claude Code deletes the plugin's data folder when the plugin is removed from its last scope, and with it the holds, task and moment rules, blocks and anything not yet sent to a shared space. To keep it: `claude plugin uninstall sutarta@sutarta --keep-data`. Claude Code does not delete a folder set with `SUTARTA_DATA`. What lives in your repos stays either way:
 

@@ -8,7 +8,7 @@
 // It is written again only when a rule changes: what was listed last is kept as a hash (state 'listed').
 // Nothing in the text depends on the day or the machine.
 import path from 'node:path';
-import { removeFile, SecretError, shortHash, keyOf } from './store.js';
+import { removeFile, SecretError, shortHash, keyOf, shownMeta } from './store.js';
 import { findSecrets, redact } from './secrets.js';
 import { unhidden } from './team.js';
 import { sharedRules, reach } from './shared-rules.js';
@@ -53,7 +53,7 @@ function endsOf(m) {
 // shared: the setting shared_delivery is on.
 /** @param {Memory} m @param {boolean} shared @returns {string[]} */
 function entryLines(m, shared) {
-  const { meta } = m;
+  const meta = shownMeta(m);
   /** @type {[string, string][]} */
   const f = [];
   const runs = Array.isArray(meta.run) ? meta.run : [];

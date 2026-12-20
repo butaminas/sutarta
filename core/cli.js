@@ -826,6 +826,7 @@ const commands = {
     const dest = store.team;
     if (to === 'team' && !dest.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${dest.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(dest)}, then move it.`);
     const secret = store.storedSecret(id, cur.room ? cur.room.store.memDir : store.memDir);
+    if (secret && !cur.room) { try { store.keptFromMoving(id); } catch { /* shown as stored */ } }
     if (secret) throw new Refusal(3, `sutarta move: ${id} holds ${whatSecret(secret)}, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.`);
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
     if (to === 'team' && cur.room?.id === store.team.id) {
@@ -977,14 +978,14 @@ const commands = {
     try { if (dataRoot) store = openStore(identify(root), { data: dataRoot, env: host.env, push: 'none', hostName: host.name }); } catch { /* the index alone */ }
     const r = checkStaged({ root, store, host });
     if (!r) { err('sutarta check: git could not list what is staged.'); return 2; }
-    for (const m of r.own) out(`sutarta check: "${m.body.split('\n')[0]}" doesn't stop you: it waits for the branch you are on (${m.meta.branch}).`);
+    for (const m of r.own) out(`sutarta check: "${m.body.split('\n')[0]}" doesn't stop you: it waits for the branch you are on (${shownMeta(m).branch}).`);
     if (!r.broken.length) { out(r.files.length ? 'sutarta check: nothing staged breaks a rule.' : 'sutarta check: nothing is staged.'); return 0; }
     /** @type {Map<Memory, string[]>} */
     const by = new Map();
     for (const b of r.broken) by.set(b.rule, [...(by.get(b.rule) || []), b.file]);
     err(`sutarta check: what is staged breaks ${by.size > 1 ? `${by.size} rules` : 'a rule'} of this repo.`);
     for (const [m, files] of by) {
-      err(`\n  ${m.meta.kind === 'hold' ? 'On hold' : 'Never'}: "${m.body.split('\n')[0]}"\n  Who: ${attribution(m.meta)}\n  Why: ${m.meta.why || 'no reason was given'}${m.meta.kind === 'hold' ? `\n  Until: ${m.meta.until || 'someone lifts it'}` : ''}\n  Staged: ${files.slice(0, 10).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''}`);
+      err(`\n  ${m.meta.kind === 'hold' ? 'On hold' : 'Never'}: "${m.body.split('\n')[0]}"\n  Who: ${attribution(shownMeta(m))}\n  Why: ${shownMeta(m).why || 'no reason was given'}${m.meta.kind === 'hold' ? `\n  Until: ${shownMeta(m).until || 'someone lifts it'}` : ''}\n  Staged: ${files.slice(0, 10).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''}`);
     }
     err('\nTake it out of the commit with: git restore --staged <file>. If the rule no longer holds, have it lifted. Committing anyway is a person\'s decision: git commit --no-verify.');
     return 5;
@@ -1076,16 +1077,17 @@ const commands = {
     if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
     for (const item of items) {
-      const { meta, body, room } = item;
-      const shown = shownMeta(item);
+      const { body, room } = item;
+      // Printed throughout: kind, status and audience are the same in both.
+      const meta = shownMeta(item);
       const until = meta.until ? `; until: ${meta.until} (${endsWhen(meta)})` : '';
-      const extra = meta.kind === 'hold' ? ` covers ${(shown.paths || []).join(', ')}${until}`
-        : meta.kind === 'task' ? ` for: ${shown.task}${onFiles(shown)}${until}`
-        : meta.kind === 'moment' ? ` before: ${shown.before}${onFiles(shown)}${until}`
-        : meta.kind === 'note' ? ` about: ${shown.about}${!store.delivery && meta.repo ? `; from ${meta.repo}` : ''}`
-        : meta.kind === 'block' ? ` ${meta.state === 'active' ? 'blocks' : 'watches'}: ${[...(shown.run || []), ...(shown.paths || [])].join(', ')}` : '';
+      const extra = meta.kind === 'hold' ? ` covers ${(meta.paths || []).join(', ')}${until}`
+        : meta.kind === 'task' ? ` for: ${meta.task}${onFiles(meta)}${until}`
+        : meta.kind === 'moment' ? ` before: ${meta.before}${onFiles(meta)}${until}`
+        : meta.kind === 'note' ? ` about: ${meta.about}${!store.delivery && meta.repo ? `; from ${meta.repo}` : ''}`
+        : meta.kind === 'block' ? ` ${meta.state === 'active' ? 'blocks' : 'watches'}: ${[...(meta.run || []), ...(meta.paths || [])].join(', ')}` : '';
       const who = store.team ? (meta.audience === 'team' ? '  [team]' : '  [just you]') : '';
-      // In a shared space, where it applies and where it was said are both shown.
+      // In a shared space, where it applies and where it was said are both meta.
       const { applies, said } = reach(meta);
       const kept = room || Array.isArray(meta.repos) || Array.isArray(meta.pending) || (store.team && meta.audience === 'team');
       const scope = where.has(same(item)) ? `  (in ${where.get(same(item))})`

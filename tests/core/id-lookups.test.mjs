@@ -22,6 +22,8 @@ const isLookup = (line) => !/^\s*(\/\/|\*|\/\*\*)/.test(line) && LOOKUPS.some((r
 
 // [file, a part of the line, why it is right]
 const ALLOWED = [
+  ['core/store.js', 'return this.refused.has(id);', "this store's own files only (asShown): a file name is one rule there"],
+  ['core/store.js', "this.refused = new Set(this.updateState('move-refused'", "this store's own file, whose move was refused"],
   // the id of a file in one known store or space
   ['core/cli.js', 'const own = readMemory(store.memDir, id, host.name);', "this machine's own file"],
   ['core/cli.js', 'm = here ? store.readIn(here, id) : null', 'in one space, for every space in turn'],

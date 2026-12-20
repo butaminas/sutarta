@@ -64,6 +64,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - What sutarta remembers about a rule (placed here, already mentioned, the branch check, never came up) is kept per shared space and file, so two rules with the same id no longer share it: placing one no longer marks the other as placed, and one branch's merge no longer ends the other's hold. What 0.3.0 noted by id alone (a hold ended or a convention declined on this machine) still counts.
 - A convention or decision you moved from a shared space to yourself is still given to Claude at session start until you write it into a file.
 - Node's compile cache is no longer used, so nothing is written to disk on sutarta's behalf outside its own checked writes (a few milliseconds more per hook).
+- What a command reads and writes through `<` and `>` counts, with the file descriptor: `node < format.js` no longer passes for a required `node < lint.js`, nor `node gen.js 2> schema.json` for `> schema.json`, a block is matched the same way, and a step that only writes a file is part of a lesson again.
+- A reason that gives a cause is kept even when it starts like a complaint ("repeated request IDs cause duplicate payments"); a clause is left out only when a complaint is all of it.
+- Session records keep no `.env` value: a command or path holding one is stored cleaned beside a keyed hash, so it is still recognised.
+- A rule you changed or ended, or whose move was refused, is printed with a `.env` value removed from all of it (paths, commands and dates too, as 0.3.0 showed it). Nothing cleaned is saved, and what the rule stops is unchanged.
 
 ## [0.3.0] - 2026-12-16
 

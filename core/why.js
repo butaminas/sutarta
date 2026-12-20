@@ -40,21 +40,26 @@ export function whyPath(target, { host, own }) {
     const where = roots.length > 1 ? ` (a rule of ${path.basename(root)})` : '';
     const me = whoami(root);
     const store = openStore(readIdentity(host.dataRoot || '', root) || identify(root), { data: host.dataRoot, env: host.env, push: 'none', hostName: host.name });
-    const who = (/** @type {Memory} */ m) => `${attribution(m.meta, { me })}. Why: ${stop(m.meta.why || 'no reason was given')}${store.delivery && (m.room || m.meta.repos) ? ` Applies in ${reach(m.meta).applies}${reach(m.meta).said ? `; said in ${reach(m.meta).said}` : ''}.` : ''}`;
+    const who = (/** @type {Memory} */ m) => `${attribution(shownMeta(m), { me })}. Why: ${stop(shownMeta(m).why || 'no reason was given')}${store.delivery && (m.room || m.meta.repos) ? ` Applies in ${reach(shownMeta(m)).applies}${reach(shownMeta(m)).said ? `; said in ${reach(shownMeta(m)).said}` : ''}.` : ''}`;
+    // A glob that matched, as printed: the rule's cleaned globs where they differ from the stored ones.
+    const glob = (/** @type {Memory} */ m, /** @type {'paths'|'files'} */ key, /** @type {string} */ found) => {
+      const list = shownMeta(m)[key] || [];
+      return JSON.stringify(list) === JSON.stringify(m.meta[key] || []) ? found : list.join(', ');
+    };
     const add = (/** @type {Memory} */ m, /** @type {string} */ what, /** @type {string} */ does) => out.push(`- ${what}${where}: "${first(m.body)}"\n  ${who(m)}\n  ${does} Id: ${m.meta.id}.`);
     for (const m of inForce({ root, store, host, kind: ['hold', 'block', 'note'] })) {
       const { meta } = m;
       const found = hitsPath(rel, meta.kind === 'note' ? meta.files : meta.paths, root);
       if (!found) continue;
-      const hit = m.room ? m.room.store.cleanText(found) : found;
-      if (meta.kind === 'hold') add(m, 'On hold', `It covers ${hit}: ${host.words.agent} may read it and doesn't change it until: ${meta.until || 'someone lifts it'}.`);
+      const hit = glob(m, meta.kind === 'note' ? 'files' : 'paths', found);
+      if (meta.kind === 'hold') add(m, 'On hold', `It covers ${hit}: ${host.words.agent} may read it and doesn't change it until: ${shownMeta(m).until || 'someone lifts it'}.`);
       else if (meta.kind === 'block') add(m, 'Blocked', `It covers ${hit}: ${meta.state === 'active' ? 'every change to it is stopped' : 'the first change to it is held back as a reminder, the next one is stopped'}. Only the person can lift it.`);
       else add(m, 'A fact to account for', 'It comes up when this file is worked on.');
     }
     // Decisions and conventions kept in a shared space: those for this folder, and those for all of it.
     for (const m of sharedRules(store, root, host)) {
       const hit = (m.meta.paths || []).length ? hitsPath(rel, m.meta.paths, root) : '';
-      if (hit !== null) add(m, 'A shared rule', hit ? `It covers ${hit}.` : 'It applies to the whole project.');
+      if (hit !== null) add(m, 'A shared rule', hit ? `It covers ${glob(m, 'paths', hit)}.` : 'It applies to the whole project.');
     }
     // Rules in the instruction files: the ones for this folder in full, the project-wide ones by number.
     for (const f of host.folderRules ? host.folderRules(root) : []) {
@@ -72,7 +77,7 @@ export function whyPath(target, { host, own }) {
     if (wide) out.push(`- ${wide} rule${wide > 1 ? 's' : ''} for the whole project${where}, in ${host.files.main(root)}: ${wide > 1 ? 'they apply' : 'it applies'} here too.`);
     const now = Date.now();
     for (const m of store.list({ status: 'ended', kind: ['hold', 'block'] })) {
-      if (m.meta.ended_at && now - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && hitsPath(rel, m.meta.paths, root)) out.push(`- No longer in force${where}: "${first(m.body)}" (${attribution(m.meta, { me })}) ended on ${String(m.meta.ended_at).slice(0, 10)}: ${m.meta.ended_why || 'lifted'}.`);
+      if (m.meta.ended_at && now - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && hitsPath(rel, m.meta.paths, root)) out.push(`- No longer in force${where}: "${first(m.body)}" (${attribution(shownMeta(m), { me })}) ended on ${String(m.meta.ended_at).slice(0, 10)}: ${shownMeta(m).ended_why || 'lifted'}.`);
     }
   }
   return { lines: out, shown: shown || target };

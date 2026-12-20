@@ -159,8 +159,9 @@ async function guardOf(plugin) {
 
 // One run of the steps: the sessions it opens, and which version of the plugin each call goes to.
 export class Run {
-  constructor(world, plugin, name, { on = false } = {}) {
+  constructor(world, plugin, name, { on = false, nudge = false } = {}) {
     this.on = on;
+    this.nudge = nudge;
     this.world = world;
     this.plugin = plugin;
     this.name = name;
@@ -169,7 +170,7 @@ export class Run {
   }
 
   env(session) {
-    return { ...process.env, ...GIT, GIT_CONFIG_GLOBAL: this.world.gitconfig(), CLAUDE_PLUGIN_DATA: session.data, CLAUDE_PROJECT_DIR: session.root, CLAUDE_ENV_FILE: this.world.path('tmp', `${session.sid}.env`), SUTARTA_SHARED: this.world.shared.join(' '), SUTARTA_STOP_NUDGE: 'off', SUTARTA_SHARED_DELIVERY: this.on ? 'on' : '' };
+    return { ...process.env, ...GIT, GIT_CONFIG_GLOBAL: this.world.gitconfig(), CLAUDE_PLUGIN_DATA: session.data, CLAUDE_PROJECT_DIR: session.root, CLAUDE_ENV_FILE: this.world.path('tmp', `${session.sid}.env`), SUTARTA_SHARED: this.world.shared.join(' '), SUTARTA_STOP_NUDGE: this.nudge ? '' : 'off', SUTARTA_SHARED_DELIVERY: this.on ? 'on' : '' };
   }
 
   hook(session, event, input) {
@@ -202,6 +203,10 @@ export class Run {
     this.say(s, text);
     return this.hook(s, 'UserPromptSubmit', { prompt: text, prompt_id: s.pid });
   }
+
+  // The agent ends its turn; with reply, after it was sent back once.
+  stop(s, reply) { return this.hook(s, 'Stop', { prompt_id: s.pid, stop_hook_active: reply !== undefined, ...(reply !== undefined ? { last_assistant_message: reply } : {}) }); }
+  fail(s, command, error) { return this.hook(s, 'PostToolUseFailure', { prompt_id: s.pid, tool_name: 'Bash', tool_input: { command }, error }); }
 
   pre(s, tool, input) { return this.hook(s, 'PreToolUse', { prompt_id: s.pid, tool_use_id: uuid(`${s.sid}:call:${++s.calls}`), tool_name: tool, tool_input: input }); }
   post(s, tool, input) { return this.hook(s, 'PostToolUse', { prompt_id: s.pid, tool_name: tool, tool_input: input, tool_response: {} }); }
@@ -294,14 +299,15 @@ export async function runOn(scenario, baseline) {
 }
 
 /**
- * @param {{ name: string, setup: (w: World, run: Run) => any, steps: (w: World) => Step[] }} scenario
+ * @param {{ name: string, nudge?: boolean, setup: (w: World, run: Run) => any, steps: (w: World) => Step[] }} scenario
  * @typedef {{ label: string, run?: (run: Run) => any, upgrade?: boolean }} Step
  * @returns {Promise<{ label: string, base: string[], branch: string[] }[]>}
  */
 export async function compare(scenario, baseline) {
   const world = new World();
   try {
-    await scenario.setup(world, new Run(world, baseline, 'setup'));
+    const opts = { nudge: !!scenario.nudge };
+    await scenario.setup(world, new Run(world, baseline, 'setup', opts));
     const steps = scenario.steps(world);
     const known = idsIn(world);
     const setup = recorded(world);
@@ -309,7 +315,7 @@ export async function compare(scenario, baseline) {
     const upgradeAt = steps.findIndex((s) => s.upgrade);
     const once = async (side) => {
       // Upgrading mid-session: both runs use the release up to that step.
-      const run = new Run(world, side === 'base' || upgradeAt >= 0 ? baseline : REPO, side);
+      const run = new Run(world, side === 'base' || upgradeAt >= 0 ? baseline : REPO, side, opts);
       const clean = normalizer(world, [baseline, REPO], known, setup);
       let files = written(world);
       const results = [];
