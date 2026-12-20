@@ -526,6 +526,197 @@ at('a move refused, then the value leaves .env', 'shop: sutarta move <id> --to s
   'created data/shared/<store>/repo/memories/<kept1>.md: ---',
   'created data/shared/<store>/repo/memories/<kept1>.md: The postgres folder waits',
 ]);
-at('a reason that only sounds like a complaint', 'shop: sutarta place --kind convention --text Never retry a charge blindly --who me --why Repeated request IDs cause duplicate payments --where all', 'ending, moving and declining a rule are approved by the person, call by call, with a one-use token', [], [
+at('the end of a turn', 'shop: turn ends (a rule said in passing)', 'the question is one short line and never asks for the answer again; one message is asked about once, not again as "an earlier message"', [
+  'additionalContext: sutarta: before you finish, decide: save or skip. Part of the last message may hold beyond this task, and nothing was recorded. An earlier message was neither saved nor skipped (<today>: "The export has to stay under two seconds, finance runs it live.").',
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], [
+  'additionalContext: sutarta: before you finish, decide: save or skip. Part of the last message may hold beyond this task, and nothing was recorded.',
+  'additionalContext: Save it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.',
+]);
+at('the end of a turn', 'shop: turn ends (said again)', 'the question is one short line and never asks for the answer again', [
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], [
+  'additionalContext: Save it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.',
+]);
+at('the end of a turn', 'shop: turn ends (the same words a third time)', 'a remark skipped twice is left alone', [
+  'additionalContext: sutarta: before you finish, decide: save or skip. The person said this before and it wasn\'t saved (<today>: "The export has to stay under two seconds, finance runs it live."; skipped then: "only for now.").',
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], []);
+at('the end of a turn', 'shop: sutarta report', 'asks are counted per trigger, and there are fewer of them; a remark skipped twice is left alone', [
+  'out: | asked to save or skip | 3 (saved 0, skipped 2) |',
+  'out: | remarks said again (returning) | 2 |',
+  'out: | asked to save or skip | 3 (saved 0, skipped 2) |',
+  'out: | remarks said again (returning) | 2 |',
+], [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: read-only command',
+  'out: | asked to save or skip | 2 (saved 0, skipped 2) |',
+  'out: | asks by what raised them | background check 1 (skipped 1), repeat 1 (skipped 1) |',
+  'out: | remarks said again (returning) | 1 |',
+  'out: | asked to save or skip | 2 (saved 0, skipped 2) |',
+  'out: | asks by what raised them | background check 1 (skipped 1), repeat 1 (skipped 1) |',
+  'out: | remarks said again (returning) | 1 |',
+]);
+at('turns that changed nothing, and failed commands', 'shop: turn ends (a task brief)', 'a turn that changed nothing and held only terms for the task is not asked about', [
+  'additionalContext: sutarta: before you finish, decide: save or skip. The last message reads like a rule meant to outlast this task, and nothing was recorded.',
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], []);
+at('turns that changed nothing, and failed commands', 'shop: turn ends (a lookup failed, then something else worked)', 'a different command is a lesson only when it was for the same thing', [
+  'additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?',
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], []);
+at('turns that changed nothing, and failed commands', 'shop: turn ends (the same intent worked)', 'the question is one short line and never asks for the answer again', [
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], [
+  'additionalContext: Save it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.',
+]);
+at('a reason that is a complaint', 'shop: sutarta place --kind convention --text Use squash merges --who me --why I\'ve asked for this already --where all', 'each change carries a one-use token for that call; a complaint about repeating a rule is not its reason', [
+  'out: - Use squash merges — Dev One, <today>: I\'ve asked for this already',
+], [
+  'command: SUTARTA_TOKEN=<token> sutarta place \'--kind\' \'convention\' \'--text\' \'Use squash merges\' \'--who\' \'me\' \'--why\' \'I\'\\\'\'ve asked for this already\' \'--where\' \'all\'',
+  'out: The reason was left out: having said it before isn\'t why the rule holds.',
+  'out: - Use squash merges — Dev One, <today>',
+]);
+at('a reason that is a complaint', 'shop: sutarta place --kind convention --text Never retry a charge blindly --who me --why Repeated request IDs cause duplicate payments --where all', 'each change carries a one-use token for that call', [], [
   'command: SUTARTA_TOKEN=<token> sutarta place \'--kind\' \'convention\' \'--text\' \'Never retry a charge blindly\' \'--who\' \'me\' \'--why\' \'Repeated request IDs cause duplicate payments\' \'--where\' \'all\'',
+]);
+at('what counts as saved after the question', 'shop: turn ends (asked)', 'the question is one short line and never asks for the answer again; one message is asked about once, not again as "an earlier message"', [
+  'additionalContext: sutarta: before you finish, decide: save or skip. Part of the last message may hold beyond this task, and nothing was recorded. An earlier message was neither saved nor skipped (<today>: "The export has to stay under two seconds, finance runs it live.").',
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], [
+  'additionalContext: sutarta: before you finish, decide: save or skip. Part of the last message may hold beyond this task, and nothing was recorded.',
+  'additionalContext: Save it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.',
+]);
+at('what counts as saved after the question', 'shop: sutarta stats', 'listing and reports change nothing and are said to be read-only; only a rule counted as saved counts as saved after the question; asks are counted per trigger, and there are fewer of them', [
+  'permissionDecisionReason: sutarta: recording command',
+  'out:   asked to save or skip                     1 (saved 1, skipped 0)',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+  'out:   asked to save or skip                     1 (saved 0, handled without a new rule 1, skipped 0)',
+  'out:   asks by what raised them                  background check 1',
+]);
+at('a .env in another worktree, and one that is a link', 'shop: write CLAUDE.md with a worktree\'s value', 'values from linked .env files and other worktrees are secret too', [
+  'changed repos/shop/CLAUDE.md: +- Ask Marlowe first',
+  'changed repos/shop/CLAUDE.md: +',
+], [
+  'permissionDecision: deny',
+  'permissionDecisionReason: sutarta: the new text holds what looks like a secret (a key, token or .env value), so nothing was written to CLAUDE.md. Write it again without the value; name the variable instead.',
+]);
+at('a .env in another worktree, and one that is a link', 'shop: write CLAUDE.md with a linked value', 'values from linked .env files and other worktrees are secret too', [
+  'changed repos/shop/CLAUDE.md: -- Ask Marlowe first',
+  'changed repos/shop/CLAUDE.md: +- Deploys sign in with hunter2',
+], [
+  'permissionDecision: deny',
+  'permissionDecisionReason: sutarta: the new text holds what looks like a secret (a key, token or .env value), so nothing was written to CLAUDE.md. Write it again without the value; name the variable instead.',
+]);
+at('a .env in another worktree, and one that is a link', 'shop: sutarta end <id> --why the screens are free', 'each change carries a one-use token for that call; ending, moving and declining a rule are approved by the person, call by call', [], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: End this rule, including any linked parts? This can lift a block for everyone who shares it.',
+  'command: SUTARTA_TOKEN=<token> sutarta end \'<kept1>\' \'--why\' \'the screens are free\'',
+]);
+at('a .env in another worktree, and one that is a link', 'shop: sutarta list --all', 'listing and reports change nothing and are said to be read-only', [
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+]);
+at('a .env in another worktree, and one that is a link', 'shop: sutarta list --all', 'values from linked .env files and other worktrees are secret too', [
+  'out:   Leave the ledger screens to Marlowe',
+], [
+  'out:   Leave the ledger screens to [removed]',
+]);
+at('counts kept while usage stats are off', 'shop: turn ends (asked)', 'the question is one short line and never asks for the answer again', [
+  'additionalContext: sutarta: before you finish, decide: save or skip. Part of the last message may hold beyond this task, and nothing was recorded. An earlier message was neither saved nor skipped (<today>: "The export has to stay under two seconds, finance runs it live.").',
+  'additionalContext: Save it with the sutarta:remember skill, or say in one line "Not saved: <why>".',
+], [
+  'additionalContext: sutarta: before you finish, decide: save or skip. Part of the last message may hold beyond this task, and nothing was recorded.',
+  'additionalContext: Save it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.',
+]);
+at('counts kept while usage stats are off', 'shop: sutarta report while off', 'listing and reports change nothing and are said to be read-only', [], [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: read-only command',
+]);
+at('counts kept while usage stats are off', 'shop: sutarta stats after', 'PR #2: counts are deleted only by `sutarta stats off`, not by a session start or a report while stats are off; listing and reports change nothing and are said to be read-only; asks are counted per trigger, and there are fewer of them', [
+  'permissionDecisionReason: sutarta: recording command',
+  'out:   sessions                                  0',
+  'out:   asked to save or skip                     0 (saved 0, skipped 0)',
+  'out:   background check                          none',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+  'out:   sessions                                  1',
+  'out:   asked to save or skip                     1 (saved 0, skipped 1)',
+  'out:   asks by what raised them                  background check 1 (skipped 1)',
+  'out:   background check                          lesson 1',
+]);
+at('usage stats asked for by the environment alone', 'shop: sutarta stats', 'PR #2: only the person\'s saved setting turns usage stats on; the environment alone does not; listing and reports change nothing and are said to be read-only', [
+  'permissionDecisionReason: sutarta: recording command',
+  'out: This project (since counting began, counted on this machine, never sent):',
+  'out:   repeats (you said you had said it before) 0',
+  'out:   sessions                                  1',
+  'out:   rules saved                               0',
+  'out:   asked to save or skip                     0 (saved 0, skipped 0)',
+  'out:   background check                          none',
+  'out:   remarks said again (returning)            0',
+  'out:   drafts left undecided                     0',
+  'out:   blocks hit                                0',
+  'out:   blocks lifted by you                      0',
+  'out:   holds started                             0',
+  'out:   holds ended                               0',
+  'out:   asks you waved off                        0',
+  'out:   rules retired                             0',
+  'out:   rules that never came up                  0',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+  'out: Usage stats are off, so nothing is counted. To keep them (numbers only, on this machine): tell Claude "turn on sutarta usage stats", or /config → sutarta → Keep usage stats.',
+]);
+at('rules kept for another agent', 'shop: sutarta report', 'listing and reports change nothing and are said to be read-only; asks are counted per trigger, and there are fewer of them', [], [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: read-only command',
+  'out: | asks by what raised them | none |',
+  'out: | asks by what raised them | none |',
+]);
+at('rules kept for another agent', 'shop: sutarta stats --all', 'listing and reports change nothing and are said to be read-only; asks are counted per trigger, and there are fewer of them', [
+  'permissionDecisionReason: sutarta: recording command',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+  'out:   asks by what raised them                  none',
+]);
+at('rules kept for another agent', 'shop: sutarta end ffffffff --why end the other hold', 'PR #2: a rule kept for another agent can\'t be ended from here; each change carries a one-use token for that call; ending, moving and declining a rule are approved by the person, call by call', [
+  'status: 0',
+  'out: Ended 20261201-ffffffff (hold): "Only for the other agent". Reason: end the other hold.',
+  'changed spaces/team/memories/20261201-ffffffff.md: -status: "active"',
+  'changed spaces/team/memories/20261201-ffffffff.md: +status: "ended"',
+  'changed spaces/team/memories/20261201-ffffffff.md: +ended_at: "<time>"',
+  'changed spaces/team/memories/20261201-ffffffff.md: +ended_by: "Dev One"',
+  'changed spaces/team/memories/20261201-ffffffff.md: +ended_why: "end the other hold"',
+  'changed spaces/team/memories/20261201-ffffffff.md: +ended_host: "claude-code"',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: End this rule, including any linked parts? This can lift a block for everyone who shares it.',
+  'command: SUTARTA_TOKEN=<token> sutarta end \'20261201-ffffffff\' \'--why\' \'end the other hold\'',
+  'status: 2',
+  'err: sutarta end: no memory 20261201-ffffffff. Active: <kept1> hold "The ledger folder waits"',
+]);
+at('rules kept for another agent', 'shop: sutarta shared remove team', 'PR #2: a shared space holding another agent\'s rules isn\'t removed from here; each change carries a one-use token for that call; ending, moving and declining a rule are approved by the person, call by call', [
+  'err: sutarta shared remove: only the person can remove a shared space, in their own message (for example "remove the team shared space"). Show them what it holds (sutarta shared show team); don\'t remove it for them.',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: Remove the specified shared space and its local memories?',
+  'command: SUTARTA_TOKEN=<token> sutarta shared \'remove\' \'team\'',
+  'err: sutarta shared remove: team contains rules for another agent or rules whose scope cannot be verified. The space was left in place.',
+]);
+at('what counts as saved after the question', 'shop: sutarta stats', 'a note only in the agent\'s own memory records no rule, so the remark stays a draft', [
+  'out:   drafts left undecided                     0',
+], [
+  'out:   drafts left undecided                     1',
+]);
+const linked = 'a value in another worktree\'s or a linked .env is left out of what is shown; the rule holds the same';
+at('a .env in another worktree, and one that is a link', 'shop: prompt "The ledger screens are free, end that hold."', linked, [
+  'additionalContext: sutarta: src/ledger/** is on hold: "Leave the ledger screens to Marlowe" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept1> --why \'<what they said>\'.',
+], [
+  'additionalContext: sutarta: src/ledger/** is on hold: "Leave the ledger screens to [removed]" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept1> --why \'<what they said>\'.',
+]);
+at('a .env in another worktree, and one that is a link', 'shop: sutarta end <id> --why the screens are free', linked, [
+  'out: Ended <kept1> (hold): "Leave the ledger screens to Marlowe". Reason: the screens are free.',
+], [
+  'out: Ended <kept1> (hold): "Leave the ledger screens to [removed]". Reason: the screens are free.',
 ]);

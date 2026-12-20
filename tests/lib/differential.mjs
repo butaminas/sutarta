@@ -159,7 +159,8 @@ async function guardOf(plugin) {
 
 // One run of the steps: the sessions it opens, and which version of the plugin each call goes to.
 export class Run {
-  constructor(world, plugin, name, { on = false, nudge = false } = {}) {
+  constructor(world, plugin, name, { on = false, nudge = false, env = {} } = {}) {
+    this.extra = env;
     this.on = on;
     this.nudge = nudge;
     this.world = world;
@@ -170,7 +171,7 @@ export class Run {
   }
 
   env(session) {
-    return { ...process.env, ...GIT, GIT_CONFIG_GLOBAL: this.world.gitconfig(), CLAUDE_PLUGIN_DATA: session.data, CLAUDE_PROJECT_DIR: session.root, CLAUDE_ENV_FILE: this.world.path('tmp', `${session.sid}.env`), SUTARTA_SHARED: this.world.shared.join(' '), SUTARTA_STOP_NUDGE: this.nudge ? '' : 'off', SUTARTA_SHARED_DELIVERY: this.on ? 'on' : '' };
+    return { ...process.env, ...GIT, GIT_CONFIG_GLOBAL: this.world.gitconfig(), CLAUDE_PLUGIN_DATA: session.data, CLAUDE_PROJECT_DIR: session.root, CLAUDE_ENV_FILE: this.world.path('tmp', `${session.sid}.env`), SUTARTA_SHARED: this.world.shared.join(' '), SUTARTA_STOP_NUDGE: this.nudge ? '' : 'off', SUTARTA_SHARED_DELIVERY: this.on ? 'on' : '', ...this.extra };
   }
 
   hook(session, event, input) {
@@ -268,6 +269,8 @@ function normalizer(world, plugins, known, setup) {
     // A store's folder is a hash of where it is, which is this run's own.
     .replace(/\b(projects|shared)\/[0-9a-f]{12,16}\b/g, '$1/<store>')
     .replace(/SUTARTA_TOKEN=[^\s'"]+/g, 'SUTARTA_TOKEN=<token>')
+    // How long a hook took is this run's own.
+    .replace(/median \d+ ms, p95 \d+ ms/g, 'median <n> ms, p95 <n> ms')
     .replace(/(\d{8}|<today8>)-[0-9a-f]{8}/g, (id) => {
       if (known.has(id)) return id;
       if (!made.has(id)) made.set(id, `<new${made.size + 1}>`);
@@ -299,14 +302,14 @@ export async function runOn(scenario, baseline) {
 }
 
 /**
- * @param {{ name: string, nudge?: boolean, setup: (w: World, run: Run) => any, steps: (w: World) => Step[] }} scenario
+ * @param {{ name: string, nudge?: boolean, env?: (w: World) => Record<string, string>, setup: (w: World, run: Run) => any, steps: (w: World) => Step[] }} scenario
  * @typedef {{ label: string, run?: (run: Run) => any, upgrade?: boolean }} Step
  * @returns {Promise<{ label: string, base: string[], branch: string[] }[]>}
  */
 export async function compare(scenario, baseline) {
   const world = new World();
   try {
-    const opts = { nudge: !!scenario.nudge };
+    const opts = { nudge: !!scenario.nudge, env: scenario.env?.(world) || {} };
     await scenario.setup(world, new Run(world, baseline, 'setup', opts));
     const steps = scenario.steps(world);
     const known = idsIn(world);

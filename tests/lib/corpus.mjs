@@ -69,6 +69,10 @@ const edit = (repo, file, text, label = '') => ({ label: `${repo}: write ${file}
 const read = (repo, file) => ({ label: `${repo}: read ${file}`, run: (r) => call(r, repo, 'Read', { file_path: r.world.path('repos', repo, file) }) });
 const sutarta = (repo, args, label = '') => ({ label: `${repo}: sutarta ${args.join(' ')}${label}`.replace(/20261201-/g, '').replace(/\d{8}-[0-9a-f]{8}/g, '<id>'), run: (r) => r.sutarta(session(r, repo), args) });
 const UPGRADE = { label: 'upgrade', upgrade: true };
+const RULE = 'The export has to stay under two seconds, finance runs it live.';
+const RULE_AGAIN = 'As I said, the export has to stay under two seconds.';
+// Usage stats on, as the person's own setting.
+const counting = (w) => { w.write('tmp/settings.json', JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { usage_stats: true } } } })); return { CLAUDE_CONFIG_DIR: w.path('tmp') }; };
 // With `nudge`, the turn's end and a failed command.
 const stop = (repo, label, reply) => ({ label: `${repo}: turn ends (${label})`, run: (r) => observe(r.stop(session(r, repo), reply)) });
 const fails = (repo, command) => ({ label: `${repo}: ${command} fails`, run: (r) => observe(r.fail(session(r, repo), command, 'Exit code 1')) });
@@ -604,11 +608,125 @@ export const SCENARIOS = [
     },
   },
   {
-    name: 'a reason that only sounds like a complaint',
+    name: 'the end of a turn',
+    nudge: true,
+    env: counting,
     async setup(w) { w.repo('shop'); },
     steps: () => [
+      prompt('shop', RULE),
+      must(stop('shop', 'a rule said in passing'), /save or skip/),
+      stop('shop', 'skipped', 'Not saved: only for now.'),
+      prompt('shop', RULE_AGAIN),
+      stop('shop', 'said again'),
+      stop('shop', 'skipped again', 'Not saved: only for now.'),
+      { ...prompt('shop', RULE), label: 'shop: the first words again' },
+      stop('shop', 'the same words a third time'),
+      sutarta('shop', ['report']),
+    ],
+  },
+  {
+    name: 'turns that changed nothing, and failed commands',
+    nudge: true,
+    // No background check: the wording alone decides.
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'Read-only task: do not edit anything. Never write a real name anywhere. Explain the layout.'),
+      must(stop('shop', 'a task brief'), /save or skip/, /^$/),
+      prompt('shop', 'why does the build fail?'),
+      fails('shop', 'readlink src/nothing'),
+      bash('shop', 'git add -A'),
+      must(stop('shop', 'a lookup failed, then something else worked'), /a lesson/, /^$/),
+      prompt('shop', 'run the tests'),
+      fails('shop', 'npm test'),
+      bash('shop', 'make test'),
+      must(stop('shop', 'the same intent worked'), /a lesson/),
+    ],
+  },
+  {
+    name: 'a reason that is a complaint',
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', "I've asked for this already: always use squash merges."),
+      sutarta('shop', ['place', '--kind', 'convention', '--text', 'Use squash merges', '--who', 'me', '--why', "I've asked for this already", '--where', 'all']),
       prompt('shop', 'Never retry a charge blindly. Repeated request IDs cause duplicate payments.'),
       must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Never retry a charge blindly', '--who', 'me', '--why', 'Repeated request IDs cause duplicate payments', '--where', 'all']), /^out: - Never retry a charge blindly.*Repeated request IDs/),
+    ],
+  },
+  {
+    name: 'what counts as saved after the question',
+    nudge: true,
+    env: counting,
+    async setup(w) { w.repo('shop'); },
+    steps: (w) => [
+      prompt('shop', RULE),
+      must(stop('shop', 'asked'), /save or skip/),
+      // A line in the instruction file, written by hand, without sutarta.
+      { label: 'shop: a note in the agent\'s own memory', run: (r) => { const s = r.session('shop'); const file = w.path('tmp', 'projects', 'x', 'memory', 'note.md'); const out = observe(r.pre(s, 'Write', { file_path: file, content: 'The export stays fast\n' })); w.write(path.relative(w.dir, file), 'The export stays fast\n'); return [...out, ...observe(r.post(s, 'Write', { file_path: file, content: 'The export stays fast\n' }))]; } },
+      stop('shop', 'noted', 'Noted.'),
+      sutarta('shop', ['stats']),
+    ],
+  },
+  {
+    name: 'a .env in another worktree, and one that is a link',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'hold', 'Leave the ledger screens to Marlowe', ['--until', 'end of 2027-06-01', '--paths', 'src/ledger/**']);
+      git(w, 'shop', 'worktree', 'add', '-q', '-b', 'side', w.path('side'));
+      w.write('side/.env', 'ADMIN_PASSWORD=Marlowe\n');
+      w.write('tmp/linked-env', 'DEPLOY_PASSWORD=hunter2\n');
+      fs.symlinkSync(w.path('tmp', 'linked-env'), w.path('repos', 'shop', '.env'));
+    },
+    steps: (w) => [
+      edit('shop', 'CLAUDE.md', '# shop\n\n- Ask Marlowe first\n', ' with a worktree\'s value'),
+      edit('shop', 'CLAUDE.md', '# shop\n\n- Deploys sign in with hunter2\n', ' with a linked value'),
+      prompt('shop', 'The ledger screens are free, end that hold.'),
+      sutarta('shop', ['end', idOf(w, 'ledger screens'), '--why', 'the screens are free']),
+      sutarta('shop', ['list', '--all']),
+    ],
+  },
+  {
+    name: 'counts kept while usage stats are off',
+    nudge: true,
+    env: counting,
+    async setup(w) { w.repo('shop'); },
+    steps: (w) => [
+      prompt('shop', RULE),
+      stop('shop', 'asked'),
+      stop('shop', 'skipped', 'Not saved: only for now.'),
+      { label: 'the person turns usage stats off in the settings', run: () => { w.write('tmp/settings.json', '{}'); } },
+      start('shop', 'compact'),
+      sutarta('shop', ['report'], ' while off'),
+      { label: 'the person turns usage stats on again', run: () => { counting(w); } },
+      must(sutarta('shop', ['stats'], ' after'), /asked to save or skip +0 /, /asked to save or skip +1 /),
+    ],
+  },
+  {
+    name: 'usage stats asked for by the environment alone',
+    env: (w) => ({ CLAUDE_CONFIG_DIR: w.path('tmp'), SUTARTA_STATS: 'on', CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'how did we do?'),
+      sutarta('shop', ['stats']),
+    ],
+  },
+  {
+    name: 'rules kept for another agent',
+    env: counting,
+    async setup(w, run) {
+      w.repo('shop');
+      w.space('team', ['shop']);
+      await remember(run, 'shop', 'hold', 'The ledger folder waits', ['--until', 'end of 2027-06-01', '--paths', 'ledger/**']);
+      w.memory('spaces/team', id('e'), { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['other/**'], until: 'end of 2027-06-01', for: ['codex'], status: 'ended', ended_at: '2026-12-02T10:00:00.000Z', ended_by: 'Ana' }, 'Only for the other agent, ended');
+      w.memory('spaces/team', id('f'), { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['other/**'], until: 'end of 2027-06-01', for: ['codex'] }, 'Only for the other agent');
+    },
+    steps: () => [
+      start('shop'),
+      sutarta('shop', ['report']),
+      sutarta('shop', ['stats', '--all']),
+      prompt('shop', 'end the other hold, and stop using the team space'),
+      sutarta('shop', ['end', id('f'), '--why', 'end the other hold']),
+      sutarta('shop', ['shared', 'remove', 'team']),
     ],
   },
 ];
