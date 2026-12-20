@@ -44,15 +44,10 @@ function onPath(prog) {
   return String(process.env.PATH || '').split(path.delimiter).some((d) => { try { return fs.statSync(path.join(d, prog)).isFile(); } catch { return false; } });
 }
 import { splitGlobs, validGlob, matchesAny } from './glob.js';
-import { noReason, unsaidWords, unsaidRefusal, reasonOf, LEFT_OUT, PART_LEFT_OUT } from './heard.js';
+import { noReason, unsaidWords, unsaidRefusal, reasonOf, LEFT_OUT } from './heard.js';
 
 // Said when a complaint was cut from the reason.
-/** @param {unknown} why */
-const leftOut = (why) => {
-  if (typeof why !== 'string' || noReason(why)) return '';
-  const kept = reasonOf(why);
-  return kept === why ? '' : kept === 'none' ? LEFT_OUT : PART_LEFT_OUT;
-};
+const leftOut = (/** @type {unknown} */ why) => (typeof why === 'string' && !noReason(why) && reasonOf(why) === 'none' ? LEFT_OUT : '');
 
 // Whether the person's last message asks to share this project's memory ("share it with the team",
 // "connect it", or a yes to the agent's question). Fails closed: a transcript that can't be read is no.
@@ -187,7 +182,7 @@ function projectHere(env = process.env) {
 function markTurn(store, patch) {
   const sid = process.env.SUTARTA_SESSION;
   if (!sid) return;
-  try { store.updateSession(sid, (cur) => { cur.turn = { ...(cur.turn || {}), ...patch }; if (patch.saved) cur.kept = true; }); } catch { /* best effort */ }
+  try { store.updateSession(sid, (cur) => { cur.turn = { ...(cur.turn || {}), ...patch }; if (patch.saved && patch.recorded) cur.kept = true; }); } catch { /* best effort */ }
 }
 
 // When a rule with an end ends, as sutarta list shows it.

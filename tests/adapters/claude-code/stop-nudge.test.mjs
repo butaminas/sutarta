@@ -104,19 +104,17 @@ test('the question asks for one short line at most', () => {
   }
 });
 
-test('a read-only turn with a task brief ("never write X", "do not edit") is not asked about', () => {
+test('the terms of a task are the judge\'s call; a silent or failed judge falls back to the wording', () => {
   const brief = 'Read-only task in this repo. Do not edit or commit anything. Never write a real company name anywhere. Explain how the hooks decide.';
-  // With no judge, or a judge that says these are only the task's terms.
-  for (const env of [{ SUTARTA_JUDGE: 'off' }, { FAKE_VERDICT: 'NONE' }]) {
-    const s = session(project(), undefined, env);
-    s.prompt(brief);
-    s.post('Read', { file_path: '/x/y.js' });
-    s.post('Bash', { command: 'grep -rn "hook" core' });
-    assert.equal(s.stop(), null);
-    // Not even with the host's own end-of-turn call coming twice, or no tool call at all.
-    const t = session(project(), undefined, env);
-    t.prompt(brief);
-    assert.equal(t.stop(), null);
+  const quiet = session(project(), undefined, { FAKE_VERDICT: 'NONE' });
+  quiet.prompt(brief);
+  assert.equal(quiet.stop(), null);
+  for (const env of [{ SUTARTA_JUDGE: 'off' }, { SUTARTA_JUDGE: 'false' }]) {
+    for (const said of [brief, 'Always use read-only mode for production queries.']) {
+      const s = session(project(), undefined, env);
+      s.prompt(said);
+      assert.ok(asked(s.stop()), `${JSON.stringify(env)} ${said}`);
+    }
   }
 });
 
@@ -152,7 +150,7 @@ test('one message is asked about once: its own late draft is not "an earlier mes
   }
 });
 
-test('a rule stated bare, in a turn that changed nothing, is still asked about (only a task brief is quiet)', () => {
+test('a rule stated bare, in a turn that changed nothing, is still asked about', () => {
   const s = session(project());
   s.prompt('Never edit the generated client by hand.');
   assert.ok(asked(s.stop()));

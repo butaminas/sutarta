@@ -10,7 +10,7 @@ import { whoami } from './project.js';
 import { TEMP, MOMENT, TASK, sameTopic, topicScore, rulePart, PROV, matched, tokens } from './text.js';
 import { topFolders, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { commands } from './shell.js';
-import { unsaidWords, unsaidRefusal, reasonOf, noReason, LEFT_OUT, PART_LEFT_OUT } from './heard.js';
+import { unsaidWords, unsaidRefusal, reasonOf, noReason, LEFT_OUT } from './heard.js';
 
 /** @import { Host } from './host.js' */
 /** @import { EnvEntry } from './types.js' */
@@ -284,7 +284,7 @@ export function place(opt, { root, host, envValues = [], now = new Date(), heard
 
   const loaded = where.all ? 'loaded in every session' : where.glob === `${where.dir}/**` ? `loads only when files under ${where.dir}/ are read` : `loads only when files matching ${where.glob} are read`;
   const out = [`Target: ${target}${isNew ? ' (new' + (glob ? '; ' : ', ') + loaded + ')' : ` (${loaded})`}`];
-  if (!failed && !noReason(why) && reason !== why) out.push((reason === 'none' ? LEFT_OUT : PART_LEFT_OUT).trim());
+  if (!failed && !noReason(why) && reason !== why) out.push(LEFT_OUT.trim());
   const same = findSameTopic(root, files.list, target, text, kind);
 
   if (same && same.plugin && same.file === target) {

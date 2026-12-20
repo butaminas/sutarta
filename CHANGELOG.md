@@ -6,12 +6,12 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- The end-of-turn question asks for one short line, never for the answer again, and comes less often: not for a turn that changed nothing and only set terms for the task; once per message; a remark skipped twice, or skipped as already recorded, is left alone in the same words; after two skips with nothing saved, only a repeat or clear rule wording is asked. `sutarta stats` shows what raised each ask.
+- The end-of-turn question asks for one short line, never for the answer again, and comes less often: once per message; a remark skipped twice, or skipped as already recorded, is left alone in the same words; after two skips with nothing saved, only a repeat, clear rule wording or a remark still waiting for an answer is asked. `sutarta stats` shows what raised each ask.
 
 ### Fixed
 
 - A failed command is less often taken for a lesson: what worked next has to be for the same thing. Two subcommands of one tool (`docker compose build`, then `ps`) can still pass for it.
-- A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as its reason. A real reason said with it is kept.
+- A reason that is only a complaint about having to repeat a rule ("I've asked for this already") is no longer stored. A reason with anything more in it is kept as you gave it.
 - "Saved" after the question counts only rules counted as saved; a note in Claude's own memory or an ended rule is shown as handled without a new rule.
 - When the plugin's version has changed since the session started (an update or first install, then `/reload-plugins`), you are told to restart Claude Code. A reload of the same version says nothing.
 

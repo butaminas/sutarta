@@ -20,7 +20,7 @@ test('a complaint about repeating it is no reason', () => {
   ]) assert.equal(reasonOf(why), 'none', why);
 });
 
-test('a real reason is kept, without the complaint around it', () => {
+test('a real reason is kept as given, also with a complaint around it', () => {
   for (const why of [
     'so it does not break again',
     'finance runs it live',
@@ -29,8 +29,7 @@ test('a real reason is kept, without the complaint around it', () => {
     'I already told the client it ships on Friday',
     'prod broke twice last week',
   ]) assert.equal(reasonOf(why), why, why);
-  assert.equal(reasonOf("I've asked for this already: reviewers miss untested code."), 'reviewers miss untested code');
-  assert.equal(reasonOf('finance runs it live, how many times do I have to say it'), 'finance runs it live');
+  for (const why of ["I've asked for this already: reviewers miss untested code.", 'finance runs it live, how many times do I have to say it']) assert.equal(reasonOf(why), why, why);
 });
 
 test('a reason that only sounds like a complaint is kept whole', () => {
@@ -97,15 +96,15 @@ test('only what is wholly a complaint is no reason, with either apostrophe', () 
     'I\u2019ve seen the export time out',
   ]) assert.equal(reasonOf(why), why, why);
   for (const why of ["I've asked for this already", 'I\u2019ve asked for this already', 'I\u2019m fed up with this', 'As I\u2019ve said', 'again!']) assert.equal(reasonOf(why), 'none', why);
-  assert.equal(reasonOf('I\u2019ve asked for this already; the export times out'), 'the export times out');
+  for (const why of ['I\u2019ve asked for this already; the export times out', 'HTTP 409: Repeated request']) assert.equal(reasonOf(why), why, why);
 });
 
-test('a reason with a complaint in it keeps the rest, and says only part was left out', () => {
+test('a reason with more than a complaint in it is stored as given', () => {
   const root = project();
   const s = session(root);
-  s.prompt('Amounts are integers in cents, because floats drift, as I already said.');
-  const r = s.sutarta('place', '--kind', 'convention', '--text', 'Amounts are integers in cents', '--who', 'me', '--why', 'floats drift, as I already said', '--where', 'all');
+  s.prompt('Retries stop on HTTP 409: Repeated request.');
+  const r = s.sutarta('place', '--kind', 'convention', '--text', 'Retries stop on a conflict', '--who', 'me', '--why', 'HTTP 409: Repeated request', '--where', 'all');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /: floats drift$/m);
-  assert.match(r.stdout, /Part of the reason was left out/);
+  assert.match(r.stdout, /: HTTP 409: Repeated request$/m);
+  assert.doesNotMatch(r.stdout, /left out/);
 });

@@ -37,7 +37,7 @@ You talk to Claude as usual. Claude runs sutarta for you.
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
 
-Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is asked whether that is a lesson to keep. A turn that changed nothing and only set terms for the task isn't asked about.
+Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is asked whether that is a lesson to keep.
 
 <p align="center">
   <img src="./assets/readme/edit-hold.png" width="755" alt="Claude leaves the footer unchanged and names the hold, who is working on it and the branch that ends it."><br>

@@ -21,8 +21,7 @@ import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted, remarkId } from './remarks.js';
-import { cue, isBrief, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
-import { git } from './git.js';
+import { cue, statements, touches, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
@@ -629,8 +628,6 @@ export function prompt(ctx, text) {
   // scheduled prompt still gets the rules it needs, but it starts nothing that could record, lift or count one.
   const typed = isTyped(ctx, prompt);
   let level = typed ? cue(prompt) : 'none';
-  // Only terms for this task ("read-only task, do not edit or commit, never write X"), no decision or correction in it.
-  const plain = typed && isBrief(prompt);
   const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
   /** @type {(typeof plugin)[number]|undefined} */
   let touched;
@@ -677,7 +674,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null, key: prev.saidId || null };
-      cur.turn = { p, cue: level, carried, ...(plain && !carried ? { plain: true, tree: treeKey(project.root) } : {}), said: carried ? prev.said : said, ...(carried ? { saidId: prev.saidId } : whole), remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
+      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, ...(carried ? { saidId: prev.saidId } : whole), remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -977,7 +974,7 @@ export function afterTool(ctx, call) {
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
   // which makes a second copy in the agent's own memory a drift.
-  let recorded = false, inProject = false, edited = false, masked = false, learned = false, wrote = false;
+  let recorded = false, inProject = false, edited = false, masked = false, learned = false, wrote = false, lined = false;
   /** @type {string|null} */
   let context = null;
   const c = String(call.command || '');
@@ -993,7 +990,7 @@ export function afterTool(ctx, call) {
         const prov = String(call.text || '').split('\n').filter((l) => PROV.test(l));
         if (prov.length) {
           const t = turnOf(store.getSession(sid), ctx.turnId);
-          recorded = true; learned = /\blearned when\b/.test(call.text || '') || !mayHoldRule(t);
+          recorded = true; lined = true; learned = /\blearned when\b/.test(call.text || '') || !mayHoldRule(t);
           // Counted as saved once: sutarta place counted the line it gave; another line counts here.
           wrote = prov.some((l) => !t || !t.placed_line || shortHash(normLine(l)) !== t.placed_line);
         }
@@ -1026,7 +1023,8 @@ export function afterTool(ctx, call) {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;
     if (turn && recorded) { turn.recorded = true; settled = turn.remark || turn.verdict?.id || null; }
     if (turn && inProject) turn.recorded_project = true;
-    if (turn && wrote) { turn.saved = true; cur.kept = true; }
+    if (turn && wrote) turn.saved = true;
+    if (turn && lined) cur.kept = true;
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
@@ -1060,15 +1058,9 @@ export function toolFailed(ctx, call) {
   return context ? contextOut(context) : null;
 }
 
-// What the working tree holds right now: the commit, what git status lists and what differs from it. Only
-// asked of a turn whose message held nothing but terms for the task (a quiet turn), at its start and its end.
-/** @param {string} root */
-const treeKey = (root) => shortHash([git(root, ['rev-parse', 'HEAD']), git(root, ['status', '--porcelain']), git(root, ['diff', 'HEAD'], { timeout: 2000 })].join('\n'), 12);
-
-// Does this turn's message seem to hold a rule? The judge's verdict says; without one, precise wording does,
-// except for the terms of a task brief in a turn that changed nothing.
+// Does this turn's message seem to hold a rule? The judge's verdict says; without one, precise wording does.
 /** @param {Turn} t */
-const mayHoldRule = (t) => t.typed !== false && (!!t.carried || (t.verdict && t.verdict.v !== 'no answer' ? flagged(t.verdict) : t.cue === 'strong' && !(t.plain && !t.changed)));
+const mayHoldRule = (t) => t.typed !== false && (!!t.carried || (t.verdict && t.verdict.v !== 'no answer' ? flagged(t.verdict) : t.cue === 'strong'));
 
 // The agent ends its turn. { block } sends it back once with the text (the host shows it as feedback, not an error). quiet: the host says not to
 // (already sent back once, or a planning mode). reply: its last message; scheduled: the prompts this
@@ -1094,7 +1086,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     try {
       store.updateSession(sid, (cur) => {
         const t = cur.turn;
-        if (!t || t.p !== p0 || !t.blocked || t.counted) return;
+        if (!t || t.p !== p0 || !t.blocked || t.counted || t.settled) return;
         answered = t.saved ? 'askedSaved' : (t.recorded || t.learned) && !t.had ? 'askedHandled' : '';
         if (answered) t.counted = true;
       });
@@ -1107,13 +1099,13 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   const back = { text: '' }; // what sends it back
   let returning = false;
   const now = turnOf(store.getSession(sid), turnId);
-  if (now.plain && now.tree && !now.changed && treeKey(project.root) !== now.tree) now.changed = true;
   let holds = false;
   /** @type {import('./remarks.js').Remark|undefined} */
   let before;
   /** @type {import('./remarks.js').Remark|undefined} */
   let late;
-  // Skipped twice this session with nothing kept: only a first repeat or clear rule wording is asked.
+  // Skipped twice this session with nothing kept: weak triggers go quiet. A repeat, clear rule wording
+  // and a draft still ask.
   const { skips = 0, kept = false } = store.getSession(sid);
   const tired = skips >= 2 && !kept;
   /** What a remark's ask came from, for the counts. */
@@ -1131,7 +1123,6 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     if (now.typed !== false) late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id && r.id !== mine && r.id !== now.verdict?.id);
     from = before ? 'repeat' : !t.carried && t.verdict && t.verdict.v !== 'no answer' ? 'judge' : 'wording';
     if (tired) {
-      late = undefined;
       // Not asked now, but kept, so that saying it again is noticed.
       if (holds && !before && t.cue !== 'strong') { holds = false; try { keepRemark(store, { text: now.said || '', key: now.saidId, sid, asked: true }); } catch { /* not kept */ } }
     }
@@ -1173,7 +1164,7 @@ function settleRemark(store, sid, t, reply) {
   // Ending a rule records something and keeps nothing.
   if (t.recorded && !t.ended) store.updateSession(sid, (cur) => { cur.kept = true; });
   if (t.remark && t.recorded) { dropRemark(store, t.remark); return; }
-  const why = t.blocked && !t.recorded && !t.learned && !t.settled ? skipSaid(reply) : null;
+  const why = t.blocked && !t.recorded && !t.learned && !t.settled && !t.counted ? skipSaid(reply) : null;
   if (why === null) return;
   if (t.remark) skipRemark(store, t.remark, why);
   for (const k of ['skipped', ...(t.raised || []).map((r) => `skipped.${r}`)]) bump(store, k);

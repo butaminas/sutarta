@@ -11,9 +11,10 @@ const FILLER = new Set('yet still anymore already again really actually because 
 /** @param {string} why */
 export const noReason = (why) => !why.trim() || /^(?:none|-|n\/a|no reason)$/i.test(why.trim());
 
-// Having said it before, or being fed up about that, is not why a rule holds. A clause is dropped only
-// when that is all of it: each pattern has to match the whole clause, so one that goes on to a cause
-// ("repeated request IDs cause duplicate payments", "as I said the API rate-limits us") stays.
+// Having said it before, or being fed up about that, is not why a rule holds. A reason is dropped only
+// when that is all of it: each pattern has to match a whole clause, and every clause has to be one.
+// Anything more ("HTTP 409: Repeated request", "as I said the API rate-limits us") and the reason is
+// kept as given: cutting a part out could change what it says.
 const SPEAKER = String.raw`(?:i|we|they|(?:the )?(?:person|user))(?:'ve| have| has| had)?`;
 const SAID = String.raw`(?:asked|told|said|mentioned|requested|explained)`;
 const IT = String.raw`(?: (?:you|me|us))?(?: (?:for|about))?(?: (?:this|that|it))?`;
@@ -33,20 +34,16 @@ const COMPLAINT = [
 ].map((p) => new RegExp(`^(?:(?:and|but|so) )?(?:${p})$`, 'i'));
 const EMPTY = /^(?:please|seriously|again|come on|already|ugh)?$/i;
 
-// The reason without such clauses: 'none' when nothing else is in it.
+// The reason, or 'none' when all of it is such a complaint.
 /** @param {string} why @returns {string} */
 export function reasonOf(why) {
   if (noReason(why)) return 'none';
   const clauses = why.split(/(?<=[.!?])\s+|[,;:]\s+|\s+[\u2013\u2014-]\s+/).map((c) => c.trim().replace(/[.!?]+$/, ''));
   // I’ve as I've: phones and editors write the curly one.
   const complains = (/** @type {string} */ c) => COMPLAINT.some((re) => re.test(c.replace(/[\u2018\u2019\u02bc]/g, "'")));
-  const kept = clauses.filter((c) => !EMPTY.test(c) && !complains(c));
-  if (!kept.length) return 'none';
-  // Words such as "again" go only along with a complaint: alone in a reason they may mean something.
-  return clauses.some(complains) ? kept.join(', ') : why;
+  return clauses.every((c) => EMPTY.test(c) || complains(c)) ? 'none' : why;
 }
 export const LEFT_OUT = " The reason was left out: having said it before isn't why the rule holds.";
-export const PART_LEFT_OUT = " Part of the reason was left out: having said it before isn't why the rule holds.";
 
 // The words of a reason the person never said. Empty when it is theirs (or can't be checked).
 // heardFn: () => the person's words (a Set), or null when they can't be read; called only when needed.

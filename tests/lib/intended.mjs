@@ -3,17 +3,6 @@
 // and so does a listed one that no longer happens.
 export const INTENDED = [
   {
-    scenario: "conventions 0.3.0 left pending", step: "shop: sutarta place --from <id> --where all",
-    reason: "Having said it before is not a reason, so it is not stored as one. The rest of the reason stays.",
-    gone: [
-      "out: - Amounts are integers in cents — Dev One, <today>: floats drift, as I already said",
-    ],
-    new: [
-      "out: Part of the reason was left out: having said it before isn't why the rule holds.",
-      "out: - Amounts are integers in cents — Dev One, <today>: floats drift",
-    ],
-  },
-  {
     scenario: "updating in the middle of a session", step: "shop: prompt \"and the logout page\"",
     reason: "The session has no record of this version (0.3.0 kept none): the restart notice.",
     new: [
@@ -71,10 +60,12 @@ export const INTENDED = [
   },
   {
     scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (a task brief)",
-    reason: "A turn that changed nothing and only set terms for the task is not asked about.",
+    reason: "One short line when skipping, and never the answer again.",
     gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. The last message reads like a rule meant to outlast this task, and nothing was recorded.",
       "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
     ],
   },
   {
@@ -170,6 +161,104 @@ export const INTENDED = [
   },
   {
     scenario: "a lesson whose step is a redirect", step: "shop: turn ends (worked after the file was written)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "a rule that reads like task terms, and a judge that gives no answer", step: "shop: turn ends (the judge is silent)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "an interrupted rule after two skips", step: "shop: turn ends (asked)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "an interrupted rule after two skips", step: "shop: turn ends (asked again)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "an interrupted rule after two skips", step: "shop: turn ends (the draft of the interrupted turn)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "the same words, indented otherwise", step: "shop: turn ends (two spaces)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "the same words, indented otherwise", step: "shop: turn ends (two spaces again)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "the same words, indented otherwise", step: "shop: turn ends (four spaces)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "a placed line left unwritten, then skipped", step: "shop: turn ends (asked)",
+    reason: "One short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "a placed line left unwritten, then skipped", step: "shop: sutarta report",
+    reason: "What raised each ask is counted.",
+    new: [
+      "out: | asks by what raised them | wording 1 (skipped 1) |",
+      "out: | asks by what raised them | wording 1 (skipped 1) |",
+    ],
+  },
+  {
+    scenario: "the same program behind a runner prefix", step: "shop: turn ends (worked behind uv run)",
     reason: "One short line when skipping, and never the answer again.",
     gone: [
       "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",

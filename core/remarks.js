@@ -36,7 +36,7 @@ const change = (store, fn) => { if (!store.readOnly) store.updateState('remarks'
 
 // The id a remark is kept under: of the whole message, so one with more written after it is another.
 /** @param {Store} store @param {string} text */
-export const remarkId = (store, text) => shortHash(cleanSaid(store, text).replace(/\s+/g, ' ').trim(), 8);
+export const remarkId = (store, text) => shortHash(cleanSaid(store, text).trim(), 8);
 
 // A flagged remark, kept as a draft. id: the earlier remark it says again (that one is kept, as it was
 // first said). Returns its id.

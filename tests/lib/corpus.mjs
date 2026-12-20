@@ -73,6 +73,7 @@ const UPGRADE = { label: 'upgrade', upgrade: true };
 const must = (step, base, branch = base) => ({ ...step, expect: { base, branch } });
 
 const RULE = 'The export has to stay under two seconds, finance runs it live.';
+const INDENTED = (pad) => `Always indent the config like this:\nserver:\n${pad}port: 80`;
 const RULE_AGAIN = 'As I said, the export has to stay under two seconds.';
 const stop = (repo, label, reply) => ({ label: `${repo}: turn ends (${label})`, run: (r) => observe(r.stop(session(r, repo), reply)) });
 const fails = (repo, command) => ({ label: `${repo}: ${command} fails`, run: (r) => observe(r.fail(session(r, repo), command, 'Exit code 1')) });
@@ -340,7 +341,7 @@ export const SCENARIOS = [
     async setup(w) { w.repo('shop'); },
     steps: () => [
       prompt('shop', 'Read-only task: do not edit anything. Never write a real name anywhere. Explain the layout.'),
-      must(stop('shop', 'a task brief'), /save or skip/, /^$/),
+      must(stop('shop', 'a task brief'), /save or skip/),
       prompt('shop', 'why does the build fail?'),
       fails('shop', 'readlink src/nothing'),
       bash('shop', 'git add -A'),
@@ -408,6 +409,82 @@ export const SCENARIOS = [
       bash('shop', "echo '{}' > build/manifest.json"),
       bash('shop', 'make build'),
       must(stop('shop', 'worked after the file was written'), /a lesson/),
+    ],
+  },
+  {
+    name: 'a reason that only starts or ends like a complaint',
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'Retries stop on HTTP 409: Repeated request.'),
+      must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Retries stop on a conflict', '--who', 'me', '--why', 'HTTP 409: Repeated request', '--where', 'all']), /: HTTP 409: Repeated request$/),
+    ],
+  },
+  {
+    name: 'a rule that reads like task terms, and a judge that gives no answer',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'false' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'Always use read-only mode for production queries.'),
+      must(stop('shop', 'the judge is silent'), /save or skip/),
+    ],
+  },
+  {
+    name: 'an interrupted rule after two skips',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'Remember that the export stays under two seconds.'),
+      stop('shop', 'asked'),
+      stop('shop', 'skipped', 'Not saved: only for now.'),
+      prompt('shop', 'Remember that the report is sent on Fridays.'),
+      stop('shop', 'asked again'),
+      stop('shop', 'skipped again', 'Not saved: only for now.'),
+      prompt('shop', 'Always sign release tags.'),
+      prompt('shop', 'Run the tests.'),
+      must(stop('shop', 'the draft of the interrupted turn'), /Always sign release tags/),
+    ],
+  },
+  {
+    name: 'the same words, indented otherwise',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', INDENTED('  ')),
+      stop('shop', 'two spaces'),
+      stop('shop', 'two spaces skipped', 'Not saved: only for now.'),
+      { ...prompt('shop', INDENTED('  ')), label: 'shop: two spaces again' },
+      stop('shop', 'two spaces again'),
+      stop('shop', 'two spaces skipped again', 'Not saved: only for now.'),
+      prompt('shop', INDENTED('    ')),
+      must(stop('shop', 'four spaces'), /save or skip/),
+    ],
+  },
+  {
+    name: 'a placed line left unwritten, then skipped',
+    nudge: true,
+    env: (w) => ({ ...counting(w), SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'Remember that the export stays under two seconds.'),
+      stop('shop', 'asked'),
+      sutarta('shop', ['place', '--kind', 'convention', '--text', 'The export stays under two seconds', '--who', 'me', '--why', 'none', '--where', 'all']),
+      stop('shop', 'skipped', 'Not saved: only for now.'),
+      must(sutarta('shop', ['report']), /asked to save or skip \| 1 \(saved 0, skipped 1\)/),
+    ],
+  },
+  {
+    name: 'the same program behind a runner prefix',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'run the tests'),
+      fails('shop', 'pytest'),
+      bash('shop', 'uv run pytest'),
+      must(stop('shop', 'worked behind uv run'), /a lesson/),
     ],
   },
   {

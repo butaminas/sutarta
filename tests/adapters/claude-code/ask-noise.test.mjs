@@ -170,3 +170,56 @@ test('ending a rule keeps nothing: after two skips the session stays quiet', () 
   assert.equal(s.stop(), null);
   assert.equal(workaround(3), null);
 });
+
+test('after two skips, an interrupted draft with clear rule wording is still asked', () => {
+  const s = session(project(), undefined, { SUTARTA_JUDGE: 'off' });
+  for (const text of ['Remember that the export stays under two seconds.', 'Remember that the report is sent on Fridays.']) {
+    s.prompt(text);
+    assert.match(nudgeOf(s.stop()), /save or skip/, text);
+    skip(s);
+  }
+  s.prompt('Always sign release tags.');
+  s.prompt('Run the tests.');
+  assert.match(nudgeOf(s.stop()), /Always sign release tags/);
+});
+
+test('muting is by the exact words: other indentation is another remark', () => {
+  const s = session(project(), undefined, { SUTARTA_JUDGE: 'off' });
+  const rule = (pad) => `Always indent the config like this:\nserver:\n${pad}port: 80`;
+  for (let i = 0; i < 2; i++) {
+    s.prompt(rule('  '));
+    assert.match(nudgeOf(s.stop()), /save or skip/, `asked ${i + 1}`);
+    skip(s);
+  }
+  s.prompt(rule('  '));
+  assert.equal(s.stop(), null, 'the same words are muted');
+  s.prompt(rule('    '));
+  assert.match(nudgeOf(s.stop()), /save or skip/);
+});
+
+test('a placed line left unwritten and then skipped is one skip, not also a save', () => {
+  const cfg = tmpdir();
+  fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { usage_stats: true } } } }));
+  const s = session(project(), undefined, { CLAUDE_CONFIG_DIR: cfg, SUTARTA_JUDGE: 'off' });
+  s.prompt('Remember that the export stays under two seconds.');
+  assert.match(nudgeOf(s.stop()), /save or skip/);
+  assert.equal(s.sutarta('place', '--kind', 'convention', '--text', 'The export stays under two seconds', '--who', 'me', '--why', 'none', '--where', 'all').status, 0);
+  skip(s);
+  assert.match(s.sutarta('stats').stdout, /asked to save or skip\s+1 \(saved 0, skipped 1\)/);
+});
+
+test('failure lesson: the same program behind a runner prefix is the same intent', () => {
+  const root = project();
+  for (const [failed, worked] of [['pytest', 'uv run pytest'], ['eslint .', 'npx eslint .'], ['vitest run', 'bunx vitest run'], ['pytest -q', 'poetry run pytest -q'], ['ruff check', 'python -m ruff check'], ['rspec', 'bundle exec rspec'], ['tsc --noEmit', 'pnpm exec tsc --noEmit'], ['tsc', 'yarn exec tsc']]) {
+    const s = session(root);
+    s.prompt('Run the checks.');
+    s.fail(failed, 'Exit code 1');
+    s.post('Bash', { command: worked });
+    assert.match(nudgeOf(s.stop()), /a lesson for the next session/, `${failed} then ${worked}`);
+  }
+  const other = session(root);
+  other.prompt('Run the checks.');
+  other.fail('uv run pytest', 'Exit code 1');
+  other.post('Bash', { command: 'uv run mypy' });
+  assert.equal(other.stop(), null, 'another program behind the same prefix');
+});
