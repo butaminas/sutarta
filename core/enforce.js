@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
-import { shortHash, keyOf, rekey } from './store.js';
+import { shortHash, keyOf, rekey, namesOf, listed } from './store.js';
 import { conditionMet, endHere, commitTouches, pushTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
@@ -108,7 +108,7 @@ export function endedHoldNote({ store, root, cwd, file, told = [], now = new Dat
   /** @type {Memory[]} */
   let ended = [];
   try { ended = store.list({ status: 'ended', kind: ['hold'] }); } catch { return null; }
-  const recent = ended.filter((m) => m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && !told.includes(keyOf(m)));
+  const recent = ended.filter((m) => m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && !listed(told, m));
   const h = holdFor(recent, r);
   if (!h) return null;
   return { id: keyOf(h), text: `${P}${r} was on hold: ${said(h, root)}. That hold ended on ${String(h.meta.ended_at).slice(0, 10)} (${h.meta.ended_why || 'lifted'}), so this change can go ahead. Tell the person in one line that the hold is over and why.` };
@@ -124,7 +124,7 @@ const TASKS_SHOWN = 4;
 export function noteLines({ notes, root, subject, told = [], also = null }) {
   // The newest first, at most NOTES_SHOWN: after years a busy topic has many, and the context stays small.
   const have = subject instanceof Set ? subject : subjectWords(subject);
-  const due = (notes || []).filter((m) => !told.includes(keyOf(m)) && (noteMatches(have, m.meta.about) || (also && also(m))))
+  const due = (notes || []).filter((m) => !listed(told, m) && (noteMatches(have, m.meta.about) || (also && also(m))))
     .sort((a, b) => String(b.meta.recorded_at || b.meta.id).localeCompare(String(a.meta.recorded_at || a.meta.id)));
   if (!due.length) return { text: '', ids: [] };
   const me = whoami(root);
@@ -166,6 +166,10 @@ const momentOf = (m) => ({ before: m.meta.before, run: typeof m.meta.run === 'st
 /** @param {Memory} b */
 export const runsOf = (b) => (Array.isArray(b.meta.run) ? b.meta.run.filter((r) => typeof r === 'string') : []);
 
+// What a moment rule's precondition has run of, this session.
+/** @param {NonNullable<SessionState['moments']>} moments @param {Memory} m */
+const ranOf = (moments, m) => namesOf(m).map((n) => moments[n]).find((x) => x !== undefined);
+
 // A moment rule: its command is about to run without the precondition. Denied (at most twice per
 // prompt, so a precondition that can't run doesn't trap the agent), unless it ran earlier in the
 // session since the last time, or runs first in the same command line.
@@ -177,10 +181,11 @@ export function checkMoment({ rules, root, cwd, command, session, turnKey, repo 
     const touches = /^\s*git\s+push\b/.test(before) ? pushTouches : commitTouches;
     if (!touches(m.meta, { command, root, cwd })) continue; // its condition is false for this change
     if (chainedBefore(command, run, before, root)) continue;
-    const ran = (session.moments || {})[keyOf(m)];
+    const ran = ranOf(session.moments || {}, m);
     if (ran === true || (Array.isArray(ran) && leaves(run, root).every((x) => ran.includes(x)))) continue;
     const key = `m:${turnKey}:${keyOf(m)}`;
-    const n = (session.refused || []).filter((k) => k === key).length;
+    const keys = namesOf(m).map((x) => `m:${turnKey}:${x}`);
+    const n = (session.refused || []).filter((k) => keys.includes(k)).length;
     if (n >= 2) continue;
     return {
       out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${before}\`: ${said(m, root)}. Run \`${run}\` first and fix what it reports, then run this again (or chain them: \`${run} && …\`).`),
@@ -213,7 +218,7 @@ export function checkTaskTrigger({ rules, root, cwd, command, session, repo = nu
     // Its condition is false for this change, and for what a push on the line sends.
     if (!changeTouches(t.meta, { root, command, cwd }) && !(triggers.some((tr) => /^git\s+push\b/.test(tr) && triggerIndex(command, tr) >= 0) && pushTouches(t.meta, { command, root, cwd }))) continue;
     const key = `task:${keyOf(t)}`;
-    if ((session.refused || []).includes(key)) continue;
+    if (listed(session.refused || [], t, 'task:')) continue;
     return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
   return null;
@@ -257,7 +262,7 @@ export function checkBlock({ rules, root, cwd, command, parts, file, session, tu
   if (!hit) return null;
   if (hit.b.meta.state === 'active') return { out: denyOut(blockedText(hit.b, root, hit.what, repo)) };
   const key = `b:${turnKey}:${keyOf(hit.b)}`;
-  if ((session.refused || []).includes(key)) return null;
+  if (listed(session.refused || [], hit.b, `b:${turnKey}:`)) return null;
   return { out: denyOut(watchText(hit.b, root, hit.what, repo)), keys: [key] };
 }
 
@@ -355,10 +360,10 @@ export function momentBookkeeping({ rules, root, command, cur }) {
     if (!before || !run) continue;
     const ran = cur.moments || (cur.moments = {});
     const ranBefore = triggerIndex(command, before) >= 0;
-    if (ranBefore) { delete ran[keyOf(m)]; cameUp.add(keyOf(m)); continue; }
+    if (ranBefore) { for (const n of namesOf(m)) delete ran[n]; cameUp.add(keyOf(m)); continue; }
     const want = leaves(run, root);
     const now = new Set(leaves(command, root));
-    const was = ran[keyOf(m)];
+    const was = ranOf(ran, m);
     const had = Array.isArray(was) ? was : [];
     const got = want.filter((x) => now.has(x) || had.includes(x));
     if (got.length) ran[keyOf(m)] = got;

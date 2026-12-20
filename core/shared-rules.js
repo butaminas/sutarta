@@ -43,7 +43,7 @@ export function sharedRules(store, root, host) {
     let list = [];
     try { list = r.store.listOwn({ kind: ['convention', 'decision'] }); } catch { continue; }
     for (const m of list) {
-      if (!covers(m.meta, r.names) || here[`${m.meta.id}@${r.id}`] || (store.sole(m.meta.id) && here[m.meta.id]) || r.names.some((n) => m.meta.declined?.[n])) continue;
+      if (!covers(m.meta, r.names) || here[`${m.meta.id}@${r.id}`] || r.names.some((n) => m.meta.declined?.[n])) continue;
       const c = store.fromRoom(r, m, { scoped: false });
       // Ended on this machine only (a space it hasn't said yes to): over, though the file there isn't.
       if (!c || c.meta.status !== 'active') continue;
@@ -60,7 +60,7 @@ export function sharedRules(store, root, host) {
 }
 
 /** A rule's words, for telling whether two say the same: as written, so foo*bar is not foobar. @param {string} t */
-const saidAs = (t) => String(t).toLowerCase().replace(/\s+/g, ' ').replace(/[\s.;,!]+$/, '').trim();
+const saidAs = (t) => String(t).replace(/\s+/g, ' ').replace(/[\s.;,!]+$/, '').trim();
 
 // Where a kept rule applies and where it was said: not the same thing, and shown as two.
 /** @param {Meta} meta @returns {{ applies: string, said: string }} */

@@ -33,7 +33,7 @@ export function pendingFor(store, root, host) {
       const pend = m.meta.pending;
       if (!Array.isArray(pend) || !(pend.includes('*') || pend.some((n) => r.names.includes(n)))) continue;
       // By id alone: as 0.3.0 kept it, where only one rule has the id.
-      if (here[`${m.meta.id}@${r.id}`] || (store.sole(m.meta.id) && here[m.meta.id])) continue;
+      if (here[`${m.meta.id}@${r.id}`] || here[m.meta.id]) continue; // by id alone: 0.3.0's mark
       const c = store.fromRoom(r, m, { scoped: false });
       // Ended on this machine only (a space it hasn't said yes to): over, though the file there isn't.
       if (!c || c.meta.status !== 'active') continue;

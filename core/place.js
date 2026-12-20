@@ -240,8 +240,9 @@ export const HAND_LINE = 'Never add a `— name, date` ending to a line that has
 
 // host: the host object (host.js); heard: () => the person's words this session (a Set), or null.
 /** What place prints, and the edit it stands for. @typedef {{ text: string, target: string, line: string, replaces?: Same|null, after?: Same }} Placing */
-/** @param {Options} opt @param {{ root: string, host: Host, envValues?: EnvEntry[], now?: Date, heard?: () => Set<string>|null }} ctx @returns {Placing} */
-export function place(opt, { root, host, envValues = [], now = new Date(), heard }) {
+// kept: a rule recorded earlier is being placed, so its saved reason is not reworded.
+/** @param {Options} opt @param {{ root: string, host: Host, envValues?: EnvEntry[], now?: Date, heard?: () => Set<string>|null, kept?: boolean }} ctx @returns {Placing} */
+export function place(opt, { root, host, envValues = [], now = new Date(), heard, kept = false }) {
   const files = host.files, words = host.words;
   const { kind, text, why } = opt;
   if (typeof kind !== 'string' || !['decision', 'convention', 'lesson'].includes(kind)) {
@@ -273,7 +274,7 @@ export function place(opt, { root, host, envValues = [], now = new Date(), heard
   const who = failed ? null : resolveWho(opt.who, root);
   if (!failed && !who) throw new Refusal(2, "sutarta place: --who has no name in it. Give who decided or said it (me = the person you are talking to; several: 'Ana, me')");
   // A lesson's reason is the failure's; a person's is kept without any complaint about repeating it.
-  const reason = failed ? why : reasonOf(why);
+  const reason = failed || kept ? why : reasonOf(why);
   const line = buildLine({ text, who, date, why: reason, failed });
 
   const glob = where.all ? null : where.glob;

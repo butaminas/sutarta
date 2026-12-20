@@ -12,6 +12,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
+- A `.env` value is treated as a secret only when it has 8 characters or more and is not a common word, name or default (`postgres`, `password`, `admin`, `root`, `localhost`, `true`) or a plain number. Shorter passwords and PINs in `.env` are no longer filtered out of what sutarta keeps or prints; keys, tokens, URL passwords and secrets given in words are filtered as before.
 - When an id names two rules (your own and a shared one, or one in each of two shared spaces), `sutarta end`, `move` and `place --from` change neither and list both; `--in me` or `--in <space>` says which.
 - The parts of a rule that 0.3.0 split over two shared spaces are no longer tied together: end each on its own. An end travels between parts only for rules recorded from this version on, so that a part moved to yourself on 0.3.0 can't end the shared one.
 - A rule from a shared space now shows where it applies and, separately, where it was said (`sutarta list`, `sutarta why`, the rules index, and after saving).
@@ -20,6 +21,13 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
+- Updating a rule (a second breach, a decline, an end) no longer writes `[removed]` over its stored words or paths because a word in them is a value in some `.env`. Such a rule keeps applying, and can be ended or declined.
+- A rule scoped to folders of other repos only (`--where api:src` with `--repos api,web`) is no longer given in a repo it names nothing in.
+- A convention whose text differs only in upper and lower case from a line you already have (`-P` and `-p`) is given, not taken as already there.
+- `sutarta place --from` keeps the rule's saved reason word for word.
+- A `--files` rule is no longer promised to end on a branch of a repo it doesn't apply in.
+- Updating sutarta during a session no longer forgets which preconditions ran, which blocks already held a command back and which notes were told.
+- A shared space named `me` is told apart from your own rules; `--in me` always means your own.
 - Secrets are checked against the `.env` values of every repo and worktree sutarta knows on this machine (linked checkouts and `.env` links included), on everything it writes and before a message goes to the background check. Before, only the current folder's own plain files were checked, so a value from another repo or worktree could be kept or sent.
 - Every `.env` file of a known repo is read, at any depth and in dot folders, with no limit on how many files or linked checkouts. If one can't be read, nothing new is saved until it can, the session says once which one, and rules already kept still apply.
 - A secret already in a file or a commit no longer travels on: what sutarta prints, hands Claude or sends to the background check has it removed (a teammate's decline included), and a git shared space isn't pushed while any commit not sent yet holds one, hand-made commits included.
@@ -49,7 +57,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Only your saved preference enables usage stats. Starting a session or viewing a report preserves existing counts. Run `sutarta stats off` to delete counts and timings.
 - A value from a `.env` file is refused in names and addresses too, not only in text: a shared space address or folder that holds one is not kept or used, from the first session on, and a git shared space is not committed or pushed while a file name, a branch name or its remote address holds one.
 - After an update, the list of where your `.env` files are is made again, so a file an older version left out is read.
-- What sutarta remembers about a rule (placed here, already mentioned, the branch check, never came up) is kept per shared space and file, so two rules with the same id no longer share it: placing one no longer marks the other as placed, and one branch's merge no longer ends the other's hold.
+- What sutarta remembers about a rule (placed here, already mentioned, the branch check, never came up) is kept per shared space and file, so two rules with the same id no longer share it: placing one no longer marks the other as placed, and one branch's merge no longer ends the other's hold. What 0.3.0 noted by id alone (a hold ended or a convention declined on this machine) still counts.
 - A convention or decision you moved from a shared space to yourself is still given to Claude at session start until you write it into a file.
 - Node's compile cache is no longer used, so nothing is written to disk on sutarta's behalf outside its own checked writes (a few milliseconds more per hook).
 

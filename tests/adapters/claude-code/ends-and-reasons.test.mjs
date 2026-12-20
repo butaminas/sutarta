@@ -74,12 +74,12 @@ test('session start keeps the transcript path out of shell configuration', () =>
 
 test('sutarta refuses a block, a moment and a lesson whose command carries a .env password glued to a flag', () => {
   const root = project();
-  fs.writeFileSync(path.join(root, '.env'), 'DB_PASSWORD=hunter2\n');
+  fs.writeFileSync(path.join(root, '.env'), 'DB_PASSWORD=hunter2x9\n');
   const s = session(root);
-  const block = s.sutarta('remember', '--kind', 'block', '--text', 'Never drop the database', '--who', 'me', '--why', 'none', '--run', 'mysql -uroot -phunter2 -e "drop database app"');
+  const block = s.sutarta('remember', '--kind', 'block', '--text', 'Never drop the database', '--who', 'me', '--why', 'none', '--run', 'mysql -uroot -phunter2x9 -e "drop database app"');
   assert.equal(block.status, 3, block.stdout + block.stderr);
-  const lesson = s.sutarta('place', '--kind', 'lesson', '--text', 'Start the database before the tests', '--failed', 'mysql -uroot -phunter2 app', '--why', 'none');
+  const lesson = s.sutarta('place', '--kind', 'lesson', '--text', 'Start the database before the tests', '--failed', 'mysql -uroot -phunter2x9 app', '--why', 'none');
   assert.equal(lesson.status, 3, lesson.stdout + lesson.stderr);
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-  for (const f of walk(s.data)) assert.ok(!fs.readFileSync(f, 'utf8').includes('hunter2'), f);
+  for (const f of walk(s.data)) assert.ok(!fs.readFileSync(f, 'utf8').includes('hunter2x9'), f);
 });

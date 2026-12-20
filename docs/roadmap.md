@@ -20,6 +20,12 @@ A second kind of background judge (core/judge.js), asked over HTTP instead of a 
 - **Measure before shipping:** the blind set (tests/blind), caught and wrongly flagged against Haiku and
   keywords, and the cost per message.
 
+## Known: a pending convention is announced once per session, not once per repo
+
+A convention 0.3.0 left pending, reached by a call into another repo, is noted in the session by its
+id alone (`core/session.js:1072-1076` at commit `e33b936`). Two repos, or two spaces, with the same
+id are told once between them. The behaviour is 0.3.0's and was left as it was.
+
 ## Future: take long-ended rules out of shared spaces
 
 Ended rules stay in a shared space for ever. A first attempt (a setting `ended_days`, default 90, at

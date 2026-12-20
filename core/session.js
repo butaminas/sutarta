@@ -459,7 +459,6 @@ function declinesFor(store, project, host) {
   try { seen = store.getState('declines-seen', /** @type {DeclinesSeen} */ ({})).ids || []; } catch { /* none */ }
   const out = [];
   const spaces = rooms(data, host.env);
-  const sole = (/** @type {string} */ id) => spaces.filter((r) => fs.existsSync(path.join(r.dir, 'memories', `${id}.md`))).length <= 1;
   for (const room of spaces) {
     /** @type {Memory[]} */
     let list = [];
@@ -474,7 +473,7 @@ function declinesFor(store, project, host) {
       for (const [repo, d] of Object.entries(m.meta.declined)) {
         const k = `${keyOf({ ...m, space: m.space || room.id })}:${repo}`;
         // By id alone: as an earlier version noted what it had told.
-        if (seen.includes(k) || (sole(m.meta.id) && seen.includes(`${m.meta.id}:${repo}`)) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
+        if (seen.includes(k) || seen.includes(`${m.meta.id}:${repo}`) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
         out.push({ k, text: `${P}${repo} declined the ${m.meta.kind} said here, "${cut(m.body.split('\n')[0], 120)}": ${d.by}, ${d.date}: "${cut(String(d.words || ''), 120)}". Tell the person.` });
       }
     }
@@ -1118,9 +1117,11 @@ function placedHere(ctx, call) {
   if (!from || !line) return;
   const [id, space] = from.split('@');
   if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
-  // An older version's turn names no space: then only where one has the file.
   const has = store.rooms.filter((r) => r.store.hasOwn(id));
-  const visible = space ? has.filter((r) => r.id === space) : has.length === 1 ? has : [];
+  // A turn begun on an older version names no space. Where two have the id it was noted by id alone,
+  // as then, and neither one's file is written: which was placed can't be told.
+  if (!space && has.length > 1) { try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ } return; }
+  const visible = space ? has.filter((r) => r.id === space) : has;
   if (!visible.length) return;
   for (const r of visible) {
     try { markHere(store, project.root, `${id}@${r.id}`, { placed: true }); } catch { /* asked again */ }

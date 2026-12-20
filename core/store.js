@@ -188,6 +188,12 @@ export function readMemory(dir, id, hostName) {
 // taken for a secret.)
 /** @param {Memory} m */
 export const keyOf = (m) => `${m.meta.id}@${shortHash(m.space || m.room?.id || '', 6)}`;
+// The names a record about a rule may carry: its key, and the id alone, as an earlier version wrote it
+// (also for a session that began before an update). An id alone means every rule with it, as then.
+/** @param {Memory} m */
+export const namesOf = (m) => [keyOf(m), m.meta.id];
+/** @param {readonly string[]} list @param {Memory} m @param {string} [before] a prefix of the records */
+export const listed = (list, m, before = '') => namesOf(m).some((n) => list.includes(before + n));
 // An earlier version kept its records by id alone. Each moves to the rule's key where one rule has that
 // id; where two do, there's no telling whose it was, and it is dropped.
 /** @template {Record<string, unknown>} T @param {T} map @param {Memory[]} rules @returns {T} */
@@ -291,10 +297,11 @@ export class Store {
   assertClean(text) {
     if (findSecrets(text, { envValues: this.envValues }).length) throw new SecretError('refused: the text still looks like it holds a secret');
   }
-  /** @param {string} file @param {string} text @param {{ content?: boolean }} [opts] */
+  // rewrite: a file that is there already; only the lines this write adds are looked at.
+  /** @param {string} file @param {string} text @param {{ content?: boolean, rewrite?: boolean }} [opts] */
   safeWrite(file, text, opts) {
     if (this.readOnly) return;
-    this.assertClean(text);
+    this.assertClean(opts?.rewrite ? added(file, text) : text);
     put(file, text, opts);
   }
   // Fields that steer the plugin (a hold's condition, a block's pattern) must never be half-redacted:
@@ -377,7 +384,8 @@ export class Store {
     let o = null;
     try {
       const all = this.getState('team-overlay', /** @type {Record<string, Partial<Meta>>} */ ({}));
-      o = all[`${m.meta.id}@${room.id}`] || (this.sole(m.meta.id) ? all[m.meta.id] : null) || null; // by id alone: written by an earlier version
+      const own = all[`${m.meta.id}@${room.id}`], earlier = all[m.meta.id];
+      o = own || earlier ? { ...earlier, ...own } : null;
     } catch { /* none */ }
     return o ? { ...m, meta: { ...m.meta, ...o }, local: true } : m;
   }
@@ -389,7 +397,12 @@ export class Store {
     if (!m || (scoped && !appliesIn(m.meta, room.names))) return null;
     const c = this.teamOverlay(sanitize(m, this.envValues), room);
     if (!c || !forHost(c.meta, this.hostName)) return null;
-    if (Array.isArray(c.meta.paths)) c.meta.paths = pathsFor(c.meta.paths, room.names);
+    if (Array.isArray(c.meta.paths) && c.meta.paths.length) {
+      c.meta.paths = pathsFor(c.meta.paths, room.names);
+      // A rule scoped to folders, none of them in this repo, doesn't apply here. (A hold's or a
+      // block's paths are what it covers: with none here it covers nothing.)
+      if (!c.meta.paths.length && ['convention', 'decision', 'moment', 'task'].includes(c.meta.kind)) return null;
+    }
     if (Array.isArray(c.meta.files)) {
       c.meta.files = pathsFor(c.meta.files, room.names);
       // A moment or task rule limited to files, none of them in this repo: the condition is false here.
@@ -599,7 +612,7 @@ export class Store {
         const was = this.readIn(room, id);
         if (!was) throw new Error(`no memory ${id}`);
         const clean = this.cleanMeta(typeof patch === 'function' ? patch(was.meta) : patch);
-        cur[key] = { ...(this.sole(id) ? cur[id] : {}), ...(cur[key] || {}), ...clean };
+        cur[key] = { ...cur[id], ...(cur[key] || {}), ...clean };
       }, /** @type {Record<string, Partial<Meta>>} */ ({}));
       const now = this.readIn(room, id);
       if (!now) throw new Error(`no memory ${id}`);
@@ -615,13 +628,11 @@ export class Store {
       const cur = readMemory(this.memDir, id, this.hostName);
       if (!cur) throw new Error(`no memory ${id}`);
       if (cur.meta.format > FORMAT) throw new Error(`memory ${id} was written by a newer version`);
-      // The new fields must be clean (refused otherwise); what was stored before is redacted if a .env
-      // value has since appeared in it, so a rule can always be ended.
-      const meta = { ...this.clean(cur.meta), ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
-      const body = this.cleanText(cur.body);
-      // A teammate's rule is never rewritten with parts of it removed by this machine's .env.
-      if (this.shared && (body !== cur.body || JSON.stringify(this.clean(cur.meta)) !== JSON.stringify(cur.meta))) throw new SecretError('refused: this shared rule holds a value from this machine\'s .env');
-      this.safeWrite(this.memoryFile(id), serialize(meta, body));
+      // Only the new fields are checked. What is stored is never rewritten, whatever this machine has
+      // since come to treat as a secret: the rule keeps its words and its paths, and can still be ended.
+      const meta = { ...cur.meta, ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
+      const body = cur.body;
+      this.safeWrite(this.memoryFile(id), serialize(meta, body), { rewrite: true });
       return { meta, body, space: this.space };
     });
   }
@@ -638,9 +649,6 @@ export class Store {
   // Whether this store itself holds the memory (not a shared space's copy).
   /** @param {string} id */
   hasOwn(id) { return !!readMemory(this.memDir, id, this.hostName); }
-  // Whether at most one shared space has a file under this id: what was kept by id alone then means it.
-  /** @param {string} id */
-  sole(id) { return this.rooms.filter((r) => r.store.hasOwn(id)).length <= 1; }
 
   // A filtered listing cannot prove the whole room is ours. Count only visible rules,
   // but refuse removal if any file is outside this host's scope or cannot be checked.

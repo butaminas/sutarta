@@ -135,6 +135,14 @@ export function strongValue(v, key = '') {
 // Stock development defaults (DB_PASSWORD=postgres): ordinary words in any project, never tracked.
 const STOCK = new Set(['postgres', 'postgresql', 'mysql', 'mariadb', 'mongodb', 'redis', 'sqlite', 'root', 'admin', 'administrator', 'password', 'secret', 'changeme', 'localhost', 'database', 'homestead', 'laravel', 'sail', 'guest', 'testing', 'example', 'development', 'production', 'staging', 'docker', 'default']);
 
+// What a .env value must be to count as a secret at all: 8 characters or more, and not a word, a name,
+// a default or a plain number. Anything less turns up in ordinary text (a path named postgres/, the
+// admin screens), and treating it as a secret damages the rules that say it.
+const ORDINARY = new Set([...STOCK, 'password1', 'password123', 'passw0rd', 'p@ssw0rd', 'changeit', 'change_me', 'change-me', 'changethis', 'letmein1', 'qwerty123', 'admin123', 'root1234', 'rootroot', 'postgres123', 'secret123', 'secretkey', 'test1234', 'testtest', 'username', 'your-secret', 'your_secret']);
+const BOOLEANISH = /^(?:true|false|null|none|yes|no|on|off|enabled|disabled|undefined)$/i;
+/** @param {string} v */
+export const secretValue = (v) => v.length >= 8 && !ORDINARY.has(v.toLowerCase()) && !BOOLEANISH.test(v) && !/^\d+(?:[.,]\d+)*$/.test(v);
+
 // A secret given in words: "the staging DB password is bluefish43", "PIN: 4821", "the API key for
 // prod is `abc…`". The value must look like one (a digit, mixed case, or quoted), so "the password is
 // required" or "the token is in the vault" are not secrets.
@@ -343,12 +351,6 @@ function envEntries(root) {
   return out;
 }
 
-const BOOLEANISH = /^(?:true|false|null|none|yes|no|on|off|0|1)$/i;
-// A short value under a secret name that is an ordinary lowercase word (DB_PASSWORD=test): too common
-// to refuse every sentence holding it; the store still never keeps it in free text it can avoid.
-/** @param {string} v */
-const plainWord = (v) => /^[a-z]{1,7}$/.test(v);
-
 // Values from the project's .env files (root and two levels down; not .env.example and friends),
 // as [{value, strong}]. Ordinary settings (paths, ports, URLs without credentials) are left out.
 /** @param {string|null|undefined} root @returns {EnvEntry[]} */
@@ -359,16 +361,16 @@ export function envSecrets(root) {
   const cached = envCache.get(root);
   if (cached && cached.stamp === stamp) return cached.values;
   const values = new Map();
-  const add = (/** @type {string} */ value, /** @type {boolean} */ strong) => { if (!values.has(value) || strong) values.set(value, strong); };
+  const add = (/** @type {string} */ value, /** @type {boolean} */ strong) => { if (secretValue(value) && (!values.has(value) || strong)) values.set(value, strong); };
   let missed = false;
   for (const f of files) {
     const text = envText(path.join(root, f));
     if (text === null) { missed = true; continue; }
     for (const { key, value } of parseEnv(text)) {
       const u = urlParts(value);
-      if (u.password && u.password.length >= 3 && !STOCK.has(u.password.toLowerCase())) add(u.password, u.password.length >= 8 && strongValue(u.password));
-      for (const q of u.query) if (secretEnvName(q.key) && q.value.length >= 3) add(q.value, q.value.length >= 8 && strongValue(q.value));
-      if (value.length < 8 || STOCK.has(value.toLowerCase())) continue;
+      if (u.password) add(u.password, strongValue(u.password));
+      for (const q of u.query) if (secretEnvName(q.key)) add(q.value, strongValue(q.value));
+      if (!secretValue(value)) continue;
       const strong = strongValue(value, key);
       if (!strong && !secretEnvName(key)) continue;
       if (!strong && /^[a-z][a-z0-9+.-]*:\/\/[^\s:@]+$/i.test(value)) continue; // a URL without credentials
@@ -386,8 +388,7 @@ export function envSecrets(root) {
 }
 
 // What may not go into instruction and memory files: envSecrets, plus every value under a secret
-// name however short (ADMIN_PIN=4821, DB_PASSWORD=hunter2), except stock defaults and plain short
-// words (DB_PASSWORD=test), and a URL's password.
+// name (secretValue), however weak it looks.
 /** @type {Map<string, EnvCache>} */
 const guardCache = new Map();
 /** @param {string|null|undefined} root @returns {EnvEntry[]} */
@@ -400,7 +401,7 @@ export function guardSecrets(root) {
   const seen = new Set(base.map((e) => e.value));
   const values = [...base];
   for (const { key, value } of envEntries(root)) {
-    if (value.length < 3 || seen.has(value) || BOOLEANISH.test(value) || STOCK.has(value.toLowerCase()) || plainWord(value)) continue;
+    if (!secretValue(value) || seen.has(value)) continue;
     if (!secretEnvName(key)) continue;
     seen.add(value);
     values.push({ value, strong: false, firm: false, key });
@@ -410,10 +411,10 @@ export function guardSecrets(root) {
 }
 
 // What the plugin's own store must never hold: stricter again, because the store is kept between
-// sessions and a rule there can always be worded without the value. On top of guardSecrets: stock
-// values under secret names (DB_PASSWORD=postgres), a URL's user when it has a password, every query
-// value, and any value that mixes letters and digits (TOK=a1b2c3d4) unless its name says it is a
-// name (AWS_REGION=eu-west-1). Paths, URLs without credentials and plain words stay usable.
+// sessions and a rule there can always be worded without the value. On top of guardSecrets: a URL's
+// user when it has a password, every query value, a licence or serial, and any value that mixes
+// letters and digits (TOK=a1b2c3d4) unless its name says it is a name (AWS_REGION=eu-west-1). Paths,
+// URLs without credentials and ordinary words stay usable (secretValue).
 /** @type {Map<string, EnvCache>} */
 const storeCache = new Map();
 /** @param {string|null|undefined} root @returns {EnvEntry[]} */
@@ -425,27 +426,23 @@ export function storeSecrets(root) {
   if (cached && cached.stamp === stamp) return cached.values;
   const seen = new Set(base.map((e) => e.value));
   const values = [...base];
-  const add = (/** @type {string|null} */ value, /** @type {string} */ key) => { if (value && value.length >= 3 && !seen.has(value) && !BOOLEANISH.test(value)) { seen.add(value); values.push({ value, strong: false, firm: false, key }); } };
+  const add = (/** @type {string|null} */ value, /** @type {string} */ key) => { if (value && secretValue(value) && !seen.has(value)) { seen.add(value); values.push({ value, strong: false, firm: false, key }); } };
   for (const { key, value } of envEntries(root)) {
     const u = urlParts(value);
     add(u.user, key);
     for (const q of u.query) add(q.value, key);
     const named = secretEnvName(key) || /(?:^|_)(?:LICEN[CS]E|SERIAL)$/i.test(key);
-    const mixed = value.length >= 6 && /\d/.test(value) && /[A-Za-z]/.test(value) && !/[/:.\s@]/.test(value) && !NAME_LIKE.test(key);
-    if (named && !(plainWord(value) && COMMON.has(value))) add(value, key);
-    else if (mixed) add(value, key);
+    const mixed = /\d/.test(value) && /[A-Za-z]/.test(value) && !/[/:.\s@]/.test(value) && !NAME_LIKE.test(key);
+    if (named || mixed) add(value, key);
   }
   storeCache.set(root, { stamp, values });
   return values;
 }
 
-// Words too common to refuse in any kept rule, even as a password's value (DB_PASSWORD=test).
-const COMMON = new Set(['test', 'tests', 'testing', 'dev', 'local', 'demo', 'dummy', 'foo', 'bar', 'user', 'app', 'web', 'api', 'node', 'main', 'docker', 'secret', 'pass']);
-
-// A known value that is only an ordinary word (a stock default such as postgres, a URL's sslmode=require):
-// refused in what is kept, but not taken out of every sentence sutarta prints or a teammate wrote.
+// A known value that is only an ordinary word (a URL's channel_binding=disallow): refused in what is
+// kept, but not taken out of every sentence sutarta prints or a teammate wrote.
 /** @param {EnvEntry} e */
-export const ordinaryValue = (e) => !e.strong && (STOCK.has(e.value.toLowerCase()) || (/^[a-z-]+$/.test(e.value) && !secretEnvName(e.key || '')));
+export const ordinaryValue = (e) => !e.strong && /^[a-z-]+$/.test(e.value) && !secretEnvName(e.key || '');
 
 // The env names whose values appear in a text, to say which one a refusal is about.
 /** @param {string} text @param {EnvEntry[]} values */
