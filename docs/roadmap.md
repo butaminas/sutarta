@@ -20,6 +20,23 @@ A second kind of background judge (core/judge.js), asked over HTTP instead of a 
 - **Measure before shipping:** the blind set (tests/blind), caught and wrongly flagged against Haiku and
   keywords, and the cost per message.
 
+## 0.3.2: where the work is
+
+0.3.1 changed only the wording of the end-of-turn question. Nothing below is released.
+
+- **Branch `release-0.3.1`** is where 0.3.2 starts. It includes `release-0.3.1-small` and adds, among
+  other things, the `shared_delivery` setting (off by default), holds that end on a git tag, rules limited
+  to the files a change touches (`--files`), wider secret filtering, and rule identity by space and file.
+  Its own docs/roadmap.md lists its open findings: a pending convention is announced once per session, not
+  once per repo; with `shared_delivery` off, two spaces with one id show and enforce one rule; with it on,
+  the check whether a kept rule is already written in the files needs a failing test and a fix.
+- **Branch `release-0.3.1-small`** is the smaller set: approval prompts for sensitive changes, fixes to the
+  end-of-turn asks and records, more places secrets are read from, and rule id handling. All of it is also
+  in `release-0.3.1`.
+
+Both branches also carry versions of what is listed under the two headings below. The findings there
+were made on the 0.3.1 builds; check each on the branch before it ships.
+
 ## 0.3.2: fewer and better end-of-turn asks
 
 Built for 0.3.1, then taken out: release review found each could lose an ask, or words, that 0.3.0 kept.
