@@ -221,9 +221,17 @@ test('a secret name is a whole segment of it, split on _ - . and camelCase', () 
   assert.deepEqual(storeSecrets(dir).map((e) => e.value).sort(), ['hunter2', 'k3yv', 't0kv']);
 });
 
-test('a plain number is a setting under every name but a PIN', () => {
-  for (const [v, key] of [['4821', 'ADMIN_PIN'], ['4821', 'pinCode'], ['493021', 'BACKUP_OTP']]) assert.ok(secretValue(v, key), `${key}=${v}`);
-  for (const [v, key] of [['4096', 'MAX_TOKEN'], ['3600', 'SESSION_TOKEN_TTL'], ['84913275', 'DB_PASSWORD'], ['8080', 'AUTH_PORT'], ['3600', 'PIN_TIMEOUT']]) {
-    assert.ok(!secretValue(v, key), `${key}=${v}`);
+test('an all-digit value is a secret under a secret name, and a setting under any other', () => {
+  for (const [v, key] of [['84913275', 'DB_PASSWORD'], ['4821', 'ADMIN_PIN'], ['4821', 'pinCode'], ['493021', 'BACKUP_OTP'], ['90817263', 'GITHUB_TOKEN']]) {
+    assert.ok(secretValue(v, key), `${key}=${v}`);
+  }
+  for (const [v, key] of [['4096', 'MAX_TOKENS'], ['84913275', 'APP_ID'], ['3600', 'SESSION_TTL']]) assert.ok(!secretValue(v, key), `${key}=${v}`);
+});
+
+test('a numeric password and a 4-digit PIN are filtered', () => {
+  for (const [line, v] of [['DB_PASSWORD=84913275', '84913275'], ['ADMIN_PIN=4821', '4821']]) {
+    const dir = tmpdir();
+    fs.writeFileSync(path.join(dir, '.env'), line + '\n');
+    assert.equal(redact(`sign in with ${v} today`, { envValues: storeSecrets(dir) }).text, 'sign in with [removed] today', line);
   }
 });
