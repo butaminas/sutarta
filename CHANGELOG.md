@@ -4,17 +4,22 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- Claude Code asks you to approve the exact command before a rule is ended, moved or declined, before sharing or usage stats change, and before the commit hook is installed or removed. Each approval works once.
+- Claude can change rules only in a turn you typed; without a session, changes need a terminal. Listing, reports and the pre-commit check still work in scripts, and a `!` command you type still counts as your instruction.
+- The end-of-turn question asks for one short line, never for the answer again, and comes less often: not for a turn that changed nothing and only set terms for the task; once per message; a remark skipped twice, or skipped as already recorded, is left alone in the same words; after two skips with nothing saved, only a repeat or clear rule wording is asked. `sutarta stats` shows what raised each ask.
+- Secrets are also read from `.env` files that are links and from the repo's other worktrees. What is already stored is never rewritten, and moving a rule is refused when that would rewrite it.
+
 ### Fixed
 
-- Quoting or escaping part of a command no longer bypasses the plugin settings guard. Claude Code asks before running an unclear settings command.
-- You can mention sutarta commands in commit messages, here-documents and quoted arguments. Commands run by a nested shell still need to pass the guard.
-- Claude must run sutarta plainly. Each change needs approval for that exact call, which expires after one use or when the turn ends. Reviewing a commit or editing documentation cannot authorize hook installation or deletion of usage stats.
-- Rules kept for another agent stay private even when looked up by ID or when linked rules end. They also prevent removal of their shared space.
-- Claude needs a verified current human turn to make changes. Without a session, changes require a terminal on both input and output. Read-only commands and the pre-commit check still work in scripts.
-- A plain `! sutarta …` command you enter in Claude Code counts as your instruction even before it appears in the transcript. Claude cannot reuse that permission.
-- Claude’s Bash calls cannot change sutarta’s session variables or run sutarta through a pretend terminal. Cancelling a tool call ends that turn’s permission to change rules.
-- Claude Code asks you to approve the exact command before ending, moving or declining a rule, changing sharing, changing usage stats or installing or removing the commit hook.
-- Only your saved preference enables usage stats. Starting a session or viewing a report preserves existing counts. Run `sutarta stats off` to delete counts and timings.
+- Quoting or escaping part of a command no longer gets past the settings guard, and mentioning sutarta commands in a commit message or a quoted argument no longer trips it.
+- Rules kept for another agent stay private, also when looked up by id.
+- Only your saved setting turns usage stats on, and starting a session or viewing a report no longer deletes counts (`sutarta stats off` does).
+- A failed command is no longer taken for a lesson when what worked next was not for the same thing.
+- A complaint about having to repeat a rule ("I've asked for this already") is no longer stored as its reason.
+- "Saved" after the question counts only rules counted as saved; a note in Claude's own memory or an ended rule is shown as handled without a new rule.
+- After a `/reload-plugins` load or update, you are told to restart Claude Code.
 
 ## [0.3.0] - 2026-12-16
 
