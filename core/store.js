@@ -132,9 +132,6 @@ export function newId(now = new Date()) {
   return localDate(now).replace(/-/g, '') + '-' + crypto.randomBytes(4).toString('hex');
 }
 
-// Keys of the plugin's state whose strings are its own words: versions, and what kind of thing one is.
-const STEERS = new Set(['version', 'restartTold', 'cue', 'v', 'by', 's']);
-
 /** @typedef {{ status?: 'active'|'ended'|null, kind?: string|string[]|null }} ListOptions */
 /** The scan of one state of the folder. @typedef {{ key: string, all?: ScanItem[], active?: ScanItem[], checked?: boolean }} Scan */
 /**
@@ -208,14 +205,6 @@ export class Store {
     if (this.readOnly) return;
     this.assertClean(text);
     atomicWrite(file, text);
-  }
-  // The plugin's own state (sessions, counts, remarks). Only free text is filtered: keys, numbers and
-  // booleans never are, nor the strings it steers by (a .env value such as "0.3.0" or "strong" is no
-  // secret there), and the write never fails over one of them.
-  /** @param {string} file @param {unknown} value */
-  writeState(file, value) {
-    if (this.readOnly) return;
-    atomicWrite(file, JSON.stringify(redactDeep(value, { envValues: this.envValues, keep: STEERS }).value) + '\n');
   }
   // Fields that steer the plugin (a hold's condition, a block's pattern) must never be half-redacted:
   // refuse the write instead of keeping "[removed]" where a condition was.
@@ -555,7 +544,7 @@ export class Store {
   /** @param {string} name @param {unknown} value */
   setState(name, value) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error('bad state name');
-    this.writeState(path.join(this.dir, 'state', name + '.json'), value);
+    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(this.clean(value)) + '\n');
   }
   // Read it, change it and write it in one locked step (hooks run in parallel). fn may mutate or return a new value.
   /** @template T @param {string} name @param {(cur: T) => T|void} fn @param {T} fallback @returns {T} */
@@ -626,11 +615,13 @@ export class Store {
   getBaseline(sessionId) { return readJson(this.baselineFile(sessionId), {}); }
   /** @param {string|null|undefined} sessionId @param {Baseline} value */
   setBaseline(sessionId, value) {
-    atomicWrite(this.baselineFile(sessionId), JSON.stringify(value) + '\n');
+    const text = JSON.stringify(value) + '\n';
+    this.assertClean(text);
+    atomicWrite(this.baselineFile(sessionId), text);
   }
   /** @param {string|null|undefined} sessionId @param {SessionState} value */
   setSession(sessionId, value) {
-    this.writeState(this.sessionFile(sessionId), value);
+    this.safeWrite(this.sessionFile(sessionId), JSON.stringify(this.clean(value)) + '\n');
   }
   /** @param {string|null|undefined} sessionId @param {(cur: SessionState) => SessionState|void} fn */
   updateSession(sessionId, fn) {

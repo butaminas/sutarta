@@ -18,7 +18,7 @@ import { known } from './remarks.js';
 import { localDate } from './render.js';
 
 /** @import { Memory } from './types.js' */
-/** A count's name: saved, saved.<kind>, asked, askedSaved, askedHandled, skipped, verdict.<v>, returning, repeats,
+/** A count's name: saved, saved.<kind>, asked, askedSaved, skipped, verdict.<v>, returning, repeats,
  * sessions, blocked, heldBack, blockLifted, wavedOff, retired. @typedef {string} Stat */
 /** @typedef {Record<string, number|string|Record<string, Record<string, number>>> & { since?: string, days?: Record<string, Record<string, number>> }} Stats */
 
@@ -195,7 +195,7 @@ function rows({ counts: c, holdsEnded, drafts, neverCameUp }) {
     ['repeats (you said you had said it before)', String(n('repeats'))],
     ['sessions', String(n('sessions'))],
     ['rules saved', `${n('saved')}${sum(kinds) ? ` (${list(kinds)})` : ''}`],
-    ['asked to save or skip', `${n('asked')} (saved ${n('askedSaved')}, ${n('askedHandled') ? `handled without a new rule ${n('askedHandled')}, ` : ''}skipped ${n('skipped')})`],
+    ['asked to save or skip', `${n('asked')} (saved ${n('askedSaved')}, skipped ${n('skipped')})`],
     ['background check', sum(verdicts) ? list(Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k === 'noAnswer' ? 'no answer' : k, v]))) : 'none'],
     ['remarks said again (returning)', String(n('returning'))],
     ['drafts left undecided', String(drafts)],

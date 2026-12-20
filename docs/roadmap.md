@@ -56,3 +56,20 @@ File and line numbers are those of b565d6d.
    read-only.", the report counts the ask as saved.
 6. `core/learn.js:77-78`: a failed `pytest` (exit 1) followed by a successful
    `uv run --python 3.12 pytest` asks about no lesson.
+
+## 0.3.2: also taken out of 0.3.1
+
+The code is at commit 36b045a. Each comes back only with its findings as cases in the tests.
+
+- **Restart notice** when the plugin's version changed during a session (`/reload-plugins`). Found: with a
+  `.env` value equal to the version, the notice repeated, because the stored version was redacted.
+- **"Saved" after the question** counting only a saved rule, with "handled without a new rule" beside it.
+  Found: with `DB_PASSWORD=saved`, the new session key made the session write fail and an ask was lost.
+- **No lesson after a failed read-only probe.** Found: a redirect written against its word
+  (`realpath src>build/path.txt`) was read as a probe, and so was a project's own `./tools/realpath`; both
+  lost a lesson.
+- **Redaction of the plugin's own state** limited to free text, so that a `.env` value cannot break a
+  session record. Found: with `DB_PASSWORD=billing`, JSON keys in the session record kept the value; a
+  hold in one shared space not yet accepted suppressed a note with the same id in another; a shared
+  space's name was stored unredacted.
+

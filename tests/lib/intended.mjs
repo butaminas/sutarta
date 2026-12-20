@@ -3,14 +3,6 @@
 // and so does a listed one that no longer happens.
 export const INTENDED = [
   {
-    scenario: "updating in the middle of a session", step: "shop: prompt \"and the logout page\"",
-    reason: "The session has no record of this version (0.3.0 kept none): the restart notice.",
-    new: [
-      "systemMessage: sutarta: loaded or updated during this session. Restart Claude Code before recording a rule.",
-      "additionalContext: sutarta was loaded or updated after this session started, so the sutarta command may be missing or out of date here. If something is to be recorded and the command is not found, ask the person to restart Claude Code and say that nothing was saved: do not write it elsewhere instead, or hand it to another agent.",
-    ],
-  },
-  {
     scenario: "the end of a turn", step: "shop: turn ends (a rule said in passing)",
     reason: "Wording: one short line when skipping, and never the answer again.",
     gone: [
@@ -52,10 +44,12 @@ export const INTENDED = [
   },
   {
     scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (a lookup failed, then something else worked)",
-    reason: "A failed read-only probe is no failed command.",
+    reason: "Wording: one short line when skipping, and never the answer again.",
     gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
       "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
     ],
   },
   {
@@ -76,16 +70,6 @@ export const INTENDED = [
     ],
     new: [
       "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "what counts as saved after the question", step: "shop: sutarta stats",
-    reason: "A note in the agent's own memory, or an ended rule, is not a saved rule.",
-    gone: [
-      "out:   asked to save or skip                     1 (saved 1, skipped 0)",
-    ],
-    new: [
-      "out:   asked to save or skip                     1 (saved 0, handled without a new rule 1, skipped 0)",
     ],
   },
   {
@@ -220,26 +204,32 @@ export const INTENDED = [
   },
   {
     scenario: "failed probes of other kinds", step: "shop: turn ends (command -v nope failed, then make worked)",
-    reason: "A failed read-only probe is no failed command.",
+    reason: "Wording: one short line when skipping, and never the answer again.",
     gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
       "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
     ],
   },
   {
     scenario: "failed probes of other kinds", step: "shop: turn ends ([[ -e build && -d dist ]] failed, then make worked)",
-    reason: "A failed read-only probe is no failed command.",
+    reason: "Wording: one short line when skipping, and never the answer again.",
     gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
       "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
     ],
   },
   {
     scenario: "failed probes of other kinds", step: "shop: turn ends (realpath nope failed, then make worked)",
-    reason: "A failed read-only probe is no failed command.",
+    reason: "Wording: one short line when skipping, and never the answer again.",
     gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
       "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
     ],
   },
   {
@@ -260,18 +250,6 @@ export const INTENDED = [
     ],
     new: [
       "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "a rule ended in answer to the question", step: "shop: sutarta report",
-    reason: "A note in the agent's own memory, or an ended rule, is not a saved rule.",
-    gone: [
-      "out: | asked to save or skip | 1 (saved 1, skipped 0) |",
-      "out: | asked to save or skip | 1 (saved 1, skipped 0) |",
-    ],
-    new: [
-      "out: | asked to save or skip | 1 (saved 0, handled without a new rule 1, skipped 0) |",
-      "out: | asked to save or skip | 1 (saved 0, handled without a new rule 1, skipped 0) |",
     ],
   },
   {

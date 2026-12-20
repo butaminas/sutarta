@@ -10,8 +10,6 @@ Never record a secret (a key, token, password or `.env` value), even when the pe
 If it only matters for the task at hand, or it is already recorded as it stands, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
 `--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. sutarta refuses a reason that isn't in what they said.
 
-If `sutarta` is not found, the plugin was loaded or updated during this session: ask the person to restart Claude Code and say nothing was saved. Don't record it anywhere else.
-
 ## 1. Pick the kind
 
 | It is | Kind | Example |

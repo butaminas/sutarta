@@ -495,7 +495,7 @@ const commands = {
           : `\nShared space: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared space first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
       out(r.text + hint);
-      bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { saved: true, placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
+      bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
       return 0;
     }
     // For other repos: kept as pending in the rooms that list them; this repo, if named, gets the edit now.
@@ -523,7 +523,7 @@ const commands = {
     if (here) {
       const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, envValues: store.guardValues, heard });
       edit = `${r.text}\n`;
-      bumpSaved(store, String(kind || 'convention')); markTurn(store, { saved: true, placed: r.target, placed_line: shortHash(normLine(r.line)) });
+      bumpSaved(store, String(kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) });
     }
     if (!parts.length) { out(`${edit}${appliesLine(plan)}`.trim()); markTurn(store, { recorded: !here }); return 0; }
     const me = whoami(project.root);
@@ -533,7 +533,7 @@ const commands = {
     const names = parts.flatMap((p) => (p.names.includes('*') ? [`every repo ${p.room.name} lists`] : p.names));
     const stops = FORBIDS.test(text) ? ` A ${kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${names.join(',')}.` : '';
     out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${w.sent}${tellWhere(plan)}${stops}`);
-    if (!here) { bumpSaved(store, String(kind || 'convention')); markTurn(store, { saved: true, recorded: true }); }
+    if (!here) { bumpSaved(store, String(kind || 'convention')); markTurn(store, { recorded: true }); }
     return 0;
   },
 
@@ -673,7 +673,7 @@ const commands = {
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
       out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}`);
-      bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true });
+      bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
       return 0;
     }
     const saved_ = store.write(meta, text);
@@ -682,7 +682,7 @@ const commands = {
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
     out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.`);
-    bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true });
+    bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
     return 0;
   },
 

@@ -120,8 +120,6 @@ claude plugin marketplace update sutarta
 claude plugin update sutarta@sutarta
 ```
 
-If the plugin's version changes while a session is open (an update, or the first install, then `/reload-plugins`), your next message there gets a notice to restart Claude Code.
-
 Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
 
 Five optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).

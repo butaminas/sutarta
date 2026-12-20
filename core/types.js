@@ -109,9 +109,7 @@
  * @property {Verdict} [verdict]
  * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
  * @property {boolean} [settled]         the agent's skip was counted (stats.js)
- * @property {boolean} [saved]           a rule was counted as saved in this turn (since the ask, once asked)
- * @property {boolean} [had]             something was recorded or noted before the ask
- * @property {boolean} [counted]         the answer to the ask was counted (stats.js)
+ * @property {boolean} [savedAfterAsk]   asked to decide, it saved: counted (stats.js)
  */
 /** What a judge said of a message: some of it should last, none of it, or it says remark `id` again. confidence: 0 to 1, from a judge that gives one; by: which judge; ms: how long it took. @typedef {{ v: 'lesson'|'none'|'returning'|'no answer', id?: string, confidence?: number, by?: string, ms?: number }} Verdict */
 /** A failed command, as hashes. @typedef {{ k: string[], h: string, edited: boolean, steps: boolean }} Failure */
@@ -128,8 +126,6 @@
  * @property {string[]} [scoped]         folder-rule files given
  * @property {string[]} [endedTold]
  * @property {string[]} [pending]
- * @property {string} [version]          the plugin version whose session start ran
- * @property {string} [restartTold]      the version a restart was asked for
  * @property {string[]} [wrote]          knowledge files this session wrote
  * @property {{ key: string, list: ReachedRepo[] }} [near]
  * @property {Record<string, string[]|true>} [moments]   the steps of a moment rule's command that ran

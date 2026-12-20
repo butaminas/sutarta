@@ -545,8 +545,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   store.deep = true; if (store.team) store.team.store.deep = true;
   try { store.saveProject(); } catch { /* a locked or read-only store must not stop the session */ }
   if (source === 'startup') { try { store.pruneSessions(); } catch { /* next time */ } }
-  // version: the plugin whose start handed the command over (prompt() compares).
-  if (sessionId) { try { store.updateSession(sessionId, (cur) => { cur.started = cur.started || Date.now(); cur.version = host.version; }); } catch { /* optional */ } }
+  if (sessionId) { try { store.updateSession(sessionId, (cur) => { cur.started = cur.started || Date.now(); }); } catch { /* optional */ } }
   try { syncKnowledge(store, sessionId, host.knowledgeFiles(project.root), 'baseline'); } catch { /* the guards still apply */ } // nothing written yet
   if (ctx.adopt) ctx.adopt(project, store);
   // The repos this session reaches: their rules are worked out now (each keeps its hot file), and the
@@ -683,17 +682,6 @@ export function prompt(ctx, text) {
     try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); bump(store, 'sessions'); } catch { /* not counted */ }
   }
   const lines = [];
-  // Loaded or updated mid-session: no session start of this version handed the command over.
-  let restart = false;
-  const reload = host.words.reload;
-  if (reload && typed && sid && host.version && !store.readOnly) {
-    const s = store.getSession(sid);
-    if (s.version !== host.version && s.restartTold !== host.version) {
-      restart = true;
-      lines.push(reload.line);
-      try { store.updateSession(sid, (cur) => { cur.restartTold = host.version; }); } catch { /* told again */ }
-    }
-  }
   let rules = null;
   try { rules = refresh(store, project.root); } catch { /* none */ }
   if (rules) {
@@ -726,7 +714,6 @@ export function prompt(ctx, text) {
   /** @type {Result} */
   const out = lines.length ? contextOut(lines.join('\n')) : {};
   if (swept) out.notice = swept;
-  if (restart && reload) out.notice = [out.notice, reload.notice].filter(Boolean).join('\n');
   return Object.keys(out).length ? out : null;
 }
 
@@ -1021,7 +1008,6 @@ export function afterTool(ctx, call) {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;
     if (turn && recorded) { turn.recorded = true; settled = turn.remark || turn.verdict?.id || null; }
     if (turn && inProject) turn.recorded_project = true;
-    if (turn && wrote) turn.saved = true;
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
     if (edited && cur.moments) cur.moments = {}; // a precondition that ran before the change doesn't cover it
@@ -1077,18 +1063,10 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     const p0 = shortHash(turnId);
     try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }
     try { settleRemark(store, sid, turnOf(store.getSession(sid), turnId), reply); } catch { /* it stays a draft */ }
-    // Asked to decide: counted once per turn, as saved (what "rules saved" counts) or as handled another
-    // way (a note in the agent's own memory, a rule ended).
-    let answered = '';
-    try {
-      store.updateSession(sid, (cur) => {
-        const t = cur.turn;
-        if (!t || t.p !== p0 || !t.blocked || t.counted || t.settled || !(t.recorded || t.learned)) return;
-        answered = t.saved ? 'askedSaved' : t.had ? '' : 'askedHandled';
-        if (answered) t.counted = true;
-      });
-    } catch { /* not counted */ }
-    if (answered) bump(store, answered);
+    // Asked to decide, and it saved: counted once per turn.
+    let savedAfterAsk = false;
+    try { store.updateSession(sid, (cur) => { const t = cur.turn; if (t && t.p === p0 && t.blocked && (t.recorded || t.learned) && !t.savedAfterAsk) { t.savedAfterAsk = true; savedAfterAsk = true; } }); } catch { /* not counted */ }
+    if (savedAfterAsk) bump(store, 'askedSaved');
   }
   // SUTARTA_STOP_NUDGE=off: never sent back (headless runs, agents other tools start).
   if (quiet || !turnId || nudgeOff(host)) return said(null);
@@ -1125,12 +1103,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
       if ((t.lesson || t.retry) && !t.learned && !t.setup) parts.push(lessonLine(host.words, !!t.lesson));
       if (parts.length) back.text = decideLine(parts, host);
     }
-    if (back.text) {
-      t.blocked = true;
-      // For the report: what is saved from here on answers the question. A line placed already stays counted.
-      t.had = !!(t.recorded || t.learned);
-      if (!t.placed) t.saved = false;
-    }
+    if (back.text) t.blocked = true;
   });
   if (back.text) bump(store, 'asked');
   if (back.text && returning) bump(store, 'returning');

@@ -440,15 +440,15 @@ export function redact(text, opts) {
   return { text: out, removed: found.length };
 }
 
-// Redact every string inside a JSON-like value. keep: the keys whose strings are left as they are.
-/** @template T @param {T} value @param {FindOptions & { keep?: Set<string> }} [opts] @returns {{ value: T, removed: number }} */
+// Redact every string inside a JSON-like value.
+/** @template T @param {T} value @param {FindOptions} [opts] @returns {{ value: T, removed: number }} */
 export function redactDeep(value, opts) {
   let removed = 0;
   /** @type {(v: unknown) => unknown} */
   const walk = (v) => {
     if (typeof v === 'string') { const r = redact(v, opts); removed += r.removed; return r.text; }
     if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' && opts?.keep?.has(k) ? x : walk(x)]));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     return v;
   };
   return { value: /** @type {T} */ (walk(value)), removed }; // the same shape: only text inside strings changes
