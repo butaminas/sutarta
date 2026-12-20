@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-20
+
 ### Changed
 
 - The end-of-turn question asks for one short line, and never for the answer again.
@@ -132,7 +134,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/butaminas/sutarta/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/butaminas/sutarta/compare/v0.2.11...v0.3.0
 [0.2.11]: https://github.com/butaminas/sutarta/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/butaminas/sutarta/compare/v0.2.9...v0.2.10
