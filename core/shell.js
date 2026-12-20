@@ -318,9 +318,14 @@ export function packageScripts(root) {
 // up to a few levels), each tagged with the script it came from.
 /** @param {string} line @param {string|null} [root] @param {number} [depth] @returns {Command[]} */
 export function expand(line, root, depth = 0) {
+  return expandCommands(commands(line), root, depth);
+}
+// The same for commands already parsed: written out and read again, a quoted operand would come apart.
+/** @param {Command[]} list @param {string|null} [root] @param {number} [depth] @returns {Command[]} */
+export function expandCommands(list, root, depth = 0) {
   const scripts = root ? packageScripts(root) : {};
   const out = [];
-  for (const c of commands(line)) {
+  for (const c of list) {
     out.push(c);
     const name = scriptName(c.argv);
     if (name && depth < 4 && typeof scripts[name] === 'string') {
@@ -331,18 +336,21 @@ export function expand(line, root, depth = 0) {
 }
 
 // The words a command is matched by: its argv, and what its redirections read and write
-// (`node < lint.js` is not `node < format.js`). Duplicated descriptors and /dev/null change nothing.
-// writes: false leaves out what it writes to (`npm test > log` still runs the tests); 'stdout' keeps
-// the output's and leaves out other descriptors' (`gen > schema.json 2> log` still writes the schema).
-/** @param {Command} c @param {{ writes?: boolean|'stdout' }} [opts] @returns {string[]} */
-export function matched(c, { writes = true } = {}) {
-  return [...c.argv, ...redirected(c, { writes }).flat()];
+// (`node < lint.js` is not `node < format.js`). All of them: a rule on `make > /dev/null` names what
+// it names. For a command that ran, the forms without what changes nothing count too.
+// discards: false leaves out duplicated descriptors and /dev/null. writes: false leaves out what it
+// writes to (`npm test > log` still runs the tests); 'stdout' keeps the output's and leaves out other
+// descriptors' (`gen > schema.json 2> log` still writes the schema).
+/** @typedef {{ writes?: boolean|'stdout', discards?: boolean }} Words */
+/** @param {Command} c @param {Words} [opts] @returns {string[]} */
+export function matched(c, opts) {
+  return [...c.argv, ...redirected(c, opts).flat()];
 }
 // Each redirection as the pair it is matched by: the operator with its descriptor, and the operand.
-/** @param {Command} c @param {{ writes?: boolean|'stdout' }} [opts] @returns {[string, string][]} */
-export function redirected(c, { writes = true } = {}) {
+/** @param {Command} c @param {Words} [opts] @returns {[string, string][]} */
+export function redirected(c, { writes = true, discards = true } = {}) {
   return (c.redirects || []).flatMap(({ op, target, body, fd = '' }) => {
-    if ((op.endsWith('&') && /^[0-9-]+$/.test(target)) || target === '/dev/null') return [];
+    if (!discards && ((op.endsWith('&') && /^[0-9-]+$/.test(target)) || target === '/dev/null')) return [];
     if (op.startsWith('>') && (writes === false || (writes === 'stdout' && fd))) return [];
     if (op.startsWith('<<') && op !== '<<<') return [/** @type {[string, string]} */ ([`${fd}<<`, body === undefined ? target : `h:${createHash('sha256').update(body).digest('hex').slice(0, 12)}`])];
     return [/** @type {[string, string]} */ ([fd + (op === '>|' ? '>' : op), target])];

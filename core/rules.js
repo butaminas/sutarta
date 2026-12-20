@@ -9,7 +9,7 @@ import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
 import { matches, globToRegExp, expandBraces } from './glob.js';
-import { commands, expand, normalise, scriptName, matched, redirected } from './shell.js';
+import { commands, expand, expandCommands, normalise, scriptName, matched, redirected } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
 
@@ -526,9 +526,14 @@ export function triggerCommands(line, before) {
 // ran: the line is one that ran, not a precondition: it also counts without what it wrote to.
 /** @param {string} run @param {string} root @param {boolean} [ran] */
 export function leaves(run, root, ran = false) {
-  const all = expand(run, root);
+  return leavesOf(expand(run, root), ran);
+}
+// Every form a command that ran counts in: with or without what it wrote to, and what it discarded.
+const RAN_AS = [true, false, /** @type {const} */ ('stdout')].flatMap((writes) => [true, false].map((discards) => ({ writes, discards })));
+/** @param {Command[]} all @param {boolean} ran */
+function leavesOf(all, ran) {
   const out = all.filter((c, i) => !(all[i + 1] && all[i + 1].viaScript && scriptName(c.argv) === all[i + 1].viaScript));
-  return [...new Set(out.flatMap((c) => (ran ? [matched(c), matched(c, { writes: false }), matched(c, { writes: 'stdout' })] : [matched(c)]).map((w) => canonical(w).join(' '))))];
+  return [...new Set(out.flatMap((c) => (ran ? RAN_AS.map((as) => matched(c, as)) : [matched(c)]).map((w) => canonical(w).join(' '))))];
 }
 
 // Does command `a` run `b`? Same words, or the same script body (npm run x vs node scripts/x.mjs).
@@ -549,7 +554,9 @@ export function chainedBefore(line, run, before, root) {
   const at = triggerIndex(line, before);
   if (at <= 0) return false;
   if (cs.slice(1, at + 1).some((c) => c.op !== '&&')) return false;
-  return runsCommand(cs.slice(0, at).map((c) => matched(c).join(' ')).join(' && '), run, root);
+  const done = new Set(leavesOf(expandCommands(cs.slice(0, at), root), true));
+  const want = leaves(run, root);
+  return want.length > 0 && want.every((x) => done.has(x));
 }
 
 // --- tasks ----------------------------------------------------------------------------------------

@@ -729,6 +729,90 @@ export const SCENARIOS = [
       sutarta('shop', ['shared', 'remove', 'team']),
     ],
   },
+  {
+    // The id written inside a file is a label: the automatic end reaches the file that expired.
+    name: 'an expired hold whose file names a block\'s id',
+    async setup(w) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      w.memory('spaces/team', id('a'), { id: id('b'), kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['ledger/**'], until: 'end of 2026-12-01', last_day: '2026-12-01' }, 'The ledger folder waits');
+      w.memory('spaces/team', id('b'), { kind: 'block', audience: 'team', repo: 'web', repos: ['web'], run: ['make deploy'], state: 'active', start: 'strict', breaches: 1 }, 'Never deploy by hand');
+    },
+    steps: () => [
+      start('shop'),
+      start('web'),
+      must(bash('web', 'make deploy'), /^permissionDecision: deny$/),
+      sutarta('web', ['list', '--all']),
+    ],
+  },
+  {
+    name: 'an ended split part, and a convention with its sibling\'s id in another space',
+    async setup(w) {
+      w.repo('shop');
+      dotEnv(w, 'shop', SHOP_ENV);
+      w.space('alpha', ['shop']); w.space('omega', ['shop']); w.space('zeta', ['shop']);
+      const part = { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['ledger/**'], until: 'end of 2027-06-01', group: 'g1' };
+      w.memory('spaces/alpha', id('d'), legacy(['shop']), `Call the gateway with ${SECRET}`);
+      w.memory('spaces/omega', id('d'), part, 'The ledger folder waits');
+      w.memory('spaces/zeta', id('e'), { ...part, status: 'ended', ended_at: '2026-12-02T10:00:00.000Z', ended_by: 'Ana' }, 'The ledger folder waits');
+    },
+    steps: () => [
+      start('shop'),
+      must({ label: 'shop: the parts and the convention', run: (r) => [['alpha', 'd'], ['omega', 'd']].map(([space, c]) => `${space} is ${field(r.world.path('spaces', space, 'memories', `${id(c)}.md`), 'status')}`) }, /^omega is active$/, /^omega is ended$/),
+      edit('shop', 'ledger/a.js', 'export const a = 1;\n'),
+    ],
+  },
+  {
+    name: 'rules on commands that discard or join their output',
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      await remember(run, 'shop', 'block', 'Never run the default target quietly', ['--run', 'make > /dev/null', '--start', 'strict']);
+      await remember(run, 'shop', 'block', 'Never publish with errors folded in', ['--run', 'publish 2>&1', '--start', 'strict']);
+      await remember(run, 'web', 'moment', 'A quiet build before a commit', ['--before', 'git commit', '--run', 'make > /dev/null']);
+    },
+    steps: () => [
+      prompt('shop', 'build it'),
+      must(bash('shop', 'make'), /^$/),
+      must(bash('shop', 'make test'), /^$/),
+      must(bash('shop', 'make > /dev/null'), /^permissionDecision: deny$/),
+      must(bash('shop', 'publish 2>&1'), /^permissionDecision: deny$/),
+      prompt('web', 'commit the work'),
+      bash('web', 'make'),
+      must(bash('web', 'git commit -am work', ' after a loud build'), /^permissionDecision: deny$/),
+      must(bash('web', 'make > /dev/null && git commit -am work'), /^$/),
+    ],
+  },
+  {
+    name: 'a watched block broken while two spaces had its id, one then removed',
+    async setup(w) {
+      w.repo('shop');
+      w.gitSpace('rules', ['shop'], [[id('a'), { kind: 'block', audience: 'team', repo: 'shop', repos: ['shop'], run: ['make deploy'], state: 'watch', breaches: 1 }, 'Never deploy by hand']]);
+      w.space('other', ['shop']);
+      w.memory('spaces/other', id('a'), legacy(['shop']), 'Dates are ISO 8601');
+    },
+    steps: () => [
+      start('shop'),
+      prompt('shop', 'ship it'),
+      must(bash('shop', 'make deploy'), /^permissionDecision: deny$/),
+      { label: 'the other space is removed', run: (r) => { fs.rmSync(r.world.path('spaces', 'other'), { recursive: true }); return []; } },
+      prompt('shop', 'Deploying by hand is fine now, lift that block.'),
+      sutarta('shop', ['end', id('a'), '--why', 'Deploying by hand is fine now']),
+      start('shop', 'compact'),
+      must(bash('shop', 'make deploy', ' after the block was lifted'), /^$/),
+    ],
+  },
+  {
+    name: 'a redirect operand with a space in it',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'moment', 'Lint passes before a commit', ['--before', 'git commit', '--run', 'node < "lint checks.js"']);
+    },
+    steps: () => [
+      prompt('shop', 'commit the work'),
+      must(bash('shop', 'node checks.js < lint && git commit -am work'), /^permissionDecision: deny$/),
+      must(bash('shop', 'node < "lint checks.js" && git commit -am work'), /^$/),
+    ],
+  },
 ];
 
 // --- with shared_delivery on -------------------------------------------------------------------------

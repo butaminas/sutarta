@@ -16,7 +16,7 @@ import { provenanceLines } from './lines.js';
 import { findSecrets, envNamesIn } from './secrets.js';
 import { TEMP, PROV, rulePart, normLine } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics, MERGE_WORD } from './rules.js';
-import { commands as shellCommands } from './shell.js';
+import { commands as shellCommands, matched as shellWords } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newLink, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, linkKey, nearby, partPrint, groupSiblings, scopePrint } from './route.js';
@@ -717,7 +717,7 @@ const commands = {
     if (kind === 'block') {
       const runs = run !== undefined ? list(run).map((r) => (plan ? runIn(r, project.root) : r)) : [];
       meta.run = runs;
-      const broad = runs.find((r) => { const c = shellCommands(r); return c.length === 1 && tooBroad(canonical(c[0].argv)); });
+      const broad = runs.find((r) => { const c = shellCommands(r); return c.length === 1 && tooBroad(canonical(shellWords(c[0]))); });
       if (broad) throw new Refusal(2, `sutarta remember: --run '${broad}' would stop every use of that program. Give the command that breaks the rule, with its arguments (e.g. '${broad} <what it was run with>').`);
       meta.paths = paths !== undefined ? rebased(splitGlobs(paths), '--paths') : [];
       // A rule that was already written down was the reminder, and it failed: it blocks at once.

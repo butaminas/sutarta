@@ -9,7 +9,7 @@ import { tmpdir } from '../../helpers.mjs';
 import { openStore } from '../../../core/store.js';
 import { identify } from '../../../core/project.js';
 import { reasonOf } from '../../../core/heard.js';
-import { leaves, runsCommand, runsBlocked, triggerIndex } from '../../../core/rules.js';
+import { chainedBefore, runsCommand, runsBlocked, triggerIndex } from '../../../core/rules.js';
 
 const ENV = 'DB_PASSWORD=billing\n';
 const open = (root, data = tmpdir()) => openStore(identify(root), { data, env: {}, push: 'none', hostName: 'claude-code' });
@@ -75,7 +75,13 @@ test('redirections tell commands apart, and writing the output elsewhere does no
   assert.ok(runsCommand('make lint > log.txt', 'make lint', root));
   assert.ok(!runsCommand('node gen.js', 'node gen.js > schema.json', root));
   assert.ok(!runsCommand('node <<EOF\nformat()\nEOF', 'node <<EOF\nlint()\nEOF', root));
-  assert.deepEqual(leaves('make lint 2>/dev/null', root), ['make lint']);
+  // What a rule discards is part of what it names; what a command that ran discards changes nothing.
+  assert.ok(runsCommand('make lint 2>/dev/null', 'make lint', root));
+  assert.ok(!runsCommand('make lint', 'make lint 2>/dev/null', root));
+  assert.equal(runsBlocked('make', ['make > /dev/null'], root), null);
+  assert.equal(runsBlocked('make -j4 >/dev/null', ['make > /dev/null'], root), 'make > /dev/null');
+  assert.ok(chainedBefore('node < "lint checks.js" && git commit', 'node < "lint checks.js"', 'git commit', root));
+  assert.ok(!chainedBefore('node checks.js < lint && git commit', 'node < "lint checks.js"', 'git commit', root));
   assert.equal(runsBlocked('psql < keep.sql', ['psql < drop.sql'], root), null);
   assert.equal(runsBlocked('psql -U admin < drop.sql', ['psql < drop.sql'], root), 'psql < drop.sql');
   assert.equal(triggerIndex('node < seed.js', 'node < deploy.js'), -1);

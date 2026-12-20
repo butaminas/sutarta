@@ -720,3 +720,62 @@ at('a .env in another worktree, and one that is a link', 'shop: sutarta end <id>
 ], [
   'out: Ended <kept1> (hold): "Leave the ledger screens to [removed]". Reason: the screens are free.',
 ]);
+
+at("an expired hold whose file names a block's id", "shop: session startup", "the expired hold is ended: 0.3.0 looked for it by the id written inside, and ended nothing", [], [
+  "changed spaces/team/memories/20261201-aaaaaaaa.md: -id: \"20261201-bbbbbbbb\"",
+  "changed spaces/team/memories/20261201-aaaaaaaa.md: -status: \"active\"",
+  "changed spaces/team/memories/20261201-aaaaaaaa.md: +id: \"20261201-aaaaaaaa\"",
+  "changed spaces/team/memories/20261201-aaaaaaaa.md: +status: \"ended\"",
+  "changed spaces/team/memories/20261201-aaaaaaaa.md: +ended_at: \"<time>\"",
+  "changed spaces/team/memories/20261201-aaaaaaaa.md: +ended_by: \"sutarta\"",
+  "changed spaces/team/memories/20261201-aaaaaaaa.md: +ended_why: \"the day it was for (2026-12-01) is over\"",
+  "changed spaces/team/memories/20261201-aaaaaaaa.md: +ended_host: \"claude-code\"",
+]);
+at("an expired hold whose file names a block's id", "web: make deploy", "lifting a block takes an approval, and the stop says so", [
+  "permissionDecisionReason: sutarta: stopped before it ran: `make deploy` breaks a rule of this project: shared rule \"Never deploy by hand\" — Ana, 2026-12-01. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end 20261201-bbbbbbbb --why '<their words>'); that lifts it for everyone who shares it.",
+], [
+  "permissionDecisionReason: sutarta: stopped before it ran: `make deploy` breaks a rule of this project: shared rule \"Never deploy by hand\" — Ana, 2026-12-01. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can approve lifting it (sutarta end 20261201-bbbbbbbb --why '<their words>'); that lifts it for everyone who shares it.",
+]);
+at("an expired hold whose file names a block's id", "web: sutarta list --all", "listing only reads", [
+  "permissionDecisionReason: sutarta: recording command",
+], [
+  "permissionDecisionReason: sutarta: read-only command",
+]);
+at("an ended split part, and a convention with its sibling's id in another space", "shop: session startup", "the other part of the split rule is ended: 0.3.0 did not tell it from a convention with its id in another space", [], [
+  "changed spaces/omega/memories/20261201-dddddddd.md: -status: \"active\"",
+  "changed spaces/omega/memories/20261201-dddddddd.md: +status: \"ended\"",
+  "changed spaces/omega/memories/20261201-dddddddd.md: +ended_at: \"<time>\"",
+  "changed spaces/omega/memories/20261201-dddddddd.md: +ended_by: \"sutarta\"",
+  "changed spaces/omega/memories/20261201-dddddddd.md: +ended_why: \"its other part (20261201-eeeeeeee in zeta) was ended by Ana\"",
+  "changed spaces/omega/memories/20261201-dddddddd.md: +ended_host: \"claude-code\"",
+]);
+at("an ended split part, and a convention with its sibling's id in another space", "shop: the parts and the convention", "the other part of the split rule is ended: 0.3.0 did not tell it from a convention with its id in another space", [
+  "omega is active",
+], [
+  "omega is ended",
+]);
+at("an ended split part, and a convention with its sibling's id in another space", "shop: write ledger/a.js", "the other part of the split rule is ended: 0.3.0 did not tell it from a convention with its id in another space", [
+  "permissionDecision: deny",
+  "permissionDecisionReason: sutarta: ledger/a.js is on hold: shared rule \"The ledger folder waits\" — Ana, 2026-12-01. It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end 20261201-dddddddd --why '<what they said>'.",
+], [
+  "additionalContext: sutarta: ledger/a.js was on hold: shared rule \"The ledger folder waits\" — Ana, 2026-12-01. That hold ended on <today> (its other part (20261201-eeeeeeee in zeta) was ended by Ana), so this change can go ahead. Tell the person in one line that the hold is over and why.",
+  "created repos/shop/ledger/a.js: export const a = 1;",
+]);
+at("rules on commands that discard or join their output", "shop: make > /dev/null", "lifting a block takes an approval, and the stop says so", [
+  "permissionDecisionReason: sutarta: stopped before it ran: `make > /dev/null` breaks a rule of this project: \"Never run the default target quietly\" — you, today (<today>). Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end <kept1> --why '<their words>').",
+], [
+  "permissionDecisionReason: sutarta: stopped before it ran: `make > /dev/null` breaks a rule of this project: \"Never run the default target quietly\" — you, today (<today>). Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can approve lifting it (sutarta end <kept1> --why '<their words>').",
+]);
+at("rules on commands that discard or join their output", "shop: publish 2>&1", "lifting a block takes an approval, and the stop says so", [
+  "permissionDecisionReason: sutarta: stopped before it ran: `publish 2>&1` breaks a rule of this project: \"Never publish with errors folded in\" — you, today (<today>). Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end <kept2> --why '<their words>'). Nothing in this command ran; run its other parts on their own.",
+], [
+  "permissionDecisionReason: sutarta: stopped before it ran: `publish 2>&1` breaks a rule of this project: \"Never publish with errors folded in\" — you, today (<today>). Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can approve lifting it (sutarta end <kept2> --why '<their words>').",
+]);
+at("a watched block broken while two spaces had its id, one then removed", "shop: prompt \"Deploying by hand is fine now, lift that block.\"", "the approval prompt says what lifting a block does, in place of a note about how to", [
+  "additionalContext: sutarta: the person asked to lift a block. sutarta list --kind block shows the blocks; lift the one they mean with sutarta end <id> --why '<their words>'.",
+], []);
+at("a watched block broken while two spaces had its id, one then removed", "shop: sutarta end aaaaaaaa --why Deploying by hand is fine now", "ending a rule asks the person first", [], [
+  "permissionDecision: ask",
+  "permissionDecisionReason: sutarta: End this rule, including any linked parts? This can lift a block for everyone who shares it.",
+  "command: SUTARTA_TOKEN=<token> sutarta end '20261201-aaaaaaaa' '--why' 'Deploying by hand is fine now'",
+]);
