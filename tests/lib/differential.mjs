@@ -204,8 +204,27 @@ export class Run {
     return this.hook(s, 'UserPromptSubmit', { prompt: text, prompt_id: s.pid });
   }
 
+  // The background check answers in its own time. An answer that arrives while the Stop hook waits for it
+  // adds the same message as an earlier one too, in the release and here alike (docs/roadmap.md), so
+  // which run shows that sentence is chance. The turn ends once the answer is in.
+  judged(s) {
+    const projects = path.join(s.data, 'projects');
+    const file = () => (fs.existsSync(projects) ? fs.readdirSync(projects) : [])
+      .map((k) => path.join(projects, k, 'sessions', `${s.sid}.json`)).find((f) => fs.existsSync(f));
+    for (const until = Date.now() + 30000; Date.now() < until;) {
+      const f = file();
+      const turn = f ? JSON.parse(fs.readFileSync(f, 'utf8')).turn : null;
+      if (!turn?.judged || turn.verdict) return;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+    throw new Error(`${this.name}: the background check never answered`);
+  }
+
   // The agent ends its turn; with reply, after it was sent back once.
-  stop(s, reply) { return this.hook(s, 'Stop', { prompt_id: s.pid, stop_hook_active: reply !== undefined, ...(reply !== undefined ? { last_assistant_message: reply } : {}) }); }
+  stop(s, reply) {
+    this.judged(s);
+    return this.hook(s, 'Stop', { prompt_id: s.pid, stop_hook_active: reply !== undefined, ...(reply !== undefined ? { last_assistant_message: reply } : {}) });
+  }
   fail(s, command, error) { return this.hook(s, 'PostToolUseFailure', { prompt_id: s.pid, tool_name: 'Bash', tool_input: { command }, error }); }
 
   pre(s, tool, input) { return this.hook(s, 'PreToolUse', { prompt_id: s.pid, tool_use_id: uuid(`${s.sid}:call:${++s.calls}`), tool_name: tool, tool_input: input }); }
