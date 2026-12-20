@@ -5,7 +5,7 @@
 import { reach } from './shared-rules.js';
 import path from 'node:path';
 import { identify } from './project.js';
-import { openStore, readIdentity } from './store.js';
+import { openStore, readIdentity, shownMeta } from './store.js';
 import { chainOf, realish } from './repos.js';
 import { hitsPath, conditionMet } from './rules.js';
 import { inForce } from './check.js';
@@ -44,8 +44,9 @@ export function whyPath(target, { host, own }) {
     const add = (/** @type {Memory} */ m, /** @type {string} */ what, /** @type {string} */ does) => out.push(`- ${what}${where}: "${first(m.body)}"\n  ${who(m)}\n  ${does} Id: ${m.meta.id}.`);
     for (const m of inForce({ root, store, host, kind: ['hold', 'block', 'note'] })) {
       const { meta } = m;
-      const hit = hitsPath(rel, meta.kind === 'note' ? meta.files : meta.paths, root);
-      if (!hit) continue;
+      const found = hitsPath(rel, meta.kind === 'note' ? meta.files : meta.paths, root);
+      if (!found) continue;
+      const hit = m.room ? m.room.store.cleanText(found) : found;
       if (meta.kind === 'hold') add(m, 'On hold', `It covers ${hit}: ${host.words.agent} may read it and doesn't change it until: ${meta.until || 'someone lifts it'}.`);
       else if (meta.kind === 'block') add(m, 'Blocked', `It covers ${hit}: ${meta.state === 'active' ? 'every change to it is stopped' : 'the first change to it is held back as a reminder, the next one is stopped'}. Only the person can lift it.`);
       else add(m, 'A fact to account for', 'It comes up when this file is worked on.');

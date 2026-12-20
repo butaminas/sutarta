@@ -392,6 +392,16 @@ export class Store {
     return /** @type {string[]} */ (envNamesIn(serialize(raw.meta, raw.body), envValues));
   }
 
+  // 0.3.0 wrote [removed] into an own rule whenever it updated it (a breach, its end). Nothing stored is
+  // rewritten now, so the same words are left out where such a rule is shown. Only its words and its
+  // reason: paths, patterns and conditions are enforced as written.
+  /** @param {Memory} m @returns {Memory} */
+  asShown(m) {
+    if (this.shared || !((m.meta.breaches || 1) > 1 || m.meta.status === 'ended')) return m;
+    const cut = (/** @type {string} */ t) => redact(t, { envValues: this.extraEnv }).text;
+    return { ...m, body: cut(m.body), meta: typeof m.meta.why === 'string' ? { ...m.meta, why: cut(m.meta.why) } : m.meta };
+  }
+
   // A teammate's memory for this project, or null. On a machine that hasn't said yes to sharing this
   // project with that room, what this person changed in it (ended it, a breach) is kept here, over
   // the room's copy.
@@ -410,8 +420,7 @@ export class Store {
         const { status: _status, ended_at: _at, ended_by: _by, ended_why: _why, ended_host: _host, ...rest } = earlier;
         earlier = rest;
       }
-      if (!this.delivery) o = earlier || own || null;
-      else o = own || earlier ? { ...earlier, ...own } : null;
+      o = own || earlier ? { ...earlier, ...own } : null;
     } catch { /* none */ }
     return o ? { ...m, meta: { ...m.meta, ...o }, local: true } : m;
   }
@@ -469,7 +478,7 @@ export class Store {
   again(m) {
     if (m.room) return this.readIn(m.room, m.meta.id);
     const own = readMemory(this.memDir, m.meta.id, this.hostName);
-    return own ? { ...own, space: this.space } : null;
+    return own ? this.asShown({ ...own, space: this.space }) : null;
   }
   /** @param {string} id */
   teamRead(id) {
@@ -480,7 +489,7 @@ export class Store {
   /** @param {string} id @returns {Memory|null} */
   read(id) {
     const own = readMemory(this.memDir, id, this.hostName);
-    return own ? { ...own, space: this.space } : this.teamRead(id);
+    return own ? this.asShown({ ...own, space: this.space }) : this.teamRead(id);
   }
 
   // What makes two files one in a listing: the id, or (shared_delivery) saying the very same, so that
@@ -552,7 +561,7 @@ export class Store {
       if (meta.format > FORMAT) continue; // written by a newer version: leave it alone
       if (status && meta.status !== status) continue;
       if (kind && (Array.isArray(kind) ? !kind.includes(meta.kind) : meta.kind !== kind)) continue;
-      out.push({ meta: { ...meta, id: f.slice(0, -3) }, body, space: this.space });
+      out.push(this.asShown({ meta: { ...meta, id: f.slice(0, -3) }, body, space: this.space }));
     }
     return out;
   }
@@ -655,12 +664,14 @@ export class Store {
   updateIn(room, id, patch) {
     if (!room.accepted) { // not shared from this machine: the change stays here
       const key = `${id}@${room.id}`;
+      // By id alone, as 0.3.0 kept it, while no other space has a rule of this id.
+      const twin = this.delivery || this.rooms.some((r) => r.id !== room.id && r.store.hasOwn(id));
       this.updateState('team-overlay', (cur) => {
         const was = this.readIn(room, id);
         if (!was) throw new Error(`no memory ${id}`);
         const clean = this.cleanMeta(typeof patch === 'function' ? patch(was.meta) : patch);
-        if (!this.delivery) cur[id] = { ...cur[id], ...clean };
-      else cur[key] = { ...cur[id], ...(cur[key] || {}), ...clean };
+        if (!twin && !cur[key]) cur[id] = { ...cur[id], ...clean };
+        else cur[key] = { ...cur[id], ...(cur[key] || {}), ...clean };
       }, /** @type {Record<string, Partial<Meta>>} */ ({}));
       const now = this.readIn(room, id);
       if (!now) throw new Error(`no memory ${id}`);
@@ -681,7 +692,7 @@ export class Store {
       const meta = { ...cur.meta, ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
       const body = cur.body;
       this.safeWrite(this.memoryFile(id), serialize(meta, body), { rewrite: true });
-      return { meta, body, space: this.space };
+      return this.asShown({ meta, body, space: this.space });
     });
   }
 
@@ -854,6 +865,11 @@ export class Store {
     }
   }
 }
+
+// A rule's fields as they are printed: a shared rule's with this repo's .env values left out, as 0.3.0
+// showed them. What it is enforced by stays as written (m.meta).
+/** @param {Memory} m @returns {Meta} */
+export const shownMeta = (m) => (m.room ? m.room.store.clean(m.meta) : m.meta);
 
 // What a memory says, to tell two files that say the very same.
 /** @param {Memory} m */

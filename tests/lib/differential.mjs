@@ -72,22 +72,22 @@ export class World {
     return d;
   }
   // A folder shared space listing these repos. It is accepted by itself: it stays on the machine.
-  space(dirName, repos, name = dirName) {
-    this.write(`spaces/${dirName}/repos.json`, JSON.stringify({ version: 1, name, repos: Object.fromEntries(repos.map((r) => [r, { match: [KEY(r)] }])) }) + '\n');
+  space(dirName, repos, name = dirName, match = KEY) {
+    this.write(`spaces/${dirName}/repos.json`, JSON.stringify({ version: 1, name, repos: Object.fromEntries(repos.map((r) => [r, { match: [match(r)] }])) }) + '\n');
     fs.mkdirSync(this.path('spaces', dirName, 'memories'), { recursive: true });
     this.shared.push(this.path('spaces', dirName));
     return this.path('spaces', dirName);
   }
   // A git shared space the person hasn't said yes to on this machine: changes to it stay local.
-  gitSpace(name, repos, memories) {
+  gitSpace(name, repos, memories, match = KEY) {
     const src = this.path('src', name);
-    this.write(`src/${name}/repos.json`, JSON.stringify({ version: 1, name, repos: Object.fromEntries(repos.map((r) => [r, { match: [KEY(r)] }])) }) + '\n');
+    this.write(`src/${name}/repos.json`, JSON.stringify({ version: 1, name, repos: Object.fromEntries(repos.map((r) => [r, { match: [match(r)] }])) }) + '\n');
     fs.mkdirSync(path.join(src, 'memories'), { recursive: true });
     for (const [id, meta, body] of memories) this.memory(`src/${name}`, id, meta, body);
     git(src, 'init', '-q', '-b', 'main'); git(src, 'add', '-A'); git(src, 'commit', '-qm', 'start');
     fs.mkdirSync(this.path('remotes'), { recursive: true });
     git(this.dir, 'clone', '-q', '--bare', src, this.path('remotes', `${name}.git`));
-    git(this.dir, 'config', '--file', this.gitconfig(), `url.file://${this.path('remotes')}/.insteadOf`, 'https://example.invalid/spaces/');
+    git(this.dir, 'config', '--file', this.gitconfig(), '--replace-all', `url.file://${this.path('remotes')}/.insteadOf`, 'https://example.invalid/spaces/');
     this.shared.push(`https://example.invalid/spaces/${name}.git`);
   }
   // A memory file as the release writes one, under a fixed id.
@@ -104,7 +104,7 @@ export class World {
   }
   snapshot() { const to = `${this.dir}.snap`; fs.cpSync(this.dir, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true }); return to; }
   restore(snap) { fs.rmSync(this.dir, { recursive: true, force: true }); fs.cpSync(snap, this.dir, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true }); }
-  remove() { fs.rmSync(this.dir, { recursive: true, force: true }); fs.rmSync(`${this.dir}.snap`, { recursive: true, force: true }); }
+  remove() { for (const d of [this.dir, `${this.dir}.snap`]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 20 }); }
 }
 
 // The files whose content is something the person or a teammate will read: memory files (own and

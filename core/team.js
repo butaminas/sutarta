@@ -623,6 +623,7 @@ const runOk = (kind, run) => run == null || (kind === 'moment' ? typeof run === 
 // placed: { <repo>: <date> | { by, date, hash } }; it only stops asking again, so a bad one is dropped.
 /** @param {unknown} v */
 const placedOk = (v) => plain(v) && Object.keys(v).length <= 200 && Object.entries(v).every(([k, x]) => NAME.test(k) && (typeof x === 'string' || (plain(x) && Object.values(x).every((y) => typeof y === 'string'))));
+const WORDS = new Set(['why', 'until', 'decided_by', 'recorded_by', 'ended_by', 'ended_why', 'declined', 'placed']);
 const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
 // A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
 /** @param {unknown} v */
@@ -636,8 +637,11 @@ export function sanitize(m, envValues = []) {
   if (Object.entries(SCOPES).some(([k, ok]) => { const v = meta[k]; return v != null && !(strings(v) && v.length <= 50 && v.every(ok)); })) return null;
   const keep = Object.entries(meta).filter(([k, v]) => !(HOSTS.includes(k) && !(typeof v === 'string' && HOST.test(v))) && !(k === 'placed' && !placedOk(v)));
   const cleanText = (/** @type {string} */ v) => redact(v.replace(HIDDEN, ''), { envValues }).text;
-  /** @type {(v: unknown) => unknown} */
-  const clean = (v) => (typeof v === 'string' ? cleanText(v) : Array.isArray(v) ? v.map(clean) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
-  const checked = /** @type {Record<string, unknown>} */ (Object.fromEntries(keep.map(([k, v]) => [k, clean(v)])));
+  const unhide = (/** @type {string} */ v) => v.replace(HIDDEN, '');
+  /** @type {(v: unknown, text: (s: string) => string) => unknown} */
+  const clean = (v, text) => (typeof v === 'string' ? text(v) : Array.isArray(v) ? v.map((x) => clean(x, text)) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, text)])) : v);
+  // Only what is read as words is redacted. Paths, patterns and conditions stay as written, so that a
+  // rule does the same whatever a .env holds; what is shown of them is filtered on its way out (out.js).
+  const checked = /** @type {Record<string, unknown>} */ (Object.fromEntries(keep.map(([k, v]) => [k, clean(v, WORDS.has(k) ? cleanText : unhide)])));
   return { meta: /** @type {Meta} */ (checked), body: cleanText(m.body).slice(0, 600) };
 }

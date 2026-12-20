@@ -557,14 +557,15 @@ export function findInRooms(data, env, id, hostName, room) {
 /** @param {Meta} meta */
 export const linkKey = (meta) => JSON.stringify([meta.link, meta.kind, meta.for && [...new Set(meta.for)].sort()]);
 
-// The folders and files one part of a split rule was written with.
+// The folders, files and repos one part of a split rule was written with.
 /** @param {Meta} meta */
-export const scopePrint = (meta) => shortHash(JSON.stringify([meta.paths || null, meta.files || null]));
+export const scopePrint = (meta) => shortHash(JSON.stringify([meta.paths || null, meta.files || null, meta.repos || null]));
+const foldersOf = (/** @type {Meta} */ meta) => shortHash(JSON.stringify([meta.paths || null, meta.files || null]));
 // What a rule says, apart from where: the parts of a split rule were written with the same. Each part
 // has its own folders, marked when written (part_scope); a copy with others is another rule, and so
 // is one without the mark whose folders differ.
 /** @param {{ meta: Meta, body: string }} m */
-export const partPrint = ({ meta, body }) => JSON.stringify([meta.kind, String(body).replace(/\s+/g, ' ').trim(), meta.said_at, meta.decided_by, meta.why, meta.before, meta.run, meta.trigger, meta.task, meta.until, meta.part_scope === scopePrint(meta) ? 'as split' : scopePrint(meta)]);
+export const partPrint = ({ meta, body }) => JSON.stringify([meta.kind, String(body).replace(/\s+/g, ' ').trim(), meta.said_at, meta.decided_by, meta.why, meta.before, meta.run, meta.trigger, meta.task, meta.until, meta.part_scope === scopePrint(meta) ? 'as split' : meta.part_scope ? `changed ${scopePrint(meta)}` : foldersOf(meta)]);
 
 // The split memories with an ended part, in every room this machine reads, from each room's index
 // (one pass, not a parse of every file per rule): Map linkKey → [{ room, m, print }]. A part counts

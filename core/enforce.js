@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
-import { shortHash, keyOf, rekey, namesOf, listed } from './store.js';
+import { shortHash, keyOf, rekey, namesOf, listed, shownMeta } from './store.js';
 import { conditionMet, endHere, commitTouches, pushTouches, changeTouches, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
@@ -219,7 +219,7 @@ export function checkTaskTrigger({ rules, root, cwd, command, session, repo = nu
     if (!changeTouches(t.meta, { root, command, cwd }) && !(triggers.some((tr) => /^git\s+push\b/.test(tr) && triggerIndex(command, tr) >= 0) && pushTouches(t.meta, { command, root, cwd }))) continue;
     const key = `task:${keyOf(t)}`;
     if (listed(session.refused || [], t, 'task:')) continue;
-    return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
+    return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${shownMeta(t).task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
   return null;
 }
@@ -314,7 +314,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
   for (const t of rules.task) {
     if (told.length >= TASKS_SHOWN) break;
     if (taskMatches(prompt, t.meta.task, t.meta.also) && changeTouches(t.meta, { root })) {
-      lines.push(`${P}${here} has a rule for ${t.meta.task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
+      lines.push(`${P}${here} has a rule for ${shownMeta(t).task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
       told.push(keyOf(t));
     }
   }
@@ -322,7 +322,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
   const words = new Set(String(prompt).toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean));
   for (const h of rules.hold) {
     if ((h.meta.paths || []).some((g) => holdWords(g).some((w) => (w.includes('.') ? words.has(w) || flat.includes(w) : words.has(w) || flat.includes(w) && w.length >= 8)))) {
-      lines.push(holdNote(h, root, (h.meta.paths || []).join(', '), repo));
+      lines.push(holdNote(h, root, (shownMeta(h).paths || []).join(', '), repo));
     }
   }
   // Asked what is on hold or what the rules are: say it here, with what ended lately, rather than
@@ -339,7 +339,7 @@ export function promptLines({ rules, root, prompt, store = null, now = new Date(
       } catch { /* none */ }
     }
     if (kept.length || recent.length) {
-      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${onlyWhen(m.meta)}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${onlyWhen(m.meta)}${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
+      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${shownMeta(m).task}${onlyWhen(shownMeta(m))}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${shownMeta(m).before}\`${onlyWhen(shownMeta(m))}${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
       const rows = [
         ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
         ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),

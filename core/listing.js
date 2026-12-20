@@ -9,7 +9,7 @@
 // Nothing in the text depends on the day or the machine.
 import path from 'node:path';
 import { removeFile, SecretError, shortHash, keyOf } from './store.js';
-import { findSecrets } from './secrets.js';
+import { findSecrets, redact } from './secrets.js';
 import { unhidden } from './team.js';
 import { sharedRules, reach } from './shared-rules.js';
 import { pendingFor } from './pending.js';
@@ -114,7 +114,7 @@ function sync(store, host) {
   if (store.readOnly) return null;
   const file = indexFile(store);
   // A rule with what looks like a secret in it is left out, the rest is listed.
-  const mine = toList(store, host).map((m) => ({ kind: m.meta.kind === 'decision' ? /** @type {Kind} */ ('convention') : m.meta.kind, lines: entryLines(m, store.delivery) }))
+  const mine = toList(store, host).map((m) => ({ kind: m.meta.kind === 'decision' ? /** @type {Kind} */ ('convention') : m.meta.kind, lines: entryLines(m, store.delivery).map((l) => redact(l, { envValues: store.envValues }).text) }))
     .filter((e) => !findSecrets(e.lines.join('\n'), { envValues: store.envValues }).length);
   const sig = shortHash(JSON.stringify(mine.map((e) => e.lines)), 16);
   const last = store.getState('listed', /** @type {Record<string, string>} */ ({}));

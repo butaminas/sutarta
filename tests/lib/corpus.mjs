@@ -364,8 +364,8 @@ export const ON_SCENARIOS = [
       says(start('shop', 'compact'), /Dates are ISO 8601/, /Billing is frozen/),
     ],
   },
-  {
-    name: 'a copy of a linked convention, with other paths',
+  ...[['paths', 'paths: ["db/**"]'], ['repos', 'repos: ["api"]']].map(([what, line]) => ({
+    name: `a copy of a linked convention, with other ${what}`,
     async setup(w) {
       w.repo('shop'); w.repo('web'); w.repo('api');
       w.space('team', ['shop']); w.space('other', ['web']); w.space('third', ['shop', 'api']);
@@ -376,7 +376,7 @@ export const ON_SCENARIOS = [
         start('shop'),
         prompt('shop', 'In shop and web handlers stay small in src. Yes, do that.'),
         says(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Handlers stay small', '--who', 'me', '--why', 'none', '--repos', 'shop,web', '--where', 'src']), /as one shared rule/),
-        { label: 'someone copies a part and narrows its paths', run: () => { const [part] = memories(w, 'team'); fs.writeFileSync(copy(), fs.readFileSync(part, 'utf8').replace(/^id: .*$/m, `id: "${id('e')}"`).replace(/^paths: .*$/m, 'paths: ["db/**"]')); } },
+        { label: `someone copies a part and changes its ${what}`, run: () => { const [part] = memories(w, 'team'); fs.writeFileSync(copy(), fs.readFileSync(part, 'utf8').replace(/^id: .*$/m, `id: "${id('e')}"`).replace(new RegExp(`^${what}: .*$`, 'm'), line)); } },
         prompt('shop', 'The handlers rule is over.'),
         says({ label: 'shop: end the part in team', run: (r) => r.sutarta(session(r, 'shop'), ['end', field(memories(w, 'team')[0], 'id'), '--why', 'The handlers rule is over']) }, /doesn't match this rule's text/),
         start('shop', 'compact'),
@@ -385,7 +385,7 @@ export const ON_SCENARIOS = [
         { label: 'the part in the other space ended with it', run: () => [`other: ${field(memories(w, 'other')[0], 'status')}`], expect: /^other: ended$/ },
       ];
     },
-  },
+  })),
   {
     name: 'a convention for one folder of one repo, across two spaces',
     async setup(w) {
@@ -428,6 +428,22 @@ const stays = (file) => {
 };
 
 export const REFUSALS = [
+  {
+    // The word is a secret next door: it is left out of what is shown, never out of what is held.
+    name: 'a shared hold on a folder another repo\'s .env names', off: true,
+    async setup(w) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      w.memory('spaces/team', id('a'), { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['src/billing/**'], until: 'someone lifts it' }, 'Invoices wait');
+      dotEnv(w, 'web', 'DB_PASSWORD=billing\n');
+    },
+    steps: () => [
+      start('web'),
+      start('shop'),
+      prompt('shop', 'tidy the invoice code'),
+      says(edit('shop', 'src/billing/invoice.js', 'export const total = 3;\n'), /^permissionDecision: deny/),
+    ],
+  },
   {
     name: 'moving a rule whose words are now a secret', off: true,
     async setup(w, run) {

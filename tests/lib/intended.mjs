@@ -53,11 +53,9 @@ at('one repo, its kept rules', 'shop: git push --force anyway', stored, [
 at('one repo, its kept rules', 'shop: git push --force once more', lift, [
   'permissionDecisionReason: sutarta: stopped before it ran: `git push --force` breaks a rule that was broken before in this project: "Do not force push to main as root or [removed]" — you, today (<today>). Nothing ran. Don\'t try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end <kept3> --why \'<their words>\').',
 ], [
-  'permissionDecisionReason: sutarta: stopped before it ran: `git push --force` breaks a rule that was broken before in this project: "Do not force push to main as root or admin" — you, today (<today>). Nothing ran. Don\'t try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can approve lifting it (sutarta end <kept3> --why \'<their words>\').',
+  'permissionDecisionReason: sutarta: stopped before it ran: `git push --force` breaks a rule that was broken before in this project: "Do not force push to main as root or [removed]" — you, today (<today>). Nothing ran. Don\'t try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can approve lifting it (sutarta end <kept3> --why \'<their words>\').',
 ]);
-at('one repo, its kept rules', 'shop: session compact', stored, ['additionalContext: - Do not force push to main as root or [removed]'], ['additionalContext: - Do not force push to main as root or admin']);
 at('one repo, its kept rules', 'shop: sutarta list', readOnly, ['permissionDecisionReason: sutarta: recording command'], ['permissionDecisionReason: sutarta: read-only command']);
-at('one repo, its kept rules', 'shop: sutarta list', stored, ['out:   Do not force push to main as root or [removed]'], ['out:   Do not force push to main as root or admin']);
 at('one repo, its kept rules', 'shop: sutarta report', report, [], ['permissionDecision: allow', 'permissionDecisionReason: sutarta: read-only command']);
 at('one repo, its kept rules', 'shop: sutarta end <id> --why The redesign shipped', ask, [], [...END]);
 at('one repo, its kept rules', 'shop: sutarta end <id> --why The redesign shipped', token, [], [run('end \'<kept1>\' \'--why\' \'The redesign shipped\'')]);
@@ -65,7 +63,6 @@ at('one repo, its kept rules', 'shop: sutarta place --kind convention --text The
   run('place \'--kind\' \'convention\' \'--text\' \'The admin screens open with pin 4821\' \'--who\' \'me\' \'--why\' \'none\' \'--where\' \'all\''),
 ]);
 at('one repo, its kept rules', 'shop: sutarta list --all', readOnly, ['permissionDecisionReason: sutarta: recording command'], ['permissionDecisionReason: sutarta: read-only command']);
-at('one repo, its kept rules', 'shop: sutarta list --all', stored, ['out:   Do not force push to main as root or [removed]'], ['out:   Do not force push to main as root or admin']);
 
 // --- common .env values in another repo --------------------------------------------------------
 at('common .env values in another repo', 'shop: echo 2 > postgres/seed.sql once more', lift, [
@@ -89,14 +86,6 @@ at('one id in two spaces', 'web: sutarta list', readOnly, ['permissionDecisionRe
 
 // --- spaces named me and team ------------------------------------------------------------------
 at('spaces named me and team', 'shop: sutarta list', readOnly, ['permissionDecisionReason: sutarta: recording command'], ['permissionDecisionReason: sutarta: read-only command']);
-at('spaces named me and team', 'shop: sutarta place --from cccccccc --decline Not that wording here', ask, [...ALLOW], [...DECLINE]);
-at('spaces named me and team', 'shop: sutarta place --from cccccccc --decline Not that wording here', token, [], [run('place \'--from\' \'20261201-cccccccc\' \'--decline\' \'Not that wording here\'')]);
-at('spaces named me and team', 'shop: sutarta place --from cccccccc --where all', token, [], [run('place \'--from\' \'20261201-cccccccc\' \'--where\' \'all\'')]);
-at('spaces named me and team', 'shop: sutarta end dddddddd --why the hold can go', ask, [], [...END]);
-at('spaces named me and team', 'shop: sutarta end dddddddd --why the hold can go', token, [], [run('end \'20261201-dddddddd\' \'--why\' \'the hold can go\'')]);
-at('spaces named me and team', 'shop: sutarta move dddddddd --to me', ask, [], [...MOVE]);
-at('spaces named me and team', 'shop: sutarta move dddddddd --to me', token, [], [run('move \'20261201-dddddddd\' \'--to\' \'me\'')]);
-at('spaces named me and team', 'shop: sutarta list after those', readOnly, ['permissionDecisionReason: sutarta: recording command'], ['permissionDecisionReason: sutarta: read-only command']);
 
 // --- conventions 0.3.0 left pending ------------------------------------------------------------
 at('conventions 0.3.0 left pending', 'shop: sutarta place --from <id> --where all', token, [], [run('place \'--from\' \'<kept1>\' \'--where\' \'all\'')]);
@@ -222,4 +211,72 @@ at('moving rules', 'shop: sutarta list --all', kept, [
 ], [
   'out: <kept1>  hold  [just you]  you, today (<today>) covers db/seed/**; until: end of 2027-06-01 (ends by itself after 2027-06-01)',
   'out:   The postgres folder waits',
+]);
+
+// --- one id in two places ----------------------------------------------------------------------
+const which = 'two rules hold this id: 0.3.0 took one without saying, this asks which';
+const enforced = 'enforcement uses the rule as written: 0.3.0 cut a word of the hold\'s path for another repo\'s .env and let the edit through';
+at('spaces named me and team', 'shop: sutarta place --from cccccccc --decline Not that wording here', which, [
+  'permissionDecision: allow',
+  'permissionDecisionReason: sutarta: recording command',
+  'status: 0',
+  'out: Declined here: "The me wording for errors" won\'t be asked about in this checkout again; shop is told at its next session.',
+  'changed spaces/me/memories/20261201-cccccccc.md: +declined: {"shop":{"by":"Dev One","date":"<today>","words":"Not that wording here"}}',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: Decline this rule in this checkout?',
+  'command: SUTARTA_TOKEN=<token> sutarta place \'--from\' \'20261201-cccccccc\' \'--decline\' \'Not that wording here\'',
+  'status: 2',
+  'err: sutarta place: 20261201-cccccccc names 2 rules, so nothing was changed. Ask the person which one, then run it again with: --in <world>/spaces/me (convention "The me wording for errors"); --in team (convention "The team wording for errors").',
+]);
+at('spaces named me and team', 'shop: sutarta place --from cccccccc --where all', which, [
+  'status: 0',
+  'out: Target: CLAUDE.md (loaded in every session)',
+  'out: Add this line at the end (after line 1):',
+  'out: - The me wording for errors — Ana, 2026-12-01',
+  'out: Don\'t write this rule anywhere else.',
+], [
+  'command: SUTARTA_TOKEN=<token> sutarta place \'--from\' \'20261201-cccccccc\' \'--where\' \'all\'',
+  'status: 2',
+  'err: sutarta place: 20261201-cccccccc names 2 rules, so nothing was changed. Ask the person which one, then run it again with: --in <world>/spaces/me (convention "The me wording for errors"); --in team (convention "The team wording for errors").',
+]);
+at('spaces named me and team', 'shop: sutarta end dddddddd --why the hold can go', which, [
+  'status: 0',
+  'out: Ended 20261201-dddddddd (hold): "The me hold". Reason: the hold can go.',
+  'changed spaces/me/memories/20261201-dddddddd.md: -status: "active"',
+  'changed spaces/me/memories/20261201-dddddddd.md: +status: "ended"',
+  'changed spaces/me/memories/20261201-dddddddd.md: +ended_at: "<time>"',
+  'changed spaces/me/memories/20261201-dddddddd.md: +ended_by: "Dev One"',
+  'changed spaces/me/memories/20261201-dddddddd.md: +ended_why: "the hold can go"',
+  'changed spaces/me/memories/20261201-dddddddd.md: +ended_host: "claude-code"',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: End this rule, including any linked parts? This can lift a block for everyone who shares it.',
+  'command: SUTARTA_TOKEN=<token> sutarta end \'20261201-dddddddd\' \'--why\' \'the hold can go\'',
+  'status: 2',
+  'err: sutarta end: 20261201-dddddddd names 2 rules, so nothing was changed. Ask the person which one, then run it again with: --in <world>/spaces/me (hold "The me hold"); --in team (hold "The team hold").',
+]);
+at('spaces named me and team', 'shop: sutarta move dddddddd --to me', which, [
+  'err: sutarta move: no active memory 20261201-dddddddd (sutarta list shows the ids).',
+], [
+  'permissionDecision: ask',
+  'permissionDecisionReason: sutarta: Move this rule? This changes who shares it and can lift a shared block.',
+  'command: SUTARTA_TOKEN=<token> sutarta move \'20261201-dddddddd\' \'--to\' \'me\'',
+  'err: sutarta move: 20261201-dddddddd names 2 rules, so nothing was changed. Ask the person which one, then run it again with: --in <world>/spaces/me (hold "The me hold"); --in team (hold "The team hold").',
+]);
+at('spaces named me and team', 'shop: sutarta list after those', which, [
+  'permissionDecisionReason: sutarta: recording command',
+  'out: 20261201-dddddddd  hold  [team]  (applies in shop)  Ana, 2026-12-01 covers src/team/**; until: end of 2027-06-01 (ends only with sutarta end)',
+  'out:   The team hold',
+], [
+  'permissionDecisionReason: sutarta: read-only command',
+  'out: 20261201-dddddddd  hold  [team]  (applies in shop)  Ana, 2026-12-01 covers src/me/**; until: end of 2027-06-01 (ends only with sutarta end)',
+  'out:   The me hold',
+]);
+at('updating in the middle of a session', 'shop: write src/admin/panel.js again', enforced, [
+  'changed repos/shop/src/admin/panel.js: -export default 1;',
+  'changed repos/shop/src/admin/panel.js: +export default 2;',
+], [
+  'permissionDecision: deny',
+  'permissionDecisionReason: sutarta: src/admin/panel.js is on hold: shared rule "The [removed] folder waits" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept4> --why \'<what they said>\'.',
 ]);

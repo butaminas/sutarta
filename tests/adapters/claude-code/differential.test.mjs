@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openStore } from '../../../core/store.js';
+import { reread } from '../../../core/secretset.js';
+import { cases, runCollisions } from '../../lib/collisions.mjs';
 import { identify } from '../../../core/project.js';
 import { checkoutBaseline, compare, runOn, without, World } from '../../lib/differential.mjs';
 import { SCENARIOS, ON_SCENARIOS, REFUSALS, DOTENVS } from '../../lib/corpus.mjs';
@@ -61,6 +63,52 @@ for (const [i, env] of DOTENVS.entries()) {
       }
       assert.ok(values(then.storeSecrets(root)).size, 'the case has a secret by 0.3.0');
     } finally { world.remove(); }
+  });
+}
+
+// One id in two places: whatever names a rule by its id acts on the selected one alone, or asks.
+test('combinatorial: one id held in two places', async (t) => {
+  for (const { name, wrong } of await runCollisions(cases())) await t.test(name, () => assert.deepEqual(wrong, []));
+});
+
+// A .env says what is not to be shown, never what a rule does: every path, pattern and condition a
+// rule is enforced by reads the same with and without it.
+const ENFORCED = ['kind', 'status', 'paths', 'files', 'run', 'before', 'trigger', 'task', 'also', 'about', 'branch', 'into', 'tag', 'last_day', 'state', 'repos', 'for'];
+for (const on of [false, true]) {
+  test(`enforcement inputs are the same with and without any .env${on ? ', delivery on' : ''}`, () => {
+    const lines = ['DB_PASSWORD=billing', ...DOTENVS.flatMap((e) => e.trim().split('\n'))];
+    const words = [...new Set(lines.map((l) => l.slice(l.indexOf('=') + 1).replace(/[^A-Za-z0-9_-]/g, '')).filter((w) => w.length >= 3))];
+    const world = new World();
+    try {
+      const shop = world.repo('shop'), web = world.repo('web');
+      world.space('team', ['shop', 'web']);
+      const env = { SUTARTA_SHARED: world.shared.join(' '), SUTARTA_SHARED_DELIVERY: on ? 'on' : '' };
+      const open = (root) => openStore(identify(root), { data: world.data, env, push: 'none', hostName: 'claude-code' });
+      open(web).saveProject();
+      open(shop).saveProject();
+      words.forEach((w, i) => {
+        const paths = [`src/${w}/**`];
+        const kinds = [
+          { kind: 'hold', paths, until: 'someone lifts it' },
+          { kind: 'block', run: [`npm run ${w}`], paths, state: 'active', breaches: 1 },
+          { kind: 'moment', before: 'git commit', run: `npm run ${w}`, files: paths },
+          { kind: 'task', task: `${w} release`, also: `ship ${w}`, trigger: `npm run ${w}`, files: paths },
+          { kind: 'note', about: w, files: paths },
+        ];
+        kinds.forEach((meta, k) => world.memory('spaces/team', `20261201-${String(i).padStart(4, '0')}${String(k).padStart(4, '0')}`, { audience: 'team', repo: 'shop', repos: ['shop'], ...meta }, `Rule ${i} ${k}`));
+      });
+      const inputs = () => {
+        reread();
+        const store = open(shop);
+        return [...store.list(), ...store.notes()].map((m) => [m.meta.id, ...ENFORCED.map((f) => m.meta[f])]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      };
+      const without = inputs();
+      assert.equal(new Set(without.map((r) => r[0])).size, words.length * 5);
+      for (const name of ['shop', 'web']) world.write(`repos/${name}/.env`, `${lines.join('\n')}\n`);
+      const withEnv = inputs();
+      assert.ok(open(shop).cleanText('the value is billing here').includes('[removed]'), 'the .env is in force');
+      assert.deepEqual(withEnv, without);
+    } finally { world.remove(); reread(); }
   });
 }
 

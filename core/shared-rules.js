@@ -4,6 +4,8 @@ import { provenanceLines } from './lines.js';
 import { rulePart } from './text.js';
 import { appliesIn, unhidden } from './team.js';
 
+import { shownMeta } from './store.js';
+
 /** @import { Memory, Meta } from './types.js' */
 /** @import { Store } from './store.js' */
 /** @import { Host } from './host.js' */
@@ -108,7 +110,7 @@ export const sharedTriggers = (store) => (store.delivery && store.rooms.length ?
 
 /** @param {Memory} m */
 export function ruleLine(m) {
-  const { meta } = m;
+  const meta = shownMeta(m);
   const text = unhidden(m.body).replace(/\s+/g, ' ').trim();
   const only = (meta.files || []).length ? ` when it touches ${meta.files?.join(', ')}` : '';
   if (meta.kind === 'moment') return `- before \`${meta.before}\`${only}: ${text} [${meta.id}]`;

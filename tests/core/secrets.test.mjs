@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { findSecrets, redact, envSecrets, looksRandom, parseEnv, secretName, secretEnvName, strongValue, firmValue } from '../../core/secrets.js';
+import { findSecrets, redact, envSecrets, looksRandom, parseEnv, secretName, secretEnvName, strongValue, firmValue, findEnvFiles, collectGaps } from '../../core/secrets.js';
 import { tmpdir } from '../helpers.mjs';
 
 const appKey = 'base64:' + crypto.randomBytes(32).toString('base64');
@@ -185,4 +185,17 @@ test('a weak .env value glued to a one-letter flag is still found (mysql -phunte
     assert.ok(findSecrets(t, { envValues: ev }).length, t);
   }
   for (const t of ['see issue 4821x', 'v14821', 'x-phunter2']) assert.equal(findSecrets(t, { envValues: ev }).length, 0, t);
+});
+
+// A dot folder is newer ground than 0.3.0 read: however large, it uses up none of what 0.3.0 found.
+test('a large dot folder cannot crowd out the .env files 0.3.0 read', () => {
+  const root = tmpdir('sutarta-budget-');
+  try {
+    for (let i = 0; i < 20; i++) fs.mkdirSync(path.join(root, '.tool', `x${i}`), { recursive: true });
+    fs.mkdirSync(path.join(root, 'a/b/c/d'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'a/b/c/d/.env'), 'KEY=1\n');
+    const { value, gaps } = collectGaps(() => findEnvFiles(root, true, 10));
+    assert.deepEqual(value, ['a/b/c/d/.env']);
+    assert.match(gaps.join(), /more than 10 folders/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

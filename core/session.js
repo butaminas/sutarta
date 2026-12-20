@@ -15,7 +15,7 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf, readMemory, keyOf } from './store.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf, readMemory, keyOf, shownMeta } from './store.js';
 import { incomplete, watch } from './secretset.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
@@ -257,7 +257,7 @@ function endTravelledByGroup(store, host, data) {
     const e = ended.get(m.meta.group || '');
     if (!e || e.m.meta.id === m.meta.id) continue;
     const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
-    try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
+    try { store.endMemory(m, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
   }
 }
 // The warnings endTravelled left, each said once.
@@ -487,7 +487,8 @@ function declinesFor(store, project, host) {
     for (const m of list) {
       if (!ours.includes(m.meta.repo) || !m.meta.declined || typeof m.meta.declined !== 'object') continue;
       for (const [repo, d] of Object.entries(m.meta.declined)) {
-        const k = store.delivery ? `${keyOf({ ...m, space: m.space || room.id })}:${repo}` : `${m.meta.id}:${repo}`;
+        const twin = store.delivery || spaces.filter((r) => fs.existsSync(path.join(r.dir, 'memories', `${m.meta.id}.md`))).length > 1;
+        const k = twin ? `${keyOf({ ...m, space: m.space || room.id })}:${repo}` : `${m.meta.id}:${repo}`;
         // By id alone: as an earlier version noted what it had told.
         if (seen.includes(k) || seen.includes(`${m.meta.id}:${repo}`) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
         out.push({ k, text: `${P}${repo} declined the ${m.meta.kind} said here, "${cut(m.body.split('\n')[0], 120)}": ${d.by}, ${d.date}: "${cut(String(d.words || ''), 120)}". Tell the person.` });
@@ -519,7 +520,8 @@ function reachable(ctx) {
   if (more) list = list.slice(0, NEAR_MAX);
   ctx._near = list;
   ctx._cut = more;
-  if (ctx.sessionId && !ctx.store.readOnly) { try { ctx.store.updateSession(ctx.sessionId, (cur) => { cur.near = { key, list, more }; }); } catch { /* worked out again next time */ } }
+  // (Not kept when keeping it would cut a piece out of a path: rules are routed by these.)
+  if (ctx.sessionId && !ctx.store.readOnly && JSON.stringify(ctx.store.clean(list)) === JSON.stringify(list)) { try { ctx.store.updateSession(ctx.sessionId, (cur) => { cur.near = { key, list, more }; }); } catch { /* worked out again next time */ } }
   return list;
 }
 /** @param {Ctx} ctx @param {Store} store */
@@ -536,6 +538,8 @@ function hotExtra(ctx, store) {
       else if (l === sc.root || l.startsWith(sc.root + '/')) extra.push(n.via + l.slice(sc.root.length));
     }
   }
+  // Kept state is filtered, and a path with a piece cut out would watch nothing: every read then.
+  if (JSON.stringify(store.clean(extra)) !== JSON.stringify(extra)) extra.splice(0, extra.length, '*');
   const before = store.getState('hot-extra', /** @type {string[]} */ ([]));
   if (JSON.stringify(before) !== JSON.stringify(extra) && !store.readOnly) store.setState('hot-extra', extra);
 }
@@ -1134,12 +1138,13 @@ function placedHere(ctx, call) {
   if (!from || !line) return;
   const [id, space] = from.split('@');
   if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
+  const has = store.rooms.filter((r) => r.store.hasOwn(id));
   if (!store.delivery) {
-    try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ }
-    for (const r of store.rooms) if (r.accepted && r.store.hasOwn(id)) markPlaced(store, project.root, r, id);
+    // By id alone, as 0.3.0 marked it, while one space has a rule of this id.
+    try { markHere(store, project.root, space && has.length > 1 ? `${id}@${space}` : id, { placed: true }); } catch { /* asked again */ }
+    for (const r of has) if (r.accepted && (space ? r.id === space : has.length === 1)) markPlaced(store, project.root, r, id);
     return;
   }
-  const has = store.rooms.filter((r) => r.store.hasOwn(id));
   // A turn begun on an older version names no space. Where two have the id it was noted by id alone,
   // as then, and neither one's file is written: which was placed can't be told.
   if (!space && has.length > 1) { try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ } return; }
@@ -1401,9 +1406,10 @@ function inForceLines(ctx, { loads = true } = {}) {
   const { store, project, host } = ctx;
   const rules = refresh(store, project.root);
   const what = (/** @type {Memory} */ m) => {
-    const at = (m.meta.paths || []).join(', ');
-    if (m.meta.kind === 'task') return `for ${m.meta.task}${onlyWhen(m.meta)}: `;
-    if (m.meta.kind === 'moment') return `before \`${m.meta.before}\`${onlyWhen(m.meta)}: `;
+    const meta = shownMeta(m);
+    const at = (meta.paths || []).join(', ');
+    if (meta.kind === 'task') return `for ${meta.task}${onlyWhen(meta)}: `;
+    if (meta.kind === 'moment') return `before \`${meta.before}\`${onlyWhen(meta)}: `;
     return at ? `${at}: ` : '';
   };
   const list = [...rules.block, ...rules.hold, ...rules.moment, ...rules.task].map((m) => `- ${what(m)}${cut(unhidden(m.body.split('\n')[0]), 200)}${m.meta.until ? ` (until ${m.meta.until})` : ''}`);

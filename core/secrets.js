@@ -190,6 +190,7 @@ export function parseEnv(text) {
 const ENV_SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'venv', 'target', '.git', '.venv', '.svn', '.hg', '.next', '.nuxt', '.output', '.cache', '.gradle', '.terraform', '.turbo', '.yarn', '.pnpm-store', '.tox']);
 // A safety bound on one repo's walk, not a cap: past it the set is incomplete and nothing new is kept.
 export const MAX_ENV_DIRS = 50000;
+const FIRST_SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'venv', 'target']);
 
 // What keeps the set of known values from being complete: a file or folder that may hold some and
 // couldn't be read.
@@ -249,7 +250,7 @@ function envFiles(root) {
     const found = recorded(() => collectGaps(() => findEnvFiles(root, scope === 'tree')));
     files = found.value.value;
     // A walk that missed something is not kept: walked again, until it can be read.
-    if (!found.value.gaps.length) lists?.save(root, { v: scanner(), scope, dirs: found.dirs, files });
+    if (!found.value.gaps.length) lists?.save(root, { v: scanner(), scope, dirs: [...new Map(found.dirs)], files });
     else return files;
   }
   pin?.set(root, files);
@@ -258,8 +259,10 @@ function envFiles(root) {
 // Every folder of a git work tree but installed code and tool caches (ENV_SKIP); outside one, only the
 // folder's own, so ~ and / are never walked. Links are followed: a .env that is one, a linked folder,
 // and every linked checkout (an orchestrator's repos).
-/** @param {string} root @param {boolean} tree */
-function findEnvFiles(root, tree) {
+// What 0.3.0 read is walked first and by itself, so that nothing added since can use up its share; then
+// everything else, on a budget that is said (a gap) when it runs out.
+/** @param {string} root @param {boolean} tree @param {number} [budget] */
+export function findEnvFiles(root, tree, budget = MAX_ENV_DIRS) {
   /** @type {string[]} */
   const out = [];
   /** @type {string[]} */
@@ -268,7 +271,12 @@ function findEnvFiles(root, tree) {
   const top = realOf(root), home = realOf(os.homedir());
   // Home and / are never walked, and nothing is followed from them.
   const wide = (/** @type {string} */ p) => p === home || path.dirname(p) === p;
-  let left = MAX_ENV_DIRS;
+  let left = budget;
+  walkTree(root, {
+    maxDepth: tree ? 4 : 0,
+    enter: (e) => !FIRST_SKIP.has(e.name) && !e.name.startsWith('.'),
+    file: (e, rel) => { if (e.isFile() && isEnvName(e.name)) out.push(rel); },
+  });
   /** @param {string} base @param {number} maxDepth */
   const walk = (base, maxDepth) => {
     const r = walkTree(base ? path.join(root, base) : root, {
@@ -287,11 +295,11 @@ function findEnvFiles(root, tree) {
       },
     });
     left -= r.visited;
-    if (r.capped) gap(`${root}: more than ${MAX_ENV_DIRS} folders`);
+    if (r.capped) gap(`${root}: more than ${budget} folders`);
     r.unread.forEach(gap);
   };
   walk('', tree ? Infinity : 0);
-  if (wide(top)) return out;
+  if (wide(top)) return [...new Set(out)];
   // Outside a git work tree, only a checkout inside the folder is looked into, linked or not.
   if (!tree) {
     try {
@@ -314,7 +322,7 @@ function findEnvFiles(root, tree) {
     seen.add(real);
     walk(rel, checkout ? Infinity : 4);
   }
-  return out;
+  return [...new Set(out)];
 }
 
 /** @param {string} root @param {string[]} files */

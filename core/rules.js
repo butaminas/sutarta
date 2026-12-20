@@ -56,44 +56,25 @@ const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /** @param {string} d */
 const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
 
-// An end that is an event in git, said without the thing git could check (a branch, a tag): it could
-// never be seen to happen. Merge and tag only; "until Jonas sends the wording" is a person's to lift.
+// A merge said with no branch git can check could never be seen to happen; "until Jonas sends the
+// wording" is a person's to lift.
 export const MERGE_WORD = /\bmerg/i;
-// ("tags" only before what it tags: HTML tags and price tags are no event in git.)
-export const TAG_WORD = /\b(?:tag(?:ged|ging)?|tags(?=\s+(?:it\b|(?:the|a)\s+(?:next\s+)?(?:release|version)\b|[`'"]|[\w./-]*\d))|releas(?:e|ed|es|ing))\b/i;
-// The tag a phrase names. A quoted name is taken exactly as written; unquoted, only a plain version is one
-// (v2.0.0, 2.1.0, v3.0.0-rc.1). Anything else is no tag end. In this order: a word with a digit said right
-// beside "tag" ("tags v2.0.0"); a version anywhere else, unless it is said to be a branch ("on 2.x"); a
-// quoted word beside "tag" (`nightly`); any quoted word with a digit. A date on its own is a day, not a name.
+// The only words a tag end is read from, as the whole of --until: "until <tag> is tagged", "after <tag>
+// is released", "<tag> exists" (the first word may be left out), or "when <tag> is tagged". A plain
+// version (v2.0.0, 2.1.0, v3.0.0-rc.1) stands as it is; any other name goes in quotes. Anything else,
+// "QA approves the v2.0.0 release" too, stays until the person ends it.
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const VERSION = /^v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]*[0-9A-Za-z])?$/;
 const QUOTED = /^(["'`])([^"'`]+)\1$/;
+const TAG_END = /^\s*(?:(?:until|after)\s+)?(\S+)\s+(?:is\s+(?:tagged|released)|exists)\s*\.?\s*$/i;
+const TAG_WHEN = /^\s*when\s+(\S+)\s+is\s+tagged\s*\.?\s*$/i;
 /** @param {string} until */
 function tagNamed(until) {
-  const said = until.split(/\s+/).filter(Boolean).map((x) => {
-    const bare = x.replace(/^[([{<]+|[)\]}>,;:!?.]+$/g, '');
-    const q = QUOTED.exec(bare);
-    return { w: q ? q[2] : bare, quoted: !!q };
-  });
-  const low = said.map((x) => (x.quoted ? '' : x.w.toLowerCase()));
-  const plain = (/** @type {{ w: string, quoted: boolean }} */ x) => !x.quoted && VERSION.test(x.w) && !DATE_ONLY.test(x.w);
-  const after = low.flatMap((w, i) => {
-    if (!/^tag(?:s|ged|ging)?$/.test(w)) return [];
-    let j = i + 1;
-    if (low[j] === 'it') j++;
-    if (low[j] === 'as') j++;
-    return said[j] ? [said[j]] : [];
-  });
-  const before = said.filter((x, i) => /^(?:tag|(?:(?:is|gets|has been) )?tagged)\b/.test(low.slice(i + 1, i + 4).join(' ')));
-  const beside = [...after, ...before];
-  const numbered = beside.find((x) => /\d/.test(x.w) && (x.quoted || (plain(x) && /[a-z.]/i.test(x.w))));
-  if (numbered) return numbered.w;
-  const notBranch = said.filter((x, i) => !/^(?:on|from|in|into|branch)$/.test(low[i - 1] || ''));
-  const version = notBranch.find((x) => plain(x) && /\d+\.\d+/.test(x.w));
-  if (version) return version.w;
-  const quoted = beside.find((x) => x.quoted && !/^(?:tag|tagged|release|released)$/i.test(x.w));
-  if (quoted) return quoted.w;
-  return notBranch.find((x) => x.quoted && /\d/.test(x.w))?.w || null;
+  const said = (TAG_END.exec(until) || TAG_WHEN.exec(until))?.[1];
+  if (!said) return null;
+  const quoted = QUOTED.exec(said);
+  if (quoted) return quoted[2];
+  return VERSION.test(said) && !DATE_ONLY.test(said) ? said : null;
 }
 
 // What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
@@ -126,8 +107,8 @@ export function parseUntil(until, { root, now = new Date() }) {
       }
     }
   }
-  // A tag: "until v2.0.0 is tagged", "we tag 2.1.0", "after the v3 release". It need not exist yet.
-  if (!out.branch && TAG_WORD.test(u)) {
+  // A tag, which need not exist yet.
+  if (!out.branch) {
     const name = tagNamed(u);
     if (name && git(root, ['check-ref-format', `refs/tags/${name}`]) !== null) out.tag = name;
     // No day is read out of the name: 'release-2027-01-05' is not a date to expire on.

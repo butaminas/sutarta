@@ -6,20 +6,22 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
-- A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `sutarta list` says so. When no repo the rule applies in could see the tag or branch, sutarta says the rule stays until you end it.
+- A hold can end with a git tag: "don't touch the footer until we tag v2.0.0" ends by itself once `v2.0.0` exists. `--until` reads as a tag only when the whole of it is "until/after <tag> is tagged/released/exists" or "when <tag> is tagged"; anything else ("QA approves the v2.0.0 release") is ended by you. `sutarta list` says so. When no repo the rule applies in could see the tag or branch, sutarta says the rule stays until you end it.
 - A new setting, `shared_delivery`, off by default (`/plugin` → sutarta → Configure options, or `SUTARTA_SHARED_DELIVERY=on`). On: a decision or convention for several repos ("save this in the shared space", "for all repos") is one rule in the shared space, given to Claude in every repo it covers: at session start, after a compaction, in helper agents and at the first call into that repo. Nothing is written into any repo's `CLAUDE.md`. Teammates need this version and the setting to get rules recorded this way. Off: each repo places it in its own instruction files, as in 0.3.0.
 - A moment or task rule can apply only to changes that touch certain files (`--files`): "before a commit that touches `db/migrations/`, run the linter" no longer stops a commit that takes none of them, whatever else is changed. At a push, the files that count are those in the commits it sends to the branch it names, not uncommitted ones. A task rule looks at the whole change: the branch's commits and what is not committed yet, or on the default branch everything since the last tag. `sutarta list` shows the files. When sutarta can't be sure (`git add -f`, a new branch on the remote, a command it can't read), the rule applies.
 
 ### Changed
 
 - `sutarta move` and `sutarta place --from` refuse a rule that holds a value now known to be secret, and leave it as it is. Before, the value was cut out of the copy and the original was ended.
-- With `shared_delivery` on: when an id names two rules (your own and a shared one, or one in each of two shared spaces), `sutarta end`, `move` and `place --from` change neither and list both; `--in me` or `--in <space>` says which.
+- When an id names two rules (your own and a shared one, or one in each of two shared spaces), `sutarta end`, `move` and `place --from` (declining too) change neither and list both; `--in me` or `--in <space>` says which. Before, one was taken without saying, and the other could be ended or deleted with it.
 - With `shared_delivery` on, the parts of a rule that 0.3.0 split over two shared spaces are no longer tied together: end each on its own. An end travels between parts only for rules recorded from this version on, so that a part moved to yourself on 0.3.0 can't end the shared one.
 - With `shared_delivery` on, a rule from a shared space shows where it applies and, separately, where it was said (`sutarta list`, `sutarta why`, the rules index, and after saving).
 - The end-of-turn question is asked less: a remark skipped twice, or skipped as already recorded, is left alone when said again in the same words (anything added or changed makes it a new remark); after two skips in a session with nothing recorded, only a repeat or clear rule wording is asked; the background check is told that instructions about work at hand are not rules. `sutarta stats` says what raised each ask and how many were skipped.
-- A hold whose end says merge, tag or release but names no branch or tag git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
+- A hold whose end says merge but names no branch git can check ("until the merge") is refused with how to fix it, instead of being kept with an end nobody could ever see.
 
 ### Fixed
+
+- A hold or block keeps covering its paths when a word in them is a value in some repo's `.env`. Before, the word was cut out of a shared rule's path (`src/[removed]/**`) and nothing was stopped there. It is still left out of what is shown.
 
 - Updating a rule (a second breach, a decline, an end) no longer writes `[removed]` over its stored words or paths because a word in them is a value in some `.env`. Such a rule keeps applying, and can be ended or declined.
 - With `shared_delivery` on, a rule scoped to folders of other repos only (`--where api:src` with `--repos api,web`) is not given in a repo it names nothing in, and a line in a single folder's instruction file no longer stands for a rule about the whole project.
