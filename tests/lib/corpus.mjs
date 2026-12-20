@@ -377,7 +377,7 @@ export const SCENARIOS = [
     ],
   },
   {
-    name: 'ending a rule after two skips',
+    name: 'a rule ended, then a command that works another way',
     nudge: true,
     env: () => ({ SUTARTA_JUDGE: 'off' }),
     async setup(w, run) {
@@ -485,6 +485,40 @@ export const SCENARIOS = [
       fails('shop', 'pytest'),
       bash('shop', 'uv run pytest'),
       must(stop('shop', 'worked behind uv run'), /a lesson/),
+    ],
+  },
+  {
+    name: 'failed probes of other kinds',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      ...['command -v nope', '[[ -e build && -d dist ]]', 'realpath nope'].flatMap((probe) => [
+        prompt('shop', `look around: ${probe}`),
+        fails('shop', probe),
+        bash('shop', 'make build', ` after ${probe}`),
+        must(stop('shop', `${probe} failed, then make worked`), /a lesson/, /^$/),
+      ]),
+      prompt('shop', 'what version is it?'),
+      fails('shop', 'readlink "$(make version)"'),
+      bash('shop', 'npm run other'),
+      must(stop('shop', 'a probe that runs something'), /a lesson/),
+    ],
+  },
+  {
+    name: 'a rule ended in answer to the question',
+    nudge: true,
+    env: counting,
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'hold', 'The header waits', ['--until', 'end of 2027-06-01', '--paths', 'src/header.js']);
+    },
+    steps: (w) => [
+      prompt('shop', 'From now on the header is free to change.'),
+      must(stop('shop', 'asked'), /save or skip/),
+      sutarta('shop', ['end', idOf(w, 'header waits'), '--why', 'the header is free to change']),
+      stop('shop', 'ended', 'Ended the old hold.'),
+      must(sutarta('shop', ['report']), /saved 1, skipped 0/, /handled without a new rule 1/),
     ],
   },
   {

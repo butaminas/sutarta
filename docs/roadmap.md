@@ -20,9 +20,24 @@ A second kind of background judge (core/judge.js), asked over HTTP instead of a 
 - **Measure before shipping:** the blind set (tests/blind), caught and wrongly flagged against Haiku and
   keywords, and the cost per message.
 
-## Known: a different subcommand taken for the fix (lessons)
+## 0.3.2: fewer and better end-of-turn asks
 
-`docker compose build` fails, `docker compose ps` works, and the end of the turn says "a different
-command worked". The two share `compose` as their intent (core/learn.js `intent` and `noteSuccess`),
-because a runner such as docker is keyed on its first two words. It is there in 0.3.0 too. The fix is to
-skip a runner's grouping word (`compose`) and compare what follows it.
+Built for 0.3.1, then taken out: release review found each could lose an ask, or words, that 0.3.0 kept.
+The code is at commit b565d6d. Each comes back only with its finding as a case in tests/lib/corpus.mjs.
+
+- **Muting** a remark skipped twice, or skipped as already recorded. Found: a two-space indentation rule
+  muted the identical four-space one, because whitespace was collapsed before hashing.
+- **Complaint filter** for `--why` ("I've asked for this already"). Found: `HTTP 409: Repeated request`
+  was cut to `HTTP 409`.
+- **Two-skip quieting.** Found: an interrupted draft with clear rule wording ("Always sign release tags")
+  was never asked.
+- **Quiet turns:** no ask after a task brief that changed nothing, and a line in the judge's prompt about
+  instructions for the work at hand. Found: "Always use read-only mode for production queries" went
+  unasked when the judge gave no answer.
+- **Per-trigger counts** in `sutarta stats`. Found, with them in: a placed line left unwritten and then
+  skipped was counted as both saved and skipped.
+- **Intent matching** for "a different command worked". Found: `pytest`, then `uv run pytest`, asked no
+  lesson. Still in 0.3.0 and 0.3.1: `docker compose build` fails, `ps` works, and a lesson is asked about.
+
+A last review of b565d6d passed these examples and found six further losses in muting, the complaint
+filter, two-skip quieting and intent matching. Get those examples before building any of the four again.

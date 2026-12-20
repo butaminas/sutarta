@@ -49,3 +49,12 @@ test('ending a rule after the ask is not a saved rule', () => {
   s.stop(true, 'Ended the old one.');
   assert.match(line(s), /1 \(saved 0, handled without a new rule 1, skipped 0\)/);
 });
+
+test('a placed line left unwritten and then skipped is one skip, not also a save', () => {
+  const s = session(project(), undefined, counting());
+  s.prompt(TEXT);
+  assert.match(nudgeOf(s.stop()), /save or skip/);
+  assert.equal(s.sutarta('place', '--kind', 'convention', '--text', 'The export stays under two seconds', '--who', 'me', '--why', 'none', '--where', 'all').status, 0);
+  s.stop(true, 'Not saved: only for now.');
+  assert.match(line(s), /1 \(saved 0, skipped 1\)/);
+});

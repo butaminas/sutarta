@@ -18,7 +18,7 @@ import { known } from './remarks.js';
 import { localDate } from './render.js';
 
 /** @import { Memory } from './types.js' */
-/** A count's name: saved, saved.<kind>, asked, asked.<trigger>, askedSaved, askedHandled, skipped, skipped.<trigger>, verdict.<v>, returning, repeats,
+/** A count's name: saved, saved.<kind>, asked, askedSaved, askedHandled, skipped, verdict.<v>, returning, repeats,
  * sessions, blocked, heldBack, blockLifted, wavedOff, retired. @typedef {string} Stat */
 /** @typedef {Record<string, number|string|Record<string, Record<string, number>>> & { since?: string, days?: Record<string, Record<string, number>> }} Stats */
 
@@ -186,9 +186,6 @@ export function hookTimes(data, since) {
 
 // --- the rows -------------------------------------------------------------------------------------
 
-// What raised an ask, as the counts name it (session.js).
-const RAISED = /** @type {[string, string][]} */ ([['judge', 'background check'], ['wording', 'wording'], ['repeat', 'repeat'], ['draft', 'earlier message'], ['lesson', 'failure, run differently'], ['retry', 'failure, another command'], ['placed', 'line not written']]);
-
 /** @param {Summary} s @returns {[string, string][]} */
 function rows({ counts: c, holdsEnded, drafts, neverCameUp }) {
   const n = (/** @type {string} */ k) => c[k] || 0;
@@ -199,7 +196,6 @@ function rows({ counts: c, holdsEnded, drafts, neverCameUp }) {
     ['sessions', String(n('sessions'))],
     ['rules saved', `${n('saved')}${sum(kinds) ? ` (${list(kinds)})` : ''}`],
     ['asked to save or skip', `${n('asked')} (saved ${n('askedSaved')}, ${n('askedHandled') ? `handled without a new rule ${n('askedHandled')}, ` : ''}skipped ${n('skipped')})`],
-    ['asks by what raised them', RAISED.filter(([k]) => n(`asked.${k}`)).map(([k, label]) => `${label} ${n(`asked.${k}`)}${n(`skipped.${k}`) ? ` (skipped ${n(`skipped.${k}`)})` : ''}`).join(', ') || 'none'],
     ['background check', sum(verdicts) ? list(Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k === 'noAnswer' ? 'no answer' : k, v]))) : 'none'],
     ['remarks said again (returning)', String(n('returning'))],
     ['drafts left undecided', String(drafts)],

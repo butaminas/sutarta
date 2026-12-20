@@ -10,7 +10,7 @@ import { whoami } from './project.js';
 import { TEMP, MOMENT, TASK, sameTopic, topicScore, rulePart, PROV, matched, tokens } from './text.js';
 import { topFolders, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { commands } from './shell.js';
-import { unsaidWords, unsaidRefusal, reasonOf, noReason, LEFT_OUT } from './heard.js';
+import { unsaidWords, unsaidRefusal } from './heard.js';
 
 /** @import { Host } from './host.js' */
 /** @import { EnvEntry } from './types.js' */
@@ -272,9 +272,7 @@ export function place(opt, { root, host, envValues = [], now = new Date(), heard
   const where = kind === 'lesson' ? { all: true } : resolveWhere(opt.where, root, text, files.ownDirs);
   const who = failed ? null : resolveWho(opt.who, root);
   if (!failed && !who) throw new Refusal(2, "sutarta place: --who has no name in it. Give who decided or said it (me = the person you are talking to; several: 'Ana, me')");
-  // A lesson's reason is the failure's; a person's is kept without any complaint about repeating it.
-  const reason = failed ? why : reasonOf(why);
-  const line = buildLine({ text, who, date, why: reason, failed });
+  const line = buildLine({ text, who, date, why, failed });
 
   const glob = where.all ? null : where.glob;
   const to = where.all ? { file: files.main(root), isNew: false } : files.folderFile(root, where.glob);
@@ -284,7 +282,6 @@ export function place(opt, { root, host, envValues = [], now = new Date(), heard
 
   const loaded = where.all ? 'loaded in every session' : where.glob === `${where.dir}/**` ? `loads only when files under ${where.dir}/ are read` : `loads only when files matching ${where.glob} are read`;
   const out = [`Target: ${target}${isNew ? ' (new' + (glob ? '; ' : ', ') + loaded + ')' : ` (${loaded})`}`];
-  if (!failed && !noReason(why) && reason !== why) out.push(LEFT_OUT.trim());
   const same = findSameTopic(root, files.list, target, text, kind);
 
   if (same && same.plugin && same.file === target) {
@@ -300,7 +297,7 @@ export function place(opt, { root, host, envValues = [], now = new Date(), heard
     return { text: out.join('\n') + '\n', target, line, after: same };
   }
   if (same && same.sameCommand && kind === 'lesson' && same.file === target) {
-    const merged = buildLine({ text: `${rulePart(same.text).replace(/(?<!\.)\.$/, '')}. ${text.trim()}`, who, date, why: reason, failed });
+    const merged = buildLine({ text: `${rulePart(same.text).replace(/(?<!\.)\.$/, '')}. ${text.trim()}`, who, date, why, failed });
     out.push(`Line ${same.line} is about the same command. Replace it with one line that keeps what it says and carries the lesson (adjust the wording if needed, keep the end):`, '',
       `old: ${same.text.trim()}`, `new: ${merged}`, '', "Don't add a second line about the command.");
     return { text: out.join('\n') + '\n', target, line: merged, replaces: same };

@@ -8,7 +8,7 @@ description: Record what should outlast this task. Use when the person, in passi
 Record it now, in this turn, without asking first: the person sees the edit and can undo it. When sutarta's output says to ask the person, ask them and wait for their answer.
 Never record a secret (a key, token, password or `.env` value), even when the person says it in passing. Tell them the value isn't kept. Record the rest only if it still says something useful without it, naming the secret instead ("the staging DB password").
 If it only matters for the task at hand, or it is already recorded as it stands, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
-`--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. Having said it before, or being annoyed about that ("I've asked for this already"), is not a reason: `--why none` unless they also said why. sutarta refuses a reason that isn't in what they said.
+`--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. sutarta refuses a reason that isn't in what they said.
 
 If `sutarta` is not found, the plugin was loaded or updated during this session: ask the person to restart Claude Code and say nothing was saved. Don't record it anywhere else.
 
@@ -70,7 +70,7 @@ At the end of a turn sutarta may say "decide: save or skip" with what it noticed
 - **Save** only what the person said or the failure showed, never a guess, and record it now with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task: it is a hold with that end.
 - **Skip** when it only concerned this task, or it is already recorded as it stands.
 - **A lesson** (a command failed, then something else worked): save it only if the next session would hit the same failure because of how this project works. `sutarta remember --kind lesson … --failed '<the command that failed>'`, or a `place` line: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the reason and no value from the output. A typing mistake, a one-off, or a fix that is now part of the code: skip.
-- **"The person said this before"**: said again after a skip, it is most likely a rule. Skipped a second time, or skipped as already recorded, it is not asked about again.
+- **"The person said this before"**: said again after a skip, it is most likely a rule.
 
 ## Shared space: rules across repos
 

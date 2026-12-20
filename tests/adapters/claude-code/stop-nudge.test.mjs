@@ -2,8 +2,7 @@
 // per turn; and never about sutarta's own commands or a turn that set up a shared space.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { project, session, nudgeOf, asked, write } from './flow.mjs';
+import { project, session, nudgeOf, asked } from './flow.mjs';
 
 test('the question is Stop feedback (additionalContext), not a block: short, and once per turn', () => {
   const s = session(project());
@@ -69,7 +68,7 @@ test('a turn with only sutarta commands, failing and working, never asks', () =>
   assert.equal(s.stop(), null);
 });
 
-// --- the question stays short, and is not asked of a turn that changed nothing ---------------------
+// --- the question stays short ------------------------------------------------------------------------
 
 const everyAsk = () => {
   // Each kind of question the end of a turn can put: a rule, a failure then a fix, an earlier draft.
@@ -104,87 +103,25 @@ test('the question asks for one short line at most', () => {
   }
 });
 
-test('the terms of a task are the judge\'s call; a silent or failed judge falls back to the wording', () => {
-  const brief = 'Read-only task in this repo. Do not edit or commit anything. Never write a real company name anywhere. Explain how the hooks decide.';
-  const quiet = session(project(), undefined, { FAKE_VERDICT: 'NONE' });
-  quiet.prompt(brief);
-  assert.equal(quiet.stop(), null);
-  for (const env of [{ SUTARTA_JUDGE: 'off' }, { SUTARTA_JUDGE: 'false' }]) {
-    for (const said of [brief, 'Always use read-only mode for production queries.']) {
-      const s = session(project(), undefined, env);
-      s.prompt(said);
-      assert.ok(asked(s.stop()), `${JSON.stringify(env)} ${said}`);
-    }
-  }
-});
+// --- a failed probe is no failed command ------------------------------------------------------------
 
-test('a turn that changed nothing is still asked about when the person decided, corrected or gave a failure', () => {
-  for (const said of ['We agreed on that: every release gets a tag.', 'From now on, squash every merge.', 'You missed the changelog line: it must always be added.', 'Remember that the export has to stay under 2 seconds.']) {
-    const s = session(project());
-    s.prompt(said);
-    assert.ok(asked(s.stop()), said);
-  }
-  const f = session(project());
-  f.prompt('Check the build.');
-  f.fail('npm test', 'Exit code 1');
-  f.post('Bash', { command: 'npm run build && npm test' });
-  assert.ok(asked(f.stop()), 'a failure then a fix');
-});
-
-test('the same bare "always/never" with a change in the turn is still asked about', () => {
-  const root = project();
-  const s = session(root);
-  s.prompt('Never edit the generated client by hand. Rename the column.');
-  write(root, 'server/app.js', '// the column is renamed\n');
-  s.post('Edit', { file_path: path.join(root, 'server/app.js'), old_string: 'a', new_string: 'b' });
-  assert.ok(asked(s.stop()));
-});
-
-test('one message is asked about once: its own late draft is not "an earlier message"', () => {
-  for (const said of ['From now on every release gets a tag. Rename the column.', 'We agreed on that: every release gets a tag.']) {
-    const s = session(project());
-    s.prompt(said);
-    const text = nudgeOf(s.stop());
-    assert.notEqual(text, '');
-    assert.doesNotMatch(text, /earlier message/i, said);
-  }
-});
-
-test('a rule stated bare, in a turn that changed nothing, is still asked about', () => {
+const after = (failed, error, worked = 'make build') => {
   const s = session(project());
-  s.prompt('Never edit the generated client by hand.');
-  assert.ok(asked(s.stop()));
-});
+  s.prompt('Look at the build.');
+  s.fail(failed, error);
+  s.post('Bash', { command: worked });
+  return s.stop();
+};
 
-test('a judge that says it is a rule is heard, even when the message reads like a task brief', () => {
-  const s = session(project(), undefined, { FAKE_VERDICT: 'LESSON' });
-  s.prompt('Read-only task: do not edit anything. We deploy on Thursdays only.');
-  assert.ok(asked(s.stop()));
-});
-
-test('"read-only" naming a thing is no task brief: asked with a judge and without', () => {
-  for (const env of [{}, { SUTARTA_JUDGE: 'off' }]) {
-    const s = session(project(), undefined, env);
-    s.prompt('Always use the read-only replica for analytics.');
-    assert.ok(asked(s.stop()), JSON.stringify(env));
+test('a failed read-only probe asks nothing', () => {
+  const missing = 'Exit code 1\ncat: nope: No such file or directory';
+  for (const probe of ['ls nope', 'test -e nope', '[ -e nope ]', '[[ -e nope && -d dist ]]', 'which nope', 'command -v nope', 'type nope', 'readlink nope', 'realpath nope', 'stat nope', 'basename', 'dirname', 'file -E nope', 'cat nope', 'readlink a || realpath b', 'stat nope 2>/dev/null']) {
+    assert.equal(after(probe, probe.startsWith('cat') ? missing : 'Exit code 1'), null, probe);
   }
 });
 
-test('a correction, or a standing "never", is not taken for a task brief', () => {
-  for (const said of ['I told you before: never edit the generated client, do not modify it.', 'Never push to main. Do not commit secrets.']) {
-    const s = session(project(), undefined, { SUTARTA_JUDGE: 'off' });
-    s.prompt(said);
-    assert.ok(asked(s.stop()), said);
+test('anything more than a probe is a failed command, as before', () => {
+  for (const [failed, error] of [['readlink nope && make build', 'Exit code 1'], ['readlink "$(make version)"', 'Exit code 1'], ['realpath nope > out.txt', 'Exit code 1'], ['command make x', 'Exit code 2']]) {
+    assert.ok(asked(after(failed, error, 'npm run other')), failed);
   }
-});
-
-// The question sends the agent back into the same turn: what it records then must still be taken.
-test('what is saved after the question, in the same turn, is kept', () => {
-  const s = session(project());
-  s.prompt('Nobody touches the footer until Friday, the redesign is in flight.');
-  assert.ok(asked(s.stop()));
-  const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'me', '--why', 'the redesign is in flight', '--until', 'friday', '--paths', 'ui/src/components/footer/**');
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(s.stop(true), null);
-  assert.match(s.sutarta('list').stdout, /Leave the footer alone/);
 });
