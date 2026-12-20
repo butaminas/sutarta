@@ -10,7 +10,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- A failed lookup with `readlink`, `realpath`, `basename`, `dirname`, `[[` or `command -v` is no longer taken for a failed command, so no lesson is asked about for it (`ls`, `test`, `which` and `cat` already weren't).
+- A failed lookup on its own (`readlink`, `realpath`, `basename`, `dirname`, `[[` or `command -v`, with no redirect, pipe or second command) is no longer taken for a failed command, so no lesson is asked about for it (`ls`, `test`, `which` and `cat` already weren't).
+- A value in `.env` that is also a word or number sutarta keeps for itself (`saved`, `strong`, `0.3.0`) no longer makes it lose what it noted about the session.
 - "Saved" after the question counts only a rule saved in answer to it; a note in Claude's own memory or an ended rule is shown as handled without a new rule.
 - When the plugin's version has changed since the session started (an update or first install, then `/reload-plugins`), you are told to restart Claude Code. A reload of the same version says nothing.
 

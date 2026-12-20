@@ -274,4 +274,24 @@ export const INTENDED = [
       "out: | asked to save or skip | 1 (saved 0, handled without a new rule 1, skipped 0) |",
     ],
   },
+  {
+    scenario: "a .env value that is a key of the session record", step: "shop: turn ends (a clear rule)",
+    reason: "Wording: one short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
+  {
+    scenario: "a redirect glued to its word, then the same command after a step", step: "shop: turn ends (worked once the folder was there)",
+    reason: "Wording: one short line when skipping, and never the answer again.",
+    gone: [
+      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+    ],
+    new: [
+      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+    ],
+  },
 ];

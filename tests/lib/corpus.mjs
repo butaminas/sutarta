@@ -74,6 +74,8 @@ const must = (step, base, branch = base) => ({ ...step, expect: { base, branch }
 
 const RULE = 'The export has to stay under two seconds, finance runs it live.';
 const INDENTED = (pad) => `Always indent the config like this:\nserver:\n${pad}port: 80`;
+// The version of this checkout's plugin.
+const VERSION = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 const RULE_AGAIN = 'As I said, the export has to stay under two seconds.';
 const stop = (repo, label, reply) => ({ label: `${repo}: turn ends (${label})`, run: (r) => observe(r.stop(session(r, repo), reply)) });
 const fails = (repo, command) => ({ label: `${repo}: ${command} fails`, run: (r) => observe(r.fail(session(r, repo), command, 'Exit code 1')) });
@@ -519,6 +521,37 @@ export const SCENARIOS = [
       sutarta('shop', ['end', idOf(w, 'header waits'), '--why', 'the header is free to change']),
       stop('shop', 'ended', 'Ended the old hold.'),
       must(sutarta('shop', ['report']), /saved 1, skipped 0/, /handled without a new rule 1/),
+    ],
+  },
+  {
+    name: 'a .env value that is a key of the session record',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); dotEnv(w, 'shop', 'DB_PASSWORD=saved\n'); },
+    steps: () => [
+      prompt('shop', 'Always sign release tags.'),
+      must(stop('shop', 'a clear rule'), /save or skip/),
+    ],
+  },
+  {
+    name: 'a .env value that is the plugin version',
+    async setup(w) { w.repo('shop'); dotEnv(w, 'shop', `DB_PASSWORD=${VERSION}\n`); },
+    steps: () => [
+      start('shop'),
+      prompt('shop', 'look at the header'),
+      prompt('shop', 'and the footer'),
+    ],
+  },
+  {
+    name: 'a redirect glued to its word, then the same command after a step',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'write the path out'),
+      fails('shop', 'realpath src>build/path.txt'),
+      bash('shop', 'mkdir -p build && realpath src>build/path.txt'),
+      must(stop('shop', 'worked once the folder was there'), /a lesson/),
     ],
   },
   {

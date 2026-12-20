@@ -38,3 +38,13 @@ test('a session started by another version is told once', () => {
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), version: '0.0.1' }));
   assert.match(ctxOf(say(s, s.base.session_id, 'Look at the header.')), RESTART);
 });
+
+test('a .env value that is the version: told once when it is due, never when it isn\'t', () => {
+  const { version } = JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
+  const root = project();
+  fs.writeFileSync(path.join(root, '.env'), `DB_PASSWORD=${version}\n`);
+  const s = session(root);
+  for (const text of ['Look at the header.', 'And the footer too, please.']) assert.doesNotMatch(ctxOf(say(s, s.base.session_id, text)), RESTART, text);
+  assert.match(ctxOf(say(s, 'loaded-later', 'Look at the header.')), RESTART);
+  assert.doesNotMatch(ctxOf(say(s, 'loaded-later', 'And the footer too.')), RESTART);
+});

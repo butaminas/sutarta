@@ -122,26 +122,25 @@ function addedStep(line, keys) {
 /** @param {string} line */
 const lineHash = (line) => shortHash(String(line).replace(/\s+/g, ' ').trim(), 10);
 
-// Read-only probes: one that fails says what isn't there, not that a command failed.
+// Read-only probes: a lone one that fails says what isn't there, not that a command failed.
 const PROBES = new Set(['ls', 'test', '[', '[[', 'which', 'type', 'readlink', 'realpath', 'stat', 'basename', 'dirname', 'file']);
 /** @param {string} command @param {string|undefined} error */
-function onlyProbes(command, error) {
-  // A substitution runs something the parser doesn't show: not known to only look.
-  if (/\$\(|`|<\(/.test(command)) return false;
+function loneProbe(command, error) {
   // [[ a && b ]] is one test; command -v looks a name up (the parser would take the name for a command).
-  const line = String(command).replace(/\[\[\s[\s\S]*?\s\]\]/g, 'test x').replace(/(?<![\w-])command\s+-[vV](?![\w-])/g, 'which').replace(/\d?>&\d/g, ' ');
-  const missing = /No such file or directory/i.test(String(error || ''));
+  if (/`|\$\(|<\(/.test(command)) return false; // runs something the parser doesn't show
+  const line = String(command).trim().replace(/^\[\[\s(?:(?!\]\])[\s\S])*\]\]$/, 'test x').replace(/^command\s+-[vV]\s/, 'which ');
+  // A redirect, a pipe, a second command: more than a look.
+  if (/[<>|&;\n]/.test(line)) return false;
   const all = commands(line);
-  return all.length > 0 && all.every((c) => {
-    const base = path.basename(c.argv[0] || '');
-    return !redirects(c.argv) && (PROBES.has(base) || (base === 'cat' && missing));
-  });
+  if (all.length !== 1) return false;
+  const base = path.basename(all[0].argv[0] || '');
+  return PROBES.has(base) || (base === 'cat' && /No such file or directory/i.test(String(error || '')));
 }
 
 // Session bookkeeping, inside updateSession. `turn` must be the current prompt's turn.
 /** @param {Turn} turn @param {string} command @param {string|undefined} error @param {boolean} interrupted */
 export function noteFailure(turn, command, error, interrupted) {
-  if (onlyProbes(command, error)) return;
+  if (loneProbe(command, error)) return;
   const code = exitCode(error);
   // For the question at the end of the turn (save or skip), any failure counts that another command can
   // get round, also a program that isn't there (127); a stop or a kill doesn't.

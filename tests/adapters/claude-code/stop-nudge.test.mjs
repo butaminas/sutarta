@@ -2,6 +2,8 @@
 // per turn; and never about sutarta's own commands or a turn that set up a shared space.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { project, session, nudgeOf, asked } from './flow.mjs';
 
 test('the question is Stop feedback (additionalContext), not a block: short, and once per turn', () => {
@@ -115,13 +117,23 @@ const after = (failed, error, worked = 'make build') => {
 
 test('a failed read-only probe asks nothing', () => {
   const missing = 'Exit code 1\ncat: nope: No such file or directory';
-  for (const probe of ['ls nope', 'test -e nope', '[ -e nope ]', '[[ -e nope && -d dist ]]', 'which nope', 'command -v nope', 'type nope', 'readlink nope', 'realpath nope', 'stat nope', 'basename', 'dirname', 'file -E nope', 'cat nope', 'readlink a || realpath b', 'stat nope 2>/dev/null']) {
+  for (const probe of ['ls nope', 'test -e nope', '[ -e nope ]', '[[ -e nope && -d dist ]]', 'which nope', 'command -v nope', 'type nope', 'readlink nope', 'realpath nope', 'stat nope', 'basename', 'dirname', 'file -E nope', 'cat nope', ]) {
     assert.equal(after(probe, probe.startsWith('cat') ? missing : 'Exit code 1'), null, probe);
   }
 });
 
 test('anything more than a probe is a failed command, as before', () => {
-  for (const [failed, error] of [['readlink nope && make build', 'Exit code 1'], ['readlink "$(make version)"', 'Exit code 1'], ['realpath nope > out.txt', 'Exit code 1'], ['command make x', 'Exit code 2']]) {
+  for (const [failed, error] of [['readlink nope && make build', 'Exit code 1'], ['readlink "$(make version)"', 'Exit code 1'], ['realpath nope > out.txt', 'Exit code 1'], ['realpath src>build/path.txt', 'Exit code 1'], ['realpath nope 2>/dev/null', 'Exit code 1'], ['readlink a || realpath b', 'Exit code 1'], ['readlink a; realpath b', 'Exit code 1'], ['readlink a | tee log', 'Exit code 1'], ['[[ -e a ]] && [[ -e b ]]', 'Exit code 1'], ['command make x', 'Exit code 2']]) {
     assert.ok(asked(after(failed, error, 'npm run other')), failed);
+  }
+});
+
+test('a .env value that is one of the plugin\'s own words loses no ask', () => {
+  for (const value of ['saved', 'strong', 'had']) {
+    const root = project();
+    fs.writeFileSync(path.join(root, '.env'), `DB_PASSWORD=${value}\n`);
+    const s = session(root, undefined, { SUTARTA_JUDGE: 'off' });
+    s.prompt('Always sign release tags.');
+    assert.ok(asked(s.stop()), value);
   }
 });
