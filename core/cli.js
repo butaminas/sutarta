@@ -45,7 +45,10 @@ function onPath(prog) {
   return String(process.env.PATH || '').split(path.delimiter).some((d) => { try { return fs.statSync(path.join(d, prog)).isFile(); } catch { return false; } });
 }
 import { splitGlobs, validGlob, matchesAny } from './glob.js';
-import { noReason, unsaidWords, unsaidRefusal } from './heard.js';
+import { noReason, unsaidWords, unsaidRefusal, reasonOf, LEFT_OUT } from './heard.js';
+
+// Said when a complaint was cut from the reason.
+const leftOut = (/** @type {unknown} */ why) => (typeof why === 'string' && !noReason(why) && reasonOf(why) !== why ? LEFT_OUT : '');
 
 /** --since, read; a refusal when it can't be. @param {string} name @param {Record<string, unknown>} opt */
 function sinceOf(name, opt) {
@@ -441,7 +444,7 @@ const commands = {
           : `\nShared space: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared space first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
       out(r.text + hint);
-      bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
+      bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { saved: true, placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
       return 0;
     }
     // For other repos: kept as pending in the rooms that list them; this repo, if named, gets the edit now.
@@ -469,17 +472,17 @@ const commands = {
     if (here) {
       const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, envValues: store.guardValues, heard });
       edit = `${r.text}\n`;
-      bumpSaved(store, String(kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) });
+      bumpSaved(store, String(kind || 'convention')); markTurn(store, { saved: true, placed: r.target, placed_line: shortHash(normLine(r.line)) });
     }
     if (!parts.length) { out(`${edit}${appliesLine(plan)}`.trim()); markTurn(store, { recorded: !here }); return 0; }
     const me = whoami(project.root);
     /** @type {MetaDraft} */
-    const meta = { kind, decided_by: decided, said_at: when, recorded_by: me, why: /^none$/i.test(why) ? null : why, audience: 'team' };
+    const meta = { kind, decided_by: decided, said_at: when, recorded_by: me, why: reasonOf(why) === 'none' ? null : reasonOf(why), audience: 'team' };
     const w = writeRouted(project, store, { ...plan, parts }, meta, text.trim(), { pending: true });
     const names = parts.flatMap((p) => (p.names.includes('*') ? [`every repo ${p.room.name} lists`] : p.names));
     const stops = FORBIDS.test(text) ? ` A ${kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${names.join(',')}.` : '';
-    out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${w.sent}${tellWhere(plan)}${stops}`);
-    if (!here) { bumpSaved(store, String(kind || 'convention')); markTurn(store, { recorded: true }); }
+    out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${w.sent}${leftOut(why)}${tellWhere(plan)}${stops}`);
+    if (!here) { bumpSaved(store, String(kind || 'convention')); markTurn(store, { saved: true, recorded: true }); }
     return 0;
   },
 
@@ -529,7 +532,7 @@ const commands = {
     }
     const me = whoami(project.root);
     /** @type {MetaDraft} */
-    const meta = { kind, decided_by: whoSaid('remember', who, project.root).split(/, | and /), said_at: said, recorded_by: me, why: /^none$/i.test(why) ? null : why };
+    const meta = { kind, decided_by: whoSaid('remember', who, project.root).split(/, | and /), said_at: said, recorded_by: me, why: reasonOf(why) === 'none' ? null : reasonOf(why) };
     if (forHosts) meta.for = forHosts;
     if (opt.audience === 'shared') opt.audience = 'team';
     if (opt.audience !== undefined && opt.audience !== 'me' && opt.audience !== 'team') throw new Refusal(2, "sutarta remember: --audience is me (just for the person) or shared.");
@@ -618,8 +621,8 @@ const commands = {
       const r = writeRouted(project, store, plan, { ...meta, ...(meta.branch ? { ends_in: endsIn } : {}), audience: opt.audience === 'me' ? 'me' : 'team' }, text);
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}`);
-      bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ends.replace('<id>', r.ids[0])}${r.sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${leftOut(why)}${tellWhere(plan)}`);
+      bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true });
       return 0;
     }
     const saved_ = store.write(meta, text);
@@ -627,8 +630,8 @@ const commands = {
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
-    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.`);
-    bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
+    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${leftOut(why)}`);
+    bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true });
     return 0;
   },
 

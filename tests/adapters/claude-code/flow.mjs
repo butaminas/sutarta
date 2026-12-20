@@ -96,6 +96,19 @@ export function later(data) {
   for (const id of fs.readdirSync(root)) for (const f of [path.join(root, id, 'repo/.git/FETCH_HEAD'), path.join(root, id, 'attempt')]) if (fs.existsSync(f)) fs.utimesSync(f, old, old);
 }
 
+// Wait until the background judge has answered for this session's current turn (its verdict is in the
+// session file), so a test never races a detached process. The judge counts before it writes the verdict.
+export function judged(s, ms = 10000) {
+  const find = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { const r = find(p); if (r) return r; } else if (e.name === `${s.base.session_id}.json`) return p; } return null; };
+  const until = Date.now() + ms;
+  for (;;) {
+    const f = find(s.data);
+    if (f && fs.readFileSync(f, 'utf8').includes('"verdict"')) return true;
+    if (Date.now() > until) return false;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+}
+
 // A `claude` on PATH that saves options as `claude plugin configure <id> --values-stdin` does (mode
 // 'old': a version without that command).
 export function fakeClaude(mode = 'new') {

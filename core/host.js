@@ -51,7 +51,6 @@
  * @property {RegExp} [agentCommit]   matches the message of a commit the agent made
  * @property {string} [pluginDir]     the folder the plugin runs from
  * @property {string} [version]       the plugin's version ('' when unknown)
- * @property {boolean} [lastOnly]     only the agent's last message reaches whoever started the run (headless)
  * @property {(info: HandOff) => void} handOff at session start, give the sutarta command what it needs to run
  *                                    in the agent's shell
  * @property {HostScoped} [scoped]    optional: folder rules the shell would otherwise miss
@@ -92,6 +91,7 @@
  * @property {string} title           the first line of `sutarta help`
  * @property {string} mainLine        a line in the main file ("a … line")
  * @property {string} agentMemory     the agent's own memory
+ * @property {{ line: string, notice: string }} [reload]  loaded or updated mid-session: to the agent, to the person
  * @property {string} keptElsewhere   where else a recorded memory must not also go
  * @property {string} editOnce        how to make the edit sutarta place prints
  * @property {string} editLine

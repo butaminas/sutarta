@@ -38,7 +38,7 @@ export const WAIT = 5000;
 
 /** What a lasting remark is, for the judge. */
 export const LASTS = 'Some part of it should still hold after the task at hand is finished, so it has to be remembered for later: a decision, a convention or a preference for how work is done, something never to do or to leave alone (also only for a while, like "today" or "until the release"), a deadline, a fact about the project that others must account for, or a correction that would apply next time too. It counts when said in passing inside a task.';
-export const NOT_LASTING = 'It only describes or limits the task at hand ("don\'t touch the tests in this change"), answers or asks a question, or is small talk.';
+export const NOT_LASTING = 'It only describes or limits the task at hand ("don\'t touch the tests in this change"), answers or asks a question, or is small talk. An instruction about work happening now (delegate this, open a PR, wait for it, report back) is NONE unless it is worded for later too ("always", "from now on", "every PR").';
 
 /** @param {string} message @param {Remark[]} remarks */
 export function question(message, remarks) {

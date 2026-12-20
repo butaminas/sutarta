@@ -11,7 +11,8 @@ import { redact, findSecrets } from './secrets.js';
 
 /** @import { Store } from './store.js' */
 /** @import { Verdict } from './types.js' */
-/** asked: the agent was asked about it. @typedef {{ id: string, text: string, at: string, s: 'draft'|'skipped', asked?: boolean, why?: string, sid?: string }} Remark */
+/** asked: the agent was asked about it; muted: skipped twice (or said to be recorded), recognised and never asked again.
+ * @typedef {{ id: string, text: string, at: string, s: 'draft'|'skipped', asked?: boolean, muted?: boolean, why?: string, sid?: string }} Remark */
 
 const MAX = 20, LENGTH = 300, DAYS = 90;
 const squeeze = (/** @type {string} */ s, n = LENGTH) => { const t = String(s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -33,14 +34,21 @@ export function known(store) {
 /** @param {Store} store @param {(list: Remark[]) => Remark[]} fn */
 const change = (store, fn) => { if (!store.readOnly) store.updateState('remarks', () => { const l = fn(known(store)); return l.slice(-MAX); }, /** @type {Remark[]} */ ([])); };
 
+// The id a remark is kept under: of the whole message, so one with more written after it is another.
+/** @param {Store} store @param {string} text */
+export const remarkId = (store, text) => shortHash(cleanSaid(store, text).replace(/\s+/g, ' ').trim(), 8);
+
 // A flagged remark, kept as a draft. id: the earlier remark it says again (that one is kept, as it was
 // first said). Returns its id.
-/** @param {Store} store @param {{ text: string, id?: string|null, sid?: string|null, asked?: boolean }} remark @returns {string|null} */
-export function keepRemark(store, { text, id = null, sid = null, asked = false }) {
+// key: the whole message's own id, when text is only its start.
+/** @param {Store} store @param {{ text: string, id?: string|null, key?: string|null, sid?: string|null, asked?: boolean }} remark @returns {string|null} */
+export function keepRemark(store, { text, id = null, key = null, sid = null, asked = false }) {
   const said = squeeze(cleanSaid(store, text));
   if (!said || store.readOnly) return null;
-  const rid = id || shortHash(said, 8);
+  let rid = id || key || remarkId(store, text);
   change(store, (l) => {
+    // A muted remark holds for its very words: other words are kept on their own.
+    if (id && key && key !== id && l.find((r) => r.id === id)?.muted) rid = key;
     const was = l.find((r) => r.id === rid);
     if (was) { if (asked) was.asked = true; return l; }
     return [...l, { id: rid, text: said, at: new Date().toISOString(), s: 'draft', asked, ...(sid ? { sid } : {}) }];
@@ -50,9 +58,12 @@ export function keepRemark(store, { text, id = null, sid = null, asked = false }
 /** @param {Store} store @param {string} id @param {string} [why] */
 export function skipRemark(store, id, why) {
   let done = false;
-  change(store, (l) => l.map((r) => { if (r.id !== id) return r; done = true; return { ...r, s: 'skipped', asked: true, ...(why ? { why: squeeze(cleanSaid(store, why), 160) } : {}) }; }));
+  const recorded = RECORDED.test(why || '');
+  change(store, (l) => l.map((r) => { if (r.id !== id) return r; done = true; return { ...r, ...(r.s === 'skipped' || recorded ? { muted: true } : {}), s: 'skipped', asked: true, ...(why ? { why: squeeze(cleanSaid(store, why), 160) } : {}) }; }));
   return done;
 }
+// A skip because it is kept already: asking about it again can only get the same answer.
+const RECORDED = /\balready (?:recorded|saved|kept|covered|noted|written|listed|there|in (?:the )?(?:[\w./-]+\.md|shared space|memory|rules?))\b/i;
 // It was recorded as a rule, or the person wants it gone.
 /** @param {Store} store @param {string|null|undefined} id */
 export function dropRemark(store, id) { if (id && known(store).some((r) => r.id === id)) change(store, (l) => l.filter((r) => r.id !== id)); }
