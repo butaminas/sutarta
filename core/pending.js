@@ -36,7 +36,7 @@ export function pendingFor(store, root, host) {
       if (here[`${m.meta.id}@${r.id}`] || here[m.meta.id]) continue; // by id alone: 0.3.0's mark
       const c = store.fromRoom(r, m, { scoped: false });
       // Ended on this machine only (a space it hasn't said yes to): over, though the file there isn't.
-      if (!c || c.meta.status !== 'active') continue;
+      if (!c || (store.delivery && c.meta.status !== 'active')) continue;
       const text = normLine(c.body.split('\n')[0]);
       if (text && have().some((l) => l.includes(text))) continue;
       const at = m.meta.placed && typeof m.meta.placed === 'object' ? m.meta.placed[r.name] : null;

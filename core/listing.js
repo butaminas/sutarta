@@ -24,12 +24,14 @@ const SECTIONS = [
   ['moment', 'Before a command', 'One command must run before another.'],
   ['task', 'For one kind of task', 'Brought up when that task is asked for.'],
   ['note', 'Good to know', 'Facts this code has to account for.'],
-  ['convention', 'Shared decisions and conventions', 'Kept in a shared space and given to each session where they apply.'],
+  ['convention', 'To be written into the instruction files', 'Agreed in another repo for this one too.'],
 ];
-const HEAD = (/** @type {string} */ agent, /** @type {string} */ repo) => `# Rules kept for ${repo}
+// With shared_delivery on, a shared decision or convention stays in the shared space.
+const SHARED_SECTION = /** @type {const} */ (['convention', 'Shared decisions and conventions', 'Kept in a shared space and given to each session where they apply.']);
+const HEAD = (/** @type {string} */ agent, /** @type {string} */ repo, /** @type {boolean} */ shared) => `# Rules kept for ${repo}
 
 Written by sutarta; don't edit it. To change a rule, tell ${agent}, and this file follows.
-Decisions and conventions for this repo alone are lines in the instruction files themselves. A rule from a shared space is kept in that space.
+Decisions and conventions${shared ? ' for this repo alone' : ''} are lines in the instruction files themselves. A rule from a shared space is kept in that space.
 `;
 
 // --- one entry ------------------------------------------------------------------------------------
@@ -48,8 +50,9 @@ function endsOf(m) {
   return parts.join(', or ');
 }
 
-/** @param {Memory} m @returns {string[]} */
-function entryLines(m) {
+// shared: the setting shared_delivery is on.
+/** @param {Memory} m @param {boolean} shared @returns {string[]} */
+function entryLines(m, shared) {
   const { meta } = m;
   /** @type {[string, string][]} */
   const f = [];
@@ -70,7 +73,7 @@ function entryLines(m) {
   f.push(['why', meta.why ? line(meta.why) : 'no reason given']);
   if (m.room) f.push(['from', `the shared space ${code(line(m.room.name || m.room.id))}`]);
   const { applies, said } = reach(meta);
-  if ((m.room || Array.isArray(meta.repos)) && applies) { f.push(['applies in', line(applies)]); if (said) f.push(['said in', line(said)]); }
+  if (shared && (m.room || Array.isArray(meta.repos)) && applies) { f.push(['applies in', line(applies)]); if (said) f.push(['said in', line(said)]); }
   return [`- **${line(m.body.split('\n')[0])}** \`${meta.id}\``, ...f.map(([k, v]) => `  - ${k}: ${v}`)];
 }
 
@@ -80,16 +83,16 @@ function entryLines(m) {
 /** @param {Store} store @param {import('./host.js').Host} host @returns {Memory[]} */
 function toList(store, host) {
   const have = new Map();
-  for (const m of [...store.list({ kind: ['hold', 'block', 'moment', 'task'] }), ...store.notes(), ...pendingFor(store, store.project.root, host), ...sharedRules(store, store.project.root, host)]) have.set(keyOf(m), m);
+  for (const m of [...store.list({ kind: ['hold', 'block', 'moment', 'task'] }), ...store.notes(), ...pendingFor(store, store.project.root, host), ...sharedRules(store, store.project.root, host)]) have.set(store.delivery ? keyOf(m) : m.meta.id, m);
   return [...have.values()].sort((a, b) => (a.meta.id < b.meta.id ? -1 : 1));
 }
 
 // --- writing it -----------------------------------------------------------------------------------
 
-/** @param {{ kind: Kind, lines: string[] }[]} entries @param {string} agent @param {string} repo */
-function render(entries, agent, repo) {
-  const parts = [HEAD(agent, repo)];
-  for (const [kind, title, about] of SECTIONS) {
+/** @param {{ kind: Kind, lines: string[] }[]} entries @param {string} agent @param {string} repo @param {boolean} shared */
+function render(entries, agent, repo, shared) {
+  const parts = [HEAD(agent, repo, shared)];
+  for (const [kind, title, about] of SECTIONS.map((s) => (shared && s[0] === SHARED_SECTION[0] ? SHARED_SECTION : s))) {
     const rows = entries.filter((e) => e.kind === kind);
     if (rows.length) parts.push(`## ${title}\n\n${about}\n\n${rows.map((e) => e.lines.join('\n')).join('\n')}\n`);
   }
@@ -111,7 +114,7 @@ function sync(store, host) {
   if (store.readOnly) return null;
   const file = indexFile(store);
   // A rule with what looks like a secret in it is left out, the rest is listed.
-  const mine = toList(store, host).map((m) => ({ kind: m.meta.kind === 'decision' ? /** @type {Kind} */ ('convention') : m.meta.kind, lines: entryLines(m) }))
+  const mine = toList(store, host).map((m) => ({ kind: m.meta.kind === 'decision' ? /** @type {Kind} */ ('convention') : m.meta.kind, lines: entryLines(m, store.delivery) }))
     .filter((e) => !findSecrets(e.lines.join('\n'), { envValues: store.envValues }).length);
   const sig = shortHash(JSON.stringify(mine.map((e) => e.lines)), 16);
   const last = store.getState('listed', /** @type {Record<string, string>} */ ({}));
@@ -119,7 +122,7 @@ function sync(store, host) {
   const done = () => { store.updateState('listed', (cur) => { cur.index = sig; }, /** @type {Record<string, string>} */ ({})); };
   const had = !!last.index;
   if (!mine.length) { removeFile(file); done(); return had ? 'gone' : null; }
-  try { store.safeWrite(file, render(mine, host.words.agent, path.basename(store.project.root || '') || 'this repo')); } catch (e) { if (e instanceof SecretError) return null; throw e; }
+  try { store.safeWrite(file, render(mine, host.words.agent, path.basename(store.project.root || '') || 'this repo', store.delivery)); } catch (e) { if (e instanceof SecretError) return null; throw e; }
   done();
   return had ? 'changed' : 'new';
 }

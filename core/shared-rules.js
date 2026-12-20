@@ -1,4 +1,5 @@
 // @ts-check
+import path from 'node:path';
 import { provenanceLines } from './lines.js';
 import { rulePart } from './text.js';
 import { appliesIn, unhidden } from './team.js';
@@ -26,17 +27,20 @@ const newestFirst = (m) => String(m.meta.recorded_at || m.meta.said_at || '');
 // that the checkout's files don't already hold.
 /** @param {Store} store @param {string} root @param {Host} host @returns {Memory[]} */
 export function sharedRules(store, root, host) {
+  if (!store.delivery) return [];
   /** @type {Memory[]} */
   const out = [];
-  /** @type {{ said: string }[]|null} */
+  /** @type {{ said: string, file: string }[]|null} */
   let lines = null;
-  const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => ({ said: saidAs(rulePart(l.text)) })));
+  const have = () => (lines = lines || provenanceLines(root, host.files).map((l) => ({ said: saidAs(rulePart(l.text)), file: l.file })));
+  const reaches = fileReaches(root, host);
   const here = hereOf(store, root);
-  // Written in the files already: the same words. A line that only contains them ("Never use npm"
-  // around "Use npm") is another rule, and so is one that only mentions the id.
+  // Written in the files already: the same words, in a file that is read wherever the rule applies. A
+  // line that only contains them ("Never use npm" around "Use npm") is another rule, and so is one that
+  // only mentions the id, or one for a single folder while the rule is for more.
   const written = (/** @type {Memory} */ c) => {
     const text = saidAs(c.body);
-    return !!text && have().some((l) => l.said === text);
+    return !!text && have().some((l) => l.said === text && reaches(l.file, c.meta.paths || []));
   };
   for (const r of store.rooms) {
     /** @type {Memory[]} */
@@ -59,6 +63,27 @@ export function sharedRules(store, root, host) {
   return out.sort((a, b) => (newestFirst(a) < newestFirst(b) ? 1 : -1));
 }
 
+// Whether an instruction file is read for everything a rule with these paths is about ([]: the whole
+// project). A folder's own file is read for that folder, a rule file for its `paths:`.
+/** @param {string} root @param {Host} host @returns {(file: string, paths: string[]) => boolean} */
+function fileReaches(root, host) {
+  /** @type {Map<string, string[]|null>} */
+  const scopes = new Map();
+  const scopeOf = (/** @type {string} */ file) => {
+    if (!scopes.has(file)) {
+      const own = host.folderRules?.(root).find((r) => r.file === file);
+      const dir = path.posix.dirname(file);
+      scopes.set(file, own ? own.paths : host.files.kind(file, null) === 'scoped' && dir !== '.' ? [`${dir}/**`] : null);
+    }
+    return scopes.get(file) || null;
+  };
+  return (file, paths) => {
+    const scope = scopeOf(file);
+    if (!scope) return true;
+    return paths.length > 0 && paths.every((p) => scope.some((g) => g === p || (g.endsWith('/**') && p.startsWith(g.slice(0, -2)))));
+  };
+}
+
 /** A rule's words, for telling whether two say the same: as written, so foo*bar is not foobar. @param {string} t */
 const saidAs = (t) => String(t).replace(/\s+/g, ' ').replace(/[\s.;,!]+$/, '').trim();
 
@@ -79,7 +104,7 @@ export const spreads = (meta) => Array.isArray(meta.repos) && !(meta.repos.lengt
 // The task and moment rules of the shared spaces that reach more than one repo: they come up by
 // themselves where they apply, and are named once when a session starts.
 /** @param {Store} store @returns {Memory[]} */
-export const sharedTriggers = (store) => (store.rooms.length ? store.list({ kind: ['task', 'moment'] }).filter((m) => m.room && m.meta.rule_version && spreads(m.meta)) : []);
+export const sharedTriggers = (store) => (store.delivery && store.rooms.length ? store.list({ kind: ['task', 'moment'] }).filter((m) => m.room && m.meta.rule_version && spreads(m.meta)) : []);
 
 /** @param {Memory} m */
 export function ruleLine(m) {

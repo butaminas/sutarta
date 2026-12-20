@@ -10,6 +10,7 @@ import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } fr
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
 import { heardWords, personTexts, isTyped, typedTurn, currentInput, pendingCommand } from './transcript.js';
 import { judges } from './judge.js';
+import { sharedDelivery } from '../../core/delivery.js';
 import { scopedFor, scopedText, scopedRules } from './scoped.js';
 
 /** @import { Env, Host } from '../../core/host.js' */
@@ -29,8 +30,10 @@ export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || n
 // Claude Code exports no value, the person's settings are read (an option saved during this session);
 // a SUTARTA_SHARED from the environment comes last. "Remind Claude…" (stop_nudge, on unless set false)
 // turns SUTARTA_STOP_NUDGE off, "Who checks…" (judge) is SUTARTA_JUDGE; those
-// variables still work on their own.
+// variables still work on their own. "One shared rule for several repos" (shared_delivery, off unless
+// set true) is SUTARTA_SHARED_DELIVERY; a saved false wins over both variables.
 const OFF = /^(?:off|0|false|no)$/i;
+const ON = /^(?:on|true|1|yes)$/i;
 const filled = (/** @type {string|null|undefined} */ v) => (v && String(v).trim() ? v : null);
 /** @param {Env} env @param {string|null} [transcriptPath] @returns {Env} */
 export function coreEnv(env, transcriptPath = null) {
@@ -42,6 +45,9 @@ export function coreEnv(env, transcriptPath = null) {
   // saved user preference enables collection. Missing or unreadable means off.
   if (savedOptions(env, transcriptPath)?.usage_stats === true) out.SUTARTA_STATS = 'on';
   else delete out.SUTARTA_STATS;
+  const delivery = savedOptions(env, transcriptPath)?.shared_delivery;
+  if (delivery === true || (delivery === undefined && (ON.test(String(env.CLAUDE_PLUGIN_OPTION_SHARED_DELIVERY || '').trim()) || sharedDelivery(env)))) out.SUTARTA_SHARED_DELIVERY = 'on';
+  else delete out.SUTARTA_SHARED_DELIVERY;
   // Off in either place is off; a command of the person's own (SUTARTA_JUDGE) comes before the option.
   const judge = String(env.CLAUDE_PLUGIN_OPTION_JUDGE || '').trim();
   if (OFF.test(judge)) out.SUTARTA_JUDGE = 'off'; else if (judge && !filled(env.SUTARTA_JUDGE)) out.SUTARTA_JUDGE = judge;
@@ -126,6 +132,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
         SUTARTA_PROJECT_ROOT: project.root,
         SUTARTA_SESSION: sessionId || null,
         ...(team && team.error === undefined ? { SUTARTA_SHARED: team.url } : {}),
+        ...(sharedDelivery(coreEnv(env, transcriptPath)) ? { SUTARTA_SHARED_DELIVERY: 'on' } : {}),
         SUTARTA_HOST: NAME,
         SUTARTA_PLUGIN_ID: pluginId(env),
       }, { pathPrepend: scripts });

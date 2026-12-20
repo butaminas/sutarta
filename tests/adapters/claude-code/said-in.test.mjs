@@ -7,6 +7,9 @@ import { session } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { workspace } from '../../lib/workspace.mjs';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
 const RULE = 'Use squash merges';
 

@@ -9,6 +9,9 @@ import { identify } from '../../../core/project.js';
 import { Store } from '../../../core/store.js';
 import { hook, toolEnv } from './flow.mjs';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const script = path.join(PLUGIN, 'scripts/sutarta');
 const hold = { kind: 'hold', repo: 'main', paths: ['backend/**'], until: 'review', decided_by: ['me'] };
 const block = { kind: 'block', repo: 'main', run: ['npm run deploy'], decided_by: ['me'] };

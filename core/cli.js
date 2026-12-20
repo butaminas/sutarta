@@ -19,7 +19,8 @@ import { parseUntil, conditionMet, taskWords, noteTopics, MERGE_WORD, TAG_WORD }
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
-import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newLink, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, linkKey, nearby, partPrint } from './route.js';
+import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newLink, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, linkKey, nearby, partPrint, firstInRooms, groupSiblings, scopePrint } from './route.js';
+import { sharedDelivery } from './delivery.js';
 import { markRoomAccepted, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
@@ -57,7 +58,7 @@ function sinceOf(name, opt) {
 // A moment or task rule that applies only when a change touches some files.
 /** @param {{ files?: string[] }} meta */
 const onFiles = (meta) => ((meta.files || []).length ? `; only when it changes: ${meta.files?.join(', ')}` : '');
-const HELP = (/** @type {string} */ title) => `${title}
+const HELP = (/** @type {string} */ title, /** @type {boolean} */ shared) => `${title}
 
   sutarta place --kind decision|convention|lesson --text '…' --who '…' [--when '…'] --why '…' --where <folder>|all
       a lesson learned from a failure: --failed '<the command that failed>' instead of --who
@@ -79,8 +80,10 @@ const HELP = (/** @type {string} */ title) => `${title}
   sutarta check                      does what is staged break a hold or a block? Exit code 5 if it does
   sutarta hook install|remove|status   the git hook that runs the check before each commit (only when the person asks for it)
   sutarta status                     where this project's memories are kept
-  sutarta place … --repos <names>|all   a convention or decision for several repos: one shared rule, given to each at every session start; no file is edited
-  sutarta place --from <id> [--in <space>] [--decline '<their words>']   on request, write a shared one into this repo's files (or, on the person's no, decline it here)
+${shared ? `  sutarta place … --repos <names>|all   a convention or decision for several repos: one shared rule, given to each at every session start; no file is edited
+  sutarta place --from <id> [--in <space>] [--decline '<their words>']   on request, write a shared one into this repo's files (or, on the person's no, decline it here)`
+    : `  sutarta place … --repos <names>|all   a convention or decision for other repos: each places it at its next session
+  sutarta place --from <id> [--in <space>] [--decline '<their words>']   place (or, on the person's no, decline) one kept for this repo`}
   with a shared space:
   sutarta remember … --audience me   keep it for yourself (personal, or only for today); default: the shared space
   sutarta move <id> --to shared|me   share a memory, or keep it just for yourself
@@ -209,9 +212,27 @@ function named(store, id) {
   }
   return out;
 }
+// As 0.3.0 found it: `place --from` in the first shared space that has the file; `end` and `move` this
+// machine's own file or the first space's that applies here, and `end` also one kept for other repos.
+/** @param {'end'|'move'|'place'} cmd @param {Store} store @param {string} id @param {(c: Named) => boolean} keep @returns {Named|null} */
+function asBefore(cmd, store, id, keep) {
+  if (!ID_RE.test(id)) return null;
+  const named_ = (/** @type {Memory} */ m, /** @type {ReadableRoom|null} */ away, /** @type {string} */ room) => ({ space: room, also: [room], m, away });
+  if (cmd === 'place') {
+    const found = firstInRooms(dataRoot, host.env, id, host.name);
+    const c = found && named_(found.m, null, found.room.id);
+    return c && keep(c) ? c : null;
+  }
+  const own = store.read(id);
+  if (own) return named_(own, null, own.room?.id || '');
+  const away = cmd === 'end' ? firstInRooms(dataRoot, host.env, id, host.name) : null;
+  return away ? named_(away.m, away.room, away.room.id) : null;
+}
 // The one rule `end`, `move` or `place --from` is about. A name that two rules have changes nothing until --in says which.
 /** @param {'end'|'move'|'place'} cmd @param {Store} store @param {string} id @param {Args['opt']} opt @param {(c: Named) => boolean} [keep] @returns {Named|null} */
 function oneNamed(cmd, store, id, opt, keep = () => true) {
+  // shared_delivery off and no --in: the one 0.3.0 took.
+  if (!store.delivery && opt.in === undefined) return asBefore(cmd, store, id, keep);
   const all = named(store, id).filter(keep);
   const space = opt.in === undefined ? null : textOf(cmd, opt, 'in') || '';
   const picked = space === null ? all : all.filter((c) => c.space === space || c.also.includes(space));
@@ -325,19 +346,27 @@ function namesHere(project, room) {
   const m = key ? repoMatch(room.dir, key) : null;
   return m && key ? [...new Set([m.name, key])] : [];
 }
-// One memory per room of the plan, linked by `link` when there are several. → { ids, meta (the first
-// one's), sent }.
-/** @param {Project} project @param {Store} store @param {Plan} plan @param {MetaDraft} meta @param {string} text */
-function writeRouted(project, store, plan, meta, text) {
-  const link = plan.parts.length > 1 ? newLink() : null;
+/** @param {string[]} names the .env names (none: a key or token) */
+const whatSecret = (names) => (names.length ? `the value of ${names.join(', ')} from .env, now known to be a secret` : 'what is now known to be a password, key or token');
+
+// One memory per room of the plan, tied when there are several: by `link` (shared_delivery), else by
+// `group` as 0.3.0 did. pending (shared_delivery off): a convention the named repos still have to
+// place, not a rule in force there. → { ids, meta (the first one's), sent }.
+/** @param {Project} project @param {Store} store @param {Plan} plan @param {MetaDraft} meta @param {string} text @param {{ pending?: boolean }} [opts] */
+function writeRouted(project, store, plan, meta, text, { pending = false } = {}) {
+  const tie = plan.parts.length > 1 ? newLink() : null;
   /** @type {Meta[]} */
   const metas = [];
   let sent = '';
   for (const p of plan.parts) {
     /** @type {MetaDraft} */
-    const m = { ...meta, ...(p.home ? { repo: p.home } : {}), repos: p.names, rule_version: RULE_VERSION, ...(link ? { link } : {}) };
-    if (meta.paths) m.paths = globsFor(meta.paths, p.names);
-    if (meta.files) m.files = globsFor(meta.files, p.names);
+    const m = { ...meta, ...(p.home ? { repo: p.home } : {}), ...(pending ? { pending: p.names } : { repos: p.names }), ...(store.delivery ? { rule_version: RULE_VERSION } : {}), ...(tie ? (store.delivery ? { link: tie } : { group: tie }) : {}) };
+    // A rule scoped to another repo's folders stays scoped in this room's part: with the scope emptied
+    // it would apply to everything. (shared_delivery off: paths as 0.3.0 wrote them.)
+    const scoped = (/** @type {string[]} */ globs, /** @type {boolean} */ keep) => { const own = globsFor(globs, p.names); return own.length || !keep ? own : globs; };
+    if (meta.paths) m.paths = scoped(meta.paths, store.delivery);
+    if (meta.files) m.files = scoped(meta.files, meta.kind !== 'note');
+    if (store.delivery && tie) m.part_scope = scopePrint(/** @type {Meta} */ (m));
     if ((meta.branch || meta.tag) && !meta.ends_in) m.ends_in = p.home;
     const rs = roomStore(p.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
     const r = rs.write(m, text);
@@ -345,6 +374,38 @@ function writeRouted(project, store, plan, meta, text) {
     sent += sendRoom(p.room, `add ${r.meta.kind} ${r.meta.id}`, store.envValues);
   }
   return { ids: metas.map((m) => m.id), meta: metas[0], sent };
+}
+
+// `place --repos` with shared_delivery off, as 0.3.0: kept as pending in the rooms that list the repos,
+// each to write into its own files; this repo, if named, gets the edit now.
+/** @param {Project} project @param {Store} store @param {Plan} plan
+ * @param {{ opt: Options, heard: (() => Set<string>|null)|undefined, kind: 'convention'|'decision', text: string, who: string, why: string, decided: string[], when: string }} said */
+function placeForEach(project, store, plan, { opt, heard, kind, text, why, decided, when }) {
+  let here = false;
+  /** @type {PlanPart[]} */
+  const parts = [];
+  for (const p of plan.parts) {
+    const mine = namesHere(project, p.room);
+    const rest = p.names.filter((n) => !mine.includes(n));
+    if (rest.length < p.names.length || (p.names.includes('*') && mine.length)) here = true;
+    if (rest.length) parts.push({ ...p, names: rest });
+  }
+  let edit = '';
+  if (here) {
+    const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, envValues: store.guardValues, heard });
+    edit = `${r.text}\n`;
+    bumpSaved(store, String(kind)); markTurn(store, { saved: true, placed: r.target, placed_line: shortHash(normLine(r.line)) });
+  }
+  if (!parts.length) { out(`${edit}${appliesLine(plan)}`.trim()); markTurn(store, { recorded: !here }); return 0; }
+  const me = whoami(project.root);
+  /** @type {MetaDraft} */
+  const meta = { kind, decided_by: decided, said_at: when, recorded_by: me, why: reasonOf(why) === 'none' ? null : reasonOf(why), audience: 'team' };
+  const w = writeRouted(project, store, { ...plan, parts }, meta, text.trim(), { pending: true });
+  const names = parts.flatMap((p) => (p.names.includes('*') ? [`every repo ${p.room.name} lists`] : p.names));
+  const stops = FORBIDS.test(text) ? ` A ${kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${names.join(',')}.` : '';
+  out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${w.sent}${tellWhere(plan)}${stops}`);
+  if (!here) { bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true }); }
+  return 0;
 }
 
 // `sutarta shared use <location>`: the person named where their repos share rules. Put this project in
@@ -431,7 +492,7 @@ function aboutRepo({ pos }) {
 
 /** The commands: each returns the exit code. @type {Record<string, (args: Args) => number>} */
 const commands = {
-  help() { out(HELP(host.words.title)); return 0; },
+  help() { out(HELP(host.words.title, sharedDelivery(host.env))); return 0; },
 
   status() {
     const project = projectHere();
@@ -456,7 +517,7 @@ const commands = {
       const roomOf = (/** @type {Named} */ c) => rooms(dataRoot, host.env).find((r) => r.id === c.also[0]);
       const forHere = (/** @type {Named} */ c) => {
         const room = c.own ? null : roomOf(c);
-        const meant = c.m.meta.pending || c.m.meta.repos;
+        const meant = store.delivery ? c.m.meta.pending || c.m.meta.repos : c.m.meta.pending;
         if (!room || !['convention', 'decision'].includes(c.m.meta.kind) || !Array.isArray(meant)) return false;
         return meant.includes('*') || meant.some((n) => namesHere(project, room).includes(n));
       };
@@ -470,14 +531,16 @@ const commands = {
         if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
         // Declined in this checkout; the repo where it was said hears of it at its next session.
-        markHere(store, project.root, `${from}@${found.room.id}`, { declined: String(opt.decline).slice(0, 200) });
+        markHere(store, project.root, store.delivery ? `${from}@${found.room.id}` : from, { declined: String(opt.decline).slice(0, 200) });
         rs.update(from, (m) => ({ declined: { ...(m.declined || {}), [mine[0]]: { by: whoami(project.root), date: localDate(new Date()), words: String(opt.decline).slice(0, 200) } } }));
         out(`Declined here: "${found.m.body.split('\n')[0]}" won't be asked about in this checkout again; ${homeName(found.m)} is told at its next session.${sendRoom(found.room, `decline ${from} for ${mine[0]}`, store.envValues)}`);
         markTurn(store, { recorded: true });
         return 0;
       }
+      const secret = store.storedSecret(from, path.join(found.room.dir, 'memories'));
+      if (secret) throw new Refusal(3, `sutarta place: ${from} holds ${whatSecret(secret)}, so nothing was placed, and it stays as it is. Tell the person; if the rule still holds without that value, record it again with the value left out.`);
       const m = found.m.meta;
-      fromKey = `${from}@${found.room.id}`;
+      fromKey = store.delivery ? `${from}@${found.room.id}` : from;
       opt = { ...opt, kind: m.kind, text: found.m.body.split('\n')[0], who: (m.decided_by || [m.recorded_by || 'unknown']).join(', '), when: m.said_at || 'today', why: m.why || 'none' };
       heard = undefined; // the reason was heard where it was said
       kept = true;
@@ -492,7 +555,7 @@ const commands = {
       if (store.team && opt.from === undefined) {
         const others = otherProjects(store.team.dir, store.team.names);
         if (others.length) hint = store.team.accepted
-          ? `\nShared space: ${noteHint(others)} If it is one, run that instead of the edit above; if it only concerns this repo, make the edit. If they said the shared space, the team or all repos: run sutarta place … --repos all instead (one shared rule, no file edit).`
+          ? `\nShared space: ${noteHint(others, store.delivery)} If it is one, run that instead of the edit above; if it only concerns this repo, make the edit. ${store.delivery ? 'If they said the shared space, the team or all repos: run sutarta place … --repos all instead (one shared rule, no file edit).' : 'A convention for other repos too: sutarta place … --repos <names>.'}`
           : `\nShared space: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared space first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
       out(r.text + hint);
@@ -511,6 +574,7 @@ const commands = {
     if (!when) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
     if (findSecrets([text, who, why].join('\n'), { envValues: store.envValues }).length) throw new Refusal(3, "sutarta place: the text holds what looks like a secret. Memories never hold a secret: run it again with the value left out, and tell the person it isn't kept.");
     const plan = planFor('place', project, store, spec, opt);
+    if (!store.delivery) return placeForEach(project, store, plan, { opt, heard, kind, text, who, why, decided, when });
     const me = whoami(project.root);
     /** @type {MetaDraft} */
     const meta = { kind, decided_by: decided, said_at: when, recorded_by: me, why: reasonOf(why) === 'none' ? null : reasonOf(why), audience: 'team' };
@@ -692,7 +756,7 @@ const commands = {
     const saved = saved_.meta;
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
-    const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for every repo of the shared space: --repos all; for some: --repos <names>).' : '';
+    const only = store.team || nearbyNamed(project).length > 1 ? ` Applies in: this repo only (${store.delivery ? 'for every repo of the shared space: --repos all; for some' : 'for other repos'}: --repos <names>).` : '';
     out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${!noReason(why) && reasonOf(why) !== why ? LEFT_OUT : ''}`);
     bumpSaved(store, String(kind)); markTurn(store, { saved: true, recorded: true });
     return 0;
@@ -737,7 +801,12 @@ const commands = {
     /** @type {string[]} */
     const kept = [];
     const inRoom = away ? away.room.id : own?.room?.id;
-    const said = cur.meta.link && inRoom ? findInRooms(dataRoot, host.env, id, host.name, inRoom) : null;
+    const said = store.delivery && cur.meta.link && inRoom ? findInRooms(dataRoot, host.env, id, host.name, inRoom) : null;
+    // shared_delivery off: the parts 0.3.0 tied by `group`.
+    for (const sib of store.delivery ? [] : groupSiblings(dataRoot, host.env, cur.meta.group, id)) {
+      const e = endIn(sib.room, sib.m.meta.id);
+      if (e.error !== undefined) kept.push(`${sib.room.name} (${e.error})`); else { also.push(`${sib.m.meta.id} in ${sib.room.name}`); note += e.note; }
+    }
     for (const sib of said ? siblings(dataRoot, host.env, cur.meta.link, id, host.name, inRoom) : []) {
       if (linkKey(sib.m.meta) !== linkKey(cur.meta)) continue;
       // A file that says something else is another rule, whatever it is linked to.
@@ -747,7 +816,7 @@ const commands = {
     }
     if (cur.meta.kind === 'block') bump(store, 'blockLifted');
     try { const told = store.getState('unused', /** @type {{ told?: string[] }} */ ({})).told || []; if (told.includes(keyOf(cur)) || told.includes(id)) bump(store, 'retired'); } catch { /* not counted */ }
-    const written = ['convention', 'decision'].includes(cur.meta.kind) ? ' A line already written in an instruction file stays there: change it too if the rule is gone.' : '';
+    const written = store.delivery && ['convention', 'decision'].includes(cur.meta.kind) ? ' A line already written in an instruction file stays there: change it too if the rule is gone.' : '';
     out(`Ended ${id} (${cur.meta.kind}): "${cur.body.split('\n')[0]}". Reason: ${why}.${note}${written}${also.length ? ` Also ended its other part${also.length > 1 ? 's' : ''}: ${also.join(', ')}.` : ''}${kept.length ? ` Still in force in ${kept.join(', ')}: tell the person.` : ''}`);
     markTurn(store, { recorded: true });
     return 0;
@@ -763,9 +832,11 @@ const commands = {
     const cur = one && !one.away ? one.m : null;
     if (!cur || cur.meta.status !== 'active') throw new Refusal(2, `sutarta move: no active memory ${id} (sutarta list shows the ids).`);
     if (store.team.inFolder && (to === 'me' || !store.hasOwn(id))) { out(`${id} is already in the shared space in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
-    if (to === 'team' && cur.room) { out(`${id} is already in a shared space (${one?.space}). There is nothing to move.`); return 0; }
+    if (store.delivery && to === 'team' && cur.room) { out(`${id} is already in a shared space (${one?.space}). There is nothing to move.`); return 0; }
     if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${store.team.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(store.team)}, then move it.`);
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared space' : 'just yours'}.`); return 0; }
+    const secret = store.storedSecret(id, cur.room ? cur.room.store.memDir : store.memDir);
+    if (secret) throw new Refusal(3, `sutarta move: ${id} holds ${whatSecret(secret)}, so nothing was moved, and it stays as it is. Tell the person; if the rule still holds without that value, end it and record it again with the value left out.`);
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
     if (to === 'team') {
       if (store.team.store.hasOwn(id)) throw new Refusal(2, `sutarta move: the shared space already has another rule under ${id}, so nothing was moved. Tell the person.`);
@@ -776,8 +847,9 @@ const commands = {
       const by = whoami(project.root);
       // A part of a split rule is unlinked as it leaves: a move says nothing about the other parts.
       const { group: _group, link: _link, ...alone } = rest;
-      const { meta: mine } = store.write({ ...alone, audience: 'me' }, cur.body);
-      store.updateMemory(cur, { ...store.ending({ by, why: 'moved to personal' }), group: undefined, link: undefined });
+      const { meta: mine } = store.write({ ...(store.delivery ? alone : rest), audience: 'me' }, cur.body);
+      if (store.delivery) store.updateMemory(cur, { ...store.ending({ by, why: 'moved to personal' }), group: undefined, link: undefined });
+      else store.end(id, { by, why: 'moved to personal' });
       out(`Kept just for you as ${mine.id}; ended in the shared space.${shareNote(store).replace('Sent to', 'Ended in')}`);
     }
     if (cur.meta.kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
@@ -806,11 +878,11 @@ const commands = {
       const others = otherProjects(r.dir, [r.name]);
       const ask = needsAbout(r, repoKey(project)) ? ` ${ABOUT_ASK}` : '';
       if (r.inFolder) {
-        out(`This project now uses the shared space in ${r.dir} as "${r.name}"${r.already ? ' (it was already listed)' : ''}. Holds, task and moment rules, blocks and notes recorded from now on are kept there, where every agent on this machine reads them, and notes reach the other repos it lists. It stays on this machine. To move one recorded earlier: sutarta move <id> --to shared.${others.length ? ` ${noteHint(others)}` : ''}${ask}`);
+        out(`This project now uses the shared space in ${r.dir} as "${r.name}"${r.already ? ' (it was already listed)' : ''}. Holds, task and moment rules, blocks and notes recorded from now on are kept there, where every agent on this machine reads them, and notes reach the other repos it lists. It stays on this machine. To move one recorded earlier: sutarta move <id> --to shared.${others.length ? ` ${noteHint(others, store.delivery)}` : ''}${ask}`);
         return 0;
       }
       markRoomAccepted(dataRoot, r.id);
-      out(`This project is now shared as "${r.name}" with ${r.url}${r.already ? ' (it was already listed; from now on this machine shares too)' : ''}. Holds, task and moment rules and blocks recorded from now on are shared${r.already || r.pushed ? '' : ` (the push failed: ${r.pushError}; it is retried at the next session start)`}. To share one recorded earlier: sutarta move <id> --to shared. Everyone with access to that repo reads them, also people who can't open this project's own repo.${others.length ? ` ${noteHint(others)}` : ''}${ask}`);
+      out(`This project is now shared as "${r.name}" with ${r.url}${r.already ? ' (it was already listed; from now on this machine shares too)' : ''}. Holds, task and moment rules and blocks recorded from now on are shared${r.already || r.pushed ? '' : ` (the push failed: ${r.pushError}; it is retried at the next session start)`}. To share one recorded earlier: sutarta move <id> --to shared. Everyone with access to that repo reads them, also people who can't open this project's own repo.${others.length ? ` ${noteHint(others, store.delivery)}` : ''}${ask}`);
       return 0;
     }
     throw new Refusal(2, 'sutarta shared: use <location>, cover <host>/<owner>/*, about <line>, status, connect, show, accept <name> or remove <name>');
@@ -982,10 +1054,12 @@ const commands = {
     const store = open(project, { push: 'none' });
     const kind = textOf('list', opt, 'kind');
     const items = store.list({ status: opt.all ? null : 'active', kind: kind || null });
+    // One listing per rule: by id as 0.3.0, or by space and file with shared_delivery.
+    const same = (/** @type {Memory} */ m) => (store.delivery ? keyOf(m) : m.meta.id);
     // Team notes from the team's other repos (active ones), after this project's own.
-    if (!kind || kind === 'note') { try { const have = new Set(items.map(keyOf)); items.push(...store.notes().filter((m) => !have.has(keyOf(m)))); } catch { /* none */ } }
+    if (!kind || kind === 'note') { try { const have = new Set(items.map(same)); items.push(...store.notes().filter((m) => !have.has(same(m)))); } catch { /* none */ } }
     // Shared rules an earlier version left to be placed here are in force without that.
-    if (!kind || kind === 'convention' || kind === 'decision') { try { const have = new Set(items.map(keyOf)); items.push(...sharedRules(store, project.root, host).filter((m) => !have.has(keyOf(m)) && (!kind || m.meta.kind === kind))); } catch { /* none */ } }
+    if (!kind || kind === 'convention' || kind === 'decision') { try { const have = new Set(items.map(same)); items.push(...sharedRules(store, project.root, host).filter((m) => !have.has(same(m)) && (!kind || m.meta.kind === kind))); } catch { /* none */ } }
     // The kept rules of the other repos this session reaches (a submodule, a linked checkout), marked.
     const where = new Map();
     for (const n of (() => { try { return nearby(project.root, dataRoot); } catch { return []; } })()) {
@@ -994,10 +1068,10 @@ const commands = {
         const p = readIdentity(dataRoot, n.root) || identify(n.root);
         const other = open(p, { push: 'none' });
         const name = other.team?.name || path.basename(n.root);
-        const have = new Set(items.map(keyOf));
+        const have = new Set(items.map(same));
         const pending = !kind || kind === 'convention' || kind === 'decision' ? sharedRules(other, n.root, host).filter((m) => !kind || m.meta.kind === kind) : [];
         for (const m of [...other.list({ status: opt.all ? null : 'active', kind: kind || ['hold', 'task', 'moment', 'block'] }), ...pending]) {
-          if (!have.has(keyOf(m))) { items.push(m); where.set(keyOf(m), name); }
+          if (!have.has(same(m))) { items.push(m); where.set(same(m), name); }
         }
       } catch { /* the next repo */ }
     }
@@ -1012,13 +1086,15 @@ const commands = {
       const extra = meta.kind === 'hold' ? ` covers ${(meta.paths || []).join(', ')}${until}`
         : meta.kind === 'task' ? ` for: ${meta.task}${onFiles(meta)}${until}`
         : meta.kind === 'moment' ? ` before: ${meta.before}${onFiles(meta)}${until}`
-        : meta.kind === 'note' ? ` about: ${meta.about}`
+        : meta.kind === 'note' ? ` about: ${meta.about}${!store.delivery && meta.repo ? `; from ${meta.repo}` : ''}`
         : meta.kind === 'block' ? ` ${meta.state === 'active' ? 'blocks' : 'watches'}: ${[...(meta.run || []), ...(meta.paths || [])].join(', ')}` : '';
       const who = store.team ? (meta.audience === 'team' ? '  [team]' : '  [just you]') : '';
       // In a shared space, where it applies and where it was said are both shown.
       const { applies, said } = reach(meta);
       const kept = room || Array.isArray(meta.repos) || Array.isArray(meta.pending) || (store.team && meta.audience === 'team');
-      const scope = where.has(keyOf(item)) ? `  (in ${where.get(keyOf(item))})` : kept && applies ? `  (applies in ${applies}${said ? `; said in ${said}` : ''})` : '';
+      const scope = where.has(same(item)) ? `  (in ${where.get(same(item))})`
+        : !store.delivery ? (Array.isArray(meta.repos) ? `  (applies in ${meta.repos.join(', ')})` : '')
+        : kept && applies ? `  (applies in ${applies}${said ? `; said in ${said}` : ''})` : '';
       out(`${meta.id}  ${meta.kind}${meta.status === 'ended' ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
     }
     if (native.length) {

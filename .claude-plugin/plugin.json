@@ -46,6 +46,12 @@
       "default": 20,
       "description": "When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. 0: never."
     },
+    "shared_delivery": {
+      "type": "boolean",
+      "title": "Give one shared rule to several repos (new, off)",
+      "default": false,
+      "description": "Off: a convention or decision for other repos is placed by each of them in its own instruction files at its next session. On: it is one shared rule, given to each repo at every session start; no file is edited. For rules recorded with a shared space."
+    },
     "usage_stats": {
       "type": "boolean",
       "title": "Keep usage stats",

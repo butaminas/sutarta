@@ -8,6 +8,9 @@ import { project, session, ctxOf, nudgeOf, denied, write, git } from './flow.mjs
 import { tmpdir } from '../../helpers.mjs';
 import { workspace, roomFiles } from '../../lib/workspace.mjs';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
 const idOf = (out) => out.match(/\b\d{8}-[0-9a-f]{8}\b/)[0];
 const moment = (s, text, ...more) => idOf(ok(s.sutarta('remember', '--kind', 'moment', '--text', text, '--who', 'me', '--why', 'none', '--before', 'git commit', '--run', 'make lint', ...more)));

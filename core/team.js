@@ -238,8 +238,9 @@ export const repoName = (dir, key) => repoMatch(dir, key)?.name || null;
 export function otherProjects(dir, names = []) {
   try { return Object.keys(manifest(dir).repos).filter((n) => !names.includes(n)).slice(0, 12); } catch { return []; }
 }
-/** @param {string[]} others */
-export const noteHint = (others) => `The other repos it lists (${others.join(', ')}) never load this project's files. A fact said here that they must account for (a limit, a contract, a behaviour their code has to handle) is a note, not a line in this project's files: sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics someone working there would touch>' --files '<the files there it concerns>'. A way of working they must follow (a term, a pattern) is a shared convention: sutarta place --kind convention … --repos <names>|all (kept once in the shared space; nothing is written into their files).`;
+// shared: the setting shared_delivery is on.
+/** @param {string[]} others @param {boolean} [shared] */
+export const noteHint = (others, shared = false) => `The other repos it lists (${others.join(', ')}) never load this project's files. A fact said here that they must account for (a limit, a contract, a behaviour their code has to handle) is a note, not a line in this project's files: sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics someone working there would touch>' --files '<the files there it concerns>'. A way of working they must follow (a term, a pattern) is ${shared ? 'a shared convention: sutarta place --kind convention … --repos <names>|all (kept once in the shared space; nothing is written into their files)' : 'a convention for them: sutarta place --kind convention … --repos <names>'}.`;
 
 // Every shared space (of those with a copy here) that lists this project, the best fit first; a tie
 // goes to the URL that sorts first, so every teammate picks the same one whatever order they listed
@@ -604,7 +605,7 @@ export function describe(data, project, env = process.env) {
 // HTML comments are stripped; a value from this machine's .env is shown as [removed].
 export const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision']);
 const LISTS = ['paths', 'decided_by'];
-const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'tag', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since', 'group', 'link', 'ends_in', 'rule_version'];
+const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'tag', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since', 'group', 'link', 'ends_in', 'rule_version', 'part_scope'];
 // Fields that say where a memory applies: a list of names, and only a list ("submodule-b-extra" as
 // a string would match "submodule-b" by .includes). Any other shape leaves the whole memory out.
 const NAME = /^[a-z0-9._-]{1,40}$/, HOST = /^[a-z0-9-]{1,32}$/;

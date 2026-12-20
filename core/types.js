@@ -52,6 +52,7 @@
  * @property {string} [repo]           its home repo in a shared space
  * @property {string[]} [repos]        the repos it applies in ('*': every repo the space lists)
  * @property {string[]} [pending]      the repos a convention still has to be placed in (0.3.0 wrote it)
+ * @property {string} [part_scope]     on a linked part: its own paths and files as written (scopePrint)
  * @property {string} [rule_version]   the version that wrote a rule for several repos; none: 0.3.0, which keeps its behaviour
  * @property {Record<string, string|Placed>} [placed]  where it was placed (a date, or who, when and the line's hash)
  * @property {Record<string, Declined>} [declined]

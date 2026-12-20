@@ -7,6 +7,9 @@ import { project, session, denied, ctxOf, reasonOf } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { workspace, roomFiles } from '../../lib/workspace.mjs';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
 const stored = (data) => fs.readdirSync(data, { recursive: true }).filter((f) => /memories\/[^/]+\.md$/.test(f)).map((f) => fs.readFileSync(path.join(data, f), 'utf8'));
 

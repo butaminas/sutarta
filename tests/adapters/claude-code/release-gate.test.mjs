@@ -7,6 +7,9 @@ import { project, session, ctxOf, denied, git } from './flow.mjs';
 import { REPO, tmpdir } from '../../helpers.mjs';
 import { serialize, parse } from '../../../core/frontmatter.js';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const ID = '20261201-aaaaaaaa';
 const OTHER = '20261201-bbbbbbbb';
 const KEY = (name) => `example.invalid/acme/${name}`;

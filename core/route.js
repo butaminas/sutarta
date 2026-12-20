@@ -23,15 +23,17 @@ import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
 /** A shared space this machine can read. @typedef {{ id: string, url: string, kind: 'git'|'folder', name: string, dir: string, transport: Transport, repos: Record<string, ReposEntry> }} ReadableRoom */
 /** What --repos names. @typedef {{ names: string[], self?: boolean, all?: boolean, error?: undefined }} ReposSpec */
 /** One room's part of a memory: the repos it is for there, and this repo's name (or key). @typedef {{ room: ReadableRoom, names: string[], home: string|null }} PlanPart */
-/** left: the repos no readable room lists. @typedef {{ parts: PlanPart[], left: string[], error?: undefined }} Plan */
+/** left: the repos no readable room lists; shared: shared_delivery is on. @typedef {{ parts: PlanPart[], left: string[], shared?: boolean, error?: undefined }} Plan */
 /** tie: the person has to say which room. @typedef {{ error: string, rooms: string[], tie?: boolean }} NoPlan */
 /** A piece of a command line and the folder it runs in. every: in every package there. @typedef {{ dir: string, text: string, every?: boolean }} Part */
 import { transportFor } from './transports/index.js';
 import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
 import { splitCommands, simple, expand, scriptName } from './shell.js';
 import { canonical, covers, spellings } from './rules.js';
-import { Store, roomYes, messageOf, readMemory } from './store.js';
+import { Store, roomYes, messageOf, readMemory, shortHash } from './store.js';
 import { walkScope } from './walk.js';
+import { sharedDelivery } from './delivery.js';
+import { parse } from './frontmatter.js';
 
 // --- rooms ------------------------------------------------------------------------------------------
 
@@ -396,6 +398,13 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
     if (!mine.length) return { error: "this repo isn't listed in a shared space this machine reads, so a memory for it stays here: leave out --repos", rooms: all.map((r) => r.name) };
     names.push(mine[0].name);
   }
+  const shared = sharedDelivery(env);
+  if (spec.all && !shared) {
+    if (!mine.length) return { error: "--repos all means every repo of the shared space this repo is in, and no shared space this machine reads lists it", rooms: all.map((r) => r.name) };
+    const one = want.length ? mine.find((x) => want.includes(x.r.name)) : mine.length === 1 ? mine[0] : null;
+    if (!one) return { error: `--repos all: this repo is in ${mine.map((x) => x.r.name).join(' and ')}; say which with --room <name>, or name the repos`, rooms: mine.map((x) => x.r.name) };
+    return { parts: [{ room: one.r, names: ['*'], home: one.name }], left: [] };
+  }
   if (spec.all) {
     // The shared space this repo is in. A folder none lists (an orchestrator's) means the one this
     // machine has said yes to, when there is only one.
@@ -404,7 +413,7 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
     if (!cands.length) return { error: '--repos all means every repo of a shared space, and this machine reads none (the person names one: sutarta shared use <folder or git URL>)', rooms: [] };
     const one = want.length ? cands.find((x) => want.includes(x.r.name)) : cands.length === 1 ? cands[0] : null;
     if (!one) return { error: `--repos all: ${mine.length ? 'this repo is in' : 'no shared space lists this folder, and there are'} ${cands.map((x) => x.r.name).join(' and ')}; say which with --room <name>, or name the repos`, rooms: cands.map((x) => x.r.name), tie: true };
-    return { parts: [{ room: one.r, names: ['*'], home: one.name }], left: [] };
+    return { parts: [{ room: one.r, names: ['*'], home: one.name }], left: [], shared };
   }
   names = [...new Set(names)];
   const listing = (/** @type {string} */ n) => all.filter((r) => Object.hasOwn(r.repos, n));
@@ -449,7 +458,7 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
     room = unused.join(', ');
     return { error: `--room ${room} doesn't list ${names.join(', ')}; the rooms that do: ${[...new Set(names.flatMap((n) => listing(n).map((x) => x.name)))].join(', ')}`, rooms: all.map((x) => x.name) };
   }
-  return { parts: [...by.values()], left };
+  return { parts: [...by.values()], left, shared };
 }
 
 // What links the parts of one split memory.
@@ -466,7 +475,7 @@ export function appliesLine(plan) {
   const home = plan.parts.find((p) => p.home)?.home;
   const from = home ? String(home).split('/').pop() || '' : '';
   const plain = from && !plan.parts.some((p) => said(p)) && !(plan.parts.length === 1 && plan.parts[0].names.join() === from);
-  return `Applies in: ${where.join('; ')}.${plain ? ` Said in: ${from}.` : ''}${left}`;
+  return `Applies in: ${where.join('; ')}.${plan.shared && plain ? ` Said in: ${from}.` : ''}${left}`;
 }
 
 // --- writing to a room --------------------------------------------------------------------------------
@@ -548,9 +557,14 @@ export function findInRooms(data, env, id, hostName, room) {
 /** @param {Meta} meta */
 export const linkKey = (meta) => JSON.stringify([meta.link, meta.kind, meta.for && [...new Set(meta.for)].sort()]);
 
-// What a rule says, apart from where: the parts of a split rule were written with the same.
+// The folders and files one part of a split rule was written with.
+/** @param {Meta} meta */
+export const scopePrint = (meta) => shortHash(JSON.stringify([meta.paths || null, meta.files || null]));
+// What a rule says, apart from where: the parts of a split rule were written with the same. Each part
+// has its own folders, marked when written (part_scope); a copy with others is another rule, and so
+// is one without the mark whose folders differ.
 /** @param {{ meta: Meta, body: string }} m */
-export const partPrint = ({ meta, body }) => JSON.stringify([meta.kind, String(body).replace(/\s+/g, ' ').trim(), meta.said_at, meta.decided_by, meta.why, meta.before, meta.run, meta.trigger, meta.task, meta.until]);
+export const partPrint = ({ meta, body }) => JSON.stringify([meta.kind, String(body).replace(/\s+/g, ' ').trim(), meta.said_at, meta.decided_by, meta.why, meta.before, meta.run, meta.trigger, meta.task, meta.until, meta.part_scope === scopePrint(meta) ? 'as split' : scopePrint(meta)]);
 
 // The split memories with an ended part, in every room this machine reads, from each room's index
 // (one pass, not a parse of every file per rule): Map linkKey → [{ room, m, print }]. A part counts
@@ -595,6 +609,48 @@ export function otherParts(data, env, link, id, hostName, room) {
       const mid = f.slice(0, -3);
       const m = readMemory(d, mid, hostName);
       if (m && m.meta.link === link) out.push({ room: r, m });
+    }
+  }
+  return out;
+}
+
+// --- split rules as 0.3.0 tied them (shared_delivery off), by `group` --------------------------------
+/** A memory by id in any room this machine reads, the first that has the file.
+ * @param {string|null} data @param {Env} env @param {string} id @param {string} hostName @returns {{ room: ReadableRoom, m: Memory }|null} */
+export function firstInRooms(data, env, id, hostName) {
+  for (const r of rooms(data, env)) {
+    const m = readMemory(path.join(r.dir, 'memories'), id, hostName);
+    if (m) return { room: r, m: { ...m, space: `room-${r.id}` } };
+  }
+  return null;
+}
+/** The split memories with an ended part, in every room this machine reads: Map group → { room, m }.
+ * @param {string} data @param {Env} env @param {{ project: Project, envValues?: EnvEntry[], hostName?: string|null, opened?: { id: string, store: Store }[] }} opts */
+export function groupsEnded(data, env, { project, envValues = [], hostName = null, opened = [] }) {
+  /** @type {Map<string, { room: ReadableRoom, m: Memory }>} */
+  const out = new Map();
+  for (const r of rooms(data, env)) {
+    const st = opened.find((o) => o.id === r.id)?.store || roomStore(r, { data, project, envValues, hostName });
+    /** @type {Memory[]} */
+    let list = [];
+    try { list = st.listOwn({ status: 'ended' }); } catch { continue; }
+    for (const m of list) if (m.meta.group && !out.has(m.meta.group)) out.set(m.meta.group, { room: r, m });
+  }
+  return out;
+}
+/** The other active parts of a split memory (the same group), in every room this machine reads.
+ * @param {string|null} data @param {Env} env @param {string|undefined} group @param {string} id @returns {{ room: ReadableRoom, m: Memory }[]} */
+export function groupSiblings(data, env, group, id) {
+  if (!group) return [];
+  /** @type {{ room: ReadableRoom, m: Memory }[]} */
+  const out = [];
+  for (const r of rooms(data, env)) {
+    const d = path.join(r.dir, 'memories');
+    /** @type {string[]} */
+    let names = [];
+    try { names = fs.readdirSync(d).filter((f) => /^\d{8}-[0-9a-f]{8}\.md$/.test(f) && f !== `${id}.md`); } catch { continue; }
+    for (const f of names) {
+      try { const m = parse(fs.readFileSync(path.join(d, f), 'utf8')); if (m.meta.group === group && m.meta.status === 'active') out.push({ room: r, m: { ...m, meta: { ...m.meta, id: f.slice(0, -3) } } }); } catch { /* unreadable */ }
     }
   }
   return out;

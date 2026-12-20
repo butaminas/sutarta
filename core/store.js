@@ -14,8 +14,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
-import { redact, redactDeep, findSecrets } from './secrets.js';
-import { watch, reread, secrets, incomplete, keepLists, watched, namesSecret, lookFirst } from './secretset.js';
+import { redact, redactDeep, findSecrets, ordinaryValue, envNamesIn } from './secrets.js';
+import { watch, reread, secrets, incomplete, keepLists, watched, namesSecret, lookFirst, ownSecrets } from './secretset.js';
+import { sharedDelivery } from './delivery.js';
 import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost, KINDS } from './team.js';
 
@@ -37,7 +38,7 @@ export const codeOf = (e) => (e instanceof Error && 'code' in e ? e.code : undef
 function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
 /** Whether a text holds a value sutarta knows. @param {string} text */
-export const holds = (text) => findSecrets(text, { envValues: secrets().env, envOnly: true }).length > 0;
+export const holds = (text) => findSecrets(text, { envValues: telling(secrets().env), envOnly: true }).length > 0;
 // The lines of text that the file doesn't have yet.
 /** @param {string} file @param {string} text */
 function added(file, text) {
@@ -216,6 +217,9 @@ export function newId(now = new Date()) {
 
 // State files that keep something said, so that nothing new goes in while the set of values is incomplete.
 const CONTENT_STATE = new Set(['remarks', 'team-overlay', 'pending-here']);
+// Without the common defaults: for another repo's values, and for the checks 0.3.0 didn't have.
+/** @param {EnvEntry[]} values */
+const telling = (values) => values.filter((e) => !ordinaryValue(e));
 /** @template T @param {T[]} extra @param {T[]} known */
 const withKnown = (extra, known) => (extra.length ? [...known, ...extra] : known);
 
@@ -236,8 +240,8 @@ const withKnown = (extra, known) => (extra.length ? [...known, ...extra] : known
  */
 export class Store {
   // envValues: what the store itself must never hold (strict). guardValues: what may not go into the
-  // project's instruction files (stock words like `postgres` allowed there). Both are every value
-  // sutarta knows (secretset.js), and whatever the caller adds.
+  // project's instruction files (stock words like `postgres` allowed there). The caller gives this
+  // repo's; every other value sutarta knows (secretset.js) is added, but for common defaults.
   // memDir: where the memory files are (the team clone's memories/ for the team half, see openStore).
   // lockDir: the lock for writes (a shared folder's own .lock, which every agent on the machine uses);
   // lockStaleMs: how old that lock must be before it counts as left by a dead process (the git
@@ -268,6 +272,8 @@ export class Store {
     this.team = null;
     /** This store holds a shared space's memories. */
     this.shared = false;
+    /** The setting shared_delivery is on (delivery.js). */
+    this.delivery = false;
     /** Check each memory file at the next scan. */
     this.deep = false;
     /** The project's folder as the host names it. @type {string|null} */
@@ -284,9 +290,9 @@ export class Store {
   }
 
   /** @returns {EnvEntry[]} */
-  get envValues() { return withKnown(this.extraEnv, secrets().env); }
+  get envValues() { return withKnown(this.extraEnv, telling(secrets().env)); }
   /** @returns {EnvEntry[]} */
-  get guardValues() { return withKnown(this.extraGuard, secrets().guard); }
+  get guardValues() { return withKnown(this.extraGuard, telling(secrets().guard)); }
 
   // --- filtering -------------------------------------------------------------------------------
   /** @template T @param {T} value @returns {T} */
@@ -374,6 +380,18 @@ export class Store {
     });
   }
 
+  // A move or a promotion writes a kept rule's words somewhere new, and nothing stored is ever
+  // rewritten: when the file holds a value now known to be a secret, the caller refuses. → the .env
+  // names it holds (empty for a key or token), or null when there is none.
+  /** @param {string} id @param {string} [memDir] @returns {string[]|null} */
+  storedSecret(id, memDir = this.memDir) {
+    const raw = readMemory(memDir, id, this.hostName);
+    if (!raw) return null;
+    const envValues = this.envValues;
+    if (!redact(raw.body, { envValues }).removed && !redactDeep(raw.meta, { envValues }).removed) return null;
+    return /** @type {string[]} */ (envNamesIn(serialize(raw.meta, raw.body), envValues));
+  }
+
   // A teammate's memory for this project, or null. On a machine that hasn't said yes to sharing this
   // project with that room, what this person changed in it (ended it, a breach) is kept here, over
   // the room's copy.
@@ -384,10 +402,26 @@ export class Store {
     let o = null;
     try {
       const all = this.getState('team-overlay', /** @type {Record<string, Partial<Meta>>} */ ({}));
-      const own = all[`${m.meta.id}@${room.id}`], earlier = all[m.meta.id];
-      o = own || earlier ? { ...earlier, ...own } : null;
+      const own = all[`${m.meta.id}@${room.id}`];
+      let earlier = all[m.meta.id];
+      // 0.3.0 kept a change by id alone, and ended the rule in force here before one kept for other
+      // repos: an ending is not a pending convention's when another space has a rule of this id.
+      if (this.delivery && earlier?.status && Array.isArray(m.meta.pending) && this.inForceElsewhere(m.meta.id, room)) {
+        const { status: _status, ended_at: _at, ended_by: _by, ended_why: _why, ended_host: _host, ...rest } = earlier;
+        earlier = rest;
+      }
+      if (!this.delivery) o = earlier || own || null;
+      else o = own || earlier ? { ...earlier, ...own } : null;
     } catch { /* none */ }
     return o ? { ...m, meta: { ...m.meta, ...o }, local: true } : m;
+  }
+  /** Whether another space has a rule with this id that isn't just kept for some repo to place.
+   * @param {string} id @param {Room} room */
+  inForceElsewhere(id, room) {
+    return this.rooms.some((r) => {
+      const m = r.id === room.id ? null : readMemory(r.store.memDir, id, this.hostName);
+      return !!m && !Array.isArray(m.meta.pending);
+    });
   }
   // A room's memory as this project reads it: cleaned, with this machine's changes over it, its paths
   // the ones for this repo (`<repo>:glob` → glob), and the room it came from. null when it doesn't
@@ -397,6 +431,16 @@ export class Store {
     if (!m || (scoped && !appliesIn(m.meta, room.names))) return null;
     const c = this.teamOverlay(sanitize(m, this.envValues), room);
     if (!c || !forHost(c.meta, this.hostName)) return null;
+    if (!this.delivery) {
+      const limited = Array.isArray(c.meta.files) && c.meta.files.length > 0;
+      if (Array.isArray(c.meta.paths)) c.meta.paths = pathsFor(c.meta.paths, room.names);
+      if (Array.isArray(c.meta.files)) c.meta.files = pathsFor(c.meta.files, room.names);
+      // `files` on a moment or task rule is newer than the records 0.3.0 wrote: none of them here
+      // means the rule doesn't apply, not that it applies to every change.
+      if (limited && !c.meta.files?.length && (c.meta.kind === 'moment' || c.meta.kind === 'task')) return null;
+      c.room = room;
+      return c;
+    }
     if (Array.isArray(c.meta.paths) && c.meta.paths.length) {
       c.meta.paths = pathsFor(c.meta.paths, room.names);
       // A rule scoped to folders, none of them in this repo, doesn't apply here. (A hold's or a
@@ -439,21 +483,24 @@ export class Store {
     return own ? { ...own, space: this.space } : this.teamRead(id);
   }
 
-  // Own memories and those of the rooms. Only two files that say the very same are listed once: an id
-  // shared by two files (a copy, an edit) never lets one hide the other.
+  // What makes two files one in a listing: the id, or (shared_delivery) saying the very same, so that
+  // an id shared by two files (a copy, an edit) never lets one hide the other.
+  /** @param {Memory} m */
+  sameAs(m) { return this.delivery ? saysWhat(m) : m.meta.id; }
+  // Own memories and those of the rooms.
   /** @param {ListOptions} [opts] @returns {Memory[]} */
   list({ status = 'active', kind = null } = {}) {
     const own = this.listOwn({ status, kind });
     if (!this.rooms.length) return own;
-    const seen = new Set(own.map(saysWhat));
+    const seen = new Set(own.map((m) => this.sameAs(m)));
     /** @type {Memory[]} */
     const shared = [];
     for (const r of this.rooms) {
       // An overlay only ever ends a memory, so for the active ones the active files are enough.
       for (const m of r.store.listOwn({ status: status === 'active' ? 'active' : null, kind })) {
         const c = this.fromRoom(r, m);
-        if (!c || (status && c.meta.status !== status) || seen.has(saysWhat(c))) continue;
-        seen.add(saysWhat(c)); shared.push(c);
+        if (!c || (status && c.meta.status !== status) || seen.has(this.sameAs(c))) continue;
+        seen.add(this.sameAs(c)); shared.push(c);
       }
     }
     return own.concat(shared).sort((a, b) => (a.meta.id < b.meta.id ? -1 : 1));
@@ -476,14 +523,14 @@ export class Store {
   /** @param {((m: Memory) => boolean)|null} [pre] @returns {Memory[]} */
   notesNow(pre = null) {
     const own = this.list({ kind: 'note' }).filter((m) => !pre || pre(m));
-    const seen = new Set(own.map(saysWhat));
+    const seen = new Set(own.map((m) => this.sameAs(m)));
     /** @type {Memory[]} */
     const others = [];
     for (const r of this.rooms) {
       for (const m of r.store.listOwn({ kind: 'note' })) {
         if (Array.isArray(m.meta.repos) || r.names.includes(m.meta.repo || '') || (pre && !pre(m))) continue;
         const c = this.fromRoom(r, m, { scoped: false });
-        if (c && c.meta.status === 'active' && !seen.has(saysWhat(c))) { seen.add(saysWhat(c)); others.push(c); }
+        if (c && c.meta.status === 'active' && !seen.has(this.sameAs(c))) { seen.add(this.sameAs(c)); others.push(c); }
       }
     }
     return own.concat(others);
@@ -612,7 +659,8 @@ export class Store {
         const was = this.readIn(room, id);
         if (!was) throw new Error(`no memory ${id}`);
         const clean = this.cleanMeta(typeof patch === 'function' ? patch(was.meta) : patch);
-        cur[key] = { ...cur[id], ...(cur[key] || {}), ...clean };
+        if (!this.delivery) cur[id] = { ...cur[id], ...clean };
+      else cur[key] = { ...cur[id], ...(cur[key] || {}), ...clean };
       }, /** @type {Record<string, Partial<Meta>>} */ ({}));
       const now = this.readIn(room, id);
       if (!now) throw new Error(`no memory ${id}`);
@@ -904,7 +952,10 @@ export function openStore(project, { data, env = process.env, push = 'later', ho
   // Every value sutarta knows on this machine, not only this folder's (secretset.js), read again.
   watch(data, project.root);
   reread();
-  const store = new Store({ data, project, hostName });
+  // This repo's own values, common defaults and all, are taken as 0.3.0 took them.
+  const own = ownSecrets(data, project.root);
+  const store = new Store({ data, project, hostName, ...own });
+  store.delivery = sharedDelivery(env);
   // Each shared space that lists the project: a second store over its memories/. Sending memory to
   // a git repo needs the person's yes, given once per shared space on this machine (sutarta shared
   // accept, or connect); a folder stays on this machine, so being listed is the yes.
@@ -918,8 +969,9 @@ export function openStore(project, { data, env = process.env, push = 'later', ho
     try { old = store.getState('team', /** @type {{ id?: string }} */ ({})).id || null; } catch { /* none */ }
     store.rooms = found.map((t) => {
       const inFolder = !t.transport.leavesMachine;
-      const shared = new Store({ data, project, hostName, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache'), indexName: t.id });
+      const shared = new Store({ data, project, hostName, ...own, memDir: path.join(t.dir, 'memories'), lockDir: t.transport.lockPath, lockStaleMs: t.transport.lockStaleMs || 10000, indexDir: path.join(data, 'cache'), indexName: t.id });
       shared.shared = true;
+      shared.delivery = store.delivery;
       // Carried over once, then cleared: after `shared remove` and a new copy, it must not say yes again.
       if (!inFolder && old === t.id) {
         try { if (!roomYes(data, t.id)) markRoomAccepted(data, t.id); if (!store.readOnly) store.setState('team', {}); old = null; } catch { /* asked again */ }

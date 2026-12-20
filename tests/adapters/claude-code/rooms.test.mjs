@@ -10,6 +10,9 @@ import { session, denied, ctxOf, reasonOf, later } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { workspace, roomFiles } from '../../lib/workspace.mjs';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const hold = (s, ...more) => s.sutarta('remember', '--kind', 'hold', '--text', 'Nobody touches the billing code until the audit is done', '--who', 'Ana', '--why', 'none', '--until', 'the audit is done', ...more);
 const edit = (s, file) => s.pre('Edit', { file_path: file, old_string: 'x', new_string: 'y' });
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };

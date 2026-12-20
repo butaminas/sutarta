@@ -9,6 +9,9 @@ import { session, ctxOf, hook, judged, nudgeOf } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { workspace, roomFiles, sh } from '../../lib/workspace.mjs';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
 const FLOW = 'Wait for the review bot comments, fix them, and repeat until there are none, the limit is hit or it is unavailable; only then mark the PR ready. Never merge unless asked.';
 const place = (s, text, ...more) => s.sutarta('place', '--kind', 'convention', '--text', text, '--who', 'me', '--why', 'none', ...more);

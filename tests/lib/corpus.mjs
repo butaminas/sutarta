@@ -18,6 +18,9 @@ function branch(world, repo, name) {
 // Common values a development .env holds, and real secrets: a key, and a short password and PIN.
 export const STOCK_ENV = 'DB_PASSWORD=postgres\nDB_USER=root\nADMIN_PASSWORD=admin\nAPP_ENV=production\nDEBUG=true\n';
 export const SECRET = 'Zq8vN3kT1wYb6RmP4xHc9LdF';
+const SHOP_ENV = `${STOCK_ENV}API_TOKEN=${SECRET}\nDEPLOY_PASSWORD=hunter2\nADMIN_PIN=4821\n`;
+// Every `.env` of the corpus, and two that look harmless by their names or length.
+export const DOTENVS = [STOCK_ENV, SHOP_ENV, 'API_KEY=abc\nAPP_CODE=hunter2\n'];
 
 // The .env files are written after the rules: 0.3.0 refuses to record "postgres" where one holds it.
 const dotEnv = (world, repo, text = STOCK_ENV) => world.write(`repos/${repo}/.env`, text);
@@ -64,8 +67,12 @@ function call(r, repo, tool, input, act) {
 const bash = (repo, command, label = '') => ({ label: `${repo}: ${command}${label}`, run: (r) => call(r, repo, 'Bash', { command }) });
 const edit = (repo, file, text, label = '') => ({ label: `${repo}: write ${file}${label}`, run: (r) => call(r, repo, 'Write', { file_path: r.world.path('repos', repo, file), content: text }, () => r.world.write(`repos/${repo}/${file}`, text)) });
 const read = (repo, file) => ({ label: `${repo}: read ${file}`, run: (r) => call(r, repo, 'Read', { file_path: r.world.path('repos', repo, file) }) });
-const sutarta = (repo, args, label = '') => ({ label: `${repo}: sutarta ${args.join(' ')}${label}`.replace(/20261201-/g, ''), run: (r) => r.sutarta(session(r, repo), args) });
+const sutarta = (repo, args, label = '') => ({ label: `${repo}: sutarta ${args.join(' ')}${label}`.replace(/20261201-/g, '').replace(/\d{8}-[0-9a-f]{8}/g, '<id>'), run: (r) => r.sutarta(session(r, repo), args) });
 const UPGRADE = { label: 'upgrade', upgrade: true };
+// A step that must do what the corpus says it does, so that no case passes by doing nothing:
+// `base` and `branch` each match a line of that run.
+/** @returns {Step} */
+const must = (step, base, branch = base) => ({ ...step, expect: { base, branch } });
 
 // --- the scenarios -----------------------------------------------------------------------------------
 export const SCENARIOS = [
@@ -80,7 +87,7 @@ export const SCENARIOS = [
       await remember(run, 'shop', 'moment', 'Tests pass before a commit', ['--before', 'git commit', '--run', 'npm test']);
       await remember(run, 'shop', 'task', 'A release gets a changelog line for production', ['--task', 'cut a release', '--trigger', 'git tag']);
       w.write('repos/shop/CLAUDE.md', '# shop\n\n- Money is integers in cents — Ana, 2026-12-01: admin reports round\n');
-      dotEnv(w, 'shop', `${STOCK_ENV}API_TOKEN=${SECRET}\nDEPLOY_PASSWORD=hunter2\nADMIN_PIN=4821\n`);
+      dotEnv(w, 'shop', SHOP_ENV);
     },
     steps: (w) => [
       start('shop'),
@@ -107,8 +114,8 @@ export const SCENARIOS = [
       sutarta('shop', ['end', idOf(w, 'Leave billing alone'), '--why', 'The redesign shipped']),
       edit('shop', 'src/billing/invoice.js', 'export const total = 3;\n', ' after the end'),
       // A short password and a PIN are refused by both.
-      edit('shop', 'CLAUDE.md', '# shop\n\n- Deploys sign in with hunter2\n'),
-      sutarta('shop', ['remember', '--kind', 'convention', '--text', 'The admin screens open with pin 4821', '--who', 'me', '--why', 'none']),
+      must(edit('shop', 'CLAUDE.md', '# shop\n\n- Deploys sign in with hunter2\n'), /^permissionDecision: deny$/),
+      must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'The admin screens open with pin 4821', '--who', 'me', '--why', 'none', '--where', 'all']), /^err: sutarta place: .*(secret|password)/),
       sutarta('shop', ['list', '--all']),
     ],
   },
@@ -189,7 +196,7 @@ export const SCENARIOS = [
       sutarta('shop', ['place', '--from', id('c'), '--where', 'all']),
       sutarta('shop', ['end', id('d'), '--why', 'the hold can go']),
       sutarta('shop', ['move', id('d'), '--to', 'me']),
-      sutarta('shop', ['list']),
+      sutarta('shop', ['list'], ' after those'),
     ],
   },
   {
@@ -299,27 +306,168 @@ export const SCENARIOS = [
   },
   {
     name: 'moving rules',
+    // A git space: in a folder space every memory is shared, and `move` changes nothing.
     async setup(w, run) {
       w.repo('shop'); w.repo('web');
-      w.space('team', ['shop', 'web']);
-      await remember(run, 'shop', 'hold', 'The postgres folder waits', ['--until', 'end of 2027-06-01', '--paths', 'postgres/**', '--audience', 'me']);
+      w.gitSpace('team', ['shop', 'web'], []);
+      await remember(run, 'shop', 'hold', 'The postgres folder waits', ['--until', 'end of 2027-06-01', '--paths', 'db/seed/**', '--audience', 'me']);
+      await keep(run, 'shop', ['shared', 'accept', 'team'], 'Yes, share with the team space.');
+      await remember(run, 'shop', 'hold', 'The docs folder waits', ['--until', 'end of 2027-06-01', '--paths', 'docs/**', '--audience', 'me']);
       await keep(run, 'web', ['place', '--kind', 'convention', '--text', 'Ids are uuids', '--who', 'me', '--why', 'none', '--repos', 'shop'], 'In shop ids are uuids.');
       dotEnv(w, 'shop');
     },
     steps: (w) => {
-      const hold = idOf(w, 'postgres folder'), ids = idOf(w, 'Ids are uuids');
+      const postgres = idOf(w, 'postgres folder'), docs = idOf(w, 'docs folder'), ids = idOf(w, 'Ids are uuids');
       return [
         start('shop'),
-        prompt('shop', 'share the postgres hold with everyone'),
-        sutarta('shop', ['move', hold, '--to', 'shared']),
+        prompt('shop', 'share the holds with everyone'),
+        // The .env now holds "postgres": 0.3.0 moved the rule with the word cut out of it and ended
+        // the original; this refuses.
+        must(sutarta('shop', ['move', postgres, '--to', 'shared'], ' (the postgres hold)'), /^out: Moved .* to the shared space/, /^status: 3$/),
+        must(sutarta('shop', ['move', docs, '--to', 'shared'], ' (the docs hold)'), /^out: Moved .* to the shared space/),
         sutarta('shop', ['list']),
-        prompt('shop', 'keep the postgres hold just for me, and the uuid rule too'),
-        sutarta('shop', ['move', hold, '--to', 'me']),
-        sutarta('shop', ['move', ids, '--to', 'me']),
+        prompt('shop', 'keep the docs hold just for me, and the uuid rule too'),
+        must(sutarta('shop', ['move', docs, '--to', 'me'], ' (the docs hold)'), /^out: Kept just for you/),
+        sutarta('shop', ['move', ids, '--to', 'me'], ' (the uuid rule)'),
         start('shop', 'compact'),
         start('shop', 'startup', { teammate: true }),
-        sutarta('shop', ['list']),
+        sutarta('shop', ['list'], ' at the end'),
+        sutarta('shop', ['list', '--all']),
       ];
     },
   },
 ];
+
+// --- with shared_delivery on -------------------------------------------------------------------------
+/** @returns {Step} */
+const says = (step, expect, never) => ({ ...step, expect, never });
+// A memory file's `name: value` line, and the files of a space.
+const memories = (w, space) => fs.readdirSync(w.path('spaces', space, 'memories')).map((f) => w.path('spaces', space, 'memories', f));
+const field = (file, name) => new RegExp(`^${name}: "?([^"\n]*)`, 'm').exec(fs.readFileSync(file, 'utf8'))?.[1] || '';
+
+export const ON_SCENARIOS = [
+  {
+    name: 'a hold 0.3.0 ended, and an unrelated pending convention with its id',
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      w.gitSpace('rules', ['shop'], [[id('a'), { kind: 'hold', audience: 'team', repo: 'shop', repos: ['shop'], paths: ['src/billing/**'], until: 'end of 2027-06-01' }, 'Billing is frozen']]);
+      w.space('team', ['shop']);
+      const s = run.session('shop', { who: 'setup' });
+      run.prompt(s, 'Billing is not frozen for me, end that hold.');
+      const lines = await run.sutarta(s, ['end', id('a'), '--why', 'Billing is not frozen for me']);
+      if (!lines.includes('status: 0')) throw new Error(`setup:\n${lines.join('\n')}`);
+      w.space('other', ['shop', 'web']);
+      w.memory('spaces/other', id('a'), legacy(['shop'], { repo: 'web' }), 'Dates are ISO 8601');
+    },
+    steps: () => [
+      says(start('shop'), /Dates are ISO 8601/, /Billing is frozen/),
+      says(start('shop', 'compact'), /Dates are ISO 8601/, /Billing is frozen/),
+    ],
+  },
+  {
+    name: 'a copy of a linked convention, with other paths',
+    async setup(w) {
+      w.repo('shop'); w.repo('web'); w.repo('api');
+      w.space('team', ['shop']); w.space('other', ['web']); w.space('third', ['shop', 'api']);
+    },
+    steps: (w) => {
+      const copy = () => w.path('spaces', 'third', 'memories', `${id('e')}.md`);
+      return [
+        start('shop'),
+        prompt('shop', 'In shop and web handlers stay small in src. Yes, do that.'),
+        says(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Handlers stay small', '--who', 'me', '--why', 'none', '--repos', 'shop,web', '--where', 'src']), /as one shared rule/),
+        { label: 'someone copies a part and narrows its paths', run: () => { const [part] = memories(w, 'team'); fs.writeFileSync(copy(), fs.readFileSync(part, 'utf8').replace(/^id: .*$/m, `id: "${id('e')}"`).replace(/^paths: .*$/m, 'paths: ["db/**"]')); } },
+        prompt('shop', 'The handlers rule is over.'),
+        says({ label: 'shop: end the part in team', run: (r) => r.sutarta(session(r, 'shop'), ['end', field(memories(w, 'team')[0], 'id'), '--why', 'The handlers rule is over']) }, /doesn't match this rule's text/),
+        start('shop', 'compact'),
+        start('api'),
+        says({ label: 'the parts and the copy', run: () => [`other: ${field(memories(w, 'other')[0], 'status')}`, `copy: ${field(copy(), 'status')}`].map(String) }, /^copy: active$/),
+        { label: 'the part in the other space ended with it', run: () => [`other: ${field(memories(w, 'other')[0], 'status')}`], expect: /^other: ended$/ },
+      ];
+    },
+  },
+  {
+    name: 'a convention for one folder of one repo, across two spaces',
+    async setup(w) {
+      w.repo('shop'); w.repo('web'); w.repo('api');
+      w.space('team', ['shop', 'api']); w.space('other', ['shop', 'web']);
+    },
+    steps: () => [
+      start('shop'),
+      prompt('shop', 'In api and web handlers stay small, in api src. Yes, do that.'),
+      says(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Handlers stay small', '--who', 'me', '--why', 'none', '--repos', 'api,web', '--where', 'api:src']), /as one shared rule/),
+      says(start('api'), /src\/\*\*: Handlers stay small/),
+      says(start('web'), undefined, /Handlers stay small/),
+      says(sutarta('web', ['list']), /^status: 0$/, /Handlers stay small/),
+    ],
+  },
+  {
+    name: 'the same words in a file for one folder, and as a rule for the whole project',
+    async setup(w) {
+      w.repo('shop', { '.claude/rules/billing.md': '---\npaths:\n  - "src/billing/**"\n---\n\n- Use cents — Ana, 2026-12-01\n' }); w.repo('web');
+      w.space('team', ['shop', 'web']);
+    },
+    steps: () => [
+      start('web'),
+      prompt('web', 'In shop use cents. Yes, do that.'),
+      says(sutarta('web', ['place', '--kind', 'convention', '--text', 'Use cents', '--who', 'me', '--why', 'none', '--repos', 'shop']), /as one shared rule/),
+      says(start('shop'), /- Use cents — /),
+    ],
+  },
+];
+
+// --- stored text that holds a value now known to be secret -------------------------------------------
+// The rule and the word come first, the `.env` value later: moving or placing it is refused, and the
+// file stays as it was, byte for byte.
+const stays = (file) => {
+  let before = '';
+  return [
+    { label: 'the rule as recorded', run: () => { before = fs.readFileSync(file(), 'utf8'); return [before.includes('billing') ? 'recorded' : before]; }, expect: /^recorded$/ },
+    { label: 'the rule afterwards', run: () => [fs.readFileSync(file(), 'utf8') === before ? 'untouched' : 'changed'], expect: /^untouched$/ },
+  ];
+};
+
+export const REFUSALS = [
+  {
+    name: 'moving a rule whose words are now a secret', off: true,
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      w.gitSpace('team', ['shop', 'web'], []);
+      await remember(run, 'shop', 'hold', 'Freeze billing changes', ['--until', 'end of 2027-06-01', '--paths', 'src/**', '--audience', 'me']);
+      await keep(run, 'shop', ['shared', 'accept', 'team'], 'Yes, share with the team space.');
+      dotEnv(w, 'shop', 'DB_PASSWORD=billing\n');
+    },
+    steps: (w) => {
+      const rule = idOf(w, 'Freeze billing changes');
+      const [recorded, after] = stays(() => w.path(w.ownStore(), 'memories', `${rule}.md`));
+      return [
+        recorded,
+        start('shop'),
+        prompt('shop', 'share the billing rule with the team'),
+        says(sutarta('shop', ['move', rule, '--to', 'shared']), /holds the value of DB_PASSWORD from \.env.*nothing was moved/),
+        after,
+      ];
+    },
+  },
+  {
+    name: 'placing a shared rule whose words are now a secret', off: true,
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      await keep(run, 'web', ['place', '--kind', 'convention', '--text', 'Freeze billing changes', '--who', 'me', '--why', 'none', '--repos', 'shop'], 'In shop freeze billing changes.');
+      dotEnv(w, 'shop', 'DB_PASSWORD=billing\n');
+    },
+    steps: (w) => {
+      const rule = idOf(w, 'Freeze billing changes');
+      const [recorded, after] = stays(() => w.path('spaces', 'team', 'memories', `${rule}.md`));
+      return [
+        recorded,
+        start('shop'),
+        prompt('shop', 'put that rule in'),
+        says(sutarta('shop', ['place', '--from', rule, '--where', 'all']), /holds the value of DB_PASSWORD from \.env.*nothing was placed/),
+        after,
+      ];
+    },
+  },
+];
+

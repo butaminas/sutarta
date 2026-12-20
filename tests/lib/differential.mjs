@@ -49,6 +49,8 @@ export class World {
     fs.mkdirSync(path.join(this.dir, 'tmp'), { recursive: true });
   }
   path(...p) { return path.join(this.dir, ...p); }
+  // Each world's own git config: one world's remotes never answer for another's space.
+  gitconfig() { return this.path('tmp', 'gitconfig'); }
   repoDir(name) { return this.path('repos', name); }
   write(rel, text) { fs.mkdirSync(path.dirname(this.path(rel)), { recursive: true }); fs.writeFileSync(this.path(rel), text); }
   // A git repo with an origin that says which repo it is, and package.json scripts to run.
@@ -85,7 +87,7 @@ export class World {
     git(src, 'init', '-q', '-b', 'main'); git(src, 'add', '-A'); git(src, 'commit', '-qm', 'start');
     fs.mkdirSync(this.path('remotes'), { recursive: true });
     git(this.dir, 'clone', '-q', '--bare', src, this.path('remotes', `${name}.git`));
-    git(this.dir, 'config', '--global', `url.file://${this.path('remotes')}/.insteadOf`, 'https://example.invalid/spaces/');
+    git(this.dir, 'config', '--file', this.gitconfig(), `url.file://${this.path('remotes')}/.insteadOf`, 'https://example.invalid/spaces/');
     this.shared.push(`https://example.invalid/spaces/${name}.git`);
   }
   // A memory file as the release writes one, under a fixed id.
@@ -157,7 +159,8 @@ async function guardOf(plugin) {
 
 // One run of the steps: the sessions it opens, and which version of the plugin each call goes to.
 export class Run {
-  constructor(world, plugin, name) {
+  constructor(world, plugin, name, { on = false } = {}) {
+    this.on = on;
     this.world = world;
     this.plugin = plugin;
     this.name = name;
@@ -166,7 +169,7 @@ export class Run {
   }
 
   env(session) {
-    return { ...process.env, ...GIT, CLAUDE_PLUGIN_DATA: session.data, CLAUDE_PROJECT_DIR: session.root, CLAUDE_ENV_FILE: this.world.path('tmp', `${session.sid}.env`), SUTARTA_SHARED: this.world.shared.join(' '), SUTARTA_STOP_NUDGE: 'off' };
+    return { ...process.env, ...GIT, GIT_CONFIG_GLOBAL: this.world.gitconfig(), CLAUDE_PLUGIN_DATA: session.data, CLAUDE_PROJECT_DIR: session.root, CLAUDE_ENV_FILE: this.world.path('tmp', `${session.sid}.env`), SUTARTA_SHARED: this.world.shared.join(' '), SUTARTA_STOP_NUDGE: 'off', SUTARTA_SHARED_DELIVERY: this.on ? 'on' : '' };
   }
 
   hook(session, event, input) {
@@ -240,7 +243,13 @@ export function observe(out) {
 
 // What differs between two runs for reasons that are no difference: where the code is, one-time
 // tokens, the clock, and ids made during the run (numbered in the order they first show up).
-function normalizer(world, plugins, known) {
+// Rules the setup recorded today, oldest first: named by that order, which is the same on both sides.
+const recorded = (world) => [...written(world)]
+  .filter(([rel, text]) => /(^|\/)memories\/[^/]+\.md$/.test(rel) && !/recorded_at: "?2026-12-01T/.test(text))
+  .map(([rel, text]) => [/recorded_at: "?([^"\n]+)/.exec(text)?.[1] || '', path.basename(rel, '.md')])
+  .sort().map(([, id]) => id);
+
+function normalizer(world, plugins, known, setup) {
   const made = new Map();
   // Today, as a record writes it (UTC) and as it is printed (local), and the day before, for a run that
   // crosses midnight. The corpus's own dates are fixed and far from all three.
@@ -248,8 +257,11 @@ function normalizer(world, plugins, known) {
   const days = [...new Set([new Date(), new Date(Date.now() - 864e5)].flatMap((d) => [local(d), d.toISOString().slice(0, 10)]))];
   // A time of day first: its date is part of it.
   const timed = (l) => l.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, '<time>');
-  return (line) => days.reduce((l, d) => l.replaceAll(d, '<today>').replaceAll(d.replaceAll('-', ''), '<today8>'), plugins.reduce((l, p) => l.replaceAll(p, '<plugin>'), timed(line)))
+  const named = (line) => setup.reduce((l, id, i) => l.replaceAll(id, `<kept${i + 1}>`), line);
+  return (line) => days.reduce((l, d) => l.replaceAll(d, '<today>').replaceAll(d.replaceAll('-', ''), '<today8>'), plugins.reduce((l, p) => l.replaceAll(p, '<plugin>'), timed(named(line))))
     .replaceAll(world.dir, '<world>')
+    // A store's folder is a hash of where it is, which is this run's own.
+    .replace(/\b(projects|shared)\/[0-9a-f]{12,16}\b/g, '$1/<store>')
     .replace(/SUTARTA_TOKEN=[^\s'"]+/g, 'SUTARTA_TOKEN=<token>')
     .replace(/(\d{8}|<today8>)-[0-9a-f]{8}/g, (id) => {
       if (known.has(id)) return id;
@@ -265,6 +277,22 @@ const idsIn = (world) => {
   return ids;
 };
 
+/** A case run by this checkout alone, with `shared_delivery` on unless `off`: what 0.3.0 left (setup),
+ * then the steps. Nothing is
+ * compared; each step's own `expect` says what it must say, and `never` what it must not.
+ * @param {{ off?: boolean, setup: (w: World, run: Run) => any, steps: (w: World) => Step[] }} scenario
+ * @returns {Promise<{ label: string, expect?: RegExp, never?: RegExp, lines: string[] }[]>} */
+export async function runOn(scenario, baseline) {
+  const world = new World();
+  try {
+    await scenario.setup(world, new Run(world, baseline, 'setup'));
+    const run = new Run(world, REPO, 'alone', { on: !scenario.off });
+    const results = [];
+    for (const step of scenario.steps(world)) results.push({ label: step.label, expect: step.expect, never: step.never, lines: (await step.run(run)) || [] });
+    return results;
+  } finally { world.remove(); }
+}
+
 /**
  * @param {{ name: string, setup: (w: World, run: Run) => any, steps: (w: World) => Step[] }} scenario
  * @typedef {{ label: string, run?: (run: Run) => any, upgrade?: boolean }} Step
@@ -276,19 +304,20 @@ export async function compare(scenario, baseline) {
     await scenario.setup(world, new Run(world, baseline, 'setup'));
     const steps = scenario.steps(world);
     const known = idsIn(world);
+    const setup = recorded(world);
     const snap = world.snapshot();
     const upgradeAt = steps.findIndex((s) => s.upgrade);
     const once = async (side) => {
       // Upgrading mid-session: both runs use the release up to that step.
       const run = new Run(world, side === 'base' || upgradeAt >= 0 ? baseline : REPO, side);
-      const clean = normalizer(world, [baseline, REPO], known);
+      const clean = normalizer(world, [baseline, REPO], known, setup);
       let files = written(world);
       const results = [];
       for (const step of steps) {
         if (step.upgrade) { if (side === 'branch') run.plugin = REPO; continue; }
         const said = (await step.run(run)) || [];
         const now = written(world);
-        results.push({ label: step.label, lines: [...said, ...changes(files, now)].map(clean) });
+        results.push({ label: step.label, expect: step.expect?.[side], lines: [...said, ...changes(files, now)].map(clean) });
         files = now;
       }
       return results;
@@ -296,7 +325,7 @@ export async function compare(scenario, baseline) {
     const base = await once('base');
     world.restore(snap);
     const branch = await once('branch');
-    return base.map((b, i) => ({ label: b.label, base: b.lines, branch: branch[i].lines }));
+    return base.map((b, i) => ({ label: b.label, expect: { base: b.expect, branch: branch[i].expect }, base: b.lines, branch: branch[i].lines }));
   } finally {
     world.remove();
   }

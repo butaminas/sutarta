@@ -240,8 +240,9 @@ const shown = (dir, at) => { const r = run(dir, ['show', at]); return r.ok ? r.o
 // (had) looks like it holds a secret.
 /** @param {string} text @param {(string|null)[]} had @param {EnvValue[]} [extra] */
 function leaks(text, had, extra = []) {
-  const all = [...secrets().env, ...extra];
-  if (findSecrets(text, { envValues: all.filter((e) => typeof e === 'string' || !ordinaryValue(e)), envOnly: true }).length) return true;
+  const telling = (/** @type {EnvValue} */ e) => typeof e === 'string' || !ordinaryValue(e);
+  const all = [...secrets().env.filter(telling), ...extra];
+  if (findSecrets(text, { envValues: all.filter(telling), envOnly: true }).length) return true;
   const old = new Set(had.flatMap((t) => (t === null ? [] : t.split('\n'))));
   return findSecrets(text.split('\n').filter((l) => !old.has(l)).join('\n'), { envValues: all }).length > 0;
 }

@@ -40,7 +40,7 @@ export function whyPath(target, { host, own }) {
     const where = roots.length > 1 ? ` (a rule of ${path.basename(root)})` : '';
     const me = whoami(root);
     const store = openStore(readIdentity(host.dataRoot || '', root) || identify(root), { data: host.dataRoot, env: host.env, push: 'none', hostName: host.name });
-    const who = (/** @type {Memory} */ m) => `${attribution(m.meta, { me })}. Why: ${stop(m.meta.why || 'no reason was given')}${m.room || m.meta.repos ? ` Applies in ${reach(m.meta).applies}${reach(m.meta).said ? `; said in ${reach(m.meta).said}` : ''}.` : ''}`;
+    const who = (/** @type {Memory} */ m) => `${attribution(m.meta, { me })}. Why: ${stop(m.meta.why || 'no reason was given')}${store.delivery && (m.room || m.meta.repos) ? ` Applies in ${reach(m.meta).applies}${reach(m.meta).said ? `; said in ${reach(m.meta).said}` : ''}.` : ''}`;
     const add = (/** @type {Memory} */ m, /** @type {string} */ what, /** @type {string} */ does) => out.push(`- ${what}${where}: "${first(m.body)}"\n  ${who(m)}\n  ${does} Id: ${m.meta.id}.`);
     for (const m of inForce({ root, store, host, kind: ['hold', 'block', 'note'] })) {
       const { meta } = m;

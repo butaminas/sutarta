@@ -32,7 +32,8 @@ import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines, onlyWhen } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
-import { partsOf, nearby, rooms, roomStore, endedGroups, linkKey, roomAccepted, partPrint } from './route.js';
+import { partsOf, nearby, rooms, roomStore, endedGroups, linkKey, roomAccepted, partPrint, groupsEnded } from './route.js';
+import { sharedDelivery } from './delivery.js';
 import { matches } from './glob.js';
 import { sharedRules, sharedTriggers, ruleBlock, SHARED_MAX } from './shared-rules.js';
 import { pendingFor } from './pending.js';
@@ -202,6 +203,7 @@ export function fileRoutes(ctx, file) {
 function endTravelled(store, host) {
   const data = host.dataRoot;
   if (store.readOnly || !data) return;
+  if (!store.delivery) { endTravelledByGroup(store, host, data); return; }
   const ended = endedGroups(data, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
   if (!ended.size) return;
   /** @type {Record<string, string>} */
@@ -245,11 +247,24 @@ function endTravelled(store, host) {
     store.updateState('unlike-parts', (cur) => { for (const [k, line] of Object.entries(unlike)) cur[k] = cur[k] || { line }; }, /** @type {Unlike} */ ({}));
   }
 }
+// The same as 0.3.0 tied the parts (shared_delivery off): by `group`, for the kept kinds listed here.
+/** @param {Store} store @param {Host} host @param {string} data */
+function endTravelledByGroup(store, host, data) {
+  const split = store.list({ kind: ['hold', 'task', 'moment', 'block'] }).filter((m) => m.room && m.meta.group);
+  if (!split.length) return;
+  const ended = groupsEnded(data, host.env, { project: store.project, envValues: store.envValues, hostName: host.name, opened: store.rooms });
+  for (const m of split) {
+    const e = ended.get(m.meta.group || '');
+    if (!e || e.m.meta.id === m.meta.id) continue;
+    const by = Array.isArray(e.m.meta.ended_by) ? e.m.meta.ended_by.join(', ') : e.m.meta.ended_by;
+    try { store.end(m.meta.id, { by: 'sutarta', why: `its other part (${e.m.meta.id} in ${e.room.name}) was ended${by ? ` by ${by}` : ''}${e.m.meta.ended_why ? `: ${e.m.meta.ended_why}` : ''}` }); } catch { /* next time */ }
+  }
+}
 // The warnings endTravelled left, each said once.
 /** @typedef {Record<string, { line: string, told?: boolean }>} Unlike */
 /** @param {Store} store @returns {string[]} */
 function unlikeParts(store) {
-  if (store.readOnly) return [];
+  if (store.readOnly || !store.delivery) return [];
   const due = Object.entries(store.getState('unlike-parts', /** @type {Unlike} */ ({}))).filter(([, w]) => !w.told).slice(0, 3);
   if (due.length) store.updateState('unlike-parts', (cur) => { for (const [k] of due) if (cur[k]) cur[k].told = true; }, /** @type {Unlike} */ ({}));
   return due.map(([, w]) => w.line);
@@ -404,6 +419,7 @@ function keepTold(ctx, keys) {
 /** @param {Ctx} ctx @param {{ triggers?: boolean }} [opts] @returns {{ text: string, told: string[] }} */
 function sharedStart(ctx, { triggers = true } = {}) {
   const { store, project, host } = ctx;
+  if (!store.delivery) return { text: '', told: [] };
   /** @type {string[]} */
   const texts = [];
   /** @type {string[]} */
@@ -471,7 +487,7 @@ function declinesFor(store, project, host) {
     for (const m of list) {
       if (!ours.includes(m.meta.repo) || !m.meta.declined || typeof m.meta.declined !== 'object') continue;
       for (const [repo, d] of Object.entries(m.meta.declined)) {
-        const k = `${keyOf({ ...m, space: m.space || room.id })}:${repo}`;
+        const k = store.delivery ? `${keyOf({ ...m, space: m.space || room.id })}:${repo}` : `${m.meta.id}:${repo}`;
         // By id alone: as an earlier version noted what it had told.
         if (seen.includes(k) || seen.includes(`${m.meta.id}:${repo}`) || !d || typeof d !== 'object') continue; // one malformed decline doesn't hide the rest
         out.push({ k, text: `${P}${repo} declined the ${m.meta.kind} said here, "${cut(m.body.split('\n')[0], 120)}": ${d.by}, ${d.date}: "${cut(String(d.words || ''), 120)}". Tell the person.` });
@@ -497,8 +513,9 @@ function reachable(ctx) {
   if (cached && cached.key === key && Array.isArray(cached.list)) { ctx._cut = !!cached.more; return (ctx._near = cached.list); }
   /** @type {ReachedRepo[]} */
   let list = [];
-  try { list = nearby(root, ctx.host.dataRoot, NEAR_MAX + 1); } catch { /* none */ }
-  const more = list.length > NEAR_MAX;
+  const shared = sharedDelivery(ctx.host.env);
+  try { list = shared ? nearby(root, ctx.host.dataRoot, NEAR_MAX + 1) : nearby(root, ctx.host.dataRoot); } catch { /* none */ }
+  const more = shared && list.length > NEAR_MAX;
   if (more) list = list.slice(0, NEAR_MAX);
   ctx._near = list;
   ctx._cut = more;
@@ -553,7 +570,7 @@ const byRoom = (named) => {
   for (const x of named) g.set(x.room.name, [...(g.get(x.room.name) || []), x.self ? `${x.name} (this repo)` : x.name]);
   return [...g].map(([room, names]) => `${room}: ${names.join(', ')}`).join('; ');
 };
-const RECORD_FOR = (/** @type {Host['words']} */ w) => `For them: --repos <names>, or all for every repo of the shared space, with the ${w.remember} (a rule, a note) or sutarta place (a convention); if the person's words could mean different repos, ask which.`;
+const RECORD_FOR = (/** @type {Host['words']} */ w, /** @type {boolean} */ shared) => `For them: --repos <names>${shared ? ', or all for every repo of the shared space,' : ''} with the ${w.remember} (a rule, a note) or sutarta place (a convention); if the person's words could mean different repos, ask which.`;
 // The start line: where what is recorded here goes, the repos the session reaches, and how to record
 // for them. One line, small: the repos' descriptions come with a message that is meant to last.
 /** @param {Ctx} ctx @param {Store} store @returns {{ line?: string, notice?: string|null }} */
@@ -566,7 +583,7 @@ function reachLines(ctx, store) {
   const t = store.team;
   const roomName = t ? (rooms(ctx.host.dataRoot, ctx.host.env).find((r) => r.id === t.id)?.name || t.url) : null;
   if (t && t.accepted) {
-    const line = `${P}shared space: what is recorded here is kept in ${roomName} (${t.inFolder ? 'a folder every agent on this machine reads' : 'everyone who can read it reads it'}; --audience me: the person only).${reach}${reach ? ` ${RECORD_FOR(w)}` : ''}`;
+    const line = `${P}shared space: what is recorded here is kept in ${roomName} (${t.inFolder ? 'a folder every agent on this machine reads' : 'everyone who can read it reads it'}; --audience me: the person only).${reach}${reach ? ` ${RECORD_FOR(w, store.delivery)}` : ''}`;
     return { line };
   }
   if (t) {
@@ -579,7 +596,7 @@ function reachLines(ctx, store) {
     return { line, notice };
   }
   if (!reach) return {};
-  return { line: `${P}shared space: no shared space lists this repo, so what is recorded for it alone stays here.${reach} ${RECORD_FOR(w)}` };
+  return { line: `${P}shared space: no shared space lists this repo, so what is recorded for it alone stays here.${reach} ${RECORD_FOR(w, store.delivery)}` };
 }
 // On a message meant to last: the repos' descriptions, so the person's words ("the backend", "all the
 // submodules") can be mapped to names. At most 12.
@@ -1117,6 +1134,11 @@ function placedHere(ctx, call) {
   if (!from || !line) return;
   const [id, space] = from.split('@');
   if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
+  if (!store.delivery) {
+    try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ }
+    for (const r of store.rooms) if (r.accepted && r.store.hasOwn(id)) markPlaced(store, project.root, r, id);
+    return;
+  }
   const has = store.rooms.filter((r) => r.store.hasOwn(id));
   // A turn begun on an older version names no space. Where two have the id it was noted by id alone,
   // as then, and neither one's file is written: which was placed can't be told.
@@ -1125,12 +1147,16 @@ function placedHere(ctx, call) {
   if (!visible.length) return;
   for (const r of visible) {
     try { markHere(store, project.root, `${id}@${r.id}`, { placed: true }); } catch { /* asked again */ }
-    if (!r.accepted) continue;
-    try {
-      r.store.update(id, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: whoami(project.root), date: new Date().toISOString().slice(0, 10) } } }));
-      store.teamChanged(`placed ${id} in ${r.name}`, r);
-    } catch { /* this checkout knows */ }
+    if (r.accepted) markPlaced(store, project.root, r, id);
   }
+}
+// In the room, for this repo: it has the line now.
+/** @param {Store} store @param {string} root @param {import('./types.js').Room} r @param {string} id */
+function markPlaced(store, root, r, id) {
+  try {
+    r.store.update(id, (cur) => ({ placed: { ...(cur.placed || {}), [r.name]: { by: whoami(root), date: new Date().toISOString().slice(0, 10) } } }));
+    store.teamChanged(`placed ${id} in ${r.name}`, r);
+  } catch { /* this checkout knows */ }
 }
 
 // Only executed commands count as recording a rule or setting up sharing.

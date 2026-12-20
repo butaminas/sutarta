@@ -14,6 +14,9 @@ import { serialize, parse } from '../../../core/frontmatter.js';
 import { writeChecked, writeMark, rekey, rekeyed, keyOf } from '../../../core/store.js';
 import { gitTransport } from '../../../core/transports/git.js';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
 const idOf = (out) => out.match(/\b\d{8}-[0-9a-f]{8}\b/)[0];
 const PASSWORD = 'bluefish43';

@@ -10,6 +10,9 @@ import { project, session, ctxOf, git } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { noteMatches, noteTopics } from '../../../core/rules.js';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 function teamRepo(repos) {
   const bare = path.join(tmpdir(), 'team.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);

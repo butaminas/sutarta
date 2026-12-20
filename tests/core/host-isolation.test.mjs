@@ -11,6 +11,9 @@ import { identify } from '../../core/project.js';
 import { Store, openStore, shortHash } from '../../core/store.js';
 import { rooms, roomStore, findInRooms, siblings, endedGroups, linkKey } from '../../core/route.js';
 
+// These cases are about shared rules as delivered with the setting shared_delivery on.
+process.env.SUTARTA_SHARED_DELIVERY = 'on';
+
 const hostName = 'claude-code';
 const other = 'codex';
 const hold = { kind: 'hold', paths: ['backend/**'], until: 'review', decided_by: ['me'] };

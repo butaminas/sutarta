@@ -4,8 +4,9 @@
 // the set is built when first needed, from every repo sutarta knows there (known.js).
 // complete: false when something that may hold a secret couldn't be read. Then nothing new is kept and
 // outgoing text loses whatever looks like a credential.
+import fs from 'node:fs';
 import { knownSecrets, addValues } from './known.js';
-import { keepEnvLists, pinned, findSecrets, ordinaryValue } from './secrets.js';
+import { keepEnvLists, pinned, findSecrets, ordinaryValue, storeSecrets, guardSecrets } from './secrets.js';
 
 /** @import { EnvEntry } from './types.js' */
 /** @typedef {{ env: EnvEntry[], guard: EnvEntry[], complete: boolean, gaps: string[] }} SecretSet */
@@ -71,6 +72,18 @@ export function secrets() {
   memo = set;
   for (const save of saves) save();
   return set;
+}
+
+// One repo's own values, as 0.3.0 reads them: common defaults and all. The set above is built first, so
+// the list of its .env files is at hand and the repo isn't walked twice.
+/** @param {string} data @param {string} root @returns {{ envValues: EnvEntry[], guardValues: EnvEntry[] }} */
+export function ownSecrets(data, root) {
+  secrets();
+  let at = root;
+  try { at = fs.realpathSync(root); } catch { /* as it is */ }
+  const io = lists ? lists(data) : null;
+  keepEnvLists(io ? { load: io.load, save: () => {} } : null);
+  try { return pinned(() => ({ envValues: storeSecrets(at), guardValues: guardSecrets(at) })); } finally { keepEnvLists(null); }
 }
 
 // The short warning while the set is incomplete, or null.

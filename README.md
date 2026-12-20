@@ -104,7 +104,7 @@ Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on you
 - "Share rules with the team in `git@github.com:acme/rules.git`." An empty private git repo everyone can push to. Each teammate installs sutarta and names the same URL.
 - "Cover all our repos in acme." Every repo of that GitHub owner joins the shared space, also ones made later, instead of asking in each.
 
-Then say who a rule is for ("the frontend too", "all the repos") and it comes up there, as one rule in the shared space: no `CLAUDE.md` in any repo has to change. Claude saves only a place you named yourself.
+Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. Claude saves only a place you named yourself.
 
 <p align="center">
   <picture>
@@ -122,7 +122,7 @@ claude plugin update sutarta@sutarta
 
 Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
 
-Five optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
+Six optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, whether a rule for several repos is one shared rule (new, off), and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
 
 ## Your data
 
