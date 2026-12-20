@@ -289,6 +289,8 @@ function normalizer(world, plugins, known, setup) {
     // A store's folder is a hash of where it is, which is this run's own.
     .replace(/\b(projects|shared)\/[0-9a-f]{12,16}\b/g, '$1/<store>')
     .replace(/SUTARTA_TOKEN=[^\s'"]+/g, 'SUTARTA_TOKEN=<token>')
+    // Each side prints its own version.
+    .replace(/(sutarta report \()\d+\.\d+\.\d+(?=\))/g, '$1<version>')
     // Hook times are this machine's, different in every run.
     .replace(/median \d+ ms, p95 \d+ ms/g, 'median <n> ms, p95 <n> ms')
     .replace(/(\d{8}|<today8>)-[0-9a-f]{8}/g, (id) => {
