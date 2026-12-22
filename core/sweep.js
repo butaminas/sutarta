@@ -13,7 +13,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sweepLines, lineHash, shortHash } from './store.js';
 
-/** What a sweep took out of a file (lines: 1-based). @typedef {{ file: string, lines: number[] }} Swept */
+/** @import { SecretKind } from './types.js' */
+
+/** What a sweep took out of a file (lines: 1-based; kinds: of match, per line). @typedef {{ file: string, lines: number[], kinds: SecretKind[][] }} Swept */
 
 const MAX_BYTES = 512 * 1024;
 
@@ -25,7 +27,7 @@ function entry(file, text) {
 
 // mode 'baseline': take what is there as the person's. mode 'sweep': redact lines added since.
 // Only files whose mtime or size changed since the baseline are read. Returns what was removed:
-// [{ file, lines }] (line numbers, 1-based).
+// [{ file, lines, kinds }] (line numbers, 1-based).
 /** @param {import('./store.js').Store} store @param {string|null} sessionId @param {string[]} files @param {'baseline'|'sweep'} mode */
 export function syncKnowledge(store, sessionId, files, mode) {
   if (!sessionId) return [];
@@ -49,7 +51,7 @@ export function syncKnowledge(store, sessionId, files, mode) {
     if (mode === 'sweep' && (b || st.mtimeMs > taken)) {
       const r = sweepLines(file, store.guardValues, b ? new Set(b.h) : null);
       if (!r) continue;
-      if (r.removed) removed.push({ file, lines: r.lines });
+      if (r.removed) removed.push({ file, lines: r.lines, kinds: r.kinds });
       text = r.text;
     } else {
       try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
@@ -60,10 +62,23 @@ export function syncKnowledge(store, sessionId, files, mode) {
   return removed;
 }
 
+// How sure each kind of match is, in the person's words: never the value, nor a part of it.
+/** @type {Record<SecretKind, string>} */
+const KIND = {
+  env: 'a value from .env',
+  shape: 'a known key or password format',
+  assignment: 'a value given under a name like token or password',
+  said: 'a value given as a password or key',
+  random: 'a random-looking string',
+};
+
 // What a sweep removed, said in the hook's output: never silent. abs → how to show a path.
 /** @param {Swept[]} removed @param {(file: string) => string} [show] */
 export function sweptNotice(removed, show = (f) => f) {
   if (!removed || !removed.length) return null;
   const where = removed.map((r) => `${show(r.file)} (line${r.lines.length > 1 ? 's' : ''} ${r.lines.join(', ')})`).join('; ');
-  return `sutarta: replaced a secret with [removed] in ${where}: it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.`;
+  const each = removed.flatMap((r) => r.lines.map((n, i) => ({ at: `${show(r.file)} line ${n}`, kind: (r.kinds[i].join() === 'random' ? 'only ' : '') + r.kinds[i].map((k) => KIND[k]).join(' and ') })));
+  const kinds = new Set(each.map((e) => e.kind)).size > 1 ? each.map((e) => `${e.at}, ${e.kind}`).join('; ') : each[0].kind;
+  const guess = removed.some((r) => r.kinds.some((k) => k.includes('random'))) ? ' (a guess: it may not be a secret)' : '';
+  return `sutarta: replaced a secret with [removed] in ${where}: it was added during this turn. What matched: ${kinds}${guess}. If that line was yours, put the value back in the file (or in .env) yourself.`;
 }

@@ -1,4 +1,4 @@
-// What this checkout does differently from v0.3.2 in the differential test, line for line, and why.
+// What this checkout does differently from v0.3.3 in the differential test, line for line, and why.
 // Each entry names one step of one case in tests/lib/corpus.mjs. A difference not listed here fails,
 // and so does a listed one that no longer happens.
 export const INTENDED = [
@@ -108,7 +108,7 @@ export const INTENDED = [
     reason: "A message a tool typed is no remark by the person: no reminder, nothing sent to the judge or kept, never asked about.",
   },
   {
-    scenario: "a remark 0.3.2 saw skipped, said again after the update", step: "shop: turn ends (said again)",
+    scenario: "a remark 0.3.3 saw skipped, said again after the update", step: "shop: turn ends (said again)",
     gone: [
       "additionalContext: sutarta: before you finish, decide: save or skip. The person said this before and it wasn't saved (<today>: \"The export has to stay under two seconds, finance runs it live.\"; skipped then: \"only for now.\").",
     ],

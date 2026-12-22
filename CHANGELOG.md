@@ -6,7 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- The end-of-turn question no longer asks about Solo timer notes (the line starting `[Solo timer #…]`), Paseo's system notes, or Claude Code's notifications and system reminders. They are not stored or sent to the background check. Anything else counts as yours, including the rest of a message that holds one. Unsaved remarks 0.3.2 kept stay, unless one is nothing but a Paseo note.
+- The end-of-turn question no longer asks about Solo timer notes (the line starting `[Solo timer #…]`), Paseo's system notes, or Claude Code's notifications and system reminders. They are not stored or sent to the background check. Anything else counts as yours, including the rest of a message that holds one. Unsaved remarks an earlier version kept stay, unless one is nothing but a Paseo note.
 - The end-of-turn question no longer lists your current message as an earlier one when the background check answers just in time.
 
 ### Changed
@@ -14,6 +14,16 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one; the skip and its reason stay in `sutarta list --all`.
 - Only an answer that agrees or asks to save ("yes", "save it anyway") brings the last remark back. An answer with words of its own is no longer replaced by it: it is read for itself, or together with the remark when it may be answering it.
 - When the list of unsaved remarks is full, skipped ones make room first.
+
+## [0.3.3] - 2026-12-22
+
+### Changed
+
+- When sutarta replaces something with `[removed]`, it now says what kind of match it was: a value from `.env`, a known key or password format, or only a random-looking string, which is a guess. It never shows the value.
+
+### Fixed
+
+- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. Titles with dates or numbers stay too, when hyphens, underscores or spaces separate the words (`ReleaseNotes2026Q4Final` is still removed). Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
 
 ## [0.3.2] - 2026-12-22
 
@@ -151,7 +161,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/butaminas/sutarta/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/butaminas/sutarta/compare/v0.2.11...v0.3.0

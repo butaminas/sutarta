@@ -688,7 +688,8 @@ export const lineHash = (line) => shortHash(String(line).replace(/\r$/, '').trim
 
 // Redact secrets in a knowledge file, line by line, leaving alone the lines whose hash is in `keep`
 // (the lines the file had before the agent touched it: the person's own). keep = null sweeps every line.
-// Writes through a symlink. Returns { removed, lines (1-based numbers of the lines changed), text }, or
+// Writes through a symlink. Returns { removed, lines (1-based numbers of the lines changed), kinds (what
+// kinds of match, per changed line), text }, or
 // null when the file can't be read.
 /** @param {string} file @param {EnvValue[]} envValues @param {Set<string>|null} [keep] */
 export function sweepLines(file, envValues, keep = null) {
@@ -698,14 +699,16 @@ export function sweepLines(file, envValues, keep = null) {
   let removed = 0;
   /** @type {number[]} */
   const lines = [];
+  /** @type {import('./types.js').SecretKind[][]} */
+  const kinds = [];
   const out = text.split('\n').map((l, i) => {
     if (!l.trim() || (keep && keep.has(lineHash(l)))) return l;
     const r = redact(l, { envValues });
-    if (r.removed) { removed += r.removed; lines.push(i + 1); }
+    if (r.removed) { removed += r.removed; lines.push(i + 1); kinds.push(r.kinds); }
     return r.text;
   }).join('\n');
   if (removed) atomicWrite(real, out);
-  return { removed, lines, text: removed ? out : text };
+  return { removed, lines, kinds, text: removed ? out : text };
 }
 
 // data: the data root (host.dataRoot). env: the environment with the shared space setting (host.env).
