@@ -345,7 +345,8 @@ test('the settings file: a plain read next to a command that has nothing to do w
     // A repo of the home folder itself: what git writes there may be the settings file.
     assert.ok(why(`cat ${F}; git checkout other`, home));
     assert.equal(why(`cat ${F}; git checkout other`), null);
-    assert.match(why(`cat ${F}; node -e 'x()'`), /run the part that reads it on its own/);
+    for (const c of [`cat ${F}; node -e 'x()'`, `grep pluginConfigs ${F}; npm test "$suite"`]) assert.match(why(c) || 'not denied', /In a longer command, run the part that reads it on its own/, c);
+    assert.equal(why(`grep pluginConfigs ${F}`), null, 'which then runs');
   } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }
 });
 

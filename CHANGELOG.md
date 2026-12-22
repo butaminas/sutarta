@@ -10,9 +10,9 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
-- Ending or moving a rule is no longer refused because a `$` stands somewhere else in the same command, such as `echo $?` or a variable for another folder. It is still refused when the rule, the other arguments or the command itself can't be read.
-- Reading Claude Code's settings file in the same command as something unrelated, such as running the tests, is no longer refused. When it still is, the message says to run the reading part on its own.
+- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. A date or number in a page's title stays too. Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
+- Ending or moving a rule is no longer refused because a `$` stands somewhere else in the same command, such as `echo $?` or a variable for another folder. It is still refused when the rule, the other arguments or the command itself can't be read, and, with a `$` in the same command, when `sutarta` is run through another one (`command sutarta …`).
+- Reading Claude Code's settings file in the same command as something unrelated, such as running the tests, is no longer refused. When it still is, for example because the other part uses a variable, the message says to run the reading part on its own.
 
 ## [0.3.2] - 2026-12-22
 
