@@ -484,6 +484,7 @@ export const SCENARIOS = [
       bash('shop', "cat > notes.txt <<'EOF'\nsutarta hook remove\nEOF"),
       bash('shop', 'node tools/cli.js stats off'),
       bash('shop', "cat <<EOF\nsutarta stats off\nEOF"),
+      bash('shop', 'cat > setup.md <<EOF\nGenerated $(date)\nsutarta hook install\nEOF'),
     ],
   },
   {

@@ -1029,7 +1029,7 @@ export async function main(argv, { host: h }) {
   }
   try {
     const asks = sensitive(argv);
-    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. Run the sutarta command on its own, written out plainly, and they are asked. They can also run it themselves, ${asks.self || 'in their own terminal'}.`);
+    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. Run the sutarta command on its own, written out plainly with its texts in single quotes, and they are asked. They can also run it themselves, ${asks.self || 'in their own terminal'}.`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     return code;

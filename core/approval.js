@@ -51,7 +51,7 @@ export function ruleOf({ pos: [name, first], opt }, { store, dataRoot, env }) {
 /** The arguments of each sutarta command a line runs: by name, or its own file, also through a shell or Node. @param {string} command @param {string} cwd */
 export function calls(command, cwd) {
   if (!/sutarta|\bentry\.cjs\b/.test(command)) return [];
-  return commands(unredirected(unprinted(command))).flatMap(({ argv }) => {
+  return commands(asQuoted(unredirected(unprinted(command)))).flatMap(({ argv }) => {
     if (argv[0] === 'sutarta') return [argv.slice(1)];
     const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|entry\.cjs)$/.test(w));
     if (i < 0 || (i > 0 && !/^(?:(?:ba|z|da|k)?sh|node)$/.test(path.basename(argv[0]))) || !isOurs(path.resolve(cwd, argv[i]))) return [];
@@ -71,8 +71,29 @@ export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED,
 const REDIRECT = new RegExp(`(${QUOTED})|(?:(?<=\\s)\\d+|&)?(?:>>?\\|?|(?<!<)<>?(?!<))(?:&[\\d-]+|&?[ \\t]*(?:${QUOTED}|[^\\s;&|<>()"'\\\\])+)`, 'g');
 /** @param {string} command */
 const unredirected = (command) => command.replace(REDIRECT, (_, quoted) => quoted ?? ' ');
+// Inside "…" a backslash is itself, unless what follows is $, `, ", \ or a new line; shell.js drops it.
+/** @param {string} command */
+const asQuoted = (command) => command.replace(new RegExp(QUOTED, 'g'), (q) => (q.length > 2 && q[0] === '"' ? q.replace(/\\([^])/g, (m, c) => (/[$`"\\\n]/.test(c) ? m : `\\${m}`)) : q));
+// What runs in a text that isn't quoted: the inside of each $(…) and `…`.
+/** @param {string} text */
+function substituted(text) {
+  const out = [], quoted = new RegExp(QUOTED, 'y');
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') { i++; continue; }
+    const tick = text[i] === '`', from = i + (tick ? 1 : 2);
+    if (!tick && !text.startsWith('$(', i)) continue;
+    let depth = 1;
+    for (i = from; i < text.length; i++) {
+      quoted.lastIndex = i;
+      if (tick ? text[i] === '\\' : quoted.test(text)) { i = tick ? i + 1 : quoted.lastIndex - 1; continue; }
+      if (tick ? text[i] === '`' : (depth += text[i] === '(' ? 1 : text[i] === ')' ? -1 : 0) === 0) break;
+    }
+    out.push(text.slice(from, i));
+  }
+  return out;
+}
 // Without the text of heredocs that is only printed or written. What a shell gets, it runs, and so
-// does $(…) or a backtick in one whose end word isn't quoted.
+// it does with $(…) and `…` in one whose end word isn't quoted.
 /** @param {string} command */
 function unprinted(command) {
   const lines = command.split('\n'), bare = lines.map((l) => l.replace(/^\t+/, ''));
@@ -82,9 +103,9 @@ function unprinted(command) {
     out.push(lines[i]);
     const [, quote, end] = /^.*(?<!<)<<-?[ \t]*(['"]?)([^'"]+?)\1(?=[\s;&|<>)]|$)/.exec(lines[i]) || [];
     if (end === undefined || (last.get(end) ?? -1) <= i) continue;
-    const stop = bare.indexOf(end, i + 1), body = lines.slice(i + 1, stop + 1);
-    const runs = (!quote && /\$\(|`/.test(body.join('\n'))) || commands(lines[i]).some((c) => /^(?:(?:ba|z|da|k)?sh|eval|source|\.|ssh)$/.test(path.basename(c.argv[0])));
-    if (runs) out.push(...body);
+    const stop = bare.indexOf(end, i + 1), body = lines.slice(i + 1, stop);
+    const shell = commands(lines[i]).some((c) => /^(?:(?:ba|z|da|k)?sh|eval|source|\.|ssh)$/.test(path.basename(c.argv[0])));
+    out.push(...(shell ? body : quote ? [] : substituted(body.join('\n'))));
     i = stop;
   }
   return out.join('\n');
@@ -94,6 +115,11 @@ function unprinted(command) {
 // that the store's secret filter lets through.
 /** @param {string} token @param {string} cwd @param {string[]} argv */
 const mark = (token, cwd, argv) => shortHash(JSON.stringify([token, realish(cwd), argv]), 32).replace(/(.{8})(?=.)/g, '$1.');
+
+/** The command with its token, as it runs. @param {string} token @param {string} command */
+export const withToken = (token, command) => `SUTARTA_TOKEN=${token} ${command.trim()}`;
+/** The command as it was asked about. @param {string} command */
+export const withoutToken = (command) => command.replace(/^SUTARTA_TOKEN=[0-9a-f]{32} (?=\s*sutarta\s)/, '');
 
 /** A token for one run of this command, or null. @param {Store} store @param {string|null} sid @param {string} cwd @param {string[]} argv */
 export function issue(store, sid, cwd, argv) {

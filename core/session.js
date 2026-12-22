@@ -35,7 +35,7 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue, calls, plain, ruleOf, dropUnused } from './approval.js';
+import { sensitive, issue, calls, plain, ruleOf, dropUnused, withToken } from './approval.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -891,7 +891,7 @@ function askPerson(ctx, command) {
   let m = null;
   try { m = ruleOf(parseArgs(found), { store: ctx.store, dataRoot: ctx.host.dataRoot, env: ctx.host.env })?.m; } catch { /* the command alone */ }
   const which = m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
-  return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: `SUTARTA_TOKEN=${token} ${command.trim()}` };
+  return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
 // `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
 // here, before the command runs, so it holds however the command is spelled around it (an emptied

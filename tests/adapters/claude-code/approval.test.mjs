@@ -283,6 +283,38 @@ test('a reminder goes along with the question, and a call that did not run uses 
   assert.equal(ctxOf(s.pre('Bash', { command: end })), '', 'given: not again');
 });
 
+test('what comes after an approved call reads it without its token', () => {
+  const root = project();
+  const trace = path.join(tmpdir(), 'trace.jsonl');
+  const s = session(root, undefined, { SUTARTA_TRACE: trace });
+  s.prompt('x');
+  const rule = ok(s.sutarta('remember', '--kind', 'block', '--text', 'Ask before the hook', '--who', 'Ana', '--why', 'none', '--run', 'sutarta hook install'));
+  assert.match(rule, /held back once/);
+  const files = () => fs.readdirSync(s.data, { recursive: true }).map((f) => path.join(s.data, f)).filter((f) => fs.statSync(f).isFile());
+  const block = files().find((f) => f.endsWith(`memories/${idOf({ status: 0, stdout: rule })}.md`));
+  const before = fs.readFileSync(block, 'utf8');
+  s.prompt('Install the hook.');
+  const command = ask(s, ['hook', 'install']).updatedInput.command;
+  s.fail(command, 'Exit code 1');
+  s.post('Bash', { command }, { stdout: 'Installed', stderr: '' });
+  assert.equal(fs.readFileSync(block, 'utf8'), before, 'still only watched');
+  const token = tokenOf({ updatedInput: { command } });
+  assert.match(fs.readFileSync(trace, 'utf8'), /"PostToolUse"/);
+  for (const f of [trace, ...files()]) assert.ok(!fs.readFileSync(f, 'utf8').includes(token), f);
+});
+
+test('a backslash in double quotes: the approved command is the one that runs', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('x');
+  for (const why of ['"Moved to C:\\docs"', '"a \\"b\\" \\\\ c\\d"', "'C:\\docs'", 'C:\\\\docs']) {
+    const id = idOf(s.sutarta(...HOLD));
+    const { command } = s.pre('Bash', { command: `sutarta end ${id} --why ${why}` }).hookSpecificOutput.updatedInput;
+    const r = spawnSync('sh', ['-c', command], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${path.join(PLUGIN, 'scripts')}:${process.env.PATH}`, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: s.base.session_id, CLAUDECODE: '1' } });
+    assert.equal(r.status, 0, why + r.stderr);
+  }
+});
+
 test('a long command full of << is read at once', () => {
   const lines = Array.from({ length: 3000 }, (_, i) => `  std::cout << "it's ${i} sutarta" << value_${i} << std::endl;`).join('\n');
   const from = performance.now();
@@ -294,9 +326,9 @@ test('a heredoc that is only printed or written runs nothing; one fed to a shell
   const s = session(project());
   s.prompt('x');
   const body = (head, end = 'EOF') => `${head}\nsutarta stats off\n${end}`;
-  for (const c of [body("cat <<'EOF'"), body('cat <<"EOF" > notes.txt'), body("cat > run.sh <<-'EOF'", '\tEOF'), body("tee notes.txt <<'EOF'") + '\nls', body('cat <<EOF'), body('cat <<EOF > notes.txt'), body('cat <<-EOF', '\tEOF'), body("cat <<'THE END'", 'THE END'), 'cat <<EOF\nIn $HOME, it\'s:\nsutarta stats off\nEOF']) assert.ok(!denied(s.pre('Bash', { command: c })), c);
+  for (const c of [body("cat <<'EOF'"), body('cat <<"EOF" > notes.txt'), body("cat > run.sh <<-'EOF'", '\tEOF'), body("tee notes.txt <<'EOF'") + '\nls', body('cat <<EOF'), body('cat <<EOF > notes.txt'), body('cat <<-EOF', '\tEOF'), body("cat <<'THE END'", 'THE END'), 'cat > setup.md <<EOF\nGenerated $(date)\nsutarta hook install\nEOF', 'cat <<EOF\nOn `date`:\nsutarta stats off\nCosts \\$(5)\nEOF',  'cat <<EOF\nIn $HOME, it\'s:\nsutarta stats off\nEOF']) assert.ok(!denied(s.pre('Bash', { command: c })), c);
   for (const c of [body("bash <<'EOF'"), body("cat <<'EOF' | sh"), body("sudo -u x zsh -s <<'EOF'"), body("cat <<'EOF'") + '\nsutarta stats off', body("cat <<'EOF'", 'EOFF'),
-    body('bash <<EOF'), body('cat <<EOF | sh'), 'cat <<EOF\n$(\nsutarta stats off\n)\nEOF', 'cat <<EOF\n`\nsutarta stats off\n`\nEOF', body('cat <<EOF') + '\nsutarta stats off']) assert.ok(denied(s.pre('Bash', { command: c })), c);
+    body('bash <<EOF'), body('cat <<EOF | sh'), 'cat <<EOF\n$(\nsutarta stats off\n)\nEOF', 'cat <<EOF\nIt is $(date; echo ")"; sutarta stats off)\nEOF',  'cat <<EOF\n`\nsutarta stats off\n`\nEOF', body('cat <<EOF') + '\nsutarta stats off']) assert.ok(denied(s.pre('Bash', { command: c })), c);
 });
 
 test('a skill loaded in the turn (a line in the transcript nobody typed): saving works, ending asks', () => {

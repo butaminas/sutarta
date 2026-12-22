@@ -3,6 +3,7 @@
 // per event: read the hook input, run the engine (core/session.js), print the JSON Claude Code reads.
 // A handler error never reaches the session (entry.cjs exits 0 for hooks).
 import path from 'node:path';
+import { withoutToken } from '../../core/approval.js';
 import * as engine from '../../core/session.js';
 import { createHost, coreEnv } from './host.js';
 import { beforeCall, afterCall, failedCall } from './tools.js';
@@ -91,6 +92,8 @@ export const handlers = {
 export async function handle(event, input, env = process.env) {
   const handler = handlers[event];
   if (!handler || env.SUTARTA_JUDGING) return null; // inside the background check's own Claude: nothing to do
+  // After the call its command still has the approval's token: taken off here, before anything reads or keeps it.
+  if (event.startsWith('PostToolUse') && typeof input.tool_input?.command === 'string') input.tool_input.command = withoutToken(input.tool_input.command);
   const ctx = context(input, env);
   const result = await handler(ctx, input);
   engine.after(ctx);
