@@ -82,6 +82,21 @@ const fails = (repo, command) => ({ label: `${repo}: ${command} fails`, run: (r)
 // Usage stats on, as the person's own setting.
 const counting = (w) => { w.write('tmp/settings.json', JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { usage_stats: true } } } })); return { CLAUDE_CONFIG_DIR: w.path('tmp') }; };
 
+// Links people keep in notes, with made-up ids.
+const UUID = '3f2a9c14-7b6e-4d21-9a53-c08e71d4b6f2', HEX = '8c1f4e7a2b9d4063a5e8c7f19b2d6e40', RANDOM = 'aB3dE5fG7hJ9kL2mN4pQ6rS8';
+const PAGES = {
+  artifact: `https://claude.ai/artifact/${UUID}`,
+  commit: 'https://github.com/acme/shop/commit/4e1b7c90d2a35f68b1c4e7092d6a8f3b5c7e1d04',
+  plan: `https://www.notion.so/acme/Launch-plan-${HEX}`,
+  document: 'https://docs.google.com/document/d/1aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY3zA5bC7dE9f/edit',
+  design: 'https://www.figma.com/design/aB3dE5fG7hJ9kL2mN4pQ6r/Checkout',
+};
+// A program (not the edit tool) adds a line to the project's instructions: only the sweep sees it.
+const swept = (label, text) => ({ label: `shop: the sweep, ${label}`, run: (r) => call(r, 'shop', 'Bash', { command: 'node notes.mjs' }, () => {
+  const file = r.world.path('repos', 'shop', 'CLAUDE.md');
+  fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8')}- ${label}: ${text}\n`);
+}) });
+
 // --- the scenarios -----------------------------------------------------------------------------------
 export const SCENARIOS = [
   {
@@ -644,6 +659,31 @@ export const SCENARIOS = [
       prompt('shop', 'The ledger screens are free, end that hold.'),
       sutarta('shop', ['end', idOf(w, 'ledger screens'), '--why', 'the screens are free']),
       sutarta('shop', ['list', '--all']),
+    ],
+  },
+  {
+    name: 'links to pages, and links that let someone in',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'hold', 'Leave billing alone', ['--until', 'the audit is over', '--paths', 'src/billing/**']);
+      dotEnv(w, 'shop', SHOP_ENV);
+    },
+    steps: (w) => [
+      prompt('shop', 'Save these links in the notes.'),
+      // The write guard, then the sweep.
+      edit('shop', 'CLAUDE.md', `# shop\n\n- The plan is at ${PAGES.artifact}\n`, ' with a page link'),
+      must(edit('shop', 'CLAUDE.md', `# shop\n\n- Post to https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RANDOM}\n`, ' with a webhook link'), /^permissionDecision: deny$/),
+      ...Object.entries(PAGES).map(([name, link]) => swept(`the ${name} page`, link)),
+      swept('a webhook link', `https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RANDOM}`),
+      swept('a signed file', `https://bucket.s3.amazonaws.com/a.pdf?X-Amz-Signature=${HEX}${HEX}`),
+      swept('a password in a link', 'https://dev:s3cretPass9@git.example.com/acme/shop.git'),
+      swept('a page with more', `${PAGES.artifact}?token=${RANDOM}`),
+      swept('an unknown host', `https://unknown.example.com/x/${UUID}`),
+      swept('a .env value', SECRET),
+      // A kept rule.
+      sutarta('shop', ['remember', '--kind', 'hold', '--text', `Follow ${PAGES.document}`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']),
+      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Post to https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RANDOM}`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
+      sutarta('shop', ['list']),
     ],
   },
 ];
