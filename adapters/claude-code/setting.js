@@ -8,11 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commands } from '../../core/shell.js';
+import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
-/** @import { Command } from '../../core/types.js' */
 
 const MAX = 1 << 20;
 export const MIN_VERSION = '2.1.285'; // the first Claude Code with `claude plugin configure`
@@ -86,7 +86,8 @@ function saveOption(values, saved, env) {
 // --- the guard -----------------------------------------------------------------------------------
 
 const DENY = 'sutarta: where this person\'s repos share rules is theirs to choose, so this setting isn\'t changed directly. When they have named a folder or git URL in their own message: sutarta shared use <it>. To take one out, they clear it in /config.';
-const DENY_FILE = 'sutarta: this names Claude Code\'s own settings file, which holds a choice that is the person\'s, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.';
+const ALONE = 'In a longer command, run the part that reads it on its own.';
+const DENY_FILE = `sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). ${ALONE} Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.`;
 const NAMES = /pluginConfigs|sutarta@|shared_space/;
 const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 // What the settings text says about sutarta, for comparing (null: not readable as settings).
@@ -99,24 +100,6 @@ function ours(text) {
   } catch { return null; }
 }
 
-// Commands that only read the files they are given, and the parts of a line that run nothing.
-const READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'less', 'more', 'wc', 'ls', 'stat', 'file', 'diff', 'cmp', 'echo', 'printf', 'test', '[', 'cd', 'pwd', 'true', 'export', 'for']);
-// Git commands that leave the files alone: a path there is read, or is words in a message.
-const GIT = new Set(['log', 'diff', 'show', 'status', 'blame', 'grep', 'add', 'commit', 'tag']);
-/** @param {Command} command */
-function readsOnly({ argv }) {
-  const name = path.basename(argv[0] || ''), rest = argv.slice(1);
-  if (name === 'jq') return !rest.some((w) => /^(?:-[A-Za-z]*i|--in-?place)/.test(w));
-  if (name === 'rg') return !rest.some((w) => /^--pre(?:=|$)/.test(w));
-  if (name === 'less') return !rest.some((w) => /^(?:-[A-Za-z]*[oO]|--log-file)/i.test(w));
-  if (name === 'git') {
-    let i = 0;
-    while (/^-/.test(rest[i] || '')) i += /^-[cC]$/.test(rest[i]) ? 2 : 1;
-    return GIT.has(rest[i]) && !rest.some((w) => /^--output/.test(w));
-  }
-  if (name === 'gh') return /^(?:pr|issue)$/.test(rest[0] || ''); // words in a title or body
-  return name === 'sutarta' || READERS.has(name);
-}
 // Is the whole line plainly read-only? Text in quotes runs nothing, unless it holds a $(…).
 /** @param {string} command */
 function plainlyReads(command) {
@@ -128,7 +111,66 @@ function plainlyReads(command) {
       return /^[\w@%+=:,./~-]+$/.test(m.slice(1, -1)) ? m.slice(1, -1) : 'Q';
     })
     .replace(/(?:\d|&)?>\s*\/dev\/null(?![\w/.])|\d?>&\d/g, ' ');
-  return !/>|`|\$\(|<\(/.test(bare) && commands(bare).every(readsOnly);
+  return !/>|`|\$\(|<\(/.test(bare) && commands(bare).every((c) => readsOnly(c.argv));
+}
+const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
+// Programs that write files whose names stand in what they read (an archive, a patch, another version), not
+// in the line. ANYWHERE: some of them also write outside the folder they run in.
+const UNPACKS = /^(?:git|hg|svn|jj|(?:bsd|gnu|g|s)?tar|(?:bsd|g)?cpio|pax|(?:bsd)?unzip|7z\w*|unrar|rar|unar|unxar|xar|jar|ar|ditto|g?patch|aunpack|atool|dtrx|borg|restic|wget|uudecode|unshar|shar|stow)$/;
+const ANYWHERE = /^(?:(?:bsd|g)?cpio|pax|g?patch|uudecode|unshar|shar)$/;
+const LONGEST = 1000; // ms this reading may take; then the plain check decides
+const tilde = (/** @type {string} */ w) => w.replace(/^~(?=\/|$)/, () => os.homedir());
+// Does the line only read this file, next to commands that plainly have nothing to do with it? Each of
+// those is written out in full, runs no code given in the line, gets nothing from a pipe, and names
+// neither the file, its folder, nor a folder above it. Anything else is not clear, so no.
+/** @param {string} command @param {string} cwd @param {string} file */
+function readsBeside(command, cwd, file) {
+  try { return besideOthers(command, cwd, file); } catch { return false; }
+}
+/** @param {string} command @param {string} cwd @param {string} file */
+function besideOthers(command, cwd, file) {
+  const parts = strictParts(command), until = Date.now() + LONGEST;
+  if (!parts) return false;
+  /** @type {Map<string, string>} */
+  const known = new Map();
+  const at = (/** @type {string} */ p) => {
+    if (Date.now() > until) throw new Error('too long');
+    let to = known.get(p);
+    if (to === undefined) known.set(p, to = fold(real(p)));
+    return to;
+  };
+  const dir = `${at(path.dirname(file))}/`;
+  const inside = (/** @type {string} */ p) => `${at(p)}/`.startsWith(dir);
+  const above = (/** @type {string} */ p) => dir.startsWith(`${at(p).replace(/\/$/, '')}/`);
+  // Every folder the line may be in when a command runs.
+  let bases = [path.resolve(cwd || '.')];
+  const runs = parts.map((part) => ({ part, run: runOf(part) }));
+  const again = parts.some((p) => p.words.some((w) => /^(?:for|while|until)$/.test(w.raw)));
+  for (const { run: { name, words } } of runs) {
+    if (name !== 'cd') continue;
+    const [to, more] = words.slice(1).filter((w) => !/^-[A-Za-z-]/.test(w.text));
+    // zsh's cd old new, cd -2 and cd +2; a step up that a loop repeats.
+    if (more || to?.live || /^(?:[-+]|~[^/])/.test(to?.text || '') || (again && to && !/^[~/]/.test(to.text))) return false;
+    bases = [...new Set([...bases, ...bases.map((b) => path.resolve(b, tilde(to ? to.text : '~')))])];
+    if (bases.length > 32) return false;
+  }
+  if (bases.some(inside)) return false;
+  const overIt = bases.some(above);
+  const apart = (/** @type {import('../../core/strict.js').Word} */ { text, live }) => !live && !/^~[^/]/.test(text)
+    && [text, ...text.split(/[=:,]/), /[~/.].*/.exec(text)?.[0] || ''].every((w) => !w || bases.every((b) => { const p = path.resolve(b, tilde(w)); return !inside(p) && !above(p); }));
+  return runs.every(({ part, run }) => {
+    const { name, words, wrapped } = run;
+    const names = [part.raw, ...part.words.map((w) => w.text)].some((t) => /settings\.json|\.claude\b/i.test(t) || NAMES.test(t));
+    if (!part.out.every(apart) || (names && part.out.length) || setsSpecial(run)) return false;
+    if (!name || name === 'export' || name === 'for') return !names;
+    if (runsText(run)) return false;
+    if (!wrapped && readsOnly(words.map((w) => w.text))) return true;
+    if (names || part.piped || inlineCode(run) || !part.words.every(apart)) return false;
+    if (wrapped && part.words.some((w) => w.text === 'xargs' || /^-\w*S/.test(w.text))) return false; // what it runs comes from elsewhere
+    if (/^(?:pushd|popd|ln|mount)$/.test(name)) return false; // another folder, under a name not known here
+    const programs = part.words.map((w) => path.basename(w.text));
+    return !programs.some((p) => ANYWHERE.test(p) || (overIt && UNPACKS.test(p))) && !(/tar$/.test(name) && part.words.some((w) => /^-?[A-Za-z]*P|^--(?:abs|to-c|check|use-c)/.test(w.text)));
+  });
 }
 // Does the line name this settings file: by its path, from the folder it goes to, through ~, $HOME or
 // a variable set in the same line, or joined from the home folder in a one-liner?
@@ -141,12 +183,10 @@ function namesFile(command, cwd, file) {
     for (let i = 0; i < 3; i++) text = text.replace(/\$(?:\{(\w+)(?::?-([^{}]*))?\}|(\w+))/g, (m, a, or, b) => (Object.hasOwn(vars, a || b) ? vars[a || b] : or ?? m));
     return text;
   };
-  const tilde = (/** @type {string} */ w) => w.replace(/^~(?=\/|$)/, () => home);
   for (const m of command.matchAll(/(?:^|[;&\n(]|\bexport\s)\s*([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)(?=\s*(?:$|[;&\n]))/g)) {
     vars[m[1]] = tilde(fill(m[2].replace(/^(["'])([\s\S]*)\1$/, '$2')));
   }
   const line = fill(command);
-  const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
   const target = fold(real(file));
   // Written out in full, also with a space in it.
   const spaced = fold(line.replace(/\\ /g, ' '));
@@ -176,8 +216,9 @@ function shellChanges(command, cwd, file) {
     if (isClaude && /\bplugins?\b/.test(rest) && (/\bconfigure\b/.test(rest) || /--config\b/.test(rest)) && /sutarta|[$`]/i.test(rest)) return DENY;
   }
   if (!/settings\.json/i.test(command) || plainlyReads(command)) return null;
-  if (NAMES.test(command)) return DENY; // whichever settings.json it is: its path may not resolve here
-  return namesFile(command, cwd, file) ? DENY_FILE : null;
+  const why = NAMES.test(command) ? `${DENY} Reading the settings file is fine: cat, head, grep, less or jq, with no redirect or $(…). ${ALONE}` // whichever settings.json it is: its path may not resolve here
+    : namesFile(command, cwd, file) ? DENY_FILE : null;
+  return why && readsBeside(command, cwd, file) ? null : why;
 }
 
 // Why this call may not run (it would change the setting some other way than sutarta shared use), or null.

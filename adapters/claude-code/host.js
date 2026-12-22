@@ -100,6 +100,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     knowledgeFiles: (root, opts) => knowledgeFiles(root, transcriptPath, env, opts),
     isSwept: (abs, root) => isSwept(abs, root, transcriptPath, env),
     writesKnowledge: WRITES_KNOWLEDGE,
+    ownEnv: /^CLAUDE/i,
     personSet: () => personSet(env, transcriptPath),
     saveShared: (value) => saveShared(value, env, transcriptPath),
     saveStats: (on) => saveStats(on, env, transcriptPath),

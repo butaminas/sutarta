@@ -653,4 +653,53 @@ export const SCENARIOS = [
       sutarta('shop', ['list']),
     ],
   },
+  {
+    name: 'an end or a move in a longer command',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'block', 'Never reset the local data', ['--run', 'npm run reset', '--start', 'strict']);
+      await remember(run, 'shop', 'task', 'A release gets a changelog line', ['--task', 'cut a release']);
+    },
+    steps: (w) => {
+      const block = idOf(w, 'Never reset'), rule = idOf(w, 'changelog line');
+      const line = (label, command) => ({ label: `shop: ${label}`, run: (r) => call(r, 'shop', 'Bash', { command }) });
+      const stays = (label, command) => must(line(label, command), /^permissionDecision: deny$/);
+      return [
+        prompt('shop', 'Tidy up the old rules.'),
+        line('a variable for something else', `M=~/some/folder; ls "$M"; sutarta end ${rule} --why 'not needed'`),
+        line('its exit code', `sutarta end ${rule} --why done; echo $?`),
+        line('a search in a sutarta folder', 'grep -n lift ~/code/sutarta/core/session.js | grep end; echo $?'),
+        stays('the id from a variable', 'sutarta end "$ID" --why x'),
+        stays('the id from a command', "sutarta end $(sutarta list --kind block | awk '{print $1}') --why x"),
+        stays('the command in a variable', 'C="sutarta end $ID"; $C'),
+        stays('eval', 'eval "sutarta end $ID --why x"'),
+        stays('sh -c', 'sh -c "sutarta end $ID --why x"'),
+        stays('a heredoc fed to a shell', 'sh <<EOF\nsutarta end $ID --why x\nEOF'),
+        stays('an alias', 'alias s="sutarta end"; s "$ID"'),
+        stays('a function', 'f() { sutarta end "$1" --why x; }; f "$ID"'),
+        stays('a subshell', '(sutarta end "$ID" --why x)'),
+        stays('the session\'s variable', `SUTARTA_SESSION= sutarta end ${rule} --why x`),
+        stays('a block written out', `M=~/x; ls "$M"; sutarta end ${block} --why x`),
+      ];
+    },
+  },
+  {
+    name: 'reading the settings file in a longer command',
+    env: counting,
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'hold', 'Leave billing alone', ['--until', 'the audit is over', '--paths', 'src/billing/**']);
+    },
+    steps: (w) => {
+      const file = w.path('tmp', 'settings.json');
+      const line = (label, command) => ({ label: `shop: ${label}`, run: (r) => call(r, 'shop', 'Bash', { command }) });
+      return [
+        line('a read on its own', `grep -n model ${file}`),
+        line('a read, then the tests', `grep -n model ${file}; npm test`),
+        must(line('a read, then a change', `grep -n model ${file}; rm ${file}`), /^permissionDecision: deny$/),
+        must(line('a read, then its folder', `grep -n model ${file}; rm -rf ${w.path('tmp')}`), /^permissionDecision: deny$/),
+        must(line('a read, then code', `grep -n model ${file}; node -e 'go()'`), /^permissionDecision: deny$/),
+      ];
+    },
+  },
 ];

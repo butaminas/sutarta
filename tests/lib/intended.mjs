@@ -117,4 +117,66 @@ export const INTENDED = [
     ],
     reason: "A skipped remark is never quoted back: said again, it is asked about like a new one.",
   },
+  {
+    scenario: "an end or a move in a longer command", step: "shop: a variable for something else",
+    reason: "What the shell works out here is not part of an end or a move.",
+    gone: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly.",
+    ],
+  },
+  {
+    scenario: "an end or a move in a longer command", step: "shop: its exit code",
+    reason: "What the shell works out here is not part of an end or a move.",
+    gone: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly.",
+    ],
+  },
+  {
+    scenario: "an end or a move in a longer command", step: "shop: a search in a sutarta folder",
+    reason: "What the shell works out here is not part of an end or a move.",
+    gone: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly.",
+    ],
+  },
+  {
+    scenario: "reading the settings file in a longer command", step: "shop: a read, then the tests",
+    reason: "A plain read of the settings file next to a command that has nothing to do with it.",
+    gone: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.",
+    ],
+  },
+  {
+    scenario: "reading the settings file in a longer command", step: "shop: a read, then a change",
+    reason: "Wording: the refusal says to run the reading part on its own.",
+    gone: [
+      "permissionDecisionReason: sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.",
+    ],
+    new: [
+      "permissionDecisionReason: sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). In a longer command, run the part that reads it on its own. Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.",
+    ],
+  },
+  {
+    scenario: "reading the settings file in a longer command", step: "shop: a read, then its folder",
+    reason: "Wording: the refusal says to run the reading part on its own.",
+    gone: [
+      "permissionDecisionReason: sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.",
+    ],
+    new: [
+      "permissionDecisionReason: sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). In a longer command, run the part that reads it on its own. Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.",
+    ],
+  },
+  {
+    scenario: "reading the settings file in a longer command", step: "shop: a read, then code",
+    reason: "Wording: the refusal says to run the reading part on its own.",
+    gone: [
+      "permissionDecisionReason: sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.",
+    ],
+    new: [
+      "permissionDecisionReason: sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). In a longer command, run the part that reads it on its own. Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.",
+    ],
+  },
 ];

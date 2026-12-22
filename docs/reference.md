@@ -57,7 +57,7 @@ A folder stays on this machine; every agent here reads it, and being listed in i
 
 **A folder.** Tell Claude you want your repos to share rules, and which folder (`~/sutarta-space`, say). It runs `sutarta shared use <folder>`, which creates the folder's `repos.json`, `memories/` and a `README` saying what the folder is, lists the repo, and saves the folder in the option. In each other repo, say the same. Being listed is all a repo needs. Rules go there from the next session.
 
-**Only a place you named.** `sutarta shared use` runs only for a folder or URL written in your own messages in that session: a "yes" to Claude's suggestion isn't enough, and neither is a place a file or a web page names. What is saved is your spelling of it. A URL holding a password or token is refused and not repeated. Claude can't change the option any other way: the plugin refuses a direct `claude plugin configure` of it, and an edit of it in Claude Code's `settings.json`. A shell command that names that file runs only when it plainly reads it (`cat`, `head`, `grep`, `less`, `jq` and the like, with no redirect); anything else that names it is refused, also when it would change another setting: Claude uses its Edit tool for those. This guards against Claude acting on its own or on text it read, not against a program written to get around it: a script that changes the file without the command naming it isn't seen. It needs Claude Code 2.1.285 or newer; on an older one, Claude gives you the one step to do: `/plugin configure sutarta@sutarta`.
+**Only a place you named.** `sutarta shared use` runs only for a folder or URL written in your own messages in that session: a "yes" to Claude's suggestion isn't enough, and neither is a place a file or a web page names. What is saved is your spelling of it. A URL holding a password or token is refused and not repeated. Claude can't change the option any other way: the plugin refuses a direct `claude plugin configure` of it, and an edit of it in Claude Code's `settings.json`. A shell command that names that file runs only when it plainly reads it (`cat`, `head`, `grep`, `less`, `jq` and the like, with no redirect), alone or next to commands that plainly have nothing to do with the file; anything else that names it is refused, also when it would change another setting: Claude uses its Edit tool for those. This guards against Claude acting on its own or on text it read, not against a program written to get around it: a script that changes the file without the command naming it isn't seen. It needs Claude Code 2.1.285 or newer; on an older one, Claude gives you the one step to do: `/plugin configure sutarta@sutarta`.
 
 **A git repo.**
 
@@ -210,6 +210,8 @@ core/                    what sutarta does, whatever the agent
   session.js             the session engine: session start, prompt, before and after a tool call, turn end
   cli.js                 the sutarta command
   guards.js, enforce.js  write checks, holds, blocks, moment and task rules
+  secrets.js, links.js   the secret filter; the ordinary page links whose ids it leaves alone
+  shell.js, strict.js    what a command runs; the strict reading two guards need to let a line go
   place.js, learn.js     where a rule goes; lessons and stale lines
   store.js, team.js      the store on disk; the shared spaces a repo is listed in
   route.js               the repo a file or command reaches (links, submodules, --prefix, -C, cd);

@@ -98,3 +98,20 @@ The code is at commit 36b045a. Each comes back only with its findings as cases i
 ## Known: a skip reason can go when the list is full
 
 With a full list of remembered remarks, repeating a skipped one can drop its old reason.
+
+## Known: three ways past the shell checks
+
+All three are in 0.3.2 too. The checks read a command line without running it, and stop someone going
+around them by accident, not on purpose.
+
+- **An alias used on the next line.** A command that defines a short name for `sutarta` on one line and
+  uses it on the next is not recognised as running `sutarta`, so the check that keeps blocks for the
+  person to lift doesn't see it.
+- **`env -S`.** A program started through `env` with its whole command line in one quoted argument is
+  read as that one argument, so the check on Claude Code's settings file doesn't see what it runs.
+- **A zsh block with a clean-up part.** zsh can attach a second block that always runs after the first.
+  Next to a plain read of Claude Code's settings file, a change to that file inside such a block is taken
+  for part of the read and let through.
+
+Each needs a failing case in the guard tests first, then the reading of the line in core/shell.js or
+core/strict.js widened to it.
