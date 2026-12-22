@@ -2,7 +2,9 @@
 // A strict reading of a shell line, for the guards that may let a part of it go. It gives every simple
 // command, also those inside $(…), backticks, groups and subshells, and says of each word whether the
 // shell still works something out in it. What it doesn't know (a heredoc, a function, an array, <(…),
-// $'…') makes the whole line unreadable: null, and the guard then refuses as if it had read nothing.
+// $'…', text the shell would run as code) makes the whole line unreadable: null, and the guard then
+// refuses as if it had read nothing. So does a line that is too long, and any error in here: this
+// reading may only let go of what the plain check stopped, and never takes long.
 import path from 'node:path';
 
 /**
@@ -15,30 +17,40 @@ import path from 'node:path';
  */
 
 const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}', 'time']);
+const MAX_LINE = 20000, MAX_DEPTH = 40;
+// The expansions that only put a value in: ${x}, ${x:-y}, ${x%y}, ${x/a/b}, ${x:0:3}, ${a[0]}. Not the ones
+// that run it: ${x@P}, ${(e)x}, ${!x}, or a name where a number goes (its value is worked out as code).
+const PLAIN = /\$\{#?(?:[A-Za-z_]\w*(?:\[(?:\d+|[@*])\])?|\d+|[?#@*$!-])(?::\d+(?::\d+)?|(?::?[-+?]|%%?|##?|\/[\/#%]?|,,?|\^\^?)[^{}$`'"\\=()]*)?\}/y;
+// …and a sum of plain numbers.
+const SUM = /\$\(\([\d\s+*/%-]*\)\)/y;
+// What follows a $ without braces: zsh's $~x and $=x, and $x[…], which works out what is in the brackets.
+const RUNS = /\$(?:[~^=+]+\w|(?:\w+|[?#@*$!-])\[(?!(?:\d+|[@*])\]))/y;
 
 /** @param {string} line @param {number} [depth] @returns {Part[]|null} */
 export function strictParts(line, depth = 0) {
   const s = String(line);
-  if (depth > 3 || /[^\P{Cc}\n\t]/u.test(s)) return null; // a control character: read differently by different shells
+  if (s.length > MAX_LINE || depth > 3 || /[^\P{Cc}\n\t]/u.test(s)) return null; // a control character: read differently by different shells
   /** @type {Part[]} */
   const parts = [];
-  let i = 0, grouped = false, pipes = false;
-  class Unread extends Error {}
+  let i = 0, grouped = false, pipes = false, nested = 0;
   /** @returns {never} */
-  function stop() { throw new Unread(); }
+  function stop() { throw new Error('unread'); }
+  // Does this pattern stand here? Then go past it.
+  /** @param {RegExp} re */
+  function past(re) {
+    re.lastIndex = i;
+    const m = re.exec(s);
+    if (m) i += m[0].length;
+    return !!m;
+  }
 
   // $…, from the $: whether something is expanded there (a lone $ is only a character).
   /** @param {boolean} quoted @returns {boolean} */
   function dollar(quoted) {
     const next = s[i + 1];
     if (next === '(' && s[i + 2] !== '(') { i += 2; list(')'); return true; }
-    if (next === '(' || next === '{') {
-      const m = (next === '(' ? /^\$\(\([^()`'"$[\]]*\)\)/ : /^\$\{[^{}$`'"\\=]*\}/).exec(s.slice(i));
-      if (!m) return stop();
-      i += m[0].length;
-      return true;
-    }
-    if (next === '[' || (!quoted && (next === "'" || next === '"'))) stop();
+    if (next === '(' || next === '{') return past(next === '(' ? SUM : PLAIN) || stop();
+    if (past(RUNS) || next === '[' || (!quoted && (next === "'" || next === '"'))) stop();
     i++;
     return !(next === undefined || /[ \t\n"]/.test(next));
   }
@@ -53,7 +65,7 @@ export function strictParts(line, depth = 0) {
   /** @returns {Word} */
   function word() {
     const from = i;
-    let text = '', live = false;
+    let text = '', live = s[i] === '=' && !/^=(?:[ \t\n;&|<>()]|$)/.test(s.slice(i, i + 2)); // zsh: =rm is where rm is
     // An expansion, in quotes or not: kept as it is written.
     const expands = (/** @type {boolean} */ quoted) => {
       const at = i;
@@ -62,7 +74,7 @@ export function strictParts(line, depth = 0) {
     };
     while (i < s.length) {
       const c = s[i];
-      if (/[\s;&|<>()]/.test(c)) break;
+      if (/[ \t\n;&|<>()]/.test(c)) break; // what ends a word in a shell: no other kind of space does
       if (c === '\\') {
         if (i + 1 >= s.length) stop();
         if (s[i + 1] !== '\n') text += s[i + 1];
@@ -85,11 +97,12 @@ export function strictParts(line, depth = 0) {
         i++;
       } else if (c === '$' || c === '`') expands(false);
       else {
-        if (/[*?[]/.test(c) || (c === '{' && !/^\{(?:\}|[\s;]|$)/.test(s.slice(i, i + 2)))) live = true;
+        if (/[*?[]/.test(c) || (c === '{' && !/^\{(?:\}|[ \t\n;]|$)/.test(s.slice(i, i + 2)))) live = true;
         text += c; i++;
       }
     }
-    return { text, raw: s.slice(from, i), live };
+    const raw = s.slice(from, i);
+    return { text, raw, live: live && !/^(?:\[\[?|\]\]?)$/.test(raw) }; // a test's own brackets are no pattern
   }
   // Simple commands up to the closing parenthesis (or the end).
   /** @param {')'|null} closer */
@@ -98,11 +111,13 @@ export function strictParts(line, depth = 0) {
     let words = [];
     /** @type {Word[]} */
     let out = [];
-    let start = i, piped = false;
+    // lead: only keywords so far, so the next word may be a command.
+    let start = i, piped = false, lead = true;
+    if (++nested > MAX_DEPTH) stop();
     const end = (/** @type {boolean} */ pipe, /** @type {boolean} */ newline = false) => {
       if (words.length || out.length) parts.push({ words, out, raw: s.slice(start, i), piped });
       else if (newline) return; // an empty line after a | goes on with the pipe
-      words = []; out = []; piped = pipe;
+      words = []; out = []; piped = pipe; lead = true;
       if (pipe) pipes = true;
     };
     for (;;) {
@@ -113,9 +128,9 @@ export function strictParts(line, depth = 0) {
       if (c === '#') { while (i < s.length && s[i] !== '\n') i++; continue; }
       if (c === '\n') { end(false, true); i++; continue; }
       if (c === ';') { if (s[i + 1] === ';') stop(); end(false); i++; continue; }
-      if (c === ')') { if (closer !== ')') stop(); end(false); i++; return; }
+      if (c === ')') { if (closer !== ')') stop(); end(false); i++; nested--; return; }
       if (c === '(') {
-        if (out.length || !words.every((w) => KEYWORDS.has(w.raw))) stop(); // a function, an array, a pattern
+        if (out.length || !lead || s[i + 1] === '(') stop(); // a function, an array, a pattern, a sum
         grouped = true; i++; list(')');
         continue;
       }
@@ -132,12 +147,18 @@ export function strictParts(line, depth = 0) {
         continue;
       }
       const w = word();
+      if (!w.raw) stop(); // each step reads something
       if (/^\d$/.test(w.raw) && /[<>]/.test(s[i] || '')) continue; // the 2 of 2>
-      if (KEYWORDS.has(w.raw) && words.every((x) => KEYWORDS.has(x.raw))) grouped = true;
+      // zsh also ends a group at a } after a command's words ({ ls } always { rm x }), and runs what follows
+      // a ]]; elsewhere these are arguments. Which of them it is isn't known here.
+      const known = KEYWORDS.has(w.raw), last = words[words.length - 1]?.raw;
+      if ((!lead && /^[{}]$/.test(w.raw)) || last === ']]' || (!known && lead && /^(?:\}|fi|done)$/.test(last || ''))) stop();
+      if (known && lead) grouped = true;
+      lead &&= known;
       words.push(w);
     }
   }
-  try { list(null); } catch (e) { if (e instanceof Unread) return null; throw e; }
+  try { list(null); } catch { return null; } // stop(), or an error
   // A group or a loop after a pipe reads from it as a whole, and one before it writes to it as a whole.
   if (grouped && pipes) for (const p of parts) p.piped = true;
   return parts;
@@ -167,12 +188,37 @@ export function runOf(part) {
 }
 
 // Built-ins that run text, or change what a later command in the line is or does.
-const STATE = new Set(['eval', '.', 'source', 'exec', 'alias', 'unalias', 'trap', 'hash', 'rehash', 'enable', 'disable', 'builtin', 'function', 'functions', 'coproc', 'case', 'select', 'read', 'declare', 'typeset', 'local', 'readonly', 'integer', 'float', 'unset', 'let', 'shopt', 'setopt', 'unsetopt', 'emulate', 'autoload', 'zmodload', 'mapfile', 'readarray', 'getopts', 'fc', 'bindkey', 'vared', 'zle', 'compdef', 'noglob', 'nocorrect', 'repeat', 'foreach', '-']);
+const STATE = new Set(['eval', '.', 'source', 'exec', 'alias', 'unalias', 'trap', 'hash', 'rehash', 'enable', 'disable', 'builtin', 'function', 'functions', 'coproc', 'case', 'select', 'read', 'declare', 'typeset', 'local', 'readonly', 'integer', 'float', 'unset', 'let', 'shopt', 'setopt', 'unsetopt', 'emulate', 'autoload', 'zmodload', 'mapfile', 'readarray', 'getopts', 'fc', 'bindkey', 'vared', 'zle', 'compdef', 'noglob', 'nocorrect', 'repeat', 'foreach', 'always', 'compgen', 'complete', 'bind', 'sched', 'zpty', 'zstyle', 'zargs', '-']);
 const SHELL = /^(?:ba|z|da|k|mk|tc|c|fi|a)?sh$/;
 const INTERPRETER = /^(?:python[\d.]*|node|deno|bun|perl|ruby|php|lua|osascript|g?awk|tclsh|expect)$/;
 const INLINE = /^-[a-zA-Z]*[cepr]$|^--(?:eval|print)|^-$/;
 // Programs whose arguments are a command to run, here or elsewhere.
 const RUNS_ARGS = new Set(['ssh', 'su', 'doas', 'watch', 'parallel', 'script', 'tmux', 'screen', 'at', 'batch', 'crontab', 'setsid', 'stdbuf', 'caffeinate', 'ionice', 'chroot']);
+
+// Built-ins that work out an argument as a sum in some shells, where a[$(…)] runs what is in it.
+const NUMBERS = new Set(['[', '[[', 'test', 'printf', 'print', 'exit', 'return', 'shift', 'break', 'continue', 'logout']);
+const NUMBER = /^"?(?:[-+]?\d+|\$[?#]|\$\{#\w+\})"?$/;
+/** @param {string} name @param {Word[]} rest */
+function worksOut(name, rest) {
+  const plain = (/** @type {Word|undefined} */ w) => !w || NUMBER.test(w.raw);
+  if (name === 'printf' || name === 'print') {
+    if (/^-/.test(rest[0]?.text || '') && !/^-(?:-|[nrl]+)?$/.test(rest[0].text)) return true; // -v, -P, -z
+    return name === 'printf' && (rest[0]?.live || /%[^%sbq]/.test(rest[0]?.text.replace(/%%/g, '') || '')) && !rest.slice(1).every(plain);
+  }
+  if (!/^(?:\[\[?|test)$/.test(name)) return !rest.every(plain);
+  return rest.some((w, i) => /^-[vR]$/.test(w.text) || (/^-(?:eq|ne|lt|le|gt|ge)$/.test(w.text) && !(plain(rest[i - 1]) && plain(rest[i + 1]))));
+}
+// The variables a part sets, as written: NAME=value before a command, after export, or the ones of a for.
+/** @param {Run} run @returns {Word[]} */
+export function setBy({ sets, words, name }) {
+  if (name !== 'for' && name !== 'export') return sets;
+  const till = name === 'for' ? words.findIndex((w) => w.raw === 'in') : -1;
+  return [...sets, ...words.slice(1, till < 0 ? undefined : till)];
+}
+// …and those whose value the shell works out or runs on its own, or finds folders and commands with.
+const SPECIAL = /^(?:PS\d|R?PROMPT\d?|PROMPT_COMMAND|BASH_|BASHOPTS|SHELLOPTS|ENV|ZDOTDIR|HOME|PWD|OLDPWD|CDPATH|FPATH|MODULE_PATH|IFS|SHELL|LD_|DYLD_|GIT_|PAGER|MANPAGER|EDITOR|VISUAL|LESS|OPTIND|SECONDS|RANDOM|COLUMNS|LINES|HIST|SAVEHIST|SHLVL|FUNCNEST|TMOUT|[EU]*[UG]ID|NODE_OPTIONS|PYTHON|PERL|RUBYOPT)/i;
+/** @param {Run} run */
+export const setsSpecial = (run) => setBy(run).some((w) => !/^[A-Za-z_]\w*(?:\+?=|$)/.test(w.raw) || SPECIAL.test(w.raw));
 
 // Could this part run text that isn't read here? A shell is fine only with a script file to run.
 /** @param {Run} run */
@@ -180,6 +226,7 @@ export function runsText({ words, name }) {
   if (!words.length) return false;
   if (words[0].live || STATE.has(name)) return true;
   const rest = words.slice(1);
+  if (NUMBERS.has(name) && worksOut(name, rest)) return true;
   if (SHELL.test(name)) {
     const file = rest.find((w) => !/^-[eux]+$/.test(w.text));
     return !file || file.live || /^[-+]/.test(file.text);
@@ -190,7 +237,13 @@ export function runsText({ words, name }) {
 }
 // …or code written out in the line, which may do anything?
 /** @param {Run} run */
-export const inlineCode = ({ words, name }) => INTERPRETER.test(name) && (/awk$/.test(name) || words.length < 2 || words.some((w) => INLINE.test(w.text)));
+export function inlineCode({ words, name, wrapped }) {
+  if (INTERPRETER.test(name) && (/awk$/.test(name) || words.length < 2)) return true;
+  if (RUNS_ARGS.has(name) || (wrapped && words[0]?.live)) return true;
+  // Also after a program that runs it (find -exec node -e …), and npm exec -c '…'.
+  const at = words.findIndex((w) => { const n = path.basename(w.text); return INTERPRETER.test(n) || SHELL.test(n); });
+  return (at >= 0 && words.slice(at + 1).some((w) => INLINE.test(w.text))) || (/^(?:npm|pnpm|yarn|bun)$/.test(name) && words.some((w) => /^(?:-c|--call)\b/.test(w.text)));
+}
 
 // Commands that only read the files they are given, and the parts of a line that run nothing.
 const READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'less', 'more', 'wc', 'ls', 'stat', 'file', 'diff', 'cmp', 'echo', 'printf', 'test', '[', 'cd', 'pwd', 'true', 'export', 'for']);
@@ -240,6 +293,10 @@ const ID = /^\d{8}-[0-9a-f]{8}$/;
 // host's own variables, which the command reads too.
 /** @param {string} line @param {(id: string) => string|null} kindOf @param {RegExp} [hostEnv] */
 export function endsPlainly(line, kindOf, hostEnv) {
+  try { return plainEnds(line, kindOf, hostEnv); } catch { return false; }
+}
+/** @param {string} line @param {(id: string) => string|null} kindOf @param {RegExp} [hostEnv] */
+function plainEnds(line, kindOf, hostEnv) {
   const parts = strictParts(line);
   if (!parts) return false;
   const readByIt = (/** @type {Word} */ w) => READ_BY_IT.test(w.raw) || !!hostEnv?.test(w.raw);
@@ -249,11 +306,10 @@ export function endsPlainly(line, kindOf, hostEnv) {
   for (const part of parts) {
     const run = runOf(part), { sets, words, name, wrapped } = run;
     const named = NAMED.test(part.raw) || [...part.words, ...part.out].some((w) => NAMED.test(w.text));
-    if (runsText(run) || sets.some(readByIt)) return false;
+    if (runsText(run) || setsSpecial(run) || setBy(run).some(readByIt)) return false;
     if (!name) { held ||= named; continue; }
     if (name === 'export' || name === 'for') {
-      const vars = name === 'for' ? words.slice(1, 2) : words.slice(1);
-      if (wrapped || vars.some((w) => !/^[A-Za-z_]\w*(?:=|$)/.test(w.raw) || readByIt(w))) return false;
+      if (wrapped) return false;
       held ||= named;
     } else if (name === 'sutarta') {
       const verb = words[1];
