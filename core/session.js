@@ -89,6 +89,9 @@ const WHY_PATH = `${P}for a question about a file or folder (why it can't be cha
 const COMMIT_CHECK = `${P}for a check before commits: sutarta hook install puts sutarta's pre-commit hook in this checkout. It stops a commit whose staged files break a hold or a block, with the rule, who and why; sutarta hook status says whether it is there, sutarta check runs it by hand. Install it only because the person asked.`;
 const SECRET_LINE = `${P}this message holds what looks like a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
 const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
+// An answer with nothing of its own: it agrees, or asks to save ("yes, save it", "save it anyway").
+const ONLY_AGREES = /^(?:[^\p{L}\p{N}]|\b(?:yes|yep|yeah|ok|okay|sure|go ahead|sounds good|do|please|save|record|remember|keep|add|note|down|it|that|this|one|as|a|the|rule|for me|too|anyway|then|just|now|thanks|thank you)\b)+$/iu;
+const agrees = (/** @type {string} */ s) => s.length < 80 && ONLY_AGREES.test(s) && (YES.test(s) || /\b(?:save|record|remember|keep)\b/i.test(s));
 
 /** @param {SessionState} session @param {string|null} turnId @returns {Turn} */
 const turnOf = (session, turnId) => {
@@ -651,8 +654,18 @@ export function prompt(ctx, text) {
   }
   if (sid && turnId && !store.readOnly) {
     const p = shortHash(turnId);
-    const job = mine && !nudgeOff(host) ? jobFor(ctx, mine, p) : null;
-    const said = mine ? cleanSaid(store, mine).slice(0, 400) : '';
+    const held = store.getSession(sid);
+    const last = (held.turn && held.turn.typed === false ? held.last : held.turn) || {};
+    // "OK, use Biome" while a remark is still open may answer it or be its own: both are read as one, once.
+    // One with rule wording of its own ("OK, exports must …") is its own.
+    const joined = mine.length < 80 && YES.test(mine) && !agrees(mine) && cue(mine) === 'none'
+      && last.cue === 'strong' && !!last.said && !last.recorded && !last.settled && !last.asked && !last.carried && !last.joined;
+    const read = joined ? `${String(last.said).slice(0, 299 - mine.length)}\n${mine}` : mine;
+    if (joined) level = 'strong';
+    // Judged with no earlier remarks: the one it may repeat is in it, with words that must not go.
+    const job = read && !nudgeOff(host) ? jobFor(ctx, read, p) : null;
+    if (job && joined) job.joined = true;
+    const said = read ? cleanSaid(store, read).slice(0, 400) : '';
     /** @type {{ text: string, id: string|null }|null} */
     let undecided = null;
     let waved = false;
@@ -665,19 +678,20 @@ export function prompt(ctx, text) {
         return;
       }
       delete cur.last;
-      // "Yes, go ahead" after a remark that wasn't recorded or skipped carries it, once: a carried turn never carries.
+      // "Yes" or "save it" after a remark that wasn't recorded carries it, once: a carried turn never
+      // carries. Nothing with words of its own does, so those are never replaced.
       let carried = false;
-      if (level !== 'strong' && prev.cue === 'strong' && !prev.recorded && !prev.settled && !prev.carried && mine.length < 80 && YES.test(mine)) { level = 'strong'; carried = true; }
+      if (prev.cue === 'strong' && !prev.recorded && !prev.carried && (!prev.joined || prev.settled) && agrees(mine)) { level = 'strong'; carried = true; }
       // The answer to a question the agent asked about what was to be recorded (which repos, which
       // shared space) carries the remark: it still has to be recorded.
-      if (level !== 'strong' && prev.asked && prev.cue === 'strong' && !prev.recorded && !prev.carried && mine.length < 300) { level = 'strong'; carried = true; }
+      if (level === 'none' && prev.asked && prev.cue === 'strong' && !prev.recorded && !prev.carried && mine.length < 300) { level = 'strong'; carried = true; }
       // Asked something for sutarta, and the answer was no.
       if (prev.asked && !prev.recorded && !carried && /^\s*(?:no\b|nope|nah|never ?mind|don['’]?t (?:bother|save|record|keep)|skip|forget it|leave it)/i.test(mine)) waved = true;
       cur.prev = { ...(prev.p ? { p: prev.p } : {}), cue: prev.cue || 'none', recorded: !!prev.recorded, blocked: !!prev.blocked };
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt), forget: typed && asksForget(prompt) };
+      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt), forget: typed && asksForget(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');

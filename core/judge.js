@@ -27,7 +27,7 @@ import { known, flagged, keepRemark } from './remarks.js';
  * env: variables to set for it; without: a pattern of variables it doesn't get.
  * @typedef {{ by: string, command?: string[], shell?: string, env?: Record<string, string>, without?: string, timeout?: number }} Judge
  */
-/** What the background process gets on stdin (never in its arguments: other programs can read those). @typedef {{ data: string, project: Project, sid: string, p: string, message: string, stats?: boolean, host: string, judges: Judge[] }} Job */
+/** What the background process gets on stdin (never in its arguments: other programs can read those). @typedef {{ data: string, project: Project, sid: string, p: string, message: string, joined?: boolean, stats?: boolean, host: string, judges: Judge[] }} Job */
 
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), 'entry.cjs');
 const TIMEOUT = 60000;
@@ -127,7 +127,7 @@ export async function main() {
   walkSession({ data: job.data, sid: job.sid, save: saveWalks });
   const store = openStore(job.project, { data: job.data, push: 'none', hostName: job.host });
   // A skipped remark is not one to say again: said anew, it is a new one.
-  const remarks = known(store).filter((r) => r.s !== 'skipped');
+  const remarks = job.joined ? [] : known(store).filter((r) => r.s !== 'skipped');
   const t0 = Date.now();
   const v = judge(job.judges, job.message, remarks);
   useStats({ SUTARTA_STATS: job.stats ? 'on' : '' });

@@ -95,3 +95,6 @@ The code is at commit 36b045a. Each comes back only with its findings as cases i
   hold in one shared space not yet accepted suppressed a note with the same id in another; a shared
   space's name was stored unredacted.
 
+## Known: a skip reason can go when the list is full
+
+With a full list of remembered remarks, repeating a skipped one can drop its old reason.

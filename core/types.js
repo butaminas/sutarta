@@ -108,6 +108,7 @@
  * @property {number} [judged]           when the background check of the message began (judge.js)
  * @property {Verdict} [verdict]
  * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
+ * @property {boolean} [joined]          the message was read together with the remark before it
  * @property {number} [wt]                the turn's end reads an answer that comes by this time
  * @property {boolean} [settled]         the agent's skip was counted (stats.js)
  * @property {boolean} [savedAfterAsk]   asked to decide, it saved: counted (stats.js)
