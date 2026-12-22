@@ -372,4 +372,167 @@ export const INTENDED = [
       "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
     ],
   },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: write CLAUDE.md with a page link",
+    reason: "The id of a page or document in an ordinary link is no secret, so the link is kept.",
+    gone: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: the new text holds what looks like a secret (a key, token or .env value), so nothing was written to CLAUDE.md. Write it again without the value; name the variable instead. If it is not a secret (a hash, an id), make the same edit again and it will go through.",
+    ],
+    new: [
+      "changed repos/shop/CLAUDE.md: +- The plan is at https://claude.ai/artifact/3f2a9c14-7b6e-4d21-9a53-c08e71d4b6f2",
+      "changed repos/shop/CLAUDE.md: +",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, the artifact page",
+    reason: "The id of a page or document in an ordinary link is no secret, so the link is kept.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 2): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- the artifact page: https://claude.[removed]",
+    ],
+    new: [
+      "changed repos/shop/CLAUDE.md: +- the artifact page: https://claude.ai/artifact/3f2a9c14-7b6e-4d21-9a53-c08e71d4b6f2",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, the commit page",
+    reason: "The id of a page or document in an ordinary link is no secret, so the link is kept.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 3): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- the commit page: https://github.[removed]",
+    ],
+    new: [
+      "changed repos/shop/CLAUDE.md: +- the commit page: https://github.com/acme/shop/commit/4e1b7c90d2a35f68b1c4e7092d6a8f3b5c7e1d04",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, the plan page",
+    reason: "The id of a page or document in an ordinary link is no secret, so the link is kept.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 4): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- the plan page: https://www.notion.[removed]",
+    ],
+    new: [
+      "changed repos/shop/CLAUDE.md: +- the plan page: https://www.notion.so/acme/Launch-plan-8c1f4e7a2b9d4063a5e8c7f19b2d6e40",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, the document page",
+    reason: "The id of a page or document in an ordinary link is no secret, so the link is kept.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 5): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- the document page: https://docs.google.[removed]",
+    ],
+    new: [
+      "changed repos/shop/CLAUDE.md: +- the document page: https://docs.google.com/document/d/1aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY3zA5bC7dE9f/edit",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, the design page",
+    reason: "The id of a page or document in an ordinary link is no secret, so the link is kept.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 6): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- the design page: https://www.figma.[removed]",
+    ],
+    new: [
+      "changed repos/shop/CLAUDE.md: +- the design page: https://www.figma.com/design/aB3dE5fG7hJ9kL2mN4pQ6r/Checkout",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, a webhook link",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 7): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 9): it was added during this turn. What matched: only a random-looking string (a guess: it may not be a secret). If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, a signed file",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 8): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 10): it was added during this turn. What matched: only a random-looking string (a guess: it may not be a secret). If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, a password in a link",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 9): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 11): it was added during this turn. What matched: a known key or password format. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, a page with more",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 10): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 12): it was added during this turn. What matched: a value given as a password or key and a random-looking string (a guess: it may not be a secret). If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, an unknown host",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 11): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 13): it was added during this turn. What matched: only a random-looking string (a guess: it may not be a secret). If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: the sweep, a .env value",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 12): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 14): it was added during this turn. What matched: a value from .env. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: sutarta remember --kind hold --text Follow https://docs.google.com/document/d/1aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY3zA5bC7dE9f/edit --who me --why none --until the launch --paths src/app.js",
+    reason: "The id of a page or document in an ordinary link is no secret, so the link is kept.",
+    gone: [
+      "status: 3",
+      "err: sutarta remember: the text holds what looks like a secret (a password, key or token). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. \"the staging DB password\"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.",
+    ],
+    new: [
+      "status: 0",
+      "out: Recorded hold <new1> (you, today (<today>)). I can't tell when \"the launch\" is over, so it stays until: sutarta end <new1> --why '…'. It is kept by the plugin and comes up by itself; don't also write it to CLAUDE.md, a rule file or auto memory.",
+      "created data/projects/<store>/memories/<new1>.md: ---",
+      "created data/projects/<store>/memories/<new1>.md: format: 1",
+      "created data/projects/<store>/memories/<new1>.md: id: \"<new1>\"",
+      "created data/projects/<store>/memories/<new1>.md: status: \"active\"",
+      "created data/projects/<store>/memories/<new1>.md: audience: \"me\"",
+      "created data/projects/<store>/memories/<new1>.md: recorded_at: \"<time>\"",
+      "created data/projects/<store>/memories/<new1>.md: kind: \"hold\"",
+      "created data/projects/<store>/memories/<new1>.md: decided_by: [\"Dev One\"]",
+      "created data/projects/<store>/memories/<new1>.md: said_at: \"<today>\"",
+      "created data/projects/<store>/memories/<new1>.md: recorded_by: \"Dev One\"",
+      "created data/projects/<store>/memories/<new1>.md: why: null",
+      "created data/projects/<store>/memories/<new1>.md: paths: [\"src/app.js\"]",
+      "created data/projects/<store>/memories/<new1>.md: until: \"the launch\"",
+      "created data/projects/<store>/memories/<new1>.md: host: \"claude-code\"",
+      "created data/projects/<store>/memories/<new1>.md: ---",
+      "created data/projects/<store>/memories/<new1>.md: Follow https://docs.google.com/document/d/1aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY3zA5bC7dE9f/edit",
+    ],
+  },
+  {
+    scenario: "links to pages, and links that let someone in", step: "shop: sutarta list",
+    reason: "The id of a page or document in an ordinary link is no secret, so the link is kept.",
+    new: [
+      "out: <new1>  hold  you, today (<today>) covers src/app.js; until: the launch (ends only with sutarta end)",
+      "out:   Follow https://docs.google.com/document/d/1aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY3zA5bC7dE9f/edit",
+    ],
+  },
 ];
