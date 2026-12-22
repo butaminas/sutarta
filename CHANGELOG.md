@@ -11,7 +11,9 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one.
+- A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one; the skip and its reason stay in `sutarta list --all`.
+- "Yes" or "OK" after a skip no longer brings the skipped remark back in place of what you said.
+- When the list of unsaved remarks is full, skipped ones make room first.
 
 ## [0.3.2] - 2026-12-22
 

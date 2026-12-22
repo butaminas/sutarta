@@ -26,8 +26,8 @@ export const isTyped = (text) => !WRAPPED.test(String(text || ''));
 const BLOCKS = /<(task-notification|system-reminder|cross-session-message|agent-message|teammate-message|routine-fire-payload|local-command-(?:stdout|stderr|caveat)|bash-(?:input|stdout|stderr)|channel(?=\s+source=))(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
 /** @param {string} text */
 export function personPart(text) {
-  const own = withoutToolText(String(text || '').replace(BLOCKS, '\n'));
-  return isTyped(own) ? own.trim() : '';
+  const rest = String(text || '').replace(BLOCKS, '\n');
+  return isTyped(rest) ? withoutToolText(rest).trim() : '';
 }
 // What Claude Code wrote down about a line: a person's has the origin "human" (or none, in older versions
 // and in claude -p); a schedule's, an agent's and another session's say so.

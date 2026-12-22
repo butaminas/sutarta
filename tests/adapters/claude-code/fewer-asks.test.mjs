@@ -164,3 +164,42 @@ test('an answer that comes while the turn end waits for it asks once, about one 
   assert.match(r, /may hold beyond this task/);
   assert.doesNotMatch(r, /An earlier message/);
 });
+
+test('a skipped remark never stands in for a new message, a tool message between or not', () => {
+  for (const between of [[], [TIMER]]) {
+    const log = path.join(tmpdir(), 'judge.log');
+    const s = session(project(), undefined, { FAKE_JUDGE_LOG: log });
+    skipped(s, 'Always lint');
+    for (const text of between) assert.equal(turn(s, text), '');
+    const r = turn(s, 'OK, exports must finish in two seconds.');
+    assert.match(r, /save or skip/);
+    sleep(500);
+    assert.match(read(log), /=== MESSAGE\nOK, exports must finish in two seconds\.\n=== END/, 'the new words are judged');
+    assert.deepEqual(draftsOf(s.data), ['OK, exports must finish in two seconds.']);
+  }
+});
+
+test('a skipped remark said again keeps the skip and its reason', () => {
+  const s = session(project());
+  skipped(s, 'Always lint', 'Not saved: CI handles it.');
+  // Asked and answered with a question, twice: one new draft, beside the skip.
+  for (let i = 0; i < 2; i++) { assert.match(turn(s, 'Always lint'), /save or skip|neither saved/); s.stop(true, 'Which linter?'); }
+  assert.match(s.sutarta('list', '--all').stdout, /skipped \(CI handles it\.\)/);
+  assert.deepEqual(draftsOf(s.data), ['Always lint']);
+});
+
+test('a full list pushes out a skipped remark before an undecided one', () => {
+  const data = tmpdir();
+  const s = session(project(), data);
+  skipped(s, 'From now on we rebase first.');
+  const drafts = Array.from({ length: 19 }, (_, i) => ({ id: `d${String(i).padStart(7, '0')}`, text: `Draft number ${i}.`, at: at(), s: 'draft', asked: false, sid: 'another' }));
+  fs.writeFileSync(stateFile(data), JSON.stringify([...drafts, ...remarks(data)]));
+  assert.match(turn(s, 'Rebase before anything, always.'), /save or skip/);
+  assert.deepEqual(draftsOf(data), [...drafts.map((d) => d.text), 'Rebase before anything, always.']);
+});
+
+test('a tool line before an element that is not Claude Code\'s leaves the person\'s line', () => {
+  const s = session(project());
+  assert.match(turn(s, '[Solo timer #12] done\n<channel>stable</channel>\nNever deploy Fridays.'), /save or skip/);
+  assert.match(JSON.stringify(remarks(s.data)), /Never deploy Fridays/);
+});

@@ -653,7 +653,7 @@ export function prompt(ctx, text) {
     const p = shortHash(turnId);
     const job = mine && !nudgeOff(host) ? jobFor(ctx, mine, p) : null;
     const said = mine ? cleanSaid(store, mine).slice(0, 400) : '';
-    /** @type {{ text: string, id: string|null, carried: boolean }|null} */
+    /** @type {{ text: string, id: string|null }|null} */
     let undecided = null;
     let waved = false;
     store.updateSession(sid, (cur) => {
@@ -665,9 +665,9 @@ export function prompt(ctx, text) {
         return;
       }
       delete cur.last;
-      // "Yes, go ahead" after a remark that wasn't recorded carries it, once: a carried turn never carries.
+      // "Yes, go ahead" after a remark that wasn't recorded or skipped carries it, once: a carried turn never carries.
       let carried = false;
-      if (level !== 'strong' && prev.cue === 'strong' && !prev.recorded && !prev.carried && mine.length < 80 && YES.test(mine)) { level = 'strong'; carried = true; }
+      if (level !== 'strong' && prev.cue === 'strong' && !prev.recorded && !prev.settled && !prev.carried && mine.length < 80 && YES.test(mine)) { level = 'strong'; carried = true; }
       // The answer to a question the agent asked about what was to be recorded (which repos, which
       // shared space) carries the remark: it still has to be recorded.
       if (level !== 'strong' && prev.asked && prev.cue === 'strong' && !prev.recorded && !prev.carried && mine.length < 300) { level = 'strong'; carried = true; }
@@ -676,13 +676,13 @@ export function prompt(ctx, text) {
       cur.prev = { ...(prev.p ? { p: prev.p } : {}), cue: prev.cue || 'none', recorded: !!prev.recorded, blocked: !!prev.blocked };
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
-      if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null, carried: !!prev.carried };
+      if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
       cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt), forget: typed && asksForget(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
     if (mine && REPEAT.test(mine)) bump(store, 'repeats');
-    const u = /** @type {{ text: string, id: string|null, carried: boolean }|null} */ (undecided); if (u) { try { keepRemark(store, { ...u, sid }); } catch { /* not kept */ } }
+    const u = /** @type {{ text: string, id: string|null }|null} */ (undecided); if (u) { try { keepRemark(store, { text: u.text, id: u.id, sid }); } catch { /* not kept */ } }
   }
   if (typed && sid && !store.readOnly && !store.getSession(sid).counted) {
     try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); bump(store, 'sessions'); } catch { /* not counted */ }
