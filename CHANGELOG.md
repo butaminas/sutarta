@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- Some long hashes, such as the sha256 of an image, could make sutarta hang for seconds or longer when they stood in a file or a command. They are now checked at once, and so is a very long run of letters.
+
 ## [0.3.4] - 2026-12-22
 
 ### Fixed
