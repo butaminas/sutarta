@@ -2,6 +2,7 @@
 // Each entry names one step of one case in tests/lib/corpus.mjs. A difference not listed here fails,
 // and so does a listed one that no longer happens.
 const ASKED = 'A command that takes a protection away (core/approval.js) waits for the person, and runs as before once they approve it.';
+const AGAIN = 'A reminder that went along with the question is not counted as given, since the call may be declined: it can come up once more.';
 export const INTENDED = [
   {
     scenario: "one repo, its kept rules", step: "shop: sutarta end <id> --why The redesign shipped", reason: ASKED,
@@ -79,7 +80,7 @@ export const INTENDED = [
     scenario: "moving rules", step: "shop: sutarta move <id> --to me (the uuid rule)", reason: ASKED,
     new: [
       "permissionDecision: ask",
-      "permissionDecisionReason: sutarta: this takes a rule out of the shared space: convention \"Ids are uuids\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "permissionDecisionReason: sutarta: this takes a rule out of the shared space. It runs only if a person approves it here, or runs it in their own terminal.",
       "command: SUTARTA_TOKEN=<token> sutarta move '<kept3>' '--to' 'me'",
     ],
   },
@@ -169,6 +170,30 @@ export const INTENDED = [
       "permissionDecision: ask",
       "permissionDecisionReason: sutarta: this ends a rule: hold \"Leave the ledger screens to Marlowe\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
       "command: SUTARTA_TOKEN=<token> sutarta end '<kept1>' '--why' 'the screens are free'",
+    ],
+  },
+  {
+    scenario: "rules about the commands that ask", step: "shop: sutarta hook install", reason: ASKED,
+    new: [
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this installs a git hook that checks each commit. It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta hook 'install'",
+    ],
+  },
+  {
+    scenario: "rules about the commands that ask", step: "shop: sutarta end <id> --why docs/header.md approved", reason: ASKED,
+    new: [
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"The screens wait\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept2>' '--why' 'docs/header.md approved'",
+    ],
+  },
+  {
+    scenario: "rules about the commands that ask", step: "shop: wc -l docs/header.md", reason: AGAIN,
+    new: [
+      "additionalContext: sutarta: this command works where the project has folder rules. Claude Code loads them only when a file there is opened with Read, so here they are. Follow them for this work:",
+      "additionalContext: From .claude/rules/docs.md (for docs/**):",
+      "additionalContext: - Docs are in plain English.",
     ],
   },
 ];

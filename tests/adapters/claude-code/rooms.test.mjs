@@ -397,3 +397,42 @@ test('rooms: the start context stays small in a two-room workspace with rules in
     assert.ok(start.length <= 1200, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
   }
 });
+
+test('the question names what the command will act on, when two things share an id', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-c'));
+  const kept = roomFiles(w.restricted)[0].file.replace(/\.md$/, '');
+  const c = session(w.c, data, w.env);
+  c.prompt('x');
+  const own = ok(c.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/**')).match(/\d{8}-[0-9a-f]{8}/)[0];
+  const asks = (...args) => reasonOf(c.pre('Bash', { command: `sutarta ${args.join(' ')} --why x`.replace(/(--decline .*) --why x/, '$1') }));
+  // The hold gets the convention's id.
+  const local = path.join(/^store: (.*)$/m.exec(ok(c.sutarta('status')))[1], 'memories', `${kept}.md`);
+  fs.mkdirSync(path.dirname(local), { recursive: true });
+  fs.writeFileSync(local, roomFiles(w.restricted).find((f) => f.file === `${own}.md`).text.replaceAll(own, kept));
+  assert.match(asks('place', '--from', kept, '--decline', "'wrong here'"), /convention "Use the term member/);
+  assert.match(asks('end', kept), /hold "Leave docs alone"/);
+  fs.rmSync(local);
+  // In a shared space only: `end` finds it, `move` looks among this project's own.
+  assert.match(asks('end', kept), /Use the term member/);
+  assert.doesNotMatch(asks('move', kept, '--to', 'me'), /Use the term member/);
+});
+
+test('a note and a pending convention go along with the question, and are not counted as given', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const a = session(w.a, data, w.env);
+  a.prompt('x');
+  ok(a.sutarta('remember', '--kind', 'note', '--text', 'Invoices are in cents', '--who', 'Ana', '--why', 'none', '--about', 'invoice', '--repos', 'main'));
+  const m = session(w.main, data, w.env);
+  m.prompt('x');
+  ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-c'));
+  const end = "sutarta end 20261201-aaaaaaaa --why packages/submodule-c/src/invoice.js";
+  for (const c of [end, end, 'wc -l packages/submodule-c/src/invoice.js']) {
+    const text = ctxOf(m.pre('Bash', { command: c }));
+    assert.match(text, /Invoices are in cents/, c);
+    assert.match(text, /submodule-c has a convention from main/, c);
+  }
+});

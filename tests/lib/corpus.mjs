@@ -443,6 +443,22 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'rules about the commands that ask',
+    async setup(w, run) {
+      w.repo('shop', { '.claude/rules/docs.md': '---\npaths: ["docs/**"]\n---\n- Docs are in plain English.\n', 'docs/header.md': 'x\n' });
+      await remember(run, 'shop', 'moment', 'Tests before the hook', ['--before', 'sutarta hook install', '--run', 'npm test']);
+      await remember(run, 'shop', 'hold', 'The screens wait', ['--until', 'Ana says so', '--paths', 'ui/**']);
+    },
+    steps: (w) => [
+      prompt('shop', 'Install the commit hook. The hold on the screens is over.'),
+      must(sutarta('shop', ['hook', 'install'], ' (held back)'), /Tests before the hook/),
+      must(sutarta('shop', ['hook', 'install'], ' (held back again)'), /Tests before the hook/),
+      sutarta('shop', ['hook', 'install']),
+      must(sutarta('shop', ['end', idOf(w, 'screens wait'), '--why', 'docs/header.md approved']), /plain English/),
+      bash('shop', 'wc -l docs/header.md'),
+    ],
+  },
+  {
     name: 'redirects and substitutions in commands',
     nudge: true,
     env: () => ({ SUTARTA_JUDGE: 'off' }),
@@ -467,6 +483,7 @@ export const SCENARIOS = [
       bash('shop', "cat <<'EOF'\nsutarta stats off\nEOF"),
       bash('shop', "cat > notes.txt <<'EOF'\nsutarta hook remove\nEOF"),
       bash('shop', 'node tools/cli.js stats off'),
+      bash('shop', "cat <<EOF\nsutarta stats off\nEOF"),
     ],
   },
   {

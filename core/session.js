@@ -15,7 +15,7 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, ID_RE, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
+import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
@@ -35,7 +35,8 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue, calls, ruleOf, dropUnused } from './approval.js';
+import { sensitive, issue, calls, plain, ruleOf, dropUnused } from './approval.js';
+import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
 /** @import { Env, Host, ToolCall } from './host.js' */
@@ -101,8 +102,8 @@ const turnOf = (session, turnId) => {
 // Notes due for this prompt, file or command; marked as told for the session (in its own store,
 // scratch). file: the path touched, relative to the store's repo (a note's --files are matched on it);
 // text: what a write adds (its first 4 KB count as words of the subject too).
-/** @param {Store} store @param {string} root @param {string|null} sid @param {string} subject @param {{ scratch?: Store, file?: string|null, text?: string }} [opts] */
-function dueNotes(store, root, sid, subject, { scratch = store, file = null, text = '' } = {}) {
+/** @param {Store} store @param {string} root @param {string|null} sid @param {string} subject @param {{ scratch?: Store, file?: string|null, count?: boolean, text?: string }} [opts] */
+function dueNotes(store, root, sid, subject, { scratch = store, file = null, text = '', count = true } = {}) {
   try {
     if (!subject && !file) return '';
     const have = subjectWords(`${subject || ''} ${String(text || '').slice(0, 4096)}`);
@@ -112,7 +113,7 @@ function dueNotes(store, root, sid, subject, { scratch = store, file = null, tex
     if (!notes.length) return '';
     const told = sid ? scratch.getSession(sid).notes || [] : [];
     const r = noteLines({ notes, root, subject: have, told, also: named });
-    if (r.ids.length && sid && !scratch.readOnly) scratch.updateSession(sid, (cur) => { cur.notes = [...new Set([...(cur.notes || []), ...r.ids])]; });
+    if (r.ids.length && sid && count && !scratch.readOnly) scratch.updateSession(sid, (cur) => { cur.notes = [...new Set([...(cur.notes || []), ...r.ids])]; });
     return r.text;
   } catch { return ''; }
 }
@@ -764,12 +765,10 @@ export function beforeTool(ctx, call) {
     if (own) return own;
     const lift = liftsBlock(ctx, command, session);
     if (lift) return lift;
-    const ask = askPerson(ctx, command); // before any rule is brought up: a refused call uses none up
-    if (ask) return ask;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
     if (sutartaSafe(command) && !asksFirst(command) && !connectsGit(command, host)) {
-      return { allow: 'sutarta: recording command' };
+      return askPerson(ctx, command) || { allow: 'sutarta: recording command' };
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
@@ -787,6 +786,10 @@ export function beforeTool(ctx, call) {
     if (held) return held;
     const rule = each((a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
     if (rule) { remember(rule.keys); return rule.out; }
+    // What comes up below goes along with the question, but isn't counted as given: on a no, the agent
+    // never sees it. Better twice than not at all.
+    const ask = askPerson(ctx, command);
+    if (ask?.deny) return ask;
     noteWrites(ctx, pathsIn(command, ctx.cwd));
     /** @type {string[]} */
     const texts = [];
@@ -794,14 +797,14 @@ export function beforeTool(ctx, call) {
       try {
         const due = host.scoped.due(command, { root, cwd: ctx.cwd, told: session.scoped || [] });
         if (due.length) {
-          if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.scoped = [...new Set([...(cur.scoped || []), ...due.map((r) => r.file)])]; });
+          if (sid && !store.readOnly && !ask) store.updateSession(sid, (cur) => { cur.scoped = [...new Set([...(cur.scoped || []), ...due.map((r) => r.file)])]; });
           texts.push(host.scoped.text(due));
         }
       } catch { /* optional */ }
     }
-    for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
-    texts.push(...pendingReached(ctx, rs, session));
-    return texts.length ? contextOut(texts.join('\n')) : null;
+    for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, { ...opts, count: !ask }); if (n) texts.push(n); }
+    texts.push(...pendingReached(ctx, rs, session, !ask));
+    return texts.length ? { ...ask, ...contextOut(texts.join('\n')) } : ask;
   }
   if (call.kind !== 'write') return null;
   const own = changesSetting(ctx, call);
@@ -883,14 +886,10 @@ function askPerson(ctx, command) {
   const found = calls(command, ctx.cwd).find((a) => sensitive(a));
   if (!found) return null;
   const { does, self = 'in their own terminal' } = sensitive(found) || {};
-  // Plain: what the token is for is what runs. ($ and a backtick are text inside single quotes.)
-  const plain = command.replace(/\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/g, (m) => (m[0] === "'" ? m.replace(/[$`]/g, '_') : m));
-  const token = sutartaSafe(plain) ? issue(ctx.store, ctx.sessionId, ctx.cwd, found) : null;
+  const token = plain(command) ? issue(ctx.store, ctx.sessionId, ctx.cwd, found) : null;
   if (!token) return { deny: `sutarta: this ${does}, so the person is asked first. Run the sutarta command on its own, written out plainly: no cd, pipe, redirect or variable around it, on one line.` };
-  /** @type {Memory|null} */
   let m = null;
-  const id = String(ruleOf(found));
-  try { if (ID_RE.test(id)) m = ctx.store.read(id) || findInRooms(ctx.host.dataRoot, ctx.host.env, id)?.m || null; } catch { /* the id alone */ }
+  try { m = ruleOf(parseArgs(found), { store: ctx.store, dataRoot: ctx.host.dataRoot, env: ctx.host.env })?.m; } catch { /* the command alone */ }
   const which = m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: `SUTARTA_TOKEN=${token} ${command.trim()}` };
 }
@@ -928,8 +927,8 @@ function afterNeeded(ctx, rs, session) {
 }
 // A convention or decision kept for a repo this call reaches (a submodule edited or run from its
 // parent): once per session each.
-/** @param {Ctx} ctx @param {Route[]} rs @param {SessionState} session */
-function pendingReached(ctx, rs, session) {
+/** @param {Ctx} ctx @param {Route[]} rs @param {SessionState} session @param {boolean} [count] */
+function pendingReached(ctx, rs, session, count = true) {
   const { store, host, sessionId: sid } = ctx;
   /** @type {string[]} */
   const texts = [];
@@ -940,7 +939,7 @@ function pendingReached(ctx, rs, session) {
       const due = pendingFor(r.s.store, r.s.root, host).filter((c) => !told.includes(c.meta.id)).slice(0, PENDING_SHOWN);
       if (!due.length) continue;
       texts.push(...due.map((c) => pendingThere(c, r.s.repo)));
-      if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.pending = [...new Set([...(cur.pending || []), ...due.map((c) => c.meta.id)])]; });
+      if (sid && count && !store.readOnly) store.updateSession(sid, (cur) => { cur.pending = [...new Set([...(cur.pending || []), ...due.map((c) => c.meta.id)])]; });
       session.pending = [...told, ...due.map((c) => c.meta.id)];
     } catch { /* optional */ }
   }

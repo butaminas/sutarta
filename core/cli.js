@@ -17,7 +17,7 @@ import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
-import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, findInRooms, siblings, nearby } from './route.js';
+import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
 import { markRoomAccepted, roomYes, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
@@ -27,7 +27,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
-import { sensitive, spend } from './approval.js';
+import { ruleOf, sensitive, spend } from './approval.js';
 import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -434,7 +434,8 @@ const commands = {
     if (opt.from !== undefined) {
       if (scopeSpec('place', opt)) throw new Refusal(2, 'sutarta place: --from places a kept convention in this repo; leave out --repos.');
       const from = textOf('place', opt, 'from') || '';
-      const found = ID_RE.test(from) ? findInRooms(dataRoot, host.env, from) : null;
+      const kept = ruleOf({ pos: ['place'], opt }, { store, dataRoot, env: host.env });
+      const found = kept?.room ? { room: kept.room, m: kept.m } : null;
       const mine = found ? namesHere(project, found.room) : [];
       const pend = found && Array.isArray(found.m.meta.pending) ? found.m.meta.pending : [];
       if (!found || !['convention', 'decision'].includes(found.m.meta.kind) || !(pend.includes('*') || pend.some((n) => mine.includes(n)))) throw new Refusal(2, `sutarta place: --from ${from} is not a convention or decision kept for this repo (the session start names them).`);
@@ -663,10 +664,9 @@ const commands = {
     const active = store.list();
     const listing = active.map(({ meta, body }) => `${meta.id} ${meta.kind} "${body.split('\n')[0].slice(0, 40)}"`).join('; ') || 'none';
     if (!id) throw new Refusal(2, `sutarta end: add the id. Active: ${listing}`);
-    const own = ID_RE.test(id) ? store.read(id) : null;
     // A rule kept for other repos (said here, or in a repo this session reaches): found in any room.
-    const away = !own && ID_RE.test(id) ? findInRooms(dataRoot, host.env, id) : null;
-    const cur = away ? away.m : own;
+    const found = ruleOf({ pos: ['end', ...pos], opt }, { store, dataRoot, env: host.env });
+    const cur = found?.m, away = found?.room ? { room: found.room } : null;
     if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
@@ -710,7 +710,7 @@ const commands = {
     const id = pos[0], to = opt.to === 'shared' ? 'team' : opt.to;
     if (!store.team) throw new Refusal(2, 'sutarta move: no shared space lists this project, so every memory is already just yours. (sutarta shared status says why.)');
     if (!id || (to !== 'team' && to !== 'me')) throw new Refusal(2, 'sutarta move: give the id and --to shared or --to me (sutarta list shows the ids).');
-    const cur = ID_RE.test(id) ? store.read(id) : null;
+    const cur = ruleOf({ pos: ['move', ...pos], opt }, { store, dataRoot, env: host.env })?.m;
     if (!cur || cur.meta.status !== 'active') throw new Refusal(2, `sutarta move: no active memory ${id} (sutarta list shows the ids).`);
     if (store.team.inFolder && (to === 'me' || !store.hasOwn(id))) { out(`${id} is already in the shared space in ${store.team.dir}: with a folder, every memory of this project is kept there, for every agent on this machine. There is nothing to move.`); return 0; }
     if (to === 'team' && !store.team.accepted) throw new Refusal(2, `sutarta move: the person hasn't said yes to ${store.team.url} on this machine. If they want it shared: sutarta shared accept ${roomLabel(store.team)}, then move it.`);

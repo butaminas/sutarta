@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
 import { project, session, commandOf, tokenOf, denied, reasonOf, ctxOf, write } from './flow.mjs';
-import { SENSITIVE, sensitive } from '../../../core/approval.js';
+import { SENSITIVE, sensitive, calls } from '../../../core/approval.js';
 
 const ok = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout; };
 const idOf = (r) => ok(r).match(/\d{8}-[0-9a-f]{8}/)[0];
@@ -192,8 +192,20 @@ test('while another ! command runs, a script of Claude\'s still needs an approva
     assert.equal(s.bare(['end', b, '--why', 'x'], env).status, 4, display);
     assert.equal(s.bare(['stats', 'off'], env).status, 4, display);
   }
+  typed(`!sutarta end ${b} --why 'x > y'`);
+  assert.equal(s.bare(['end', b, '--why', 'x'], env).status, 4, 'a > in quotes is part of the reason');
   typed(`!cd . && sutarta end ${b} --why "it is over"`);
   ok(s.bare(['end', b, '--why', 'it is over'], env));
+});
+
+test('typed after ! with its output sent elsewhere: still that command', () => {
+  const { s, typed, env } = profile();
+  s.prompt('x');
+  for (const to of ['> receipt.txt', '>>receipt.txt 2>&1', '2> /dev/null', '&> "my receipt.txt"', '>| receipt.txt', '| tee receipt.txt', '< /dev/null']) {
+    const id = idOf(s.sutarta(...holdOn('ui/**')));
+    typed(`!sutarta end ${id} --why done ${to}`);
+    assert.equal(s.bare(['end', id, '--why', 'done'], env).status, 0, to);
+  }
 });
 
 test('$, a backtick or a new line runs nothing on approval: only real single quotes make them text', () => {
@@ -244,12 +256,47 @@ test("another project's cli.js is not sutarta, and a refused call uses up no rul
   for (const c of ['sh tools/sutarta stats off', './tools/sutarta stats off', 'node tools/entry.cjs cli stats off']) assert.ok(!denied(s.pre('Bash', { command: c })), c);
 });
 
-test('a quoted heredoc that is only printed or written runs nothing; one fed to a shell does', () => {
+test('a rule for that moment holds the command back first, as in 0.3.2, then the person is asked', () => {
+  const s = session(project());
+  s.prompt('x');
+  ok(s.sutarta('remember', '--kind', 'moment', '--text', 'Tests before the hook', '--who', 'Ana', '--why', 'none', '--before', 'sutarta hook install', '--run', 'npm test'));
+  s.prompt('Install the commit hook.');
+  const install = () => s.pre('Bash', { command: 'sutarta hook install' });
+  for (let i = 0; i < 2; i++) assert.match(reasonOf(install()), /rule for this moment.*Tests before the hook/);
+  assert.equal(install().hookSpecificOutput.permissionDecision, 'ask');
+});
+
+test('a reminder goes along with the question, and a call that did not run uses none up', () => {
+  const root = project();
+  write(root, '.claude/rules/docs.md', '---\npaths: ["docs/**"]\n---\n- Docs are in plain English.\n');
+  const s = session(root);
+  s.prompt('x');
+  const end = `sutarta end ${idOf(s.sutarta(...holdOn('ui/**')))} --why 'docs/header.md approved'`;
+  s.prompt('The hold is over.');
+  assert.ok(denied(s.pre('Bash', { command: `${end} | cat` })));
+  for (let i = 0; i < 2; i++) { // declined, then asked again
+    const o = s.pre('Bash', { command: end });
+    assert.equal(o.hookSpecificOutput.permissionDecision, 'ask');
+    assert.match(ctxOf(o), /Docs are in plain English/);
+  }
+  assert.match(ctxOf(s.pre('Bash', { command: 'wc -l docs/header.md' })), /Docs are in plain English/);
+  assert.equal(ctxOf(s.pre('Bash', { command: end })), '', 'given: not again');
+});
+
+test('a long command full of << is read at once', () => {
+  const lines = Array.from({ length: 3000 }, (_, i) => `  std::cout << "it's ${i} sutarta" << value_${i} << std::endl;`).join('\n');
+  const from = performance.now();
+  for (const c of [`cat > a.cpp <<'EOF'\n${lines}\nEOF`, `cat > a.cpp <<'EOF'\n${lines}`, `cat > a.cpp <<EOF\n${lines}\nEOF`]) assert.deepEqual(calls(c, '/'), []);
+  assert.ok(performance.now() - from < 3000);
+});
+
+test('a heredoc that is only printed or written runs nothing; one fed to a shell does', () => {
   const s = session(project());
   s.prompt('x');
   const body = (head, end = 'EOF') => `${head}\nsutarta stats off\n${end}`;
-  for (const c of [body("cat <<'EOF'"), body('cat <<"EOF" > notes.txt'), body("cat > run.sh <<-'EOF'", '\tEOF'), body("tee notes.txt <<'EOF'") + '\nls']) assert.ok(!denied(s.pre('Bash', { command: c })), c);
-  for (const c of [body("bash <<'EOF'"), body("cat <<'EOF' | sh"), body("sudo -u x zsh -s <<'EOF'"), body("cat <<'EOF'") + '\nsutarta stats off', body("cat <<'EOF'", 'EOFF')]) assert.ok(denied(s.pre('Bash', { command: c })), c);
+  for (const c of [body("cat <<'EOF'"), body('cat <<"EOF" > notes.txt'), body("cat > run.sh <<-'EOF'", '\tEOF'), body("tee notes.txt <<'EOF'") + '\nls', body('cat <<EOF'), body('cat <<EOF > notes.txt'), body('cat <<-EOF', '\tEOF'), body("cat <<'THE END'", 'THE END'), 'cat <<EOF\nIn $HOME, it\'s:\nsutarta stats off\nEOF']) assert.ok(!denied(s.pre('Bash', { command: c })), c);
+  for (const c of [body("bash <<'EOF'"), body("cat <<'EOF' | sh"), body("sudo -u x zsh -s <<'EOF'"), body("cat <<'EOF'") + '\nsutarta stats off', body("cat <<'EOF'", 'EOFF'),
+    body('bash <<EOF'), body('cat <<EOF | sh'), 'cat <<EOF\n$(\nsutarta stats off\n)\nEOF', 'cat <<EOF\n`\nsutarta stats off\n`\nEOF', body('cat <<EOF') + '\nsutarta stats off']) assert.ok(denied(s.pre('Bash', { command: c })), c);
 });
 
 test('a skill loaded in the turn (a line in the transcript nobody typed): saving works, ending asks', () => {

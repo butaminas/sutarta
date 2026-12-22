@@ -7,10 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from './args.js';
 import { realish } from './repos.js';
+import { findInRooms } from './route.js';
 import { commands } from './shell.js';
-import { shortHash } from './store.js';
+import { sutartaSafe } from './guards.js';
+import { ID_RE, shortHash } from './store.js';
 
 /** @import { Args } from './args.js' */
+/** @import { Env } from './host.js' */
 /** @import { Store } from './store.js' */
 /** does: as the person reads it in the prompt; why: the reason it is on the list; self: where the person can run it without being asked, if not their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, self?: string }} Sensitive */
 
@@ -34,16 +37,21 @@ export function sensitive(argv) {
   return SENSITIVE.find((x) => x.is(args));
 }
 
-/** The id of the rule a command is about, as the command itself reads it. @param {string[]} argv @returns {unknown} */
-export function ruleOf(argv) {
-  const { pos, opt } = parseArgs(argv);
-  return pos[0] === 'place' ? opt.from : pos[1];
+// The rule `end`, `move` or `place --from` acts on, and the shared space it was found in (null: this
+// project's own). The command and the question about it both ask here, so they can't mean two things.
+/** @param {Args} args the command's name first @param {{ store: Store, dataRoot: string|null, env: Env }} at */
+export function ruleOf({ pos: [name, first], opt }, { store, dataRoot, env }) {
+  const id = String(name === 'place' ? opt.from : first);
+  if (!/^(?:end|move|place)$/.test(name) || !ID_RE.test(id)) return null;
+  const own = name === 'place' ? null : store.read(id); // what is kept for this repo to place is in a space
+  if (own) return { m: own, room: null };
+  return name === 'move' ? null : findInRooms(dataRoot, env, id);
 }
 
 /** The arguments of each sutarta command a line runs: by name, or its own file, also through a shell or Node. @param {string} command @param {string} cwd */
 export function calls(command, cwd) {
   if (!/sutarta|\bentry\.cjs\b/.test(command)) return [];
-  return commands(unprinted(command)).flatMap(({ argv }) => {
+  return commands(unredirected(unprinted(command))).flatMap(({ argv }) => {
     if (argv[0] === 'sutarta') return [argv.slice(1)];
     const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|entry\.cjs)$/.test(w));
     if (i < 0 || (i > 0 && !/^(?:(?:ba|z|da|k)?sh|node)$/.test(path.basename(argv[0]))) || !isOurs(path.resolve(cwd, argv[i]))) return [];
@@ -55,10 +63,32 @@ export function calls(command, cwd) {
 function isOurs(file) {
   try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fs.realpathSync(file)), '../package.json'), 'utf8')).name === 'sutarta'; } catch { return false; }
 }
-// Without the text of quoted heredocs that is only printed or written; what a shell gets, it runs.
+// What is quoted in a line: an escaped character, "…" or '…'.
+const QUOTED = /\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/.source;
+/** Is it written plainly, so that what is read here is what runs? ($ and a backtick are text inside single quotes.) @param {string} command */
+export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED, 'g'), (q) => (q[0] === "'" ? q.replace(/[$`]/g, '_') : q)));
+// Without its redirects (> file, 2>&1, < file): they are the shell's, not the command's arguments.
+const REDIRECT = new RegExp(`(${QUOTED})|(?:(?<=\\s)\\d+|&)?(?:>>?\\|?|(?<!<)<>?(?!<))(?:&[\\d-]+|&?[ \\t]*(?:${QUOTED}|[^\\s;&|<>()"'\\\\])+)`, 'g');
 /** @param {string} command */
-const unprinted = (command) => command.replace(/^(.*(?<!<)<<-?\s*(['"])([^'"\n]+)\2.*)\n(?:.*\n)*?\t*\3$/gm, (all, head) => (
-  commands(head).some((c) => /^(?:(?:ba|z|da|k)?sh|eval|source|\.|ssh)$/.test(path.basename(c.argv[0]))) ? all : head));
+const unredirected = (command) => command.replace(REDIRECT, (_, quoted) => quoted ?? ' ');
+// Without the text of heredocs that is only printed or written. What a shell gets, it runs, and so
+// does $(…) or a backtick in one whose end word isn't quoted.
+/** @param {string} command */
+function unprinted(command) {
+  const lines = command.split('\n'), bare = lines.map((l) => l.replace(/^\t+/, ''));
+  const last = new Map(bare.map((l, i) => [l, i]));
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    const [, quote, end] = /^.*(?<!<)<<-?[ \t]*(['"]?)([^'"]+?)\1(?=[\s;&|<>)]|$)/.exec(lines[i]) || [];
+    if (end === undefined || (last.get(end) ?? -1) <= i) continue;
+    const stop = bare.indexOf(end, i + 1), body = lines.slice(i + 1, stop + 1);
+    const runs = (!quote && /\$\(|`/.test(body.join('\n'))) || commands(lines[i]).some((c) => /^(?:(?:ba|z|da|k)?sh|eval|source|\.|ssh)$/.test(path.basename(c.argv[0])));
+    if (runs) out.push(...body);
+    i = stop;
+  }
+  return out.join('\n');
+}
 
 // What is kept of a token: a hash tied to the command and the folder it was given for, in short groups
 // that the store's secret filter lets through.

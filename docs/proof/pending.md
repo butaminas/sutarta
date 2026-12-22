@@ -30,7 +30,7 @@ On 2026-12-22, Claude Code 2.1.355, `claude-sonnet-5-6`, interactive in tmux, de
 
 The run before it (`20261222T114322Z`) gave the same last four results and was marked failed on the first: Claude put a `cd` in front of the saving commands, so Claude Code asked on its own (Bash wasn't allowed; 0.3.2 lets the same commands through as this does), and the scenario counted that as sutarta's prompt. It now tells them apart by the hook's decision. List price of the two, from the transcripts' token counts: about $1.05.
 
-**What `ask` from the hook does in each permission mode**, tried once each with a throwaway hook: default, acceptEdits, auto (Bash allowed and not), bypassPermissions and dontAsk all showed the prompt. `claude -p` in default, acceptEdits, auto and bypassPermissions showed none and refused the call. Plan mode wasn't tried.
+**What `ask` from the hook does in each permission mode**, tried once each with a throwaway hook: default, acceptEdits, auto (Bash allowed and not), bypassPermissions and dontAsk all showed the prompt. `claude -p` in default, acceptEdits, auto and bypassPermissions showed none and refused the call. Plan mode wasn't tried. A reminder sent along with the question (`additionalContext`) reached Claude after a yes and not after a no (one session each, default mode), so sutarta doesn't count it as given.
 
 An earlier attempt on another branch asked for proof of the person's message on every change, saving included. In a real session it refused to save a block, because loading a skill adds a line to the transcript that isn't the person's. Saving needs no such proof here, and `tests/adapters/claude-code/approval.test.mjs` has that transcript line.
 
