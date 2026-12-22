@@ -138,11 +138,59 @@ test('a title with a date or numbers after a page id stays', () => {
   for (const title of ['Checkout-202612221530', 'Launch-Plan-2026', 'Q4-Review-20261222-1530']) assert.equal(redact(`https://www.notion.so/acme/${title}-${HEX}`).removed, 0, title);
 });
 
-test('no link is cleaned more than 0.3.2 cleaned it, whatever its id and title look like', async () => {
+// The filter as 0.3.2 had it.
+async function before032() {
   const dir = tmpdir();
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   for (const f of ['secrets.js', 'walk.js']) fs.writeFileSync(path.join(dir, f), execFileSync('git', ['show', `v0.3.2:core/${f}`], { cwd: REPO }));
-  const before = await import(pathToFileURL(path.join(dir, 'secrets.js')).href);
+  return import(pathToFileURL(path.join(dir, 'secrets.js')).href);
+}
+
+// A second link touching the first, or in its query, is a link of its own: a code in it is still removed.
+const CODE = '9d2e5f8b3c0e5174b6f9d8a20c3e7f51', CODE_ID = '7c1e4b92-5d3f-4a68-8e07-b29f6c5d1a34';
+const SECOND = [`x.example.com/r?p=${CODE}`, `x.example.com/r?v=${CODE}`, `x.example.com/r?a=1&p=${CODE}`, `x.example.com/r#${CODE}`, `x.example.com/r#diff-${CODE}${CODE}`, `x.example.com/r?sid=${CODE_ID}`,
+  'x.example.com/r?t=zY9xW8vU7tS6rQ5p-1', 'x.example.com/r?list=PLzY9xW8vU7tS6rQ5pO4nM3lK2jI1', `x.example.com/r/${CODE}`, `x.example.com/r/${CODE_ID}`];
+
+test('a second link touching a known one is cleaned as 0.3.2 cleaned it', async () => {
+  const before = await before032();
+  const firsts = Object.entries(KEPT).filter(([k]) => k !== 'ids').flatMap(([, l]) => l);
+  const kept = [];
+  let n = 0;
+  for (const first of firsts) for (const second of SECOND) {
+    const joined = [
+      ...['|', ')', ',', ']', '](', '),[b](', ';', '*', '}', '\\n'].flatMap((sep) => [`|${first}${sep}https://${second}|`, `|${first}${sep}${second}|`]),
+      ...['?next=', '&next=', '#', '/', '', '?p=', '&v=', '&t=', '=', ':'].map((sep) => `${first}${sep}https://${second}`),
+      `${first}?next=${second.replace(/#.*/, '')}`,
+    ];
+    for (const text of joined) {
+      const from = text.lastIndexOf('x.example.com');
+      const now = findSecrets(text);
+      for (const w of before.findSecrets(text).filter((f) => f.end > from)) {
+        n++;
+        // All that 0.3.2 removed of the second link: the code in it, wherever its span began.
+        const at = Math.max(w.start, text.search(/9d2e5f8b|7c1e4b92|zY9xW8vU|PLzY9xW8/));
+        if (!now.some((f) => f.start <= at && f.end >= w.end)) kept.push(`${text} -> ${redact(text).text}`);
+      }
+    }
+  }
+  assert.ok(n > 5000, String(n));
+  assert.deepEqual(kept.slice(0, 5), [], `${kept.length} of ${n}`);
+});
+
+test('a second link touching a known one: the code is gone', () => {
+  for (const [first, second] of [
+    [`https://www.notion.so/Plan-${HEX}`, `r?p=${CODE}`], [`https://www.notion.so/Plan-${HEX}`, `r?v=${CODE}`], [`https://www.notion.so/Plan-${HEX}`, `r#${CODE}`], [`https://www.notion.so/Plan-${HEX}?v=${HEX}`, `r?p=${CODE}`],
+    [`https://www.loom.com/share/${HEX}`, `r?sid=${CODE_ID}`], [`https://www.figma.com/design/${KEY}/Checkout`, 'r?t=zY9xW8vU7tS6rQ5p-1'], ['https://www.youtube.com/watch?v=aB3dE5fG7hJ', 'r?list=PLzY9xW8vU7tS6rQ5pO4nM3lK2jI1'],
+    [`https://github.com/acme/shop/commit/${SHA}`, `r#diff-${CODE}${CODE}`],
+  ]) for (const sep of ['|', ')', ',', ']', '?next=', '&next=', '#']) {
+    const text = `|${first}${sep}https://x.example.com/${second}|`, code = second.split(/[=#]/).pop();
+    const r = redact(text);
+    assert.ok(!r.text.includes(code), `${text} -> ${r.text}`);
+  }
+});
+
+test('no link is cleaned more than 0.3.2 cleaned it, whatever its id and title look like', async () => {
+  const before = await before032();
   let seed = 11;
   const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
   const pick = (a) => a[rnd(a.length)];
@@ -161,7 +209,7 @@ test('no link is cleaned more than 0.3.2 cleaned it, whatever its id and title l
     let l = i ? link.replace(/[A-Za-z0-9-]{20,}/g, (id) => (rnd(3) ? other(id) : id)) : link;
     const t = i % 3 ? title() : pick(TITLES);
     l = pick([l, `${l}/${t}`, `${l}-${t}`, `${l}?${pick(['q', 'node-id', 't', 'token'])}=${t}`, `${l}#${t}`, l.replace(/\/([^/]*)$/, `/${t}-$1`), l.replace(/\/([^/]*)$/, `/${t}/$1`)]);
-    for (const text of [l, `[${t}](${l}), then ${t}`]) {
+    for (const text of [l, `[${t}](${l}), then ${t}`, `|${l}${pick(['|', ')', ',', ']', '?next=', '#', '&v='])}${pick(['', 'https://'])}${pick(SECOND)}|`, `|${l}${pick(['|', ',', ')'])}${pick(links)}|`]) {
       n++;
       const was = before.findSecrets(text);
       if (!findSecrets(text).every((f) => was.some((w) => w.start <= f.start && f.end <= w.end))) worse.push(`${text} -> ${redact(text).text} (0.3.2: ${before.redact(text).text})`);
@@ -231,4 +279,18 @@ test('a long text without a link costs no more than its length', () => {
   findSecrets('a'.repeat(300000), { kinds: ['random'] });
   findSecrets('https://github.com/' + 'a-'.repeat(150000), { kinds: ['random'] });
   assert.ok(Date.now() - from < 2000);
+});
+
+test('of two links that touch, only the one that lets someone in is sure to hold a secret', () => {
+  const door = [`https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RAND}`, `https://hook.eu1.make.com/${RAND}xyz12345`, `https://discord.com/api/webhooks/123456789012345678/${RAND}${RAND}x1`];
+  const other = `https://x.example.com/r/${CODE}`;
+  const kinds = (text) => findSecrets(text).map((f) => f.kind);
+  for (const d of door) for (const sep of ['|', ')', ',', ']', '),[b](', ';']) {
+    assert.deepEqual(kinds(`|${d}${sep}${other}|`), ['link', 'random'], `${d}${sep}${other}`);
+    assert.deepEqual(kinds(`|${other}${sep}${d}|`), ['random', 'link'], `${other}${sep}${d}`);
+    assert.deepEqual(kinds(`|https://www.notion.so/Plan-${HEX}${sep}${d}|`), ['link'], d);
+  }
+  // In a query: with the link around it, and on its own.
+  for (const d of door) assert.deepEqual(kinds(`https://x.example.com/r?next=${d}`), ['link'], d);
+  assert.deepEqual(kinds(`https://x.example.com/reset?next=${other}`), ['link']);
 });

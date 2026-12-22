@@ -74,6 +74,10 @@ test('a block stays: nothing that could lift one gets by', () => {
     // The session's variable, or another one the command reads.
     `SUTARTA_SESSION= sutarta end "$ID" --why x`, `SUTARTA_SESSION=x sutarta end ${RULE} --why x`, `unset SUTARTA_SESSION; ${ok}`, `export SUTARTA_SESSION=; ${ok}`, `export -n SUTARTA_SESSION; ${ok}`, `env -u SUTARTA_SESSION ${ok}`, `env -i ${ok}; echo $?`, `S=SUTARTA_SESSION; unset $S; ${ok}`,
     `SUTARTA_DATA=$X ${ok}`, `export SUTARTA_PROJECT_ROOT=$X; ${ok}`, `read SUTARTA_SESSION < /dev/null; ${ok}`, `for SUTARTA_SESSION in ""; do ${ok}; done`, `declare SUTARTA_SESSION=; ${ok}`, `X=1 HOME=$Y ${ok}`, `CLAUDE_PROJECT_DIR=$Y ${ok}`, `export CLAUDE_PLUGIN_DATA=$Y; ${ok}`, `A=$X ${ok}`, `NODE_OPTIONS="--require $X" ${ok}`,
+    `for x SUTARTA_SESSION in a b; do ${ok}; done; echo $?`,
+    // A space the shell doesn't split at, zsh's } without a ;, what follows a ]], text run as code.
+    `sutarta end "$ID" --why x; echo a\u00a0b`, `sutarta end "$ID" --why x\u3000`, `echo \u2003; sutarta end "$ID"`, `if (false) { echo } else { sutarta end "$ID" --why x }`, `{ echo } always { sutarta end "$ID" --why x }`, `{ echo; } always { sutarta end "$ID" --why x; }`, `if [[ 1 ]] sutarta end "$ID"`,
+    ...['echo ${X@P}', 'echo ${(e)X}', 'echo ${!X}', 'echo $((X))', '((X))', '[[ X -eq 1 ]]', '[ "$X" -eq 1 ]', "printf '%d' \"$X\"", 'echo ${Y:X}', 'echo $Y[X]', 'echo $~X', 'export "$X"', 'OPTIND=$X'].map((x) => `X='a[$(sutarta end '${B}''${C}' --why x)]'; ${x}`), `PS4='$(sutarta end $ID)'; set -x; true`,
     // Another folder's rule, whose kind isn't known here.
     `cd "$X" && sutarta end ${NONE} --why x`,
     // In a subshell, a group, a substitution, a branch.

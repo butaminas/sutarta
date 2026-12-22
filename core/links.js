@@ -50,17 +50,39 @@ const named = (link) => [...link.matchAll(/[?&#;]([\w.-]+)=/g)].some((q) => open
 // says so, or one that acts on being opened or called (a webhook, an invite, a reset, a private feed).
 // A random string there is no guess (secrets.js).
 const ACTS = /^(?:(?:web)?hooks?|webhookb?\d*|incomingwebhook|(?:\w+_)?invit(?:e|es|ation|ations)|(?:password-?)?reset.*|magic.*|verify.*|confirm.*|activate.*|signed|macros|private-.*|bot\d+:.*)$/i;
+// Links that only touch (|a|b|, a,b) are judged one by one; one in another's query counts with it, and alone.
+/** @param {string} run @returns {[number, string][]} */
+function each(run) {
+  /** @type {[number, string][]} */
+  const out = [];
+  let from = 0;
+  for (const piece of run.split(/(?<=[|)\],;*}\\!(\[{])(?=[a-z0-9+.-]+:\/\/)/i)) {
+    // At most a few links stand in each other's queries.
+    for (const m of [...piece.matchAll(/(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\//gi)].slice(0, 8)) out.push([from + m.index, piece.slice(m.index)]);
+    from += piece.length;
+  }
+  return out;
+}
 /** @param {string} text @returns {[number, number][]} */
 export function opensAt(text) {
   /** @type {[number, number][]} */
   const out = [];
-  for (const m of text.matchAll(LINK)) {
-    const url = m[0], [, host, rest] = /^[^/]*\/\/(?:[^/?#@]*@)?([^/?#]*)([^?#]*)/.exec(url) || ['', '', ''];
+  for (const m of text.matchAll(LINK)) for (const [from, url] of each(m[0])) {
+    const [, host, rest] = /^[^/]*\/\/(?:[^/?#@]*@)?([^/?#]*)([^?#]*)/.exec(url) || ['', '', ''];
     const acts = [...host.split('.'), ...rest.split('/')].some((part) => ACTS.test(part)) || /^hc-ping\.com$/i.test(host) || /\/services\/T[A-Z0-9]+\/B/.test(rest);
-    if (acts || /^[^/]*\/\/[^/?#@]*:[^/?#@]+@/.test(url) || named(url)) out.push([m.index, m.index + url.length]);
+    if (acts || /^[^/]*\/\/[^/?#@]*:[^/?#@]+@/.test(url) || named(url)) out.push([m.index + from, m.index + from + url.length]);
   }
   return out;
 }
+
+// What follows the page's id and is still this link: the rest of the path, one query, one fragment. Another
+// link touching it, or in its query, is not: a second "?" or "#", a "|", ")", "," or "]", the next "https://".
+const OWN = /^[\p{L}\p{N}_/.~%+@:=&-]*(?:\?[\p{L}\p{N}_/.~%+@:=&-]*)?(?:#[\p{L}\p{N}_/.~%+@:=&-]*)?/u;
+/** @param {string} rest */
+const ownEnd = (rest) => {
+  const own = /** @type {RegExpExecArray} */ (OWN.exec(rest))[0].length, next = rest.search(/(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\//i);
+  return next < 0 ? own : Math.min(own, next);
+};
 
 // The text with the ids of known page links blanked out, same length, for the "looks random" check.
 /** @param {string} text */
@@ -74,7 +96,8 @@ export function withoutPageIds(text) {
       const rest = url.slice(m[0].length);
       if (named(rest)) return url;
       const blank = (/** @type {string} */ whole, /** @type {string} */ before) => before + ' '.repeat(whole.length - before.length);
-      return blank(m[0], m[1]) + (also ? rest.replace(also, blank) : rest);
+      const end = ownEnd(rest);
+      return blank(m[0], m[1]) + (also ? rest.replace(also, (whole, before, from) => (from + whole.length <= end ? blank(whole, before) : whole)) : rest);
     }
     return url;
   });

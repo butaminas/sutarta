@@ -326,6 +326,8 @@ test('the settings file: a plain read next to a command that has nothing to do w
     const stopped = [
       `grep x ${F}; npm test`, `npm test && grep x ${F}`, `grep -n model ${F} 2>/dev/null || true\nnode scripts/build.js`, `cat ${F} | head -5; mkdir -p build`, `grep shared_space ${F}; npm run lint`,
       `cd ${repo} && jq .model "$HOME/.claude/settings.json"; git push origin main`, `grep x ${F}; cp a.txt b.txt; echo $?`, `grep x ${F} && npm test > out.txt 2>&1`, `(grep x ${F}); bash ./build.sh`, `echo "$(cat ${F})"; touch a.txt`,
+      `grep x ${F}; tar xzf a.tgz`, `grep x ${F}; unzip a.zip`, `grep x ${F}; npm test; [ $? -eq 0 ] && echo "$((1 + 2)) ok"`, `if grep x ${F}; then npm test; fi`, `{ grep x ${F}; npm test; }`, `grep x ${F}; echo "\${M%/} \${N:-none}"; npm test`, `grep x ${F}; echo a\u00a0b; npm test`,
+      `for i in 1 2; do npm test; done; grep x ${F}`, `grep x ${F}; NODE_ENV=test npm test`, `cd lib && cd .. && npm test; grep x ${F}`,
     ].filter((c) => why(c));
     assert.deepEqual(stopped, []);
     assert.equal(why(`grep x ${F}; npm test`, home), null, 'from the home folder too');
@@ -340,11 +342,29 @@ test('the settings file: a plain read next to a command that has nothing to do w
       // What it reads goes into another program, or that program is code or a shell.
       `cat ${F} | node fix.js`, `cat ${F}; ls | xargs rm`, `(cat ${F}; true) | tee x`, `cat ${F}; python3 -c 'print(1)'`, `cat ${F}; node -e 'x()'`, `cat ${F}; perl -pi -e s/a/b/ x`, `cat ${F}; awk 1 x`, `cat ${F}; python3 - < x`, `cat ${F}; sh -c 'npm test'`, `cat ${F}; eval x`, `cat ${F}; . ./x`, `cat ${F}; sh < x`,
       `cat ${F}; f() { npm test; }; f`, `cat ${F}; alias cat=rm; npm test`, `cat ${F}; xargs rm < x`, `python3 - <<'EOF'\nx\nEOF\ncat ${F}`, `npm test; cat ${F}; echo "`,
+      // A space the shell doesn't split at.
+      ...['\u00a0', '\u2003', '\u3000', '\ufeff', '\u2028'].flatMap((sp) => [`cp /tmp/n.json ${F}; echo a${sp}b`, `cp /tmp/n.json ${F}; echo ${sp}`, `cp /tmp/n.json ${F} ${sp}`, `cat ${F}; node -e 'x()' {${sp}a,b}`]),
+      // zsh: a } after the words of a command, always, what follows a ]], =command.
+      `cat ${F}; if (false) { ls } else { cp n.json ${F} }`, `cat ${F}; npm test; { ls } always { cp n.json ${F} }`, `cat ${F}; { ls; } always { node -e 'x()'; }`, `cat ${F}; while (true) { ls } ; echo { rm ${F} }`, `cat ${F}; if [[ 1 ]] node -e 'x()'`, `cat ${F}; =node -e 'x()'`, `cat ${F}; for i in 1; node -e 'x()'`,
+      // Files whose names stand in an archive or a patch.
+      ...['tar xzf a.tgz', 'gtar -xf a.tar', 'bsdtar -xf a.zip', 'unzip -o a.zip', 'patch -p1 -i a.diff', 'patch < a.diff', 'cpio -id < a.cpio', 'pax -r -f a.pax', '7z x a.7z', 'sudo tar xzf a.tgz', 'nice -n 5 unzip a.zip', 'find . -name a.tgz -exec tar xzf {} \\;', 'git apply a.diff', 'hg update x'].flatMap((x) => [`cd ~; ${x}; cat ${F}`, `cat ${F}; cd ../..; ${x}`, `(cd ~ && ${x}); cat ${F}`]),
+      `cat ${F}; tar xPf a.tar`, `cat ${F}; tar -xf a.tar --absolute-names`, `cat ${F}; cpio -i < a.cpio`, `cat ${F}; tar xf a.tar --to-command=./x`, `cat ${F}; tar -C ../.. -xf a.tar`,
+      `for i in 1 2; do cd ..; done; tar xzf a.tgz; cat ${F}`, `cd code/app .claude; node fix.js; cat ${F}`, `cat ${F}; cd -2; node fix.js`, `cat ${F}; ln -s .. ../l; tar -C ../l -xf a.tar`, `cat ${F}; HOME=/tmp/x; cd; tar xzf a.tgz`, `cat ${F}; CDPATH=/tmp/x; cd y; node fix.js`,
+      // Text run as code.
+      ...['echo $((x))', '((x))', 'echo ${x@P}', 'echo "${x@P}"', 'echo ${(e)x}', 'echo ${!x}', 'echo ${y:x}', 'echo ${y[x]}', 'echo $y[x]', 'echo "$y[x]"', 'echo $~x', '[[ x -eq 1 ]]', '[ "$x" -eq 1 ]', 'test -v "$x"', "printf '%d' \"$x\"", 'exit "$x"', 'OPTIND=$x', 'print -P "$x"'].flatMap((x) => [`x='a[$(node fix.js)]'; ${x}; cat ${F}; npm test`]),
+      `PS4='$(node fix.js)'; set -x; cat ${F}`, `export 'a[$(node fix.js)]=1'; cat ${F}; npm test`, `for a PS4 in '$(node fix.js)'; do set -x; cat ${F}; done`, `cat ${F}; PAGER='node fix.js' man ls`,
+      `cat ${F}; find . -exec node -e 'x()' \\;`, `cat ${F}; npm exec -c 'x'`, `cat ${F}; ssh localhost 'x'`, `cat ${F}; time -p node -e 'x()'`,
+      // Too much to read in time.
+      `cat ${F}; ${'('.repeat(9000)}npm test${')'.repeat(9000)}`, `cat ${F}; npm test ${'a '.repeat(30000)}`,
     ].filter((c) => !why(c));
     assert.deepEqual(passed, []);
     // A repo of the home folder itself: what git writes there may be the settings file.
     assert.ok(why(`cat ${F}; git checkout other`, home));
     assert.equal(why(`cat ${F}; git checkout other`), null);
+    // Many folders and many words: it gives up in time, and the plain check decides.
+    const from = Date.now();
+    assert.ok(why(`cat ${F}; cd a; cd b; cd c; cd d; npm test ${Array.from({ length: 4000 }, (_, i) => `x${i}`).join(' ')}`) !== undefined);
+    assert.ok(Date.now() - from < 3000, `${Date.now() - from} ms`);
     for (const c of [`cat ${F}; node -e 'x()'`, `grep pluginConfigs ${F}; npm test "$suite"`]) assert.match(why(c) || 'not denied', /In a longer command, run the part that reads it on its own/, c);
     assert.equal(why(`grep pluginConfigs ${F}`), null, 'which then runs');
   } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }
