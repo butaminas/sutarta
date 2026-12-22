@@ -70,7 +70,7 @@ At the end of a turn sutarta may say "decide: save or skip" with what it noticed
 - **Save** only what the person said or the failure showed, never a guess, and record it now with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task: it is a hold with that end.
 - **Skip** when it only concerned this task, or it is already recorded as it stands: in the project's instruction files or in sutarta. A fix that sits in the code or a script (`npm test` sets it, the guard prints it) is not a record: the next session runs the command itself and hits the failure.
 - **A lesson** (a command failed, then something else worked): save it only if the next session would hit the same failure because of how this project works. `sutarta place --kind lesson … --failed '<the command that failed>'`: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the cause the failure showed as its reason (not `none`) and no value from the output. A typing mistake, a one-off, or a failure you removed by changing the code so it no longer happens: skip.
-- **"The person said this before"**: said again after a skip, it is most likely a rule.
+- **"The person said this before"**: they said it earlier and it was neither saved nor skipped. Said again, it is most likely a rule.
 
 ## Shared space: rules across repos
 

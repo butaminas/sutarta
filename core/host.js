@@ -28,6 +28,7 @@
  * @property {(abs: string, root: string) => boolean} [isSwept]  a file of a kind the sweep checks once this session
  *                                    writes it (the person's own profile files only then)
  * @property {RegExp} writesKnowledge a shell command that writes into one of those files
+ * @property {RegExp} [ownEnv]        the names of the host's own environment variables: a command line that sets one changes what sutarta does
  * @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; 'yes!' when a message agreed to what was asked)
  * @property {() => Set<string>|null} [lastHeard]  the same, for the person's last message only
  * @property {() => string|null} [personSet]  the shared space locations the person saved in the
@@ -40,6 +41,7 @@
  *                                    setting some other way
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
+ * @property {(text: string) => string} [personPart]  the person's own part of a message, '' when nobody typed any of it: only this is read as a remark
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)

@@ -8,7 +8,7 @@ import { writeEnvFile } from '../../core/store.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
-import { heardWords, personTexts, isTyped, typedTurn } from './transcript.js';
+import { heardWords, personTexts, isTyped, personPart, typedTurn } from './transcript.js';
 import { judges } from './judge.js';
 import { scopedFor, scopedText, scopedRules } from './scoped.js';
 
@@ -100,12 +100,14 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     knowledgeFiles: (root, opts) => knowledgeFiles(root, transcriptPath, env, opts),
     isSwept: (abs, root) => isSwept(abs, root, transcriptPath, env),
     writesKnowledge: WRITES_KNOWLEDGE,
+    ownEnv: /^CLAUDE/i,
     personSet: () => personSet(env, transcriptPath),
     saveShared: (value) => saveShared(value, env, transcriptPath),
     saveStats: (on) => saveStats(on, env, transcriptPath),
     guardSetting: (call, cwd) => guardSetting(call, { cwd, env, transcriptPath }),
     texts: () => personTexts(transcriptPath),
     typed: isTyped,
+    personPart,
     typedTurn: (turnId) => typedTurn(transcriptPath, turnId),
     judges: () => judges(coreEnv(env, transcriptPath), { root: env.CLAUDE_PROJECT_DIR || process.cwd() }),
     heard: () => heardWords(transcriptPath),

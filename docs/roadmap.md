@@ -37,15 +37,9 @@ A second kind of background judge (core/judge.js), asked over HTTP instead of a 
 Both branches also carry versions of what is listed under the two headings below. The findings there
 were made on the 0.3.1 builds; check each on the branch before it ships.
 
-## Known: a fast turn lists its own message as an earlier one
+## Known: stats turned off during a background check
 
-When the background check answers while the end-of-turn hook is waiting for it, the question also says
-"An earlier message was neither saved nor skipped", quoting this turn's own message. The hook marks the
-turn stopped before it waits (core/session.js), and the check takes an answer for a stopped turn as a late
-one and keeps a draft (core/judge.js). It is in 0.3.0 and 0.3.1. The comparison test found it on CI, and
-now waits for the answer before it ends a turn.
-
-Also in 0.3.0 and 0.3.1: turning usage stats off while the background check is still answering can bring
+In 0.3.0 and 0.3.1: turning usage stats off while the background check is still answering can bring
 the stats file back. `release-0.3.1` has the fix.
 
 ## 0.3.2: fewer and better end-of-turn asks
@@ -101,3 +95,30 @@ The code is at commit 36b045a. Each comes back only with its findings as cases i
   hold in one shared space not yet accepted suppressed a note with the same id in another; a shared
   space's name was stored unredacted.
 
+## Known: a skip reason can go when the list is full
+
+With a full list of remembered remarks, repeating a skipped one can drop its old reason.
+
+## Known: two answers the save-or-skip question misreads
+
+- After an interrupted remark, a next message such as "OK, end the billing hold first" followed by a
+  successful `sutarta end` drops the unsaved remark, so it isn't asked about. Nothing saved is lost.
+- "Yes, save it in `CLAUDE.md`." with backticks isn't recognised as an answer that brings the remark back
+  when the background check is off.
+
+## Known: three ways past the shell checks
+
+All three are in 0.3.2 too. The checks read a command line without running it, and stop someone going
+around them by accident, not on purpose.
+
+- **An alias used on the next line.** A command that defines a short name for `sutarta` on one line and
+  uses it on the next is not recognised as running `sutarta`, so the check that keeps blocks for the
+  person to lift doesn't see it.
+- **`env -S`.** A program started through `env` with its whole command line in one quoted argument is
+  read as that one argument, so the check on Claude Code's settings file doesn't see what it runs.
+- **A zsh block with a clean-up part.** zsh can attach a second block that always runs after the first.
+  Next to a plain read of Claude Code's settings file, a change to that file inside such a block is taken
+  for part of the read and let through.
+
+Each needs a failing case in the guard tests first, then the reading of the line in core/shell.js or
+core/strict.js widened to it.
