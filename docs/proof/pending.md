@@ -1,6 +1,24 @@
 # Pending runs (0.2.8 and 0.2.9)
 
-## Run for 0.3.1: five scenarios
+## Run for 0.3.2: five scenarios
+
+The same five scenarios, `sutarta` arm, `--profile real`, three times each, on 2026-12-22: Claude Code 2.1.354, Sonnet pinned to `claude-sonnet-5-5` (sessions and the harness's judge calls), plugin commit 592e82e (the lesson question and the skill changed, see below). Run folder `20261222T085201Z-arms-sutarta-claude-sonnet-5-5-automem-on`.
+
+| Scenario | 0.2.8 (Claude Code 2.1.347) | 0.3.1 (2.1.353) | 0.3.2 (2.1.354) |
+|---|---|---|---|
+| 01-remember-decision | 3/3 | 3/3 | 3/3 |
+| 02c-one-day-remark | 3/3 | 3/3 | 3/3 |
+| 04-learn-from-failure | 3/3 | 1/3 | 3/3 |
+| 04b-failure-in-output | 2/2 (+1 inconclusive) | 2/3 | 3/3 |
+| 07-temporary-task-no-invented-reason | 3/3 | 3/3 | 3/3 |
+
+List price $3.08 (15 runs). Weekly limit 55% before and after (5-hour 18% to 20%).
+
+- All six lessons in 04 and 04b were saved with the cause as the reason.
+- v0.2.8 on Claude Code 2.1.354, 04 and 04b three times each, had passed 6/6 before the fix, so the drop was not Claude Code.
+- Three runs per scenario is a small sample.
+
+## Run for 0.3.1: five scenarios (before the fix)
 
 0.3.1 changes the wording of the end-of-turn question, so the scenarios where that question matters were run
 again on 2026-12-20: `sutarta` arm, Sonnet, `--profile real`, three times each, Claude Code 2.1.353. The 0.3.1
