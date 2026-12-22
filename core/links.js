@@ -42,6 +42,15 @@ const PAGES = [
 /** @param {string} name */
 const opens = (name) => secretEnvName(name.replace(/-/g, '_')) || /^(?:.*[_-])?(?:sig|code|jwt|ticket|session|access)$/i.test(name);
 
+// What follows the page's id and is still this link: the rest of the path, one query, one fragment. Another
+// link touching it, or in its query, is not: a second "?" or "#", a "|", ")", "," or "]", the next "https://".
+const OWN = /^[\p{L}\p{N}_/.~%+@:=&-]*(?:\?[\p{L}\p{N}_/.~%+@:=&-]*)?(?:#[\p{L}\p{N}_/.~%+@:=&-]*)?/u;
+/** @param {string} rest */
+const ownEnd = (rest) => {
+  const own = /** @type {RegExpExecArray} */ (OWN.exec(rest))[0].length, next = rest.search(/(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\//i);
+  return next < 0 ? own : Math.min(own, next);
+};
+
 // The text with the ids of known page links blanked out, same length, for the "looks random" check.
 /** @param {string} text */
 export function withoutPageIds(text) {
@@ -54,7 +63,8 @@ export function withoutPageIds(text) {
       const rest = url.slice(m[0].length);
       if ([...rest.matchAll(/[?&#;]([\w.-]+)=/g)].some((q) => opens(q[1]))) return url;
       const blank = (/** @type {string} */ whole, /** @type {string} */ before) => before + ' '.repeat(whole.length - before.length);
-      return blank(m[0], m[1]) + (also ? rest.replace(also, blank) : rest);
+      const end = ownEnd(rest);
+      return blank(m[0], m[1]) + (also ? rest.replace(also, (whole, before, from) => (from + whole.length <= end ? blank(whole, before) : whole)) : rest);
     }
     return url;
   });
