@@ -51,7 +51,7 @@ export function context(input, env = process.env) {
   const cwd = input.cwd || env.CLAUDE_PROJECT_DIR || process.cwd();
   const dir = env.CLAUDE_PROJECT_DIR || cwd;
   const host = createHost({ env, transcriptPath: input.transcript_path || null, envFile: env.CLAUDE_ENV_FILE || null });
-  return engine.context(host, { cwd, dir, sessionId: input.session_id || null, turnId: input.prompt_id || null, helper: !!input.agent_id });
+  return engine.context(host, { cwd, dir, sessionId: input.session_id || null, turnId: input.prompt_id || null, helper: input.agent_id || null });
 }
 
 // The engine's results as hook output.

@@ -30,7 +30,8 @@ import { calledSecret } from './around.js';
 
 export const REMOVED = '[removed]';
 const WINDOW = 12;
-const SECRET_WORD = /(?:KEY|TOKEN|TOK|SECRET|PASSWORD|PASSWD|PASSPHRASE|PASS|PWD|PW|PIN|OTP|AUTH|CREDENTIALS?|PRIVATE|DSN|COOKIE|SALT|SIGNATURE|CERT)\d*$/i;
+const WORDS = 'KEY|TOKEN|TOK|SECRET|PASSWORD|PASSWD|PASSPHRASE|PASS|PWD|PW|PIN|OTP|AUTH|CREDENTIALS?|PRIVATE|DSN|COOKIE|SALT|SIGNATURE|CERT';
+const SECRET_WORD = new RegExp(`(?:${WORDS})\\d*$`, 'i');
 const NOT_SECRET_SUFFIX = /_(?:NAME|PATH|URL|URI|FILE|DIR|TTL|LENGTH|LEN|HEADER|DRIVER|GUARD|HOST|PORT|TYPE|MODE|ENABLED|TIMEOUT|EXPIRY|EXPIRES|ID_FIELD|ALGO|ALGORITHM)$/i;
 
 // Does an .env name say its value is secret? A segment must end with the word: API_KEY, DB_PASS,
@@ -51,6 +52,13 @@ export function secretName(name) {
   const last = (words[words.length - 1] || '').toLowerCase();
   return LAST_WORDS.has(last) && !(words.length === 1 && last === 'key');
 }
+// Does a word of a text say that a string near it is secret? The same words, whole, or a long one at the end of a
+// longer word: authtoken, not monkey. Some are ordinary words too ("tests pass", "the auth service"): those only in a label.
+const LONG = WORDS.split('|').filter((w) => w.length > 4).join('|');
+const IN_TEXT = new RegExp(`^(?!(?:TOK|PIN|OTP)$)(?:(?:API|AUTH|ACCESS)?KEY|${WORDS}|\\w*(?:${LONG}|PASSCODE)|CREDS|BEARER)S?$`, 'i');
+const ORDINARY = /^(?:auth(?:orization|entication)?|pass|private|cookie|salt|signature|cert)s?$/i;
+/** @param {string} word @param {boolean} label */
+export const secretWord = (word, label) => (ORDINARY.test(word) ? label : IN_TEXT.test(word));
 const TOKEN_CHARS = /[A-Za-z0-9_\-+/=]/;
 
 const SHAPES = [
@@ -65,7 +73,10 @@ const SHAPES = [
   /\bAIza[0-9A-Za-z_-]{30,}/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bbase64:[A-Za-z0-9+/]{16,}={0,2}/g,
-  // The prefixes services give their keys, as the lists of gitleaks and trufflehog have them.
+];
+// The prefixes services give their keys, as the lists of gitleaks and trufflehog have them. A key starts at
+// a token's beginning: primary-key-<id> in a link is a page's title and id.
+export const KEY_FORMATS = [
   // Packages, registries, builds.
   /\bnpm_[A-Za-z0-9]{30,}/g, /\bpypi-[A-Za-z0-9_-]{30,}/g, /\brubygems_[a-f0-9]{40,}/g, /\bdckr_[a-z]{2,5}_[A-Za-z0-9_-]{20,}/g, /\bCLOJARS_[A-Za-z0-9]{50,}/g, /\bpnu_[A-Za-z0-9]{30,}/g,
   /\bgl(?:dt|rt|cbt|ptt|ft|soat|imt|agent|oas|ffct)-[A-Za-z0-9_-]{16,}/g, /\bCCIPAT_[A-Za-z0-9]{22}_[A-Fa-f0-9]{40}/g, /\bsgp_[A-Za-z0-9_]{30,}/g, /\bAKCp[A-Za-z0-9]{50,}/g,
@@ -76,15 +87,15 @@ const SHAPES = [
   // Monitoring.
   /\bgl(?:sa|c)_[A-Za-z0-9+/_]{32,}={0,3}/g, /\bsntry[su]_[A-Za-z0-9+/=_]{40,}/g, /\bNR(?:AK|JS|II)-[A-Za-z0-9_-]{18,}/g, /\bphx_[A-Za-z0-9_]{40,}/g,
   // Mail, chat, shops, payments.
-  /\bSG\.[\w-]{16,32}\.[\w-]{16,64}/g, /\bkey-[a-f0-9]{32}\b/g, /\b[a-f0-9]{32}-us\d{1,2}\b/g, /\bre_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{16,}/g, /\bxkeysib-[a-f0-9]{40,}[A-Za-z0-9-]*/g, /\bxapp-\d-[A-Za-z0-9-]{20,}/g, /\bxoxe(?:\.xox[bp])?-\d-[A-Za-z0-9-]{20,}/g,
+  /\bSG\.[\w-]{16,32}\.[\w-]{16,64}/g, /\b(?<!\/)key-[a-f0-9]{32}\b/g, /\b[a-f0-9]{32}-us\d{1,2}\b/g, /\bre_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{16,}/g, /\bxkeysib-[a-f0-9]{40,}[A-Za-z0-9-]*/g, /\bxapp-\d-[A-Za-z0-9-]{20,}/g, /\bxoxe(?:\.xox[bp])?-\d-[A-Za-z0-9-]{20,}/g,
   /\b\d{8,10}:AA[\w-]{32,33}/g, /\b[MNO][A-Za-z\d_-]{23,25}\.[\w-]{6}\.[\w-]{27,}/g, /\bSK[0-9a-f]{32}\b/g, /\bshp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}/g, /\bshippo_(?:live|test)_[a-f0-9]{40}/g, /\b(?:sk|rk)_prod_[A-Za-z0-9]{10,}/g, /\bwhsec_[A-Za-z0-9+/]{20,}={0,2}/g,
   /\bsq0(?:atp|csp)-[\w-]{20,}/g, /\bEAAA[\w-]{50,}/g, /\bEZ[AT]K[A-Za-z0-9]{50,}/g, /\bFLWSECK(?:_TEST)?-[A-Za-z0-9-]{12,}/g, /\bduffel_(?:live|test)_[\w=-]{40,}/g, /\bEAA[A-Z][A-Za-z0-9]{80,}/g,
   // Work tools, sign-in.
-  /\blin_(?:api|oauth)_[A-Za-z0-9]{30,}/g, /\bntn_[A-Za-z0-9]{40,}/g, /\bfig[doru]{1,2}_[A-Za-z0-9_-]{30,}/g, /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}\b/g, /\bpat-(?:na|eu|ap)\d-[a-f0-9-]{36}/g, /\bATATT3[A-Za-z0-9_=-]{28,}/g, /\bPMAK-[A-Za-z0-9-]{50,}/g, /\brdme_[a-z0-9]{60,}/g, /\bico-[A-Za-z0-9]{32}\b/g,
+  /\blin_(?:api|oauth)_[A-Za-z0-9]{30,}/g, /\bntn_[A-Za-z0-9]{40,}/g, /\bfig[doru]{1,2}_[A-Za-z0-9_-]{30,}/g, /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}\b/g, /\bpat-(?:na|eu|ap)\d-[a-f0-9-]{36}/g, /\bATATT3[A-Za-z0-9_=-]{28,}/g, /\bPMAK-[A-Za-z0-9-]{50,}/g, /\brdme_[a-z0-9]{60,}/g, /\b(?<!\/)ico-[A-Za-z0-9]{32}\b/g,
   /\bGOCSPX-[A-Za-z0-9_-]{20,}/g, /\b[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,34}/g, /\btfp_[A-Za-z0-9_]{40,}/g,
   // Models.
   /\bhf_[A-Za-z0-9]{30,}/g, /\bapi_org_[A-Za-z]{34}/g, /\bgsk_[A-Za-z0-9]{40,}/g, /\br8_[A-Za-z0-9]{35,}/g, /\bxai-[A-Za-z0-9_-]{60,}/g, /\bpplx-[A-Za-z0-9]{40,}/g,
-];
+].map((re) => new RegExp(`(?<![\\w-])${re.source}`, 'g'));
 // Groups: 1 = the part kept, 2 = the secret.
 const KEEP_PREFIX = [
   /([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]+:)([^\s@/]{3,})(?=@)/gi,                  // a password inside a URL, before the @
@@ -447,7 +458,7 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
     }
   }
   if (envOnly) return mergeSpans(spans);
-  if (on('shape')) for (const re of SHAPES) for (const m of s.matchAll(re)) spans.push([m.index, m.index + m[0].length, 'shape']);
+  if (on('shape')) for (const re of [...SHAPES, ...KEY_FORMATS]) for (const m of s.matchAll(re)) spans.push([m.index, m.index + m[0].length, 'shape']);
   if (on('said')) saidSecrets(s, spans);
   KEEP_PREFIX.forEach((re, n) => {
     const kind = n === 2 ? 'assignment' : 'shape'; // a URL password or an Authorization header is a shape
@@ -544,9 +555,9 @@ const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----[\s\S]*?(?:-----END 
 // One of the person's own files, line by line: what is certain is taken out, what only looks random stays
 // and is listed (guesses: its line, 1-based, and the string), unless it is a UUID with a name around it (not in a link). What stands around a
 // random string can make it certain: the body of a private key, a label, a heading, a table's header (around.js).
-// skip: lines left alone. known: a string known to be a secret (the person said so).
-/** @param {string} text @param {{ envValues?: EnvValue[], skip?: (line: string) => boolean, known?: (value: string) => boolean }} [opts] */
-export function splitGuesses(text, { envValues = [], skip = () => false, known = () => false } = {}) {
+// skip: lines left alone.
+/** @param {string} text @param {{ envValues?: EnvValue[], skip?: (line: string) => boolean }} [opts] */
+export function splitGuesses(text, { envValues = [], skip = () => false } = {}) {
   let removed = 0, from = 0;
   /** @type {number[]} */
   const lines = [];
@@ -569,7 +580,7 @@ export function splitGuesses(text, { envValues = [], skip = () => false, known =
     const sure = [];
     for (const f of findSecrets(l, { envValues })) {
       const value = l.slice(f.start, f.end);
-      const kind = f.kind !== 'random' ? f.kind : surer(at + f.start, at + f.end) || (known(value) ? 'said' : calledSecret(text, at + f.start, at + f.end) ? 'assignment' : null);
+      const kind = f.kind !== 'random' ? f.kind : surer(at + f.start, at + f.end) || (calledSecret(text, at + f.start, at + f.end) ? 'assignment' : null);
       if (kind) sure.push({ ...f, kind });
       else if (!UUID.test(randomPart(value)) || /:\/\/\S*$/.test(l.slice(0, f.start))) guesses.push({ line: i + 1, value: randomPart(value) });
     }

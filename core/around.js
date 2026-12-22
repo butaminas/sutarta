@@ -3,41 +3,60 @@
 // on its line, or in the label, heading or table header it belongs to (secrets.js, splitGuesses). Nothing here says
 // that a string is harmless: that can't be told from the text, so the agent is asked to judge it (guess.js).
 
-import { randomPart } from './secrets.js';
-
-const SECRET = /^(?:passwords?|passwd|passphrase|passcode|pwd|pw|secrets?|tokens?|credentials?|creds|bearer|apikeys?|keys?)$/;
+import { randomPart, secretWord } from './secrets.js';
 
 /** @param {string} text @returns {string[]} */
-const words = (text) => text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z]+/g) || [];
-// Links and paths are places, not words said about the string.
-const PLACES = /\S*[/\\]\S*/g;
-/** @param {string} text */
-const callsSecret = (text) => words(text.replace(PLACES, ' ')).some((w) => SECRET.test(w));
+const words = (text) => text.replace(/([a-z0-9])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$3 $2').toLowerCase().match(/[a-z]+/g) || [];
+// Links and paths are places, not words said about the string. One ends where a value or a tag begins.
+const PLACES = /[^\s:=<>|"'`]*[/\\][^\s:=<>|"'`]*/g;
+const OPTION = /(?:^|\s)--?([A-Za-z][\w-]*)[\s=]+["'`]*$/, SEPARATOR = /(?:[:=|>→—–]+|\s-)[\s"'`*_]*$/;
+// What a text ends with when that names the string after it: an option (--auth x), or the last words before a
+// colon, an arrow, a tag's end or a cell's ("Pass for staging: x").
+/** @param {string} text @returns {string} */
+function labelOf(text) {
+  const t = text.slice(-200).replace(/\([^()]*\)/g, ''), option = OPTION.exec(t), sep = SEPARATOR.exec(t);
+  if (option || !sep) return option?.[1] || '';
+  const name = t.slice(0, sep.index).split(/[.,;:=|<>(){}[\]→—–]|\s-\s/).filter((x) => x.trim()).pop() || '';
+  return words(name.replace(/\s(?:for|of|on|in|to|at)\s.*$/i, '')).slice(-3).join(' ');
+}
+/** @param {string} text @param {boolean} [before] does it stand before the string? */
+function callsSecret(text, before = true) {
+  const t = text.replace(PLACES, ' ');
+  return words(t).some((w) => secretWord(w, false)) || (before && words(labelOf(t)).some((w) => secretWord(w, true)));
+}
 
 const MARKUP = /[*~`"']+|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])/g;
 /** @param {string} l */
 const bare = (l) => l.replace(/^[\s>]*(?:[-*+]\s+(?:\[[ x]\]\s+)?|\d+[.)]\s+)?/, '').replace(MARKUP, '').trim();
-const FENCE = /^\s*(?:>\s*)*(?:```|~~~)/;
+const FENCE = /^\s*(?:>\s*)*(?:`{3,}(?!.*`)|~~~)/; // not ```one line```
 const COMMENT = /^\s*(?:#|\/\/|--|;|<!--|\/\*)\s*\S/;
 /** @param {string} l */
 const indent = (l) => /^[\s>]*/.exec(l)?.[0].replace(/\t/g, '    ').length || 0;
-/** @param {string} l @returns {string|null} */
-const heading = (l) => /^\s{0,3}#{1,6}\s+(.*?)[\s#]*$/.exec(l)?.[1] ?? /^\s*(?:\*\*|__)([^*_]+)(?:\*\*|__):?\s*$/.exec(l)?.[1] ?? null;
+// A heading's level and text; a line in bold is one below them all.
+/** @param {string} l @returns {[number, string]|null} */
+function heading(l) {
+  const m = /^(?:\s*>)*\s{0,3}(#{1,6})\s+(.*?)[\s#]*$/.exec(l), bold = m ? null : /^\s*(?:\*\*|__)([^*_]+)(?:\*\*|__):?\s*$/.exec(l);
+  return m ? [m[1].length, m[2]] : bold ? [7, bold[1]] : null;
+}
 const RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-*:?\s*)*\|?\s*$/;
 /** @param {string} row */
 const cells = (row) => row.replace(/^\s*\|/, '').split(/(?<!\\)\|/);
 
 // The labels that reach line i from above, the closest first: a table's header for the column, what introduces a
-// code block or a list, a parent key, a comment, the sentence it goes on from, and last the section's heading.
+// code block, a table or a list, a parent key, a comment, the sentence it goes on from, and last the headings it is under.
 /** @param {string[]} lines @param {number} i @param {number} col where the string starts @param {boolean} fenced in a code fence @returns {string[]} */
 function above(lines, i, col, fenced) {
   /** @type {string[]} */
   const labels = [];
   const MAX = 60;
+  let block = -1; // the first line of the table or code block it is in
   if (lines[i].includes('|')) {
     let k = i - 1;
     while (k > 0 && i - k < 200 && lines[k].includes('|') && !RULE.test(lines[k])) k--;
-    if (k > 0 && RULE.test(lines[k])) labels.push(cells(lines[k - 1])[cells(lines[i].slice(0, col)).length - 1] || '');
+    if (k > 0 && RULE.test(lines[k])) {
+      block = k - 1;
+      labels.push(`${cells(lines[block])[cells(lines[i].slice(0, col)).length - 1] || ''}:`);
+    }
   }
   let at = i, depth = indent(lines[i]);
   if (fenced) {
@@ -48,21 +67,24 @@ function above(lines, i, col, fenced) {
       if (k === i - 1 && COMMENT.test(l)) labels.push(bare(l));
       else if (l.trim() && indent(l) < depth) { depth = indent(l); labels.push(bare(l)); }
     }
-    at = open;
-    let k = open - 1;
+    block = open;
+  }
+  if (block >= 0) {
+    at = block;
+    let k = block - 1;
     while (k >= 0 && !lines[k].trim()) k--;
     if (k >= 0 && heading(lines[k]) === null && !FENCE.test(lines[k])) { labels.push(bare(lines[k])); at = k; }
     depth = indent(lines[at]);
   } else if (i > 0 && !words(lines[i].slice(0, col)).length && lines[i - 1].trim() && heading(lines[i - 1]) === null && !RULE.test(lines[i - 1]) && !/^\s*(?:[-*+]|\d+[.)])\s/.test(lines[i])) {
     labels.push(bare(lines[i - 1])); // wrapped: "the token is⏎x", a definition's term
   }
-  let introduced = false;
+  let introduced = false, level = 8;
   for (let k = at - 1; k >= 0 && at - k < 2000; k--) {
     const l = lines[k];
     if (!l.trim()) continue;
     if (FENCE.test(l)) { do k--; while (k >= 0 && !FENCE.test(lines[k])); introduced = true; continue; }
     const head = heading(l);
-    if (head !== null) { labels.push(head); break; }
+    if (head) { if (head[0] < level) labels.push(head[1]); level = Math.min(level, head[0]); introduced = true; continue; }
     if (introduced || at - k > MAX) continue;
     if (indent(l) < depth || (/:[*_\s]*$/.test(l) && indent(l) <= depth)) { labels.push(bare(l)); depth = indent(l); introduced = depth === 0; } else if (!/^[\s>]*(?:[-*+]|\d+[.)]|\|)\s/.test(l)) introduced = depth === 0;
   }
@@ -90,6 +112,6 @@ export function calledSecret(text, start, end) {
   const col = start - starts[i], at = col + end - start;
   // What the string is glued to counts as said before or after it: NAME=x, --token=x.
   const token = lines[i].slice(col, at), part = randomPart(token), own = col + token.indexOf(part);
-  // On a very long line (a minified file, a log) only what is near.
-  return callsSecret(lines[i].slice(Math.max(0, own - NEAR), own)) || callsSecret(lines[i].slice(own + part.length, at + NEAR)) || above(lines, i, col, fenced[i]).some(callsSecret);
+  // Of a very long line (a minified file, a log) only what is near.
+  return callsSecret(lines[i].slice(Math.max(0, own - NEAR), own)) || callsSecret(lines[i].slice(own + part.length, at + NEAR), false) || above(lines, i, col, fenced[i]).some((l) => callsSecret(l.slice(-NEAR)));
 }

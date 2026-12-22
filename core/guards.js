@@ -41,10 +41,10 @@ function otherLines(root, files, except) {
 // The checks for a write (a tool call of kind 'write', see host.js). Returns a deny or null. `turn` is
 // this prompt's state (or {}), `refused` the session's refuse-once keys; `remember(key...)` adds keys.
 /**
- * @param {{ host: Host, call: ToolCall, cwd?: string, root: string, data: string|null, spaces?: string[], envValues: EnvEntry[], turn: Turn, refused: string[], known?: (value: string) => boolean }} input
+ * @param {{ host: Host, call: ToolCall, cwd?: string, root: string, data: string|null, spaces?: string[], envValues: EnvEntry[], turn: Turn, refused: string[] }} input
  * @returns {Check}
  */
-export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues, turn, refused, known }) {
+export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues, turn, refused }) {
   const file = call.file;
   if (!file) return { out: null };
   const abs = path.resolve(cwd || root, file);
@@ -100,10 +100,10 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
   const swept = host.isSwept && host.isSwept(abs, root);
   const guesses = () => {
     const lines = new Set(fresh.split('\n').map((l) => l.trim()));
-    return !splitGuesses(edit ? edit.after : fresh, { envValues, known, skip: (l) => !lines.has(l.trim()) }).removed;
+    return !splitGuesses(edit ? edit.after : fresh, { envValues, skip: (l) => !lines.has(l.trim()) }).removed;
   };
   if (findSecrets(fresh, { envValues, kinds: ['random'] }).length && !(swept && guesses())) {
-    if (swept) return { out: deny(why) }; // what stands around it, or the person, says it is one: the sweep would take it out
+    if (swept) return { out: deny(why) }; // what stands around it says it is one: the sweep would take it out
     const res = secretOnce('random', `${why} If it is not a secret (a hash, an id), make the same edit again and it will go through.`);
     if (res) return res;
   }
@@ -213,8 +213,8 @@ function realParent(abs) {
 // A shell command that writes into the host's knowledge files (host.writesKnowledge): the command
 // text itself is what lands there, so a secret in it is refused before it runs. A guess goes through when every
 // such file it names is one the sweep checks, as it is asked about there.
-/** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[], root?: string, cwd?: string, known?: (value: string) => boolean }} input */
-export function checkBash({ host, command, envValues, data, spaces = [], root = '', cwd = root, known }) {
+/** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[], root?: string, cwd?: string }} input */
+export function checkBash({ host, command, envValues, data, spaces = [], root = '', cwd = root }) {
   const c = String(command || '');
   if ((data || spaces.length) && STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces])) {
     return deny(P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
@@ -222,7 +222,7 @@ export function checkBash({ host, command, envValues, data, spaces = [], root = 
   const asked = () => {
     const home = os.homedir();
     const files = c.split(/[\s'"<>|;&()=]+/).filter((t) => host.writesKnowledge.test(`> ${t}`)).map((t) => path.resolve(cwd, t.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, home)));
-    return files.length > 0 && files.every((f) => host.isSwept && host.isSwept(f, root)) && !splitGuesses(c, { envValues, known }).removed;
+    return files.length > 0 && files.every((f) => host.isSwept && host.isSwept(f, root)) && !splitGuesses(c, { envValues }).removed;
   };
   if (host.writesKnowledge.test(c) && findSecrets(c, { envValues }).length && !asked()) {
     return deny(`${P}this command would write what looks like a secret (a key, token or .env value) into an instruction file or memory. Run it again without the value; name the variable instead.`);

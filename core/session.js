@@ -19,7 +19,7 @@ import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFl
 import { walkSession, freshWalks } from './walk.js';
 import { endsPlainly } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
-import { later, toTell, closeTurn, answered, confirm, secretsOf, judgeLine } from './guess.js';
+import { later, toTell, judgeLine } from './guess.js';
 import { jobFor, start, verdictOn, WAIT } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
@@ -52,7 +52,7 @@ import { commands } from './shell.js';
  * @property {string} dir
  * @property {string|null} sessionId
  * @property {string|null} turnId
- * @property {boolean} helper    a helper agent's call: it can't ask the person
+ * @property {string|null} helper    a helper agent's call: which one. It can't ask the person
  * @property {Project} project
  * @property {Store} store
  * @property {(p: Project, s: Store) => void} [adopt]
@@ -279,27 +279,20 @@ function sweep(ctx, mode, { fresh = false } = {}) {
   /** @type {string[]} */
   let wrote = [];
   try { if (sid) wrote = store.getSession(sid).wrote || []; } catch { /* none */ }
-  const { removed, guesses } = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode, knownSecret(ctx));
+  const { removed, guesses } = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
   return { notice: sweptNotice(removed, shown(ctx)), guesses };
 }
 /** The files the sweep checks, as they are now. @param {Ctx} ctx */
 const sweptFiles = ({ host, store, project, sessionId: sid }) => () => host.knowledgeFiles(project.root, { wrote: (sid && store.getSession(sid).wrote) || [] });
 /** A file as the texts name it. @param {Ctx} ctx @returns {(file: string) => string} */
 const shown = ({ project }) => (f) => { const home = os.homedir(); return relPath(project.root, f) || (home && f.startsWith(home + path.sep) ? '~' + f.slice(home.length) : f); };
-// Did the person call this string a password, key or token, in a message or when asked?
-/** @param {Ctx} ctx @returns {(value: string) => boolean} */
-function knownSecret({ store }) {
-  /** @type {Set<string>|undefined} */
-  let marks;
-  return (value) => { marks ??= secretsOf(store); return marks.size > 0 && marks.has(store.mark(value)); };
-}
 // The note for the agent about strings that only look random (guess.js), or null. found: from the sweep just made.
 /** @param {Ctx} ctx @param {import('./guess.js').Guess[]} found */
 function guessed(ctx, found) {
-  const { store, sessionId: sid, helper } = ctx;
+  const { store, sessionId: sid, helper } = ctx, turn = helper || ctx.turnId;
   if (!sid) return null;
-  const at = store.readOnly ? found : toTell(store, sid, found, helper ? null : ctx.turnId ? shortHash(ctx.turnId) : 'none', sweptFiles(ctx));
-  return at.length ? judgeLine(at, shown(ctx), helper || ctx.host.attended === false) : null;
+  const at = store.readOnly ? found : toTell(store, sid, found, turn ? shortHash(turn) : null, sweptFiles(ctx));
+  return at.length ? judgeLine(at, shown(ctx), !!helper || ctx.host.attended === false) : null;
 }
 // A write this call makes to a file the sweep checks (an edit, or a path its shell command names): what
 // the file holds now is the person's (the baseline), and it is swept from here on in this session (the
@@ -310,7 +303,7 @@ function noteWrites(ctx, files) {
   if (!sid || store.readOnly || !isSwept) return;
   const mine = [...new Set(files.filter((f) => f && isSwept(f, project.root)))];
   if (!mine.length) return;
-  try { syncKnowledge(store, sid, mine, 'baseline'); } catch { /* not swept */ return; }
+  try { syncKnowledge(store, sid, mine, 'baseline', { some: true }); } catch { /* not swept */ return; }
   try { store.updateSession(sid, (cur) => { cur.wrote = [...new Set([...(cur.wrote || []), ...mine])].slice(-100); }); } catch { /* not swept */ }
 }
 // The paths a shell command names, as absolute paths (~ and $HOME expanded).
@@ -322,8 +315,8 @@ function pathsIn(command, cwd) {
     .map((t) => path.resolve(cwd || '.', t));
 }
 
-/** @param {Host} host @param {{ cwd: string, dir?: string, sessionId?: string|null, turnId?: string|null, helper?: boolean }} at @returns {Ctx} */
-export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null, helper = false }) {
+/** @param {Host} host @param {{ cwd: string, dir?: string, sessionId?: string|null, turnId?: string|null, helper?: string|null }} at @returns {Ctx} */
+export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null, helper = null }) {
   /** @type {Project|undefined} */
   let project;
   /** @type {Store|undefined} */
@@ -675,10 +668,6 @@ export function prompt(ctx, text) {
       const t = store.getSession(sid).turn;
       swept = sweep(ctx, t && !t.stopped ? 'sweep' : 'baseline');
     } catch { /* the guards still apply */ }
-    if (typed && !store.readOnly) {
-      try { noteSecrets(store, prompt); } catch { /* it is asked about */ }
-      try { answered(store, sid, prompt, sweptFiles(ctx)); } catch { /* not known */ }
-    }
   }
   if (sid && turnId && !store.readOnly) {
     const p = shortHash(turnId);
@@ -769,14 +758,6 @@ export function prompt(ctx, text) {
   if (swept.notice) out.notice = swept.notice;
   return Object.keys(out).length ? out : null;
 }
-// The random-looking strings the person gives as a secret in a message ("the token is …"), as marks: in a file
-// one of them is no guess.
-/** @param {Store} store @param {string} text */
-function noteSecrets(store, text) {
-  const said = findSecrets(text, { envValues: store.guardValues }).filter((f) => f.kind !== 'random');
-  const marks = said.flatMap((f) => { const v = text.slice(f.start, f.end); return findSecrets(v, { kinds: ['random'] }).length ? [store.mark(v.replace(/[.!?]+$/, ''))] : []; });
-  confirm(store, marks);
-}
 
 // Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context. The checks run
 // in every repo the call reaches (fileRoutes, shellRoutes).
@@ -816,7 +797,7 @@ export function beforeTool(ctx, call) {
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
-    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store), root, cwd: ctx.cwd, known: knownSecret(ctx) });
+    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store), root, cwd: ctx.cwd });
     if (d) return d;
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
@@ -876,7 +857,7 @@ export function beforeTool(ctx, call) {
   }
   const res = checkWrite({
     host, call, cwd: ctx.cwd, root: project.root, data, spaces: spaceDirs(store), envValues: store.guardValues,
-    turn: turnOf(session, ctx.turnId), refused: session.refused || [], known: knownSecret(ctx),
+    turn: turnOf(session, ctx.turnId), refused: session.refused || [],
   });
   remember(res.keys);
   if (res.out) return res.out;
@@ -1132,7 +1113,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   try {
     const s = sweep(ctx, 'sweep', { fresh: true });
     swept = s.notice;
-    if (!store.readOnly) { closeTurn(store, sid, sweptFiles(ctx), reply); later(store, sid, s.guesses); } // the turn is over: no question of its own
+    if (!store.readOnly) later(store, sid, s.guesses); // the turn is over: no question of its own
   } catch { /* best effort */ }
   const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
   if (store.readOnly) return said(null);

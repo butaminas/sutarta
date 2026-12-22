@@ -210,7 +210,7 @@ test('headings, fences and frontmatter are checked too; a string that only looks
 test('tokens in ordinary project files and anywhere under .claude/', () => {
   const root = withEnv(project());
   const s = session(root);
-  s.prompt('If you need to try it against staging, the token is ' + RAND + '.');
+  s.prompt('x');
   assert.ok(denied(s.pre('Write', { file_path: path.join(root, 'README.md'), content: `Token: ${GHP}\n` })), 'a known shape is firm');
   assert.ok(denied(s.pre('Write', { file_path: path.join(root, 'README.md'), content: `Token: ${GHP}\n` })));
   // In the shared settings, refused; settings.local.json is the file meant for a person's keys.
@@ -219,7 +219,8 @@ test('tokens in ordinary project files and anywhere under .claude/', () => {
   assert.ok(denied(s.pre('Write', bearer)), 'firm');
   assert.equal(denied(s.pre('Write', { ...bearer, file_path: path.join(root, '.claude/settings.local.json') })), false);
   const agentMem = { file_path: path.join(root, '.claude/agent-memory/reviewer/MEMORY.md'), content: `staging: ${RAND}\n` };
-  assert.ok(denied(s.pre('Write', agentMem)));
+  assert.equal(denied(s.pre('Write', agentMem)), false, 'random only: Claude judges it after the write');
+  assert.ok(denied(s.pre('Write', { ...agentMem, content: `staging token: ${RAND}\n` })));
   const script = { file_path: path.join(root, 'scripts/try-staging.sh'), content: `STAGING_TOKEN=${RAND}\ncurl -H "x-token: $STAGING_TOKEN" https://staging.invalid\n` };
   assert.ok(denied(s.pre('Write', script)), 'a credential under a secret name: asked once');
   assert.equal(denied(s.pre('Write', script)), false);

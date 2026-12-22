@@ -24,9 +24,10 @@ ids and links went with it. Rules for telling ids from keys by their surrounding
 they weren't written for: about half of the ordinary ones still raised a question. The text doesn't hold the answer,
 but the agent often does, as it knows where the string came from. So in the person's own files the string stays and
 the agent is told once, after the write, to decide, and to ask the person only when it could be a key. What is
-certain is still removed, and so is a random string that its line, label, heading or table calls a secret, or that
-was confirmed as one. The cost is that the agent can misjudge a key of an unknown kind, which then stays without a
-question. sutarta's own store is as strict as before, because a shared rule reaches other people.
+certain is still removed, and so is a random string that its line, label, heading or table calls a secret.
+The person's answer is not remembered: reading it marked harmless ids as secrets for good. The cost is that the agent
+can misjudge a key of an unknown kind, which then stays without a question. sutarta's own store is as strict as
+before, because a shared rule reaches other people.
 
 ## Consequences
 - A rule that is mostly a secret can't be recorded; the person is told the value isn't kept.

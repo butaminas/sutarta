@@ -218,11 +218,7 @@ export class Store {
   // folder, so it can't be worked out from the string alone. Of its random part only: x, NAME=x and builds/x-prod are one.
   /** @param {string} value */
   mark(value) {
-    return this.keyed(randomPart(value));
-  }
-  /** @param {string} text */
-  keyed(text) {
-    try { return crypto.createHmac('sha256', this.markKey ??= markKey(this.data)).update(text).digest('hex').slice(0, 12); } catch { return crypto.randomBytes(6).toString('hex'); } // no key: known to nobody
+    try { return crypto.createHmac('sha256', this.markKey ??= markKey(this.data)).update(randomPart(value)).digest('hex').slice(0, 12); } catch { return crypto.randomBytes(6).toString('hex'); } // no key: known to nobody
   }
   /** @param {string} file @param {string} text */
   safeWrite(file, text) {
@@ -731,12 +727,12 @@ function markKey(data) {
 // (the lines the file had before the agent touched it: the person's own). keep = null sweeps every line.
 // A string that only looks random stays (guesses). Writes through a symlink. Returns what splitGuesses
 // (secrets.js) does: { text, removed, lines, kinds, guesses }, or null when the file can't be read.
-/** @param {string} file @param {EnvValue[]} envValues @param {Set<string>|null} [keep] @param {(value: string) => boolean} [known] */
-export function sweepLines(file, envValues, keep = null, known = undefined) {
+/** @param {string} file @param {EnvValue[]} envValues @param {Set<string>|null} [keep] */
+export function sweepLines(file, envValues, keep = null) {
   let real, text;
   try { real = fs.realpathSync(file); text = fs.readFileSync(real, 'utf8'); } catch { return null; }
   if (text.includes('\u0000')) return null; // binary: not knowledge
-  const r = splitGuesses(text, { envValues, skip: (l) => !!keep && keep.has(lineHash(l)), known });
+  const r = splitGuesses(text, { envValues, skip: (l) => !!keep && keep.has(lineHash(l)) });
   if (r.removed) atomicWrite(real, r.text);
   return r;
 }

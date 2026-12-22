@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { findSecrets, redact, redactDeep, envSecrets, splitGuesses } from '../../core/secrets.js';
+import { KEY_FORMATS, findSecrets, redact, redactDeep, envSecrets, splitGuesses } from '../../core/secrets.js';
 import { Store, sweepLines } from '../../core/store.js';
 import { sweptNotice } from '../../core/sweep.js';
 import { REPO, tmpdir } from '../helpers.mjs';
@@ -120,11 +120,25 @@ test('a random string is a guess only when nothing around it says more', () => {
   const sure = (text, opts) => { const r = splitGuesses(text, opts); return r.removed > 0 && !r.guesses.length && !r.text.includes(RAND); };
   for (const t of [`SESSION_COOKIE=${RAND}`, `"webhook-signature": "${RAND}"`, `salt: ${RAND}`, `The password for staging is ${RAND}`, `token: |\n${RAND}`, `deploy_key: >-\n  ${RAND}`, `api_key:\n    ${RAND}`, `x=1; ghp_${RAND}`, `Bearer ${RAND}`]) assert.ok(sure(t), t);
   for (const t of [`Board ${RAND}`, `The board is ${RAND}`, `\`${RAND}\``, `Build ${RAND} is broken`, `id: ${RAND}`, `The board id is ${RAND}`]) assert.deepEqual(splitGuesses(t).guesses, [{ line: 1, value: RAND }], t);
-  assert.ok(sure(`Board ${RAND}`, { known: (v) => v === RAND }));
   assert.ok(sure(`Board ${RAND}`, { envValues: [{ value: RAND, strong: true }] }));
   // A link with a token in it is taken out as before, its id too: nothing to ask.
   const page = splitGuesses(`https://claude.ai/artifact/${UUID}?token=${RAND}`);
   assert.deepEqual([page.text, page.guesses], ['https://claude.[removed]?[removed]', []]);
+});
+
+// A title may end like the prefix of a key (primary-key-<id>): the id after it is still a page's.
+test('no key format starts inside a title', () => {
+  const prefixes = [...new Set([...KEY_FORMATS.flatMap((re) => re.source.replace(/^(?:\\b|\(\?<!.*?\))+/, '').match(/^[A-Za-z][\w-]*/)?.[0] ?? []), 'pat-na1-', 'glrt-', 'shpat_', 'figd_', 're_abcdef12_'])];
+  assert.ok(prefixes.length > 40, String(prefixes));
+  const long = [HEX, SHA, UUID, KEY, DOC, HEX + HEX];
+  for (const p of prefixes) for (const id of long) for (const link of [
+    `https://www.notion.so/Choosing-a-primary-${p}${id}`, `https://acme.notion.site/acme/a-${p}${id}?pvs=4`, `https://claude.ai/artifact/my-${p}${id}`, `https://github.com/acme/my-${p}${id}`, `https://docs.example.com/a_${p}${id}/edit`,
+  ]) assert.deepEqual(findSecrets(link, { kinds: ['shape'] }), [], link);
+  // Every link of the table, with such a title where it has one.
+  for (const links of Object.values(KEPT)) for (const l of links) for (const p of prefixes) {
+    for (const t of [l, l.replace('Launch-plan-', `Launch-${p}`), l.replace(/\/Checkout\b/, `/Check-${p}out`)]) assert.deepEqual(findSecrets(t, { kinds: ['shape'] }), [], t);
+  }
+  for (const t of [`https://www.notion.so/Choosing-a-primary-key-${HEX}`, `https://www.notion.so/acme/key-${HEX}`, `https://www.notion.so/acme/favicon-ico-${HEX}`, `https://www.notion.so/acme/ico-${HEX}`]) assert.equal(redact(t).text, t);
 });
 
 // Titles as people write them: dates, numbers, versions, mixed case.

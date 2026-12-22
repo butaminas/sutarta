@@ -39,6 +39,33 @@ test('a string called a secret is taken out, however the label is written', () =
   gone(`authorization: bearer ${v}`, v);
 });
 
+test('a label counts however it is glued to the string', () => {
+  const v = rand('alnum', 36), cut = `${rand('alnum', 24)}/${make('alnum', 15)}`;
+  for (const t of [`//npm.acme.example/:_authToken=${v}`, `<SecretAccessKey>${v}</SecretAccessKey>`, `<add path="a/b" password="${v}"/>`, `x.example.com/a|token|${v}`]) gone(t, v);
+  gone(`<SecretAccessKey>${cut}</SecretAccessKey>`, cut);
+});
+
+test('a label counts whichever secret word it uses', () => {
+  const v = rand('alnum', 36);
+  for (const t of [
+    `ngrok config add-authtoken ${v}`, `shopctl --pass ${v}`, `shopctl --auth ${v}`, `shopctl --auth=${v}`, `shopctl --proxy-auth '${v}'`, `| Host | Pass |\n|---|---|\n| box | ${v} |`, `| Host | Auth |\n|---|---|\n| box | ${v} |`,
+    `DBPassword ${v}`, `Authorization: ${v}`, `curl -H "Authorization: ${v}" https://api.example.com`, `- Pass for the staging box: ${v}`, `- **Auth:** ${v}`, `APIKeys ${v}`, `passcode ${v}`, `Pass:\n\n\`\`\`\n${v}\n\`\`\``,
+  ]) gone(t, v);
+  // In a sentence "auth" and "pass" are only words, and a word that ends like one is none.
+  for (const t of [`The auth service runs build ${v}`, `When auth fails, look for ${v}`, `All tests pass on ${v}`, `The monkey board is ${v}`, `The compass board is ${v}`, `See docs/auth/${v}`]) asks(t);
+});
+
+test('headings above the nearest one, the line above a table and a one-line fence are read', () => {
+  const v = rand('alnum', 36), table = `| Service | Value |\n|---|---|\n| Mail | x |\n| Maps | ${v} |`;
+  for (const t of [
+    `## API keys\n\n### Staging\n\n- Maps: ${v}`, `## API keys\n\n### Staging\n\n#### Maps\n\n${v}`, `> ## API keys\n>\n> ### Staging\n>\n> - ${v}`, `## API keys\n\n**Staging**\n\n- Maps: ${v}`, `## API keys\n\n### Staging\n\n${table}`,
+    `The API keys:\n\n${table}`, `The API keys:\n${table}`, `These are the API keys we use\n\n${table}`, `The API keys:\n\nService | Value\n--- | ---\nMaps | ${v}`,
+    `\`\`\`npm test\`\`\`\n\n## API keys\n\n- Maps: ${v}`, `## API keys\n\n\`\`\`npm test\`\`\`\n\n- Maps: ${v}`,
+  ]) gone(t, v);
+  // A heading next to it, or one that ended, says nothing.
+  for (const t of [`## API keys\n\nIn the vault.\n\n## Boards\n\n- Maps: ${v}`, `### API keys\n\nIn the vault.\n\n## Boards\n\n### Staging\n\n- Maps: ${v}`, `The API keys are in the vault.\n\nBoards:\n\n${table}`]) asks(t);
+});
+
 test('without a secret word the string stays, and the agent is told, whatever it seems to be; a UUID needs no judging', () => {
   const sha = rand('hex', 40), id = rand('alnum', 24), hex = rand('hex', 32), uuid = make('uuid');
   for (const t of [id, `Maps: ${id}`, `The board id is ${id}`, `Since ${sha}`, `| Build ID |\n|---|\n| ${id} |`, `BUILD_ID=${id}`, `https://ci.example.com/builds/${id}`, `public/media/${hex}.png`]) asks(t);

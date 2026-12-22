@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sweepLines, lineHash, shortHash } from './store.js';
-import { marksIn } from './guess.js';
+import { marksIn, forgetGone } from './guess.js';
 
 /** @import { SecretKind, BaselineFile } from './types.js' */
 /** @import { Guess } from './guess.js' */
@@ -31,9 +31,9 @@ function entry(store, file, text) {
 
 // mode 'baseline': take what is there as the person's. mode 'sweep': redact lines added since.
 // Only files whose mtime or size changed since the baseline are read. Returns what was removed, and the
-// guesses left in place (line numbers, 1-based). known: a string the person called a secret.
-/** @param {import('./store.js').Store} store @param {string|null} sessionId @param {string[]} files @param {'baseline'|'sweep'} mode @param {(value: string) => boolean} [known] @returns {{ removed: Swept[], guesses: Guess[] }} */
-export function syncKnowledge(store, sessionId, files, mode, known) {
+// guesses left in place (line numbers, 1-based). some: files is not the whole list, so nothing in it tells what is gone.
+/** @param {import('./store.js').Store} store @param {string|null} sessionId @param {string[]} files @param {'baseline'|'sweep'} mode @param {{ some?: boolean }} [opts] @returns {{ removed: Swept[], guesses: Guess[] }} */
+export function syncKnowledge(store, sessionId, files, mode, { some = false } = {}) {
   if (!sessionId) return { removed: [], guesses: [] };
   const base = store.getBaseline(sessionId);
   // No baseline yet (the plugin was turned on mid-session, or the session start failed): nothing
@@ -47,17 +47,19 @@ export function syncKnowledge(store, sessionId, files, mode, known) {
   // The random-looking strings the files held before, whichever file or line they are in now.
   const before = new Set(Object.values(base).flatMap((b) => (typeof b === 'object' && b.g) || []));
   const taken = base._t || (base._t = Date.now());
+  const seen = new Set();
   for (const file of files) {
     let st;
     try { st = fs.statSync(file); } catch { continue; }
     if (!st.isFile() || st.size > MAX_BYTES) continue;
     const k = shortHash(file, 16);
+    seen.add(k);
     const b = /** @type {import('./types.js').BaselineFile|undefined} */ (base[k]); // never _t: k is a hash
     if (b && b.m === st.mtimeMs && b.s === st.size) continue;
     let text;
     // A file the baseline missed that is older than the baseline is the person's, not new.
     if (mode === 'sweep' && (b || st.mtimeMs > taken)) {
-      const r = sweepLines(file, store.guardValues, b ? new Set(b.h) : null, known);
+      const r = sweepLines(file, store.guardValues, b ? new Set(b.h) : null);
       if (!r) continue;
       if (r.removed) removed.push({ file, lines: r.lines, kinds: r.kinds });
       for (const { line, value } of r.guesses) { const h = store.mark(value); if (!before.has(h)) guesses.push({ file, line, h }); }
@@ -66,6 +68,12 @@ export function syncKnowledge(store, sessionId, files, mode, known) {
       try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
     }
     try { base[k] = entry(store, file, text); changed = true; } catch { /* gone */ }
+  }
+  if (!some) {
+    const here = new Set();
+    // What went with its file is gone too.
+    for (const [k, b] of Object.entries(base)) if (typeof b === 'object' && b.g) { if (seen.has(k)) b.g.forEach((h) => here.add(h)); else { delete b.g; changed = true; } }
+    if (!store.readOnly) forgetGone(store, here);
   }
   if (changed) { try { store.setBaseline(sessionId, base); } catch { /* next time */ } }
   return { removed, guesses };

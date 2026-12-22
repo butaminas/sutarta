@@ -77,17 +77,6 @@ test('certain matches are removed and refused as before, also next to a guess', 
   assert.match(ctxOf(both), NOTE);
 });
 
-test('a string the person called a token in their own message is no guess', () => {
-  const root = project(), s = session(root), f = md(root);
-  s.prompt(`Try it on staging, the token is ${RAND}.`);
-  assert.ok(denied(s.pre('Write', { file_path: f, content: `${read(f)}- staging: ${RAND}\n` })));
-  add(f, `- staging: ${RAND}`);
-  const out = s.post('Bash', { command: 'node notes.mjs' });
-  assert.ok(!read(f).includes(RAND));
-  assert.doesNotMatch(ctxOf(out), NOTE);
-  assert.ok(!stored(s.data).includes(RAND));
-});
-
 test('several strings make one note, and it covers every file', () => {
   const root = project(), s = session(root), f = md(root), rule = path.join(root, '.claude/rules/ids.md'), mem = path.join(path.dirname(s.base.transcript_path), 'memory/notes.md');
   s.prompt('Note the ids.');
@@ -124,6 +113,8 @@ test('told once: not next turn, not after the line moved, not in another session
   fs.writeFileSync(f, read(f).replace(`- The board is ${RAND}\n`, ''));
   add(path.join(root, '.claude/rules/build.md'), `- Boards look like \`${RAND}\``);
   quiet(s.post('Bash', { command: 'node notes.mjs' }), 'moved and reworded');
+  s.stop();
+  quiet(s.prompt('Go on.'), 'nor after the turn');
   s.stop();
   const later = session(root, s.data);
   later.prompt('Write it down again.');
@@ -269,59 +260,6 @@ test('the store is as strict as ever; a line for the person\'s own file may hold
   assert.ok(!stored(s.data).includes(RAND));
 });
 
-// --- a confirmed secret ---------------------------------------------------------------------------
-const ASKED = 'I added the board. Is the string in CLAUDE.md, line 9, a secret?';
-// Claude notes a string, asks, and the person answers; between: what happens in the turn the answer starts.
-const confirmed = ({ text = `- The board is ${RAND}`, reply = ASKED, answer, between = () => {} }) => {
-  const root = project(), s = session(root), f = md(root);
-  s.prompt('Note this.');
-  assert.match(ctxOf(edit(s, f, text).post), NOTE);
-  s.stop(false, reply);
-  s.prompt(answer);
-  between(f, s);
-  s.stop(false, 'Done.');
-  // Written again: in this session and in a later one, in another file and wording.
-  const later = session(root, s.data);
-  const again = [s, later].map((x, i) => {
-    x.prompt('Write the notes again.');
-    const file = path.join(root, `.claude/rules/again-${i}.md`);
-    add(file, `- See shop-${RAND}-v2 for it`);
-    const out = x.post('Bash', { command: 'node notes.mjs' });
-    assert.equal(denied(x.pre('Write', { file_path: path.join(root, '.claude/rules/x.md'), content: `- Board ${RAND}\n` })), !read(file).includes(RAND), answer);
-    return !read(file).includes(RAND);
-  });
-  assert.equal(again[0], again[1], answer);
-  assert.ok(!stored(s.data).includes(RAND));
-  return again[0];
-};
-const cut = (what) => (f) => fs.writeFileSync(f, read(f).replace(RAND, what));
-const drop = (f) => fs.writeFileSync(f, read(f).split('\n').filter((l) => !l.includes(RAND)).join('\n'));
-
-test('a string the person confirms as a secret is one from then on, in later sessions too', () => {
-  for (const answer of ['Yes, that is a secret, take it out.', 'yes', "It's the API key for the board, remove it"]) assert.equal(confirmed({ answer, between: cut('[removed]') }), true, answer);
-  // Whatever Claude did with the line, and also before it did anything.
-  assert.equal(confirmed({ answer: 'Yes, that is a secret. Take it out.', between: drop }), true);
-  // An answer that can't be read (another language): the string cut out of its line, right after, is the sign.
-  assert.equal(confirmed({ answer: 'Taip, išimk.', reply: 'Ar tai slaptas raktas?', between: cut('`[removed]`') }), true);
-  assert.equal(confirmed({ answer: 'Taip, išimk.', reply: 'Ar tai slaptas raktas?', between: cut('$BOARD_KEY') }), true);
-});
-
-test('a string that goes for another reason is not taken for a secret', () => {
-  assert.equal(confirmed({ answer: 'No, that is only the board id.', between: cut('[removed]') }), false, 'the person said no');
-  assert.equal(confirmed({ answer: 'Now make the file shorter.', between: drop }), false, 'its line went');
-  assert.equal(confirmed({ answer: 'Now make the file shorter.', between: (f) => fs.writeFileSync(f, '# Shop\n') }), false, 'the file was written anew');
-  assert.equal(confirmed({ answer: 'We moved to another board.', between: cut(OTHER) }), false, 'another one took its place');
-  assert.equal(confirmed({ answer: 'Call it by its name.', between: cut('the staging board') }), false, 'a name took its place');
-  assert.equal(confirmed({ answer: 'yes', reply: 'Shall I also run the tests?', between: drop }), false, 'yes to something else');
-  assert.equal(confirmed({ answer: 'Yes, remove it.', reply: 'Is that string a secret? And shall I remove the old script?', between: drop }), false, 'yes to one of two questions');
-});
-
-test('of several strings, those taken out after a yes are the secrets', () => {
-  const answer = 'Yes, the first one is a secret.', text = `- one ${RAND}\n- two ${OTHER}`;
-  assert.equal(confirmed({ text, answer, between: drop }), true);
-  assert.equal(confirmed({ text, answer, between: (f) => fs.writeFileSync(f, read(f).split('\n').filter((l) => !l.includes(OTHER)).join('\n')) }), false);
-});
-
 test('one string is one, wherever it stands', () => {
   const root = project(), s = session(root), f = md(root);
   let notes = 0;
@@ -331,26 +269,6 @@ test('one string is one, wherever it stands', () => {
     quiet(s.stop());
   }
   assert.equal(notes, 1);
-});
-
-test('a string Claude took out by itself is a secret from then on; one that went with its line is new when it comes back', () => {
-  for (const [between, gone] of [[cut('[removed]'), true], [cut('(kept in 1Password)'), true], [drop, false]]) {
-    const root = project(), s = session(root), f = md(root);
-    s.prompt('Note this.');
-    edit(s, f, `- staging box: ${RAND}`);
-    between(f);
-    s.post('Bash', { command: 'node notes.mjs' });
-    s.stop(false, 'Noted, without the string.');
-    const later = session(root, s.data);
-    later.prompt('Write it down again.');
-    const { pre, post } = edit(later, f, `- staging box again: ${RAND}`);
-    assert.equal(denied(pre), gone);
-    if (!gone) assert.match(ctxOf(post), NOTE, 'never left without a word');
-  }
-});
-
-test('a yes to something else confirms nothing: Claude judged the string an id and asked nothing', () => {
-  assert.equal(confirmed({ answer: 'Yes, and that is the key point.', reply: 'Noted the board.', between: drop }), false);
 });
 
 test('a string under a secret name is refused and taken out, and Claude is not left to judge it', () => {
@@ -365,4 +283,74 @@ test('a string under a secret name is refused and taken out, and Claude is not l
     assert.ok(!read(f).includes(RAND), text);
     assert.match(out.systemMessage, /What matched: a value given under a name like token or password/);
   }
+});
+
+test('no answer marks a string: whatever the person says, it is a guess the next time too', () => {
+  for (const answer of ['It is a board ID.', 'Yes, the first is a secret. The others are all public.', 'Yes, that is a secret, take it out.', `The token is ${RAND}.`]) {
+    const root = project(), s = session(root), f = md(root);
+    s.prompt('Note the ids.');
+    edit(s, f, `- one ${RAND}\n- two ${OTHER}`);
+    s.stop(false, 'Is the string in CLAUDE.md, line 9, a secret?');
+    s.prompt(answer);
+    fs.writeFileSync(f, read(f).replace(RAND, '[removed]').replace(OTHER, '[removed]'));
+    s.stop(false, 'Done.');
+    const later = session(root, s.data);
+    later.prompt('Write them down again.');
+    for (const v of [RAND, OTHER]) {
+      assert.equal(denied(edit(later, f, `- again ${v}`).pre), false, answer);
+      assert.ok(read(f).includes(`- again ${v}`), answer);
+    }
+  }
+});
+
+test('a string that went from the files is new when it is written again', () => {
+  const gone = {
+    'cut out of its line': (f) => fs.writeFileSync(f, read(f).replace(RAND, '[removed]')),
+    'with its line': (f) => fs.writeFileSync(f, read(f).split('\n').filter((l) => !l.includes(RAND)).join('\n')),
+    'with its file': (f) => fs.rmSync(f),
+  };
+  for (const [how, take] of Object.entries(gone)) for (const when of ['in the turn', 'between turns', 'between sessions']) {
+    const root = project(), s = session(root), f = path.join(root, '.claude/rules/box.md');
+    s.prompt('Note this.');
+    assert.match(ctxOf(edit(s, f, `# Box\n\n- staging box: ${RAND}`).post), NOTE);
+    if (when === 'in the turn') { take(f); s.post('Bash', { command: 'node notes.mjs' }); }
+    s.stop();
+    if (when === 'between turns') take(f);
+    let next = s;
+    if (when === 'between sessions') { take(f); next = session(root, s.data); }
+    next.prompt('Write it down again.');
+    assert.match(ctxOf(edit(next, md(root), `- staging box again: ${RAND}`).post), NOTE, `${how}, ${when}`);
+  }
+});
+
+test('one note a turn, also after the save-or-skip question sent Claude back', () => {
+  const root = project(), s = session(root), f = md(root);
+  const write = (text) => { add(f, text); return s.post('Bash', { command: 'node notes.mjs' }); };
+  s.prompt('From now on, always run the linter before you push.');
+  assert.match(ctxOf(write(`- board ${RAND}`)), NOTE);
+  assert.match(nudgeOf(s.stop()), /save or skip/);
+  quiet(write(`- build ${OTHER}`), 'the same turn');
+  s.stop(true);
+  s.prompt('Go on.');
+  assert.match(ctxOf(write(`- trace ${HEX}`)), NOTE, 'the next one has its own');
+});
+
+test('a subagent is told once, however many calls it makes; another one has its own note', () => {
+  const root = project(), s = session(root), f = md(root);
+  s.prompt('Have agents note the ids.');
+  const by = (id, text) => { add(f, text); return hook('PostToolUse', { ...s.base, agent_id: id, agent_type: 'general-purpose', tool_name: 'Bash', tool_input: { command: 'node notes.mjs' }, tool_response: {} }, s.env); };
+  assert.match(ctxOf(by('a1', `- one ${RAND}`)), NOTE);
+  quiet(by('a1', `- two ${OTHER}`), 'a second call of the same one');
+  assert.match(ctxOf(by('a2', `- three ${HEX}`)), NOTE);
+  quiet(by('a1', `- four ${RAND.toLowerCase()}7`), 'with another one in between');
+});
+
+test('ending a rule leaves an ordinary link in it alone', () => {
+  const root = project(), s = session(root), link = `https://www.notion.so/Choosing-a-primary-key-${HEX}`;
+  const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the schema alone, see the page', '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'db/**');
+  assert.equal(r.status, 0, r.stderr);
+  const dir = path.join(s.data, 'projects'), file = fs.readdirSync(dir, { recursive: true }).map((p) => path.join(dir, p)).find((p) => /memories\/[^/]+\.md$/.test(p));
+  fs.writeFileSync(file, read(file).replace('the page', link)); // as an earlier version kept it
+  assert.equal(s.sutarta('end', path.basename(file, '.md'), '--why', 'launched').status, 0);
+  assert.ok(read(file).includes(link), read(file));
 });

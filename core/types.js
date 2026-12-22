@@ -136,13 +136,9 @@
  * @property {Record<string, string[]>} [lines]  hashes of the lines written this turn, by file (reverted.js)
  * @property {boolean} [counted]       this session was counted (unused.js)
  * @property {string[]} [guesses]      strings that only look random, found when a turn ended: marks (guess.js)
- * @property {Judged} [judged]           those the agent was told about in this turn (guess.js)
- * @property {PutGuesses} [put]        what the agent's last question may be about, until the person's answer is known (guess.js)
+ * @property {string[]} [judged]       the turns (and helper agents) that had the note about them: hashes
  */
 /** A repo a session reaches, and the path it reaches it by. @typedef {RepoFacts & { via: string }} ReachedRepo */
-/** Strings by their marks, and where they stood. p: the turn the main agent was told in. @typedef {{ p?: string, g: PutGuesses['g'] }} Judged */
-/** The line a string stood in, without it: keyed hashes and lengths of what came before and after. @typedef {{ b: string, n: number, a: string, m: number }} GuessSpot */
-/** Told about in a turn that ended with a question. q: the agent's reply asked whether it is a secret, and nothing else. a: the person's answer, once given: "yes" for some of them, or not clear. @typedef {{ g: { h: string, at?: GuessSpot[] }[], q?: boolean, a?: 'some'|'unclear' }} PutGuesses */
 /** A knowledge file as last seen: mtime, size, line hashes, and the marks of its random-looking strings. @typedef {{ m: number, s: number, h: string[], g?: string[] }} BaselineFile */
 /** By a hash of the file's path; _t: when it was taken. @typedef {{ _t?: number, [hash: string]: BaselineFile|number|undefined }} Baseline */
 
