@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Records the README screenshots from real Claude Code sessions (Sonnet) in demo repos, into
+# Records the README screenshots from real Claude Code sessions (claude-sonnet-5-6) in demo repos, into
 # assets/readme/. Costs a few dollars of model use; run it when what Claude says has changed.
 #
 #   tests/shots/record.sh              every shot, in one throwaway HOME
@@ -84,7 +84,7 @@ session() {
   id="$(uuidgen | tr '[:upper:]' '[:lower:]')"; trust "$dir"
   tmux -L "$sock" -f /dev/null new-session -d -s s -x 100 -y 150 -c "$dir" \
     env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT ENABLE_CLAUDEAI_MCP_SERVERS=false \
-    claude --model sonnet --session-id "$id"
+    claude --model claude-sonnet-5-6 --session-id "$id"
   i=0; while [ $i -lt 60 ] && ! tmux -L "$sock" capture-pane -p -t s | grep -qE '^ *(❯|>)'; do sleep 1; i=$((i+1)); done
   sleep 3
   for p in "$@"; do
