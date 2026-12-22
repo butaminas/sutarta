@@ -15,7 +15,7 @@ test('the question is Stop feedback (additionalContext), not a block: short, and
   assert.equal(out.decision, undefined);
   assert.equal(out.reason, undefined);
   const text = nudgeOf(out);
-  assert.equal(text, 'sutarta: before you finish, decide: save or skip. A command failed, then worked once run differently: a lesson for the next session?\nSave it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.');
+  assert.equal(text, 'sutarta: before you finish, decide: save or skip. A command failed, then worked once run differently: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project\'s instruction files or sutarta already say it; the fix sitting in the code or a script doesn\'t count.\nSave it with the sutarta:remember skill, or add one short line: "Not saved: <why>". Don\'t repeat your answer.');
   assert.ok(text.split('\n').length <= 3);
   assert.equal(s.stop(), null, 'asked once per turn');
 });

@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- A lesson from a failed command is saved with its cause again (0.3.0 dropped it, and Claude sometimes skipped a lesson because the fix was somewhere in the code).
+
 ## [0.3.1] - 2026-12-20
 
 ### Changed
