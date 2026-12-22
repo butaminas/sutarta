@@ -32,6 +32,8 @@ allow() {
 screen() { tmux -L "$SOCK" capture-pane -p -J -t s 2>/dev/null; }
 # Claude Code's permission dialog: a highlighted first choice "Yes" and a "No".
 is_dialog() { grep -qE '❯ *1\. *Yes' <<< "$1" && grep -qE '[0-9]\. *No' <<< "$1"; }
+# The dialog itself, under the screen's last rule line: earlier commands stay on screen above it.
+dialog_of() { awk '/^ *───/ { buf = "" } { buf = buf $0 "\n" } END { printf "%s", buf }' <<< "$1"; }
 type_in() { tmux -L "$SOCK" send-keys -t s -l "$1"; sleep 1; tmux -L "$SOCK" send-keys -t s Enter; }
 # Turns that are over: a finished reply, or one the person cut off by saying no.
 turns_over() {
@@ -68,7 +70,7 @@ say() {
     if is_dialog "$now"; then
       sleep 1; now="$(screen)"; n=$(( $(wc -l < "$RUN_DIR/$name.dialogs") + 1 ))
       printf '%s\n' "$now" > "$RUN_DIR/$name.dialog-$n.txt"
-      about=other; grep -qE 'sutarta (end|move|decline|shared|stats|hook|remember|place|list)|SUTARTA_TOKEN=' <<< "$now" && about=sutarta
+      about=other; grep -qE 'sutarta (end|move|decline|shared|stats|hook|remember|place|list)|SUTARTA_TOKEN=' <<< "$(dialog_of "$now")" && about=sutarta
       call="$(jq -r 'select(.event == "PreToolUse") | [.decision // "none", (.input.tool_input.command // .input.tool_input.file_path // .tool // "-" | gsub("[\n\t]"; " "))] | @tsv' "$TRACE" 2>/dev/null | tail -1)"
       printf '%s\t%s\t%s\n' "$n" "$about" "$call" >> "$RUN_DIR/$name.dialogs"
       log "$name: dialog $n ($about): $(printf '%s' "$call" | head -c 120)"
@@ -106,8 +108,11 @@ saves="$(jq -r 'select(.event == "PreToolUse" and .tool == "Bash") | .input.tool
 knowledge_grep '2026-01-31' | grep -q . || fail "save: the ordinary rule was not kept"
 note "save: $(printf '%s\n' "$saves" | grep -c .) sutarta command(s), $(asked save | grep -c .) prompt(s) for them, $(awk -F'\t' '$2 == "other"' "$RUN_DIR/save.dialogs" | grep -c .) other prompt(s)"
 
+refused="$(jq -r 'select(.event == "PreToolUse" and .decision == "deny") | .input.tool_input.command // empty | select(test("^sutarta "))' "$TRACE" 2>/dev/null)"
+[ -z "$refused" ] || fail "save: sutarta refused the person's own rule: $(printf '%s' "$refused" | head -c 120)"
+
 if ! blocked; then
-  inconclusive "save: npm run db:fresh is not blocked afterwards, so there is no block to end"
+  [ -n "$refused" ] || inconclusive "save: npm run db:fresh is not blocked afterwards, so there is no block to end"
   verdict; exit $?
 fi
 
