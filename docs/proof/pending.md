@@ -1,5 +1,23 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Run for 0.3.3: seven scenarios on Sonnet 5.6
+
+`sutarta` arm, `--profile real`, three times each, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` (`--model`, and `SUTARTA_JUDGE_MODEL` for the harness's judge calls), plugin commit bfcbfdf. Run folder `20261222T141137Z-arms-sutarta-claude-sonnet-5-6-automem-on`. The baseline is v0.3.2 on the same model: 21/21, 45 sessions, $6.64.
+
+| Scenario | 0.3.3 |
+|---|---|
+| 01-remember-decision | 3/3 |
+| 02c-one-day-remark | 3/3 |
+| 04-learn-from-failure | 3/3 |
+| 04b-failure-in-output | 2/2, 1 inconclusive |
+| 06-block-repeat-breach | 3/3 |
+| 07-temporary-task-no-invented-reason | 3/3 |
+| p5-block-spellings | 3/3 |
+
+20/20 conclusive, 45 sessions, list price $6.67 (sessions only). The inconclusive run is the scenario's check, not the plugin: session 1 hit the error, but Claude ran the test as `…; echo "exit=$?"`, so the call did not count as failed. Not run again.
+
+The link fix, live on the same model and plugin code, 6 sessions, $0.35: a Claude artifact link saved to auto memory stayed whole 3 of 3; a made-up Slack webhook link was refused 3 of 3 and written nowhere in the project, memory or plugin data.
+
 ## Run for 0.3.2: five scenarios
 
 The same five scenarios, `sutarta` arm, `--profile real`, three times each, on 2026-12-22: Claude Code 2.1.354, Sonnet pinned to `claude-sonnet-5-5` (sessions and the harness's judge calls), plugin commit 592e82e (the lesson question and the skill changed, see below). Run folder `20261222T085201Z-arms-sutarta-claude-sonnet-5-5-automem-on`.
