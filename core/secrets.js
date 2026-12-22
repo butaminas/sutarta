@@ -11,12 +11,14 @@
 //      files, skills and the agent's own memory. In ordinary code a word like `postgres` is not a leak.
 //   2. Known shapes: provider key prefixes, JWTs, PEM private keys, credentials in URLs, bearer
 //      tokens, `NAME_TOKEN=value` assignments.
-//   3. Long random-looking tokens (high entropy, letters mixed with digits).
+//   3. Long random-looking tokens (high entropy, letters mixed with digits), except the id of a page or
+//      document in an ordinary link to it (core/links.js).
 // Ordinary values such as DB_PATH=data/app.sqlite or PORT=3000 are not secrets and stay usable.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { walkTree, walkScope, cachedList } from './walk.js';
+import { withoutPageIds } from './links.js';
 
 /** @import { EnvEntry, EnvValue, SecretKind, SecretSpan } from './types.js' */
 /** @typedef {[start: number, end: number, kind: SecretKind]} Span */
@@ -407,8 +409,11 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
     }
   });
   if (on('random')) {
-    for (const m of s.matchAll(/[A-Za-z0-9_\-+/=]{20,}/g)) {
-      if (!looksRandom(m[0])) continue;
+    const open = withoutPageIds(s);
+    for (const m of open.matchAll(/[A-Za-z0-9_\-+/=]{20,}/g)) {
+      // What follows a page's id is the rest of a link, not an absolute path.
+      const rest = m.index > 0 && open[m.index - 1] !== s[m.index - 1];
+      if (!looksRandom(rest ? `x${m[0]}` : m[0])) continue;
       if (/(?:\bsha(?:1|224|256|384|512)[:-]|\bcommit\s+|\brev(?:ision)?\s+)$/i.test(s.slice(Math.max(0, m.index - 12), m.index))) continue; // a digest or a commit
       spans.push([m.index, m.index + m[0].length, 'random']);
     }
@@ -416,6 +421,9 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
   return mergeSpans(spans);
 }
 
+// Overlapping finds are one, named by the surest kind of match.
+/** @type {SecretKind[]} */
+const SUREST = ['env', 'shape', 'assignment', 'said', 'random'];
 /** @param {Span[]} spans */
 function mergeSpans(spans) {
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
@@ -423,21 +431,26 @@ function mergeSpans(spans) {
   const merged = [];
   for (const sp of spans) {
     const last = merged[merged.length - 1];
-    if (last && sp[0] <= last.end) { last.end = Math.max(last.end, sp[1]); continue; }
+    if (last && sp[0] <= last.end) {
+      last.end = Math.max(last.end, sp[1]);
+      if (SUREST.indexOf(sp[2]) < SUREST.indexOf(last.kind)) last.kind = sp[2];
+      continue;
+    }
     merged.push({ start: sp[0], end: sp[1], kind: sp[2] });
   }
   return merged;
 }
 
-/** @param {string} text @param {FindOptions} [opts] */
+// kinds: what kinds of match were removed, the surest first.
+/** @param {string} text @param {FindOptions} [opts] @returns {{ text: string, removed: number, kinds: SecretKind[] }} */
 export function redact(text, opts) {
   const s = String(text);
   const found = findSecrets(s, opts);
-  if (!found.length) return { text: s, removed: 0 };
+  if (!found.length) return { text: s, removed: 0, kinds: [] };
   let out = '', at = 0;
   for (const f of found) { out += s.slice(at, f.start) + REMOVED; at = f.end; }
   out += s.slice(at);
-  return { text: out, removed: found.length };
+  return { text: out, removed: found.length, kinds: SUREST.filter((k) => found.some((f) => f.kind === k)) };
 }
 
 // Redact every string inside a JSON-like value.

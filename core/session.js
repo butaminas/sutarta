@@ -17,6 +17,7 @@ import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
+import { endsPlainly } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
@@ -877,17 +878,23 @@ function namesNoSpace({ host }, command) {
 /** @param {Ctx} ctx @param {string} command @param {SessionState} session @returns {Result|null} */
 function liftsBlock(ctx, command, session) {
   if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command) || turnOf(session, ctx.turnId).unblock) return null;
-  for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
+  const find = (/** @type {string} */ id) => {
     let m = null, file = null;
     try { m = ctx.store.read(id); if (m) file = ctx.store.memoryFile(id); } catch { /* not here */ }
     if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
+    return { m, file };
+  };
+  for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
+    const { m, file } = find(id);
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
       return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: sutarta end ${id} --why '…' in a terminal, or delete ${file}.` };
     }
   }
-  // An id that isn't written out (worked out by $(...) or a backtick), or the session's variable touched:
-  // what it ends can't be read here, so it waits for the person's words.
-  if (/[$`]|SUTARTA_SESSION/.test(command)) {
+  // The shell works something out in this line, or it names the session's variable. That may be unrelated;
+  // when the id, another argument, the environment or the program of an end or move can't be read
+  // (core/strict.js), it waits for the person's words.
+  const kindOf = (/** @type {string} */ id) => { const { m } = find(id); return m ? (m.meta.status === 'active' ? m.meta.kind : '') : null; };
+  if (/[$`]|SUTARTA_SESSION/.test(command) && !endsPlainly(command, kindOf, ctx.host.ownEnv)) {
     return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly." };
   }
   return null;

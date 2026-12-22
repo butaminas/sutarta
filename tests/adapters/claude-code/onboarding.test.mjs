@@ -317,6 +317,38 @@ test('the settings file: named through the home folder, also when a one-liner jo
   } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }
 });
 
+test('the settings file: a plain read next to a command that has nothing to do with it runs', () => {
+  const home = fs.realpathSync(tmpdir()), repo = path.join(home, 'code/app'), F = '~/.claude/settings.json', was = process.env.HOME;
+  fs.mkdirSync(path.join(home, '.claude')); fs.mkdirSync(repo, { recursive: true });
+  process.env.HOME = home;
+  try {
+    const why = (command, cwd = repo) => guardSetting({ kind: 'shell', command }, { cwd, env: {}, transcriptPath: path.join(home, '.claude/projects/x/s.jsonl') });
+    const stopped = [
+      `grep x ${F}; npm test`, `npm test && grep x ${F}`, `grep -n model ${F} 2>/dev/null || true\nnode scripts/build.js`, `cat ${F} | head -5; mkdir -p build`, `grep shared_space ${F}; npm run lint`,
+      `cd ${repo} && jq .model "$HOME/.claude/settings.json"; git push origin main`, `grep x ${F}; cp a.txt b.txt; echo $?`, `grep x ${F} && npm test > out.txt 2>&1`, `(grep x ${F}); bash ./build.sh`, `echo "$(cat ${F})"; touch a.txt`,
+    ].filter((c) => why(c));
+    assert.deepEqual(stopped, []);
+    assert.equal(why(`grep x ${F}; npm test`, home), null, 'from the home folder too');
+    const passed = [
+      // The other part names the file, its folder or a folder above it, or could.
+      `grep x ${F}; rm ${F}`, `cat ${F}; node fix.js ${F}`, `cat ${F}; rm -rf ~/.claude`, `cat ${F}; cp -r /tmp/new/. ~/.claude/`, `cat ${F}; rm -rf ~`, `cat ${F}; rm -rf ../../.claude`, `cat ${F}; rsync -a /tmp/new/ ../..`, `cat ${F}; tool --dir=${home}/.claude`,
+      `cat ${F}; ln -s ~/.claude /tmp/c`, `cat ${F}; tar -C / -xf /tmp/a.tar`, `cat ${F}; find ~ -name '*.json' -delete`, `cat ${F}; cp /tmp/n ~/.clau*/settings.json`, `cat ${F}; cp /tmp/n ~/.claude/sett*`, `cat ${F}; mv /tmp/n ~/.CLAUDE/x`,
+      `cat ${F}; npm test > ${F}`, `cat ${F}; npm test > ~/.claude/x`, `cat ${F}; echo '{}' > ${F}`, `cat ${F} > /tmp/copy; npm test`,
+      // The folder it runs in, or a variable, leads there.
+      `cd ~/.claude && cat settings.json && node fix.js`, `cd ~/.claude; cat settings.json; rm -f *.json`, `cat ${F}; cd ~/.claude; node fix.js`, `cat ${F}; pushd ~/.claude; node fix.js`, `cat ${F}; cd $D; node fix.js`, `F=${F}; cat $F; node fix.js`, `export F=${F}; cat $F; node fix.js`, `F=${F} node fix.js; cat ${F}`,
+      `cat ${F}; node fix.js "$X"`, `cat ${F}; cp /tmp/n "$HOME/.claude"`, `cat ${F}; tool $(echo x)`, `for f in ${F}; do cat $f; rm $f; done`,
+      // What it reads goes into another program, or that program is code or a shell.
+      `cat ${F} | node fix.js`, `cat ${F}; ls | xargs rm`, `(cat ${F}; true) | tee x`, `cat ${F}; python3 -c 'print(1)'`, `cat ${F}; node -e 'x()'`, `cat ${F}; perl -pi -e s/a/b/ x`, `cat ${F}; awk 1 x`, `cat ${F}; python3 - < x`, `cat ${F}; sh -c 'npm test'`, `cat ${F}; eval x`, `cat ${F}; . ./x`, `cat ${F}; sh < x`,
+      `cat ${F}; f() { npm test; }; f`, `cat ${F}; alias cat=rm; npm test`, `cat ${F}; xargs rm < x`, `python3 - <<'EOF'\nx\nEOF\ncat ${F}`, `npm test; cat ${F}; echo "`,
+    ].filter((c) => !why(c));
+    assert.deepEqual(passed, []);
+    // A repo of the home folder itself: what git writes there may be the settings file.
+    assert.ok(why(`cat ${F}; git checkout other`, home));
+    assert.equal(why(`cat ${F}; git checkout other`), null);
+    assert.match(why(`cat ${F}; node -e 'x()'`), /run the part that reads it on its own/);
+  } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }
+});
+
 test('install surfaces: the marketplace entry declares what the plugin installs, the same as the plugin itself', () => {
   const market = JSON.parse(fs.readFileSync(new URL('../../../.claude-plugin/marketplace.json', import.meta.url), 'utf8'));
   const hooks = JSON.parse(fs.readFileSync(new URL('../../../adapters/claude-code/hooks.json', import.meta.url), 'utf8')).hooks;
