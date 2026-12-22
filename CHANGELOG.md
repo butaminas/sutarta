@@ -6,13 +6,23 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- sutarta asks when it isn't sure. A string that only looks random is no longer replaced with `[removed]` or refused in your instruction files, skills and Claude's memory: it stays, and Claude asks you once whether it is a secret. UUIDs, strings named as an id, a commit or a checksum, and ids in links and paths stay without a question. A string with a word like "API key" or "password" on its line, or in its label or heading, is still removed at once, and so is one you confirmed as a secret, in later sessions too. So a key of a kind sutarta doesn't know stays in the file until you answer. Values from `.env`, known key formats, private keys, passwords and tokens are still removed at once, and rules sutarta keeps still never hold a random string; Claude is now told when that was only a guess.
+- Claude judges strings that only look random. In your instruction files, skills and Claude's memory such a string is no longer replaced with `[removed]` or refused: it stays, and Claude is told to decide from where it came from. An id, a hash or a public value stays without a word; if it is a key, or could be one, Claude asks you in one sentence. **Claude can misjudge a key in a format sutarta doesn't know, and then it stays in the file without a question.** Values from `.env`, known key formats, private keys, and anything with a word like "API key" or "password" on its line, label or heading are still removed at once, and so is a string you confirmed as a secret, in later sessions too. Rules sutarta keeps itself still never hold a random string.
 - More key formats are recognised, such as those of npm, PyPI, Docker, Hugging Face, SendGrid, Shopify, Google sign-in, Linear and Vault.
+
+## [0.3.4] - 2026-12-22
 
 ### Fixed
 
-- Ending or moving a rule is no longer refused because a `$` stands somewhere else in the same command, such as `echo $?` or a variable for another folder. It is still refused when the rule, the other arguments or the command itself can't be read, and, with a `$` in the same command, when `sutarta` is run through another one (`command sutarta …`).
+- The end-of-turn question no longer asks about Solo timer notes (the line starting `[Solo timer #…]`), Paseo's system notes, or Claude Code's notifications and system reminders. They are not stored or sent to the background check. Anything else counts as yours, including the rest of a message that holds one. Unsaved remarks an earlier version kept stay, unless one is nothing but a Paseo note.
+- The end-of-turn question no longer lists your current message as an earlier one when the background check answers just in time.
+- Ending or moving a rule is no longer refused because a `$` stands somewhere else in the same command, such as `echo $?` or a variable for another folder. It is still refused when the rule, the other arguments or the command itself can't be read, when the same command sets a variable that the shell or a program reads by itself or one named like it (`PATH`, `HOME`, `TMPFILE`), and, with a `$` in the same command, when `sutarta` is run through another one (`command sutarta …`).
 - Reading Claude Code's settings file in the same command as something unrelated, such as running the tests, is no longer refused. When it still is, for example because the other part uses a variable, the message says to run the reading part on its own.
+
+### Changed
+
+- A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one; `sutarta list --all` still shows the skip and its reason, unless the list has filled up.
+- Only an answer that agrees or asks to save ("yes", "save it anyway", "yes, save it in CLAUDE.md") brings the last remark back. An answer with words of its own is no longer replaced by it: it is read for itself, or together with the remark when it may be answering it. Saving or skipping the two read together settles the remark too.
+- When the list of unsaved remarks is full, skipped ones make room first.
 
 ## [0.3.3] - 2026-12-22
 
@@ -160,7 +170,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/butaminas/sutarta/compare/v0.3.0...v0.3.1

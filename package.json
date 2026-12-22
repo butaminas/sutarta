@@ -1,6 +1,6 @@
 {
   "name": "sutarta",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "description": "Plugin code for Claude Code. No dependencies: Node built-ins only (the dev ones are for the type check).",
   "type": "module",

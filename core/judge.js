@@ -5,8 +5,8 @@
 //
 // The hook hands the message over and returns at once. The background process (main) asks the judges
 // in order until one answers (the host names them, host.judges) and writes the verdict into the
-// session's scratch. What is sent: the message, secrets taken out, and the remarks that were skipped
-// before (remarks.js). A message that still looks like it holds a secret isn't sent at all.
+// session's scratch. What is sent: the message, secrets taken out, and the remarks still open, never a
+// skipped one (remarks.js). A message that still looks like it holds a secret isn't sent at all.
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -27,7 +27,7 @@ import { known, flagged, keepRemark } from './remarks.js';
  * env: variables to set for it; without: a pattern of variables it doesn't get.
  * @typedef {{ by: string, command?: string[], shell?: string, env?: Record<string, string>, without?: string, timeout?: number }} Judge
  */
-/** What the background process gets on stdin (never in its arguments: other programs can read those). @typedef {{ data: string, project: Project, sid: string, p: string, message: string, stats?: boolean, host: string, judges: Judge[] }} Job */
+/** What the background process gets on stdin (never in its arguments: other programs can read those). @typedef {{ data: string, project: Project, sid: string, p: string, message: string, joined?: boolean, stats?: boolean, host: string, judges: Judge[] }} Job */
 
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), 'entry.cjs');
 const TIMEOUT = 60000;
@@ -126,7 +126,8 @@ export async function main() {
   // The session's walks: the env files were listed by the hook, so a large repo isn't walked again.
   walkSession({ data: job.data, sid: job.sid, save: saveWalks });
   const store = openStore(job.project, { data: job.data, push: 'none', hostName: job.host });
-  const remarks = known(store);
+  // A skipped remark is not one to say again: said anew, it is a new one.
+  const remarks = job.joined ? [] : known(store).filter((r) => r.s !== 'skipped');
   const t0 = Date.now();
   const v = judge(job.judges, job.message, remarks);
   useStats({ SUTARTA_STATS: job.stats ? 'on' : '' });
@@ -136,8 +137,12 @@ export async function main() {
     const now = cur.turn && cur.turn.p === job.p ? cur.turn : null;
     if (now) {
       now.verdict = v ? { ...v, ms: Date.now() - t0 } : { v: 'no answer' };
-      late = !!now.stopped && !now.recorded && !now.blocked;
-    } else late = !!cur.prev && cur.prev.p === job.p && !cur.prev.recorded && !cur.prev.blocked;
+      late = !!now.stopped && !now.recorded && !now.blocked && !(now.wt && Date.now() <= now.wt);
+    } else {
+      // Messages a tool typed may have come since: the person's turn is then kept as `last`.
+      const was = [cur.last, cur.prev].find((t) => t && t.p === job.p);
+      late = !!was && !was.recorded && !was.blocked;
+    }
   });
   // The turn was over before the verdict came: the remark is kept, and asked about at the end of the next one.
   if (late && flagged(v)) keepRemark(store, { text: job.message, id: v && v.id, sid: job.sid });

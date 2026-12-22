@@ -76,6 +76,26 @@ export function statements(prompt) { return sentences(prompt).filter((s) => !isQ
 // Does the prompt ask why something is done a certain way?
 export const WHY = /^\s*(?:why\b|how come\b|who decided\b|what(?:'s| is) the reason\b)/i;
 
+// --- messages a tool wrote -----------------------------------------------------------------------
+
+// Only what can be named exactly is a tool's, and only its own part; when in doubt it is the person's.
+// Solo's timer types one tagged line into a session; Paseo's notes come in an element of their own.
+// What a host injects by itself is for its adapter to name.
+const TIMER_LINE = /^[ \t]*\[Solo timer #\d+\].*(?:\n|$)/gm;
+const TOOL_ELEMENTS = /<(paseo-system)(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
+
+// The message without them: as it was when none is in it.
+/** @param {string} text */
+export function withoutToolText(text) {
+  const s = String(text || '');
+  const own = s.replace(TOOL_ELEMENTS, '\n').replace(TIMER_LINE, '');
+  return own === s ? s : own.trim();
+}
+// Kept text, its line breaks lost: surely all a tool's only when it is nothing but whole elements (what
+// follows a timer's tag may be a line the person added).
+/** @param {string} text */
+export const onlyToolElements = (text) => !String(text).replace(TOOL_ELEMENTS, '').trim();
+
 // --- topics ---------------------------------------------------------------------------------------
 
 export const STOP = new Set(('a an the and or but if then else of to in on at by for from with without into over under as is are was were be been being it its this that these those there here we you i they he she them our your my me us not no do does did done dont can could should would will shall may might must have has had having just only also very more most some any all each every one two so than too out up down off about like e g eg etc via per use uses used using make makes made add adds added new get gets when where what which who why how yes ok please thanks now here').split(' '));
