@@ -10,6 +10,12 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Each of those commands now runs on its own. When one stands in a longer command, nothing in it runs: Claude is told to run that one alone, and you approve just that. So ending a rule, or taking one out of a shared space, no longer works in the same command as something else, with or without a `$` in it (0.3.4 let it through). Moving a rule into a shared space still does.
 - In a headless session (`claude -p`) nobody can answer, so those commands don't run there. Run them in your own terminal (removing a shared space: in an interactive session).
 
+## [0.3.5] - 2026-12-22
+
+### Fixed
+
+- Some long hashes, such as the sha256 of an image, could make sutarta hang for seconds or longer when they stood in a file or a command. They are now checked at once, and so is a very long run of letters.
+
 ## [0.3.4] - 2026-12-22
 
 ### Fixed
@@ -171,7 +177,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/butaminas/sutarta/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2

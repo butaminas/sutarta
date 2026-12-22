@@ -1,4 +1,4 @@
-// What this checkout does differently from v0.3.4 in the differential test, line for line, and why.
+// What this checkout does differently from v0.3.5 in the differential test, line for line, and why.
 // Each entry names one step of one case in tests/lib/corpus.mjs. A difference not listed here fails,
 // and so does a listed one that no longer happens.
 const ASKED = 'A command that takes a protection away (core/approval.js) waits for the person, and runs as before once they approve it.';
