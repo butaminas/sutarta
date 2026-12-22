@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-22
+
 ### Fixed
 
 - The end-of-turn question no longer asks about Solo timer notes (the line starting `[Solo timer #…]`), Paseo's system notes, or Claude Code's notifications and system reminders. They are not stored or sent to the background check. Anything else counts as yours, including the rest of a message that holds one. Unsaved remarks an earlier version kept stay, unless one is nothing but a Paseo note.
@@ -163,7 +165,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/butaminas/sutarta/compare/v0.3.0...v0.3.1
