@@ -15,3 +15,4 @@
   ```
   then restart Claude Code.
 - Details: docs/releasing.md. Rules for options and stored data across releases: docs/reference.md, "Rules for future releases".
+- Asking once too often is acceptable; losing something the person said is not — Mindaugas Kristutis, 2026-12-22
