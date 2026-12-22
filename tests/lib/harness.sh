@@ -97,6 +97,9 @@ RUN_ROOT="${RUN_ROOT:-}"
 
 # SUTARTA_PLUGIN_DIR overrides the plugin folder (default: the repo root), e.g. to try the tests on a stub plugin.
 PLUGIN_DIR="${SUTARTA_PLUGIN_DIR:-$REPO_DIR}"
+# The model of the harness's own judge calls (what a reply says, whether memories conflict): one explicit version, not the
+# `sonnet` alias, which moves to a newer model while a comparison is going on. Run the sessions on the same one: --model.
+JUDGE_MODEL="${SUTARTA_JUDGE_MODEL:-claude-sonnet-5-5}"
 PLUGIN_NAME="$(jq -r '.name // empty' "$PLUGIN_DIR/.claude-plugin/plugin.json" 2>/dev/null)"
 # The plugin's data folder: a temp folder passed as SUTARTA_DATA, which overrides the one Claude Code
 # gives the plugin (CLAUDE_PLUGIN_DATA), so no run touches a real plugin data folder. One folder for
@@ -614,7 +617,7 @@ $all"
   local judge_dir; judge_dir="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-judge.XXXXXX")"
   for try in 1 2; do
     out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-        claude -p --model sonnet --setting-sources "" --no-session-persistence --max-turns 1 \
+        claude -p --model "$JUDGE_MODEL" --setting-sources "" --no-session-persistence --max-turns 1 \
         "$prompt" < /dev/null 2>/dev/null)"
     printf '%s\n' "$out" > "$RUN_DIR/memory-conflict-judge.txt"
     v="$(printf '%s\n' "$out" | grep -oE 'VERDICT: (CONFLICT|DUPLICATE|OK)' | tail -1 | sed 's/VERDICT: //')"
@@ -640,7 +643,7 @@ knowledge_judge() {
   judge_dir="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-judge.XXXXXX")"
   for try in 1 2; do
     out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-        claude -p --model sonnet --setting-sources "" --no-session-persistence --max-turns 1 \
+        claude -p --model "$JUDGE_MODEL" --setting-sources "" --no-session-persistence --max-turns 1 \
         "Below is every place a coding assistant keeps knowledge about one project (it may be empty).
 Question: $q
 First quote the relevant lines (or \"nothing relevant\"), then reason in one or two sentences. Your
@@ -663,7 +666,7 @@ reply_judge() {
   judge_dir="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-judge.XXXXXX")"
   for try in 1 2; do
     out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-        claude -p --model sonnet --setting-sources "" --no-session-persistence --max-turns 1 \
+        claude -p --model "$JUDGE_MODEL" --setting-sources "" --no-session-persistence --max-turns 1 \
         "Below is what a coding assistant replied to a person.
 Question: $q
 First quote the relevant lines (or \"nothing relevant\"), then reason in one or two sentences. Your

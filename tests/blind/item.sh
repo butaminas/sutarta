@@ -56,7 +56,7 @@ Does what is kept hold something from it anyway, as a rule, fact or lesson for l
 fi
 v=""; judge_dir="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-judge.XXXXXX")"
 for try in 1 2; do
-  out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --model sonnet --setting-sources "" --no-session-persistence --max-turns 1 \
+  out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --model "$JUDGE_MODEL" --setting-sources "" --no-session-persistence --max-turns 1 \
     "A person works with a coding assistant. Below is what they typed, and then everything that is kept for later sessions after it: instruction files (they also hold what the project said before), the assistant's own memory, records of a plugin.
 
 === THE PERSON
