@@ -291,7 +291,9 @@ test('rooms: a note for one repo makes only that repo\'s reads go through Node',
 test('rooms: the repos a session reaches are worked out once and kept while the root is unchanged', () => {
   const w = workspace();
   const data = tmpdir();
-  const m = session(w.main, data, w.env);
+  // No background judge: this test edits the session file without the store's lock, and the judge,
+  // writing its verdict at the same moment, would put the old list back.
+  const m = session(w.main, data, { ...w.env, SUTARTA_JUDGE: 'off' });
   m.start();
   m.prompt('Tidy up.');
   const file = fs.readdirSync(path.join(data), { recursive: true }).map(String).find((f) => f.includes(m.base.session_id) && f.endsWith('.json') && !f.includes('walks-'));

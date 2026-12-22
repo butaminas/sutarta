@@ -7,13 +7,21 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - sutarta asks when it isn't sure. A string that only looks random is no longer replaced with `[removed]` or refused in your instruction files, skills and Claude's memory: it stays, and Claude asks you once whether it is a secret. So a key of a kind sutarta doesn't know stays in the file until you answer. Values from `.env`, known key formats, private keys, passwords and tokens are still removed at once, and rules sutarta keeps still never hold a random string; Claude is now told when that was only a guess.
-- When sutarta replaces something with `[removed]`, it now says what kind of match it was, such as a value from `.env` or a known key or password format. It never shows the value.
 
 ### Fixed
 
-- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. A date or number in a page's title stays too. Webhook, invite, reset and signed links, and passwords and tokens in a link, are still removed. A long random link on another site is asked about.
 - Ending or moving a rule is no longer refused because a `$` stands somewhere else in the same command, such as `echo $?` or a variable for another folder. It is still refused when the rule, the other arguments or the command itself can't be read, and, with a `$` in the same command, when `sutarta` is run through another one (`command sutarta …`).
 - Reading Claude Code's settings file in the same command as something unrelated, such as running the tests, is no longer refused. When it still is, for example because the other part uses a variable, the message says to run the reading part on its own.
+
+## [0.3.3] - 2026-12-22
+
+### Changed
+
+- When sutarta replaces something with `[removed]`, it now says what kind of match it was: a value from `.env`, a known key or password format, or only a random-looking string, which is a guess. It never shows the value.
+
+### Fixed
+
+- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. Titles with dates or numbers stay too, when hyphens, underscores or spaces separate the words (`ReleaseNotes2026Q4Final` is still removed). Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
 
 ## [0.3.2] - 2026-12-22
 
@@ -151,7 +159,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/butaminas/sutarta/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/butaminas/sutarta/compare/v0.2.11...v0.3.0
