@@ -67,7 +67,7 @@ export const INTENDED = [
   {
     scenario: "a message a tool typed", step: "shop: turn ends (the next timer note)",
     gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. The person said this before and it wasn't saved (<today>: \"[Solo timer #12] [wait for any: max wait expired] builder idle: relay the numbers; never call anything fixed before reading the screenshots.\").",
+      "additionalContext: sutarta: before you finish, decide: save or skip. The last message reads like a rule meant to outlast this task, and nothing was recorded.",
       "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
     ],
     reason: "A message a tool typed is no remark by the person: no reminder, nothing sent to the judge or kept, never asked about.",
@@ -77,6 +77,7 @@ export const INTENDED = [
     gone: [
       "out: Drafts: said, maybe a rule, not saved (sutarta:remember skill saves one; they go after 90 days):",
       "out:   3447424b  <today>: \"[Solo timer #12] [wait for any: max wait expired] builder idle: relay the numbers; never call anything fixed before reading the screenshots.\"",
+      "out:   a41fea37  <today>: \"[Solo timer #13] [wait for any: max wait expired] builder idle: relay the numbers; never call anything fixed before reading the screenshots.\"",
     ],
     new: [
       "out: No memories recorded for this project.",
@@ -87,22 +88,18 @@ export const INTENDED = [
     scenario: "a message a tool typed", step: "shop: sutarta report",
     gone: [
       "out: | asked to save or skip | 2 (saved 0, skipped 0) |",
-      "out: | background check | lesson 1, returning 1 |",
-      "out: | remarks said again (returning) | 1 |",
-      "out: | drafts left undecided | 1 |",
+      "out: | background check | lesson 2 |",
+      "out: | drafts left undecided | 2 |",
       "out: | asked to save or skip | 2 (saved 0, skipped 0) |",
-      "out: | background check | lesson 1, returning 1 |",
-      "out: | remarks said again (returning) | 1 |",
-      "out: | drafts left undecided | 1 |",
+      "out: | background check | lesson 2 |",
+      "out: | drafts left undecided | 2 |",
     ],
     new: [
       "out: | asked to save or skip | 0 (saved 0, skipped 0) |",
       "out: | background check | none |",
-      "out: | remarks said again (returning) | 0 |",
       "out: | drafts left undecided | 0 |",
       "out: | asked to save or skip | 0 (saved 0, skipped 0) |",
       "out: | background check | none |",
-      "out: | remarks said again (returning) | 0 |",
       "out: | drafts left undecided | 0 |",
     ],
     reason: "A message a tool typed is no remark by the person: no reminder, nothing sent to the judge or kept, never asked about.",

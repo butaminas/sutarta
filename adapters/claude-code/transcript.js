@@ -22,7 +22,8 @@ const WRAPPED = /^\s*(?:<(?:task-notification|cross-session-message|agent-messag
 export const isTyped = (text) => !WRAPPED.test(String(text || ''));
 // The person's own part of a message: '' when nobody typed any of it (what is above, or what a tool
 // typed into the session: core/text.js).
-const BLOCKS = /<(channel|routine-fire-payload|local-command-[a-z-]+|bash-[a-z-]+)(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
+// The elements Claude Code injects, by their exact names (a channel's message says its source).
+const BLOCKS = /<(task-notification|system-reminder|cross-session-message|agent-message|teammate-message|routine-fire-payload|local-command-(?:stdout|stderr|caveat)|bash-(?:input|stdout|stderr)|channel(?=\s+source=))(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
 /** @param {string} text */
 export function personPart(text) {
   const own = withoutToolText(String(text || '').replace(BLOCKS, '\n'));

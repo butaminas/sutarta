@@ -78,31 +78,18 @@ export const WHY = /^\s*(?:why\b|how come\b|who decided\b|what(?:'s| is) the rea
 
 // --- messages a tool wrote -----------------------------------------------------------------------
 
-// A tool that types into a session starts its message with a tag naming itself and a counter or an id:
-// "[Solo timer #12]", "[monitor id=4f2a]". A person's "[backend]" has none, and "[PR #12]" names their work.
-const TOOL_TAG = /^\[(?!(?:pr|mr|pull request|issue|ticket|bug|story)\s*#)[a-z][^\]\n]{0,60}?(?:\s#\d+|\bid[=:]\s?[\w-]+)[^\]\n]{0,40}\]/i;
-const SYSTEM_NOTE = /^\[SYSTEM NOTIFICATION\b/;
-// A tool's or a host's element: <task-notification>, <system-reminder>, <agent-message>, …
-const TOOL_BLOCK = /<([a-z]+(?:-[a-z]+)*-(?:system|notification|reminder|message|event))(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
-const TOOL_OPEN = /^<[a-z]+(?:-[a-z]+)*-(?:system|notification|reminder|message|event)[\s>]/;
+// Only what can be named exactly is a tool's, and only its own part; when in doubt it is the person's.
+// Solo's timer types one tagged line into a session; Paseo's notes come in an element of their own.
+// What a host injects by itself is for its adapter to name.
+const TIMER_LINE = /^[ \t]*\[Solo timer #\d+\].*(?:\n|$)/gm;
+const TOOL_ELEMENTS = /<(paseo-system)(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
 
-// The person's part of a message, '' when a tool wrote all of it: it starts with a tool's tag, and a
-// timer's own text may run over many lines. Further down, a tool's element or tagged line is taken
-// out, and a system notification with everything after it.
+// The message without them: as it was when none is in it.
 /** @param {string} text */
 export function withoutToolText(text) {
   const s = String(text || '');
-  const rest = s.replace(TOOL_BLOCK, '\n');
-  const lead = rest.trimStart();
-  if (TOOL_TAG.test(lead) || SYSTEM_NOTE.test(lead) || TOOL_OPEN.test(lead)) return '';
-  const kept = [];
-  let cut = rest !== s;
-  for (const line of rest.split('\n')) {
-    const l = line.trimStart();
-    if (SYSTEM_NOTE.test(l)) { cut = true; break; }
-    if (TOOL_TAG.test(l)) cut = true; else kept.push(line);
-  }
-  return cut ? kept.join('\n').trim() : s;
+  const own = s.replace(TOOL_ELEMENTS, '\n').replace(TIMER_LINE, '');
+  return own === s ? s : own.trim();
 }
 
 // --- topics ---------------------------------------------------------------------------------------

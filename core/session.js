@@ -18,9 +18,9 @@ import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parse
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
-import { jobFor, start, verdictOn } from './judge.js';
+import { jobFor, start, verdictOn, WAIT } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
-import { cleanSaid, saidByPerson, decided, sameWords, printOf, flagged, keepRemark, skipRemark, saveRemark, skipSaid, quoted } from './remarks.js';
+import { cleanSaid, saidByPerson, decided, sameWords, printOf, flagged, keepRemark, skipRemark, saveRemark, saveRecorded, skipSaid, quoted } from './remarks.js';
 import { cue, statements, touches, withoutToolText, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
 import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
@@ -684,7 +684,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!auto && !prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null, mh: prev.mh };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, mh: carried ? prev.mh : mh, ...(job?.message.includes(REMOVED) ? { mk: true } : {}), remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
+      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, mh: carried ? prev.mh : mh, ...(job?.message.includes(REMOVED) ? { mk: true } : {}), remark: carried ? prev.remark : null, ...(carried && prev.mp ? { mp: true } : {}), ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -1016,10 +1016,11 @@ export function afterTool(ctx, call) {
   for (const r of rs) {
     try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, parts: r.parts, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
   }
+  /** @type {{ said?: string, mh?: string, ids: string[], only?: string|null }|null} */
   let settled = null;
   store.updateSession(sid, (cur) => {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;
-    if (turn && recorded) { turn.recorded = true; settled = turn.remark || turn.verdict?.id || null; }
+    if (turn && recorded) { turn.recorded = true; settled = { said: turn.said, mh: turn.mh, only: turn.mp ? null : turn.remark, ids: [turn.remark, turn.r2, turn.verdict?.id].flatMap((id) => (id ? [id] : [])) }; }
     if (turn && inProject) turn.recorded_project = true;
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
@@ -1030,7 +1031,9 @@ export function afterTool(ctx, call) {
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
   });
-  if (settled) { try { saveRemark(store, { id: settled }); } catch { /* listed a while longer */ } }
+  // What was recorded, as written: a command's words, or the text a write adds.
+  const what = shell ? c : String(call.text || '');
+  if (settled) { try { saveRecorded(store, what, settled); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');
   /** @type {Result} */
   const out = context ? contextOut(context) : {};
@@ -1079,7 +1082,9 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   listRules(ctx);
   if (turnId) {
     const p0 = shortHash(turnId);
-    try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) cur.turn.stopped = true; if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }
+    // wt: an answer that comes by then is read here (below), not kept by the background check as a late one.
+    const reads = (/** @type {Turn} */ t) => !!t.judged && !quiet && !nudgeOff(host) && !t.blocked && !t.asked && !t.recorded && !t.placed;
+    try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) { cur.turn.stopped = true; if (reads(cur.turn)) cur.turn.wt = (cur.turn.judged || 0) + WAIT; } if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }
     try { settleRemark(store, sid, turnOf(store.getSession(sid), turnId), reply); } catch { /* it stays a draft */ }
     // Asked to decide, and it saved: counted once per turn.
     let savedAfterAsk = false;
@@ -1133,6 +1138,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
       if (late && !t.recorded) parts.push(DRAFT(late));
       if ((t.lesson || t.retry) && !t.learned && !t.setup) parts.push(lessonLine(host.words, !!t.lesson));
       if (parts.length) back.text = decideLine(parts, host);
+      if (parts.length > 1) t.mp = true;
     }
     if (back.text) t.blocked = true;
   });
@@ -1148,23 +1154,22 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   }
   return said(back.text ? { block: back.text } : null);
 }
-// What became of the turn's remark. Recorded, or asked about and answered without recording: it is
-// decided, and never asked about again. A skip is counted only when the agent said it in so many words.
+// What became of a remark that was asked about. Recorded (what was recorded is matched as it lands,
+// afterTool; a turn the command alone marked is settled here): the one asked about alone is decided.
+// Answered without saving: decided. A decided one is not asked about again; when in doubt it stays open.
+// A skip is counted only when the agent said it in so many words.
+const ASKS_BACK = /\?(?=[\s*_"'\u201d\u2019)\]]|$)/;
 /** @param {Store} store @param {string} sid @param {Turn} t @param {string|null} reply */
 function settleRemark(store, sid, t, reply) {
-  const ids = [t.remark, t.r2].flatMap((id) => (id ? [id] : []));
-  if (t.recorded) {
-    if (!ids.length && t.verdict?.id) ids.push(t.verdict.id);
-    for (const id of ids) saveRemark(store, { id, mh: id === t.r2 ? undefined : t.mh });
-    if (!ids.length && t.said && mayHoldRule(t)) saveRemark(store, { text: t.said, mh: t.mh });
-    return;
-  }
+  if (t.recorded) { if (t.remark && !t.mp) saveRemark(store, { id: t.remark }); return; }
   // t.asked: sutarta refused and said to ask the person, so the question is still open.
   if (!t.blocked || t.asked) return;
+  // A question decides nothing, whatever words are in it.
+  if (ASKS_BACK.test(String(reply || ''))) return;
   const why = !t.learned && !t.settled ? skipSaid(reply) : null;
-  // Without those words, an answer decides too; none, or one that asks the person, leaves it open.
-  if (why === null && (!String(reply || '').trim() || /\?[\s*_"')]*$/.test(String(reply)))) return;
-  for (const id of ids) skipRemark(store, id, why || undefined, id === t.r2 ? undefined : t.mh);
+  // Without those words an answer decides only when it can be about one thing.
+  if (why === null && (!String(reply || '').trim() || t.mp)) return;
+  for (const id of [t.remark, t.r2]) if (id) skipRemark(store, id, why || undefined, id === t.r2 ? undefined : t.mh);
   if (why === null) return;
   bump(store, 'skipped');
   store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === t.p) cur.turn.settled = true; });

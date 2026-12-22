@@ -6,11 +6,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- The end-of-turn question no longer asks about messages you didn't write: a timer's or another tool's note typed into the session (such as one starting `[Solo timer #12]`), notifications and system reminders. They are not stored or sent to the background check, also ones noted by 0.3.2.
+- The end-of-turn question no longer asks about Solo timer notes (the line starting `[Solo timer #…]`), Paseo's system notes, or Claude Code's notifications and system reminders. They are not stored or sent to the background check, and ones 0.3.2 stored are ignored. Anything else counts as yours.
 
 ### Changed
 
-- A skipped or saved remark is not asked about again, including when you repeat it in other words. "Said before" is now asked only about remarks that were never decided on, such as after an interrupted turn.
+- A skipped or saved remark is not asked about again, including when you repeat it in other words, while sutarta remembers the decision; it keeps only recent ones. A changed day, number, name or scope counts as a new rule. "Said before" is asked only about remarks that were never decided on, such as after an interrupted turn or a question back to you.
 
 ## [0.3.2] - 2026-12-22
 

@@ -206,9 +206,9 @@ export class Run {
     return this.hook(s, 'UserPromptSubmit', { prompt: text, prompt_id: s.pid });
   }
 
-  // The background check answers in its own time. An answer that arrives while the Stop hook waits for it
-  // adds the same message as an earlier one too, in the release and here alike (docs/roadmap.md), so
-  // which run shows that sentence is chance. The turn ends once the answer is in.
+  // The background check answers in its own time. In the release, an answer that arrives while the Stop
+  // hook waits for it also adds the same message as an earlier one, so which run shows that sentence
+  // would be chance. The turn ends once the answer is in.
   judged(s) {
     const projects = path.join(s.data, 'projects');
     const file = () => (fs.existsSync(projects) ? fs.readdirSync(projects) : [])

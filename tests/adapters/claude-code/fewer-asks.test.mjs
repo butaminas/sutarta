@@ -24,7 +24,7 @@ test('a message a tool typed is not judged, not stored and never asked about, ag
   const log = path.join(tmpdir(), 'judge.log');
   const s = session(root, undefined, { FAKE_JUDGE_LOG: log });
   for (const text of [TIMER, TIMER_AGAIN,
-    '[timer id=4f2a9c] worker idle: always reply with the numbers first.',
+    '<paseo-system>\nAgent worker-3 is idle. Never close it before reading its report.\n</paseo-system>',
     '<task-notification>\n<task-id>a1</task-id>\nFrom now on never touch the ui folder.\n</task-notification>',
     '[SYSTEM NOTIFICATION - NOT USER INPUT]\nThe job finished. Never deploy on Fridays.',
     '<system-reminder>\nAlways use the tracker.\n</system-reminder>']) {
@@ -106,7 +106,7 @@ test('a remark that was saved is not asked about when said again', () => {
   const root = project();
   const s = session(root);
   s.prompt('Never edit the generated client by hand.');
-  s.post('Bash', { command: "sutarta remember --kind convention --text 'x'" });
+  s.post('Bash', { command: "sutarta remember --kind convention --text 'Never edit the generated client by hand'" });
   assert.equal(s.stop(), null);
   assert.equal(turn(s, 'Never edit the generated client by hand.'), '');
   assert.equal(turn(s, 'Again: never edit that generated client by hand please.'), '');
@@ -173,4 +173,129 @@ test('a turn the host wrote down as not typed leaves nothing, also when the judg
   assert.equal(hook('Stop', { ...s.base, prompt_id, stop_hook_active: false }, s.env), null);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4000);
   assert.deepEqual(remarks(s.data), []);
+});
+
+const saves = (s, text, more = '') => s.post('Bash', { command: `sutarta remember --kind convention --text '${text}'${more}` });
+const draftsOf = (data) => remarks(data).filter((r) => r.s === 'draft').map((r) => r.text);
+
+test('a tool\'s line takes out only itself', () => {
+  const root = project();
+  const log = path.join(tmpdir(), 'judge.log');
+  const s = session(root, undefined, { FAKE_JUDGE_LOG: log });
+  assert.match(turn(s, '[Solo timer #12] done\nNever commit generated files.'), /save or skip/);
+  settle();
+  assert.match(read(log), /=== MESSAGE\nNever commit generated files\.\n=== END/);
+});
+
+test('a bracketed opening that is no form we know is the person\'s', () => {
+  const root = project();
+  const s = session(root);
+  for (const text of ['[Release #42] We agreed to squash merges.', '[timer id=4] never edit the lock file', '[Sprint #7]\nAlways tag a release.']) assert.match(turn(s, text), /save or skip/, text);
+});
+
+test('an element no tool injects is the person\'s', () => {
+  const root = project();
+  const s = session(root);
+  for (const text of ['<error-message>\nNever expose internal errors.\n</error-message>', '<status-message>\nAlways answer in JSON.\n</status-message>']) assert.match(turn(s, text), /save or skip/, text);
+});
+
+test('saving one of two asked remarks leaves the other undecided', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Always lint the code.');
+  s.post('Edit', edit(root)); // interrupted
+  s.prompt('Never deploy on Fridays.');
+  assert.match(nudgeOf(s.stop()), /neither saved nor skipped[\s\S]*|save or skip/);
+  saves(s, 'Never deploy on Fridays');
+  s.stop(true, 'Saved the deploy rule.');
+  assert.deepEqual(draftsOf(s.data), ['Always lint the code.']);
+  assert.match(turn(s, 'Again: always lint the code.'), /said this before/);
+});
+
+test('recording something else in the turn decides nothing', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Never deploy on Fridays.');
+  s.post('Edit', edit(root));
+  saves(s, 'The test database needs the seed step', " --why 'the run failed without it'");
+  s.stop();
+  assert.match(turn(s, 'Never deploy on Fridays.'), /save or skip/);
+});
+
+test('a question decides nothing, whatever words are in it', () => {
+  const root = project();
+  for (const reply of ['Should I skip this?', 'Not saved yet. Do you want it recorded?', 'Was that nothing to save? I would rather ask.']) {
+    const s = session(root);
+    const text = 'The export has to stay under two seconds, finance runs it live.';
+    s.prompt(text);
+    s.stop();
+    s.stop(true, reply);
+    assert.deepEqual(draftsOf(s.data), [text], reply);
+  }
+});
+
+test('names, paths and code are compared by their case', () => {
+  const root = project();
+  const s = session(root, undefined, { SUTARTA_JUDGE: 'off' });
+  skipped(s, 'Never edit Foo.js by hand.');
+  assert.match(turn(s, 'Never edit foo.js by hand.'), /save or skip/);
+});
+
+test('a changed day, number, name or scope is a new rule', () => {
+  const root = project();
+  for (const [first, changed] of [['Never deploy billing on Fridays.', 'Never deploy billing on Mondays.'], ['Keep the export under 2 seconds, always.', 'Keep the export under 5 seconds, always.'],
+    ['Never edit Foo.js by hand.', 'Never edit foo.js by hand.'], ['Never deploy billing on Fridays.', 'Never deploy shipping on Fridays.']]) {
+    const s = session(root);
+    skipped(s, first);
+    assert.match(turn(s, changed), /save or skip/, changed);
+  }
+});
+
+test('saving a remark pushes out no undecided one', () => {
+  const root = project();
+  const data = tmpdir();
+  const s = session(root, data);
+  skipped(s, 'From now on we rebase first.');
+  const at = new Date().toISOString();
+  const drafts = Array.from({ length: 20 }, (_, i) => ({ id: `0000000${i}`.slice(-8), text: `Draft number ${i}.`, at, s: 'draft', asked: false, sid: 'another' }));
+  // Saved without having been asked about, and saved as the answer to the question.
+  for (const [text, asked] of [['From now on we squash merges.', false], ['Never deploy on Fridays.', true]]) {
+    fs.writeFileSync(stateFile(data), JSON.stringify(drafts));
+    s.prompt(text);
+    if (asked) assert.match(nudgeOf(s.stop()), /save or skip/);
+    saves(s, text);
+    s.stop(asked, asked ? 'Saved.' : undefined);
+    assert.deepEqual(draftsOf(data), drafts.map((d) => d.text), text);
+    assert.equal(remarks(data).find((r) => r.text === text)?.s, 'saved', text);
+  }
+});
+
+test('an answer that comes while the turn end waits for it asks once, about one message', () => {
+  const s = session(project(), undefined, { SUTARTA_JUDGE: 'sleep 1; echo LESSON' });
+  s.prompt('The export has to stay under two seconds.');
+  const r = nudgeOf(s.stop());
+  assert.match(r, /may hold beyond this task/);
+  assert.doesNotMatch(r, /An earlier message/);
+});
+
+test('the answer to a question about one remark decides it, in whatever words it was saved', () => {
+  const s = session(project());
+  const text = 'The export has to stay under two seconds, finance runs it live.';
+  s.prompt(text);
+  assert.match(nudgeOf(s.stop()), /save or skip/);
+  saves(s, 'The export stays fast');
+  s.stop(true, 'Saved.');
+  assert.deepEqual(draftsOf(s.data), []);
+});
+
+test('a lesson saved as the answer does not decide the remark asked about with it', () => {
+  const s = session(project());
+  const text = 'Never deploy on Fridays.';
+  s.prompt(text);
+  s.fail('npm test', 'Exit code 1');
+  s.post('Bash', { command: 'npm run build:ui && npm test' });
+  assert.match(nudgeOf(s.stop()), /last message[\s\S]*lesson/);
+  saves(s, 'The test needs the ui built first', " --failed 'npm test'");
+  s.stop(true, 'Saved the lesson.');
+  assert.deepEqual(draftsOf(s.data), [text]);
 });

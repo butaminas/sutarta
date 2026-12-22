@@ -109,9 +109,11 @@
  * @property {Verdict} [verdict]
  * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
  * @property {string} [r2]               an earlier draft asked about in the same question
+ * @property {boolean} [mp]              the question had more than one thing to decide
  * @property {string} [mh]               a hash of the person's words (remarks.js, printOf)
  * @property {boolean} [mk]              something was taken out of what the judge was sent
  * @property {boolean} [auto]            the host wrote this turn down as one nobody typed
+ * @property {number} [wt]                the turn's end reads an answer that comes by this time
  * @property {boolean} [settled]         the agent's skip was counted (stats.js)
  * @property {boolean} [savedAfterAsk]   asked to decide, it saved: counted (stats.js)
  */
