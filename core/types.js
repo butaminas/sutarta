@@ -108,6 +108,10 @@
  * @property {number} [judged]           when the background check of the message began (judge.js)
  * @property {Verdict} [verdict]
  * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
+ * @property {string} [r2]               an earlier draft asked about in the same question
+ * @property {string} [mh]               a hash of the person's words (remarks.js, printOf)
+ * @property {boolean} [mk]              something was taken out of what the judge was sent
+ * @property {boolean} [auto]            the host wrote this turn down as one nobody typed
  * @property {boolean} [settled]         the agent's skip was counted (stats.js)
  * @property {boolean} [savedAfterAsk]   asked to decide, it saved: counted (stats.js)
  */
@@ -117,7 +121,7 @@
  * @typedef {object} SessionState
  * @property {number} [started]
  * @property {Turn} [turn]
- * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean }} [prev]
+ * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean, auto?: boolean }} [prev]
  * @property {Turn} [last]               the last typed turn, while turns nobody typed come after it
  * @property {string[]} [crons]          hashes of the prompts this session has scheduled
  * @property {string[]} [told]           ids of task rules given

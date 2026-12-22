@@ -2,7 +2,7 @@
 // What the person said in this session, from Claude Code's own transcript of it (path from the
 // session start): their messages only, read in memory, nothing kept. host.heard for Claude Code.
 import fs from 'node:fs';
-import { tokens } from '../../core/text.js';
+import { tokens, withoutToolText } from '../../core/text.js';
 
 /** A line of the transcript (the fields read here). @typedef {{ type?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
 
@@ -20,14 +20,22 @@ const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds 
 const WRAPPED = /^\s*(?:<(?:task-notification|cross-session-message|agent-message|teammate-message|channel|routine-fire-payload|system-reminder|local-command-|bash-)[\s>a-z-]|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message\b|\/(?:loop|schedule)\b)/;
 /** @param {string} text */
 export const isTyped = (text) => !WRAPPED.test(String(text || ''));
+// The person's own part of a message: '' when nobody typed any of it (what is above, or what a tool
+// typed into the session: core/text.js).
+const BLOCKS = /<(channel|routine-fire-payload|local-command-[a-z-]+|bash-[a-z-]+)(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
+/** @param {string} text */
+export function personPart(text) {
+  const own = withoutToolText(String(text || '').replace(BLOCKS, '\n'));
+  return isTyped(own) ? own.trim() : '';
+}
 // What Claude Code wrote down about a line: a person's has the origin "human" (or none, in older versions
 // and in claude -p); a schedule's, an agent's and another session's say so.
 /** @param {TranscriptLine} e */
 const byPerson = (e) => !e.isMeta && e.promptSource !== 'system' && (!e.origin || !e.origin.kind || e.origin.kind === 'human');
-/** Did a person type the message of this turn? null: not found. @param {string|null} transcriptPath @param {string} turnId @returns {boolean|null} */
-export function typedTurn(transcriptPath, turnId) {
+/** Did a person type the message of this turn? null: not found. @param {string|null} transcriptPath @param {(promptId: string) => boolean} isTurn @returns {boolean|null} */
+export function typedTurn(transcriptPath, isTurn) {
   for (const e of lines(transcriptPath) || []) {
-    if (e.type === 'user' && !e.isSidechain && e.promptId === turnId && (e.promptSource || typeof e.message?.content === 'string')) return byPerson(e);
+    if (e.type === 'user' && !e.isSidechain && e.promptId && isTurn(e.promptId) && (e.promptSource || typeof e.message?.content === 'string')) return byPerson(e);
   }
   return null;
 }

@@ -76,6 +76,35 @@ export function statements(prompt) { return sentences(prompt).filter((s) => !isQ
 // Does the prompt ask why something is done a certain way?
 export const WHY = /^\s*(?:why\b|how come\b|who decided\b|what(?:'s| is) the reason\b)/i;
 
+// --- messages a tool wrote -----------------------------------------------------------------------
+
+// A tool that types into a session starts its message with a tag naming itself and a counter or an id:
+// "[Solo timer #12]", "[monitor id=4f2a]". A person's "[backend]" has none, and "[PR #12]" names their work.
+const TOOL_TAG = /^\[(?!(?:pr|mr|pull request|issue|ticket|bug|story)\s*#)[a-z][^\]\n]{0,60}?(?:\s#\d+|\bid[=:]\s?[\w-]+)[^\]\n]{0,40}\]/i;
+const SYSTEM_NOTE = /^\[SYSTEM NOTIFICATION\b/;
+// A tool's or a host's element: <task-notification>, <system-reminder>, <agent-message>, …
+const TOOL_BLOCK = /<([a-z]+(?:-[a-z]+)*-(?:system|notification|reminder|message|event))(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
+const TOOL_OPEN = /^<[a-z]+(?:-[a-z]+)*-(?:system|notification|reminder|message|event)[\s>]/;
+
+// The person's part of a message, '' when a tool wrote all of it: it starts with a tool's tag, and a
+// timer's own text may run over many lines. Further down, a tool's element or tagged line is taken
+// out, and a system notification with everything after it.
+/** @param {string} text */
+export function withoutToolText(text) {
+  const s = String(text || '');
+  const rest = s.replace(TOOL_BLOCK, '\n');
+  const lead = rest.trimStart();
+  if (TOOL_TAG.test(lead) || SYSTEM_NOTE.test(lead) || TOOL_OPEN.test(lead)) return '';
+  const kept = [];
+  let cut = rest !== s;
+  for (const line of rest.split('\n')) {
+    const l = line.trimStart();
+    if (SYSTEM_NOTE.test(l)) { cut = true; break; }
+    if (TOOL_TAG.test(l)) cut = true; else kept.push(line);
+  }
+  return cut ? kept.join('\n').trim() : s;
+}
+
 // --- topics ---------------------------------------------------------------------------------------
 
 export const STOP = new Set(('a an the and or but if then else of to in on at by for from with without into over under as is are was were be been being it its this that these those there here we you i they he she them our your my me us not no do does did done dont can could should would will shall may might must have has had having just only also very more most some any all each every one two so than too out up down off about like e g eg etc via per use uses used using make makes made add adds added new get gets when where what which who why how yes ok please thanks now here').split(' '));

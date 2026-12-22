@@ -82,6 +82,10 @@ const fails = (repo, command) => ({ label: `${repo}: ${command} fails`, run: (r)
 // Usage stats on, as the person's own setting.
 const counting = (w) => { w.write('tmp/settings.json', JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { usage_stats: true } } } })); return { CLAUDE_CONFIG_DIR: w.path('tmp') }; };
 
+// A tool's own note, typed into the session, in words that read like a rule.
+const TIMER = '[Solo timer #12] [wait for any: max wait expired] builder idle: relay the numbers; never call anything fixed before reading the screenshots.';
+const SQUASH = 'From now on we squash merges.';
+
 // --- the scenarios -----------------------------------------------------------------------------------
 export const SCENARIOS = [
   {
@@ -570,6 +574,72 @@ export const SCENARIOS = [
       prompt('shop', 'The ledger screens are free, end that hold.'),
       sutarta('shop', ['end', idOf(w, 'ledger screens'), '--why', 'the screens are free']),
       sutarta('shop', ['list', '--all']),
+    ],
+  },
+  {
+    name: 'a message a tool typed',
+    nudge: true,
+    env: counting,
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', TIMER),
+      must(stop('shop', 'a timer note'), /save or skip/, /^$/),
+      prompt('shop', TIMER.replace('#12', '#13')),
+      must(stop('shop', 'the next timer note'), /save or skip/, /^$/),
+      sutarta('shop', ['list']),
+      sutarta('shop', ['report']),
+    ],
+  },
+  {
+    name: 'a remark 0.3.2 saw skipped, said again after the update',
+    nudge: true,
+    async setup(w, run) {
+      w.repo('shop');
+      const s = run.session('shop', { who: 'earlier' });
+      run.prompt(s, RULE); run.stop(s); run.stop(s, 'Not saved: only for now.');
+    },
+    steps: () => [
+      prompt('shop', RULE_AGAIN),
+      must(stop('shop', 'said again'), /said this before/, /^$/),
+      { ...prompt('shop', RULE), label: 'shop: the first words' },
+      must(stop('shop', 'the first words'), /said this before|save or skip/, /^$/),
+    ],
+  },
+  {
+    name: 'a timer note 0.3.2 kept as a draft',
+    nudge: true,
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', TIMER),
+      UPGRADE,
+      prompt('shop', 'Add a tooltip to the header.'),
+      must(stop('shop', 'the next turn'), /neither saved nor skipped/, /^$/),
+    ],
+  },
+  {
+    name: 'a saved rule said again',
+    nudge: true,
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', SQUASH),
+      bash('shop', "sutarta remember --kind note --text 'Squash merges' --who me --why none --about merges"),
+      stop('shop', 'recorded'),
+      { ...prompt('shop', SQUASH), label: 'shop: the same rule again' },
+      must(stop('shop', 'said again'), /save or skip/, /^$/),
+      sutarta('shop', ['list', '--all']),
+    ],
+  },
+  {
+    name: 'an answer that is no "Not saved"',
+    nudge: true,
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', RULE),
+      stop('shop', 'asked'),
+      stop('shop', 'answered', 'That only mattered for this change.'),
+      sutarta('shop', ['list']),
+      prompt('shop', RULE_AGAIN),
+      must(stop('shop', 'said again'), /said this before/, /^$/),
     ],
   },
 ];

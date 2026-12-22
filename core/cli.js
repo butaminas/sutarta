@@ -997,7 +997,7 @@ const commands = {
     }
     const native = kind ? [] : provenanceLines(project.root, host.files);
     // Remarks that seemed to hold a rule and were neither saved nor skipped (remarks.js); --all: the skipped too.
-    const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
+    const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || (opt.all && r.s === 'skipped')); } catch { return []; } })();
     if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
     for (const { meta, body } of items) {

@@ -69,17 +69,15 @@ test('without a verdict only precise wording asks: the judge off, or its answer 
   }
 });
 
-test('a skipped remark said again is asked about again, quoting the first time', () => {
+test('a skipped remark said again is not asked about again', () => {
   const root = project();
   const s = session(root);
   s.prompt('The export has to stay under two seconds, finance runs it live.');
   assert.match(nudgeOf(s.stop()), /save or skip/);
   s.stop(true, 'Not saved: it was about this change only.');
   s.prompt('Again: the export has to stay under two seconds for finance.');
-  const r = nudgeOf(s.stop());
-  assert.match(r, /said this before and it wasn't saved/);
-  assert.match(r, /\d{4}-\d\d-\d\d: "The export has to stay under two seconds, finance runs it live\."/);
-  assert.match(r, /skipped then: "it was about this change only\."/);
+  assert.equal(s.stop(), null);
+  assert.match(s.sutarta('list', '--all').stdout, /skipped \(it was about this change only\.\)/);
 });
 
 test('a remark flagged and never decided is a draft: asked once more, and listed', () => {
