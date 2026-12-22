@@ -37,15 +37,9 @@ A second kind of background judge (core/judge.js), asked over HTTP instead of a 
 Both branches also carry versions of what is listed under the two headings below. The findings there
 were made on the 0.3.1 builds; check each on the branch before it ships.
 
-## Known: a fast turn lists its own message as an earlier one
+## Known: stats turned off during a background check
 
-When the background check answers while the end-of-turn hook is waiting for it, the question also says
-"An earlier message was neither saved nor skipped", quoting this turn's own message. The hook marks the
-turn stopped before it waits (core/session.js), and the check takes an answer for a stopped turn as a late
-one and keeps a draft (core/judge.js). It is in 0.3.0 and 0.3.1. The comparison test found it on CI, and
-now waits for the answer before it ends a turn.
-
-Also in 0.3.0 and 0.3.1: turning usage stats off while the background check is still answering can bring
+In 0.3.0 and 0.3.1: turning usage stats off while the background check is still answering can bring
 the stats file back. `release-0.3.1` has the fix.
 
 ## 0.3.2: fewer and better end-of-turn asks

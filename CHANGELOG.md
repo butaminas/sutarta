@@ -4,6 +4,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- The end-of-turn question no longer asks about Solo timer notes (the line starting `[Solo timer #…]`), Paseo's system notes, or Claude Code's notifications and system reminders. They are not stored or sent to the background check. Anything else counts as yours, including the rest of a message that holds one. Unsaved remarks 0.3.2 kept stay, unless one is nothing but a Paseo note.
+- The end-of-turn question no longer lists your current message as an earlier one when the background check answers just in time.
+
+### Changed
+
+- A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one.
+
 ## [0.3.2] - 2026-12-22
 
 ### Fixed
