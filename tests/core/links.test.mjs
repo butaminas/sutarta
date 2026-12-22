@@ -3,10 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { findSecrets, redact, redactDeep, envSecrets, splitGuesses } from '../../core/secrets.js';
-import { sweepLines } from '../../core/store.js';
+import { Store, sweepLines } from '../../core/store.js';
 import { sweptNotice } from '../../core/sweep.js';
-import { tmpdir } from '../helpers.mjs';
+import { REPO, tmpdir } from '../helpers.mjs';
 
 const UUID = '3f2a9c14-7b6e-4d21-9a53-c08e71d4b6f2';
 const SHA = '4e1b7c90d2a35f68b1c4e7092d6a8f3b5c7e1d04';
@@ -125,6 +127,60 @@ test('a random string is a guess only when nothing around it says more', () => {
   // A link with a token in it is taken out as before, its id too: nothing to ask.
   const page = splitGuesses(`https://claude.ai/artifact/${UUID}?token=${RAND}`);
   assert.deepEqual([page.text, page.guesses], ['https://claude.[removed]?[removed]', []]);
+});
+
+// Titles as people write them: dates, numbers, versions, mixed case.
+const TITLES = ['Checkout-202612221530', 'Checkout-2026-12-22', '20261222-Checkout', 'Q4-Review-20261222-1530', 'iOS-App-v2', 'SHOP-1234567890', 'Launch-Plan-2026', 'ReleaseNotes2026Q4Final', '1234567890123', 'checkout_v12_FINAL_20261222', 'Untitled', 'A-b-C-1-2-3', 'Plan%20202612221530'];
+const LETTERS = 'AbCdEfGhIjKlMnOpQrStUv';
+
+test('a title with a date or numbers after a page id stays', () => {
+  for (const id of [LETTERS, KEY, 'abcdefghijklmnopqrstuv', '1234567890123456789012']) for (const title of TITLES.filter((t) => !/Q4Final|checkout_v12/.test(t))) {
+    for (const l of [`https://www.figma.com/design/${id}/${title}`, `https://www.figma.com/design/${id}/${title}?node-id=1-2`, `https://github.com/acme/shop/blob/${SHA}/docs/${title}.md`]) assert.equal(redact(`See ${l} today`).text, `See ${l} today`);
+  }
+  for (const title of ['Checkout-202612221530', 'Launch-Plan-2026', 'Q4-Review-20261222-1530']) assert.equal(redact(`https://www.notion.so/acme/${title}-${HEX}`).removed, 0, title);
+});
+
+test('no link is cleaned more than 0.3.2 cleaned it, whatever its id and title look like', async () => {
+  const dir = tmpdir();
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+  for (const f of ['secrets.js', 'walk.js']) fs.writeFileSync(path.join(dir, f), execFileSync('git', ['show', `v0.3.2:core/${f}`], { cwd: REPO }));
+  const before = await import(pathToFileURL(path.join(dir, 'secrets.js')).href);
+  let seed = 11;
+  const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const pick = (a) => a[rnd(a.length)];
+  // The same link with another id: all letters, all digits, or mixed, as real ones may be.
+  const other = (id) => { const mode = rnd(4); return id.replace(/[A-Za-z0-9]/g, (c, i) => {
+    if (/^[0-9a-f-]+$/.test(id)) return mode === 0 ? pick('abcdef') : mode === 1 ? pick('0123456789') : pick('0123456789abcdef');
+    if (i === 0 && /^[01]/.test(id)) return c;
+    return mode === 0 ? pick('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ') : mode === 1 ? pick('0123456789') : mode === 2 ? pick('abcdefghijklmnopqrstuvwxyz0123456789') : pick('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
+  }); };
+  const word = () => pick(['Checkout', 'plan', 'iOS', 'v2', 'Q4', 'API', 'x', 'FINAL', 'ReleaseNotes', '2026', '20261222', '202612221530', '1530', 'a1', 'B2C', '1.4.2', 'Launch%20Plan', RAND.slice(0, 1 + rnd(24))]);
+  const title = () => Array.from({ length: 1 + rnd(5) }, word).join(pick(['-', '_', '', '/', '.', '+']));
+  const links = [...Object.entries(KEPT).filter(([k]) => k !== 'ids').flatMap(([, l]) => l), ...Object.values(CLEANED).flat().map(([l]) => l), ...TRICKS.map(([l]) => l)];
+  const worse = [];
+  let n = 0;
+  for (const link of links) for (let i = 0; i < 20; i++) {
+    let l = i ? link.replace(/[A-Za-z0-9-]{20,}/g, (id) => (rnd(3) ? other(id) : id)) : link;
+    const t = i % 3 ? title() : pick(TITLES);
+    l = pick([l, `${l}/${t}`, `${l}-${t}`, `${l}?${pick(['q', 'node-id', 't', 'token'])}=${t}`, `${l}#${t}`, l.replace(/\/([^/]*)$/, `/${t}-$1`), l.replace(/\/([^/]*)$/, `/${t}/$1`)]);
+    for (const text of [l, `[${t}](${l}), then ${t}`]) {
+      n++;
+      const was = before.findSecrets(text);
+      if (!findSecrets(text).every((f) => was.some((w) => w.start <= f.start && f.end <= w.end))) worse.push(`${text} -> ${redact(text).text} (0.3.2: ${before.redact(text).text})`);
+    }
+  }
+  assert.ok(n > 4000);
+  assert.deepEqual(worse.slice(0, 5), [], `${worse.length} of ${n}`);
+});
+
+test('a shared rule 0.3.2 kept with such a link can still be ended', () => {
+  const s = new Store({ data: tmpdir(), project: { key: 'abcdef0123456789', root: '/x', git: true } });
+  s.shared = true;
+  const { meta } = s.write({ kind: 'hold', decided_by: ['Rasa'], said_at: '2026-12-04' }, 'Leave the design alone.');
+  const body = `Leave https://www.figma.com/design/${LETTERS}/Checkout-202612221530 alone.`;
+  fs.writeFileSync(s.memoryFile(meta.id), fs.readFileSync(s.memoryFile(meta.id), 'utf8').replace('Leave the design alone.', body));
+  s.end(meta.id, { by: 'Rasa', why: 'done' });
+  assert.equal(s.read(meta.id).body, body);
 });
 
 test('a page link that also carries something named like a secret is refused as before', () => {

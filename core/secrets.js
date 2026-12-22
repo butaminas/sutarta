@@ -356,6 +356,22 @@ const isTokenChar = (ch) => ch !== undefined && /[A-Za-z0-9_]/.test(ch);
 /** @param {string} s @param {number} i */
 const flagGlued = (s, i) => i >= 2 && s[i - 2] === '-' && /[A-Za-z]/.test(s[i - 1]) && !isTokenChar(s[i - 3]) && s[i - 3] !== '-';
 
+// Where a text's random-looking tokens are. from: the text before page ids were blanked out in it.
+/** @param {string} text @param {string} [from] @returns {[number, number][]} */
+function randomTokens(text, from = text) {
+  /** @type {[number, number][]} */
+  const out = [];
+  for (const m of text.matchAll(/[A-Za-z0-9_\-+/=]{20,}/g)) {
+    // What follows a page's id is the rest of a link, not an absolute path; words and numbers there are a title.
+    const rest = m.index > 0 && text[m.index - 1] !== from[m.index - 1];
+    if (rest && m[0].split(/[-_/.+=]+/).every((x) => /^\d*$/.test(x) || wordLike(x))) continue;
+    if (!looksRandom(rest ? `x${m[0]}` : m[0])) continue;
+    if (/(?:\bsha(?:1|224|256|384|512)[:-]|\bcommit\s+|\brev(?:ision)?\s+)$/i.test(from.slice(Math.max(0, m.index - 12), m.index))) continue; // a digest or a commit
+    out.push([m.index, m.index + m[0].length]);
+  }
+  return out;
+}
+
 // Returns [{start, end, kind}] sorted, merged. envValues: strings (strong) or {value, strong}.
 // scope 'knowledge' (default) also matches weak .env values; scope 'code' doesn't.
 // kinds: which detectors run ('env', 'shape', 'assignment', 'said', 'random'). What the last one finds is
@@ -412,16 +428,15 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
   });
   if (on('random')) {
     const open = withoutPageIds(s);
+    // Leaving a page's id out may only make less of a link random: what is left of it (a title with a date)
+    // counts only where the whole did.
+    const whole = open === s ? null : randomTokens(s);
     /** @type {[number, number][]|undefined} */
     let doors;
-    for (const m of open.matchAll(/[A-Za-z0-9_\-+/=]{20,}/g)) {
-      // What follows a page's id is the rest of a link, not an absolute path.
-      const rest = m.index > 0 && open[m.index - 1] !== s[m.index - 1];
-      if (!looksRandom(rest ? `x${m[0]}` : m[0])) continue;
-      if (/(?:\bsha(?:1|224|256|384|512)[:-]|\bcommit\s+|\brev(?:ision)?\s+)$/i.test(s.slice(Math.max(0, m.index - 12), m.index))) continue; // a digest or a commit
-      const end = m.index + m[0].length;
+    for (const [start, end] of randomTokens(open, s)) {
+      if (whole && !whole.some(([a, b]) => a <= start && end <= b)) continue;
       doors ??= opensAt(s);
-      spans.push([m.index, end, doors.some(([a, b]) => m.index < b && end > a) ? 'link' : namedSecret(s, m.index, m[0]) ? 'assignment' : 'random']);
+      spans.push([start, end, doors.some(([a, b]) => start < b && end > a) ? 'link' : namedSecret(s, start, s.slice(start, end)) ? 'assignment' : 'random']);
     }
   }
   return mergeSpans(spans);

@@ -101,3 +101,16 @@ The code is at commit 36b045a. Each comes back only with its findings as cases i
   hold in one shared space not yet accepted suppressed a note with the same id in another; a shared
   space's name was stored unredacted.
 
+## Known: two ways past the shell checks
+
+Both are older than 0.3.2. The checks read a command line without running it, and stop someone going
+around them by accident, not on purpose.
+
+- **An alias used on the next line.** A command that defines a short name for `sutarta` on one line and
+  uses it on the next is not recognised as running `sutarta`, so the check that keeps blocks for the
+  person to lift doesn't see it.
+- **`env -S`.** A program started through `env` with its whole command line in one quoted argument is
+  read as that one argument, so the check on Claude Code's settings file doesn't see what it runs.
+
+Each needs a failing case in the guard tests first, then the reading of the line in core/shell.js or
+core/strict.js widened to it.

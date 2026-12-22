@@ -86,7 +86,8 @@ function saveOption(values, saved, env) {
 // --- the guard -----------------------------------------------------------------------------------
 
 const DENY = 'sutarta: where this person\'s repos share rules is theirs to choose, so this setting isn\'t changed directly. When they have named a folder or git URL in their own message: sutarta shared use <it>. To take one out, they clear it in /config.';
-const DENY_FILE = 'sutarta: this names Claude Code\'s own settings file, which holds a choice that is the person\'s, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). In a longer command, run the part that reads it on its own. Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.';
+const ALONE = 'In a longer command, run the part that reads it on its own.';
+const DENY_FILE = `sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). ${ALONE} Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.`;
 const NAMES = /pluginConfigs|sutarta@|shared_space/;
 const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 // What the settings text says about sutarta, for comparing (null: not readable as settings).
@@ -193,7 +194,7 @@ function shellChanges(command, cwd, file) {
     if (isClaude && /\bplugins?\b/.test(rest) && (/\bconfigure\b/.test(rest) || /--config\b/.test(rest)) && /sutarta|[$`]/i.test(rest)) return DENY;
   }
   if (!/settings\.json/i.test(command) || plainlyReads(command) || readsBeside(command, cwd, file)) return null;
-  if (NAMES.test(command)) return DENY; // whichever settings.json it is: its path may not resolve here
+  if (NAMES.test(command)) return `${DENY} Reading the settings file is fine: cat, head, grep, less or jq, with no redirect or $(…). ${ALONE}`; // whichever settings.json it is: its path may not resolve here
   return namesFile(command, cwd, file) ? DENY_FILE : null;
 }
 
