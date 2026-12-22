@@ -35,7 +35,7 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue } from './approval.js';
+import { sensitive, issue, calls, ruleOf, dropUnused } from './approval.js';
 import { attribution } from './render.js';
 
 /** @import { Env, Host, ToolCall } from './host.js' */
@@ -628,6 +628,7 @@ export function prompt(ctx, text) {
   // Only what a person typed teaches: a background agent's report, another session's message or a
   // scheduled prompt still gets the rules it needs, but it starts nothing that could record, lift or count one.
   const typed = isTyped(ctx, prompt);
+  if (sid) { try { dropUnused(store, sid); } catch { /* the command still checks */ } }
   let level = typed ? cue(prompt) : 'none';
   const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
   /** @type {(typeof plugin)[number]|undefined} */
@@ -723,36 +724,6 @@ export function prompt(ctx, text) {
 // in every repo the call reaches (fileRoutes, shellRoutes).
 /** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function beforeTool(ctx, call) {
-  const r = checkTool(ctx, call);
-  return call.kind === 'shell' && !r?.deny ? askPerson(ctx, String(call.command || ''), r) : r;
-}
-// A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
-// carries a token for that one command. r: what the other checks said.
-/** @param {Ctx} ctx @param {string} command @param {Result|null} r @returns {Result|null} */
-function askPerson(ctx, command, r) {
-  if (!/sutarta|\bcli\.js\b|\bentry\.cjs\b/.test(command)) return r;
-  const found = commands(command).map((c) => cliArgs(c.argv)).find((a) => sensitive(a));
-  if (!found) return r;
-  const { does } = sensitive(found) || {};
-  // Plain: what the token is for is what runs. ($ and the like are text between single quotes.)
-  const token = sutartaSafe(command.replace(/'[^']*'/g, "''")) ? issue(ctx.store, ctx.sessionId, ctx.cwd, found) : null;
-  if (!token) return { deny: `sutarta: this ${does}, so the person is asked first. Run the sutarta command on its own, written out plainly: no cd, pipe, redirect or variable around it.` };
-  /** @type {Memory|null} */
-  let m = null;
-  const id = found.find((w) => ID_RE.test(w));
-  try { if (id) m = ctx.store.read(id) || findInRooms(ctx.host.dataRoot, ctx.host.env, id)?.m || null; } catch { /* the id alone */ }
-  const which = m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
-  return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it in their own terminal.`, command: `SUTARTA_TOKEN=${token} ${command.trim()}`, context: r?.context };
-}
-// The arguments of a sutarta command, however it is started (by name, or its file by a shell or Node); [] for any other.
-/** @param {string[]} argv */
-function cliArgs(argv) {
-  const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|cli\.js|entry\.cjs)$/.test(w));
-  if (i < 0 || (i > 0 && !/(?:^|\/)(?:(?:ba|z|da|k)?sh|node)$/.test(argv[0]))) return [];
-  return argv.slice(argv[i].endsWith('entry.cjs') ? i + 2 : i + 1);
-}
-/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
-function checkTool(ctx, call) {
   const { host, sessionId: sid } = ctx;
   const data = host.dataRoot || null;
   const { store, project } = ctx;
@@ -793,6 +764,8 @@ function checkTool(ctx, call) {
     if (own) return own;
     const lift = liftsBlock(ctx, command, session);
     if (lift) return lift;
+    const ask = askPerson(ctx, command); // before any rule is brought up: a refused call uses none up
+    if (ask) return ask;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
     if (sutartaSafe(command) && !asksFirst(command) && !connectsGit(command, host)) {
@@ -902,6 +875,24 @@ function namesNoSpace({ host }, command) {
   if (!sutartaSafe(command) || argv.length !== 4) return { deny: USE_PLAIN };
   const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot });
   return r.no ? { deny: `sutarta: ${r.no}` } : null;
+}
+// A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
+// carries a token for that one command.
+/** @param {Ctx} ctx @param {string} command @returns {Result|null} */
+function askPerson(ctx, command) {
+  const found = calls(command, ctx.cwd).find((a) => sensitive(a));
+  if (!found) return null;
+  const { does, self = 'in their own terminal' } = sensitive(found) || {};
+  // Plain: what the token is for is what runs. ($ and a backtick are text inside single quotes.)
+  const plain = command.replace(/\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/g, (m) => (m[0] === "'" ? m.replace(/[$`]/g, '_') : m));
+  const token = sutartaSafe(plain) ? issue(ctx.store, ctx.sessionId, ctx.cwd, found) : null;
+  if (!token) return { deny: `sutarta: this ${does}, so the person is asked first. Run the sutarta command on its own, written out plainly: no cd, pipe, redirect or variable around it, on one line.` };
+  /** @type {Memory|null} */
+  let m = null;
+  const id = String(ruleOf(found));
+  try { if (ID_RE.test(id)) m = ctx.store.read(id) || findInRooms(ctx.host.dataRoot, ctx.host.env, id)?.m || null; } catch { /* the id alone */ }
+  const which = m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
+  return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: `SUTARTA_TOKEN=${token} ${command.trim()}` };
 }
 // `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
 // here, before the command runs, so it holds however the command is spelled around it (an emptied

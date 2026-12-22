@@ -353,6 +353,15 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.equal(m.bare(['shared', 'remove', 'restricted']).status, 4);
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
   assert.equal(m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'ask', 'never approved by itself');
+  const own = m.bare(['shared', 'remove', 'restricted'], { SUTARTA_SESSION: '', CLAUDECODE: '' });
+  assert.equal(own.status, 4, 'from a terminal: refused, as in 0.3.2');
+  assert.match(own.stderr, /only the person can remove a shared space/);
+  assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
+  // Typed after ! in the session it is the person's: it gets as far as looking the name up.
+  const transcript = m.base.transcript_path;
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  fs.writeFileSync(path.join(path.dirname(transcript), '../../history.jsonl'), JSON.stringify({ display: '!sutarta shared remove nope', timestamp: Date.now(), sessionId: m.base.session_id }) + '\n');
+  assert.match(m.bare(['shared', 'remove', 'nope'], { SUTARTA_TRANSCRIPT: transcript }).stderr, /give one of: .*restricted/);
   m.prompt('Please remove the restricted shared space, we are done with it.');
   // A move that fails is said as one, and nothing else is removed.
   fs.writeFileSync(path.join(data, 'removed'), 'a file in the way');

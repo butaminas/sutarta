@@ -464,6 +464,9 @@ export const SCENARIOS = [
       bash('shop', 'git push'),
       bash('shop', "printf '# %s' 'sutarta end x' | sh"),
       bash('shop', "git commit -m 'Document sutarta end'"),
+      bash('shop', "cat <<'EOF'\nsutarta stats off\nEOF"),
+      bash('shop', "cat > notes.txt <<'EOF'\nsutarta hook remove\nEOF"),
+      bash('shop', 'node tools/cli.js stats off'),
     ],
   },
   {

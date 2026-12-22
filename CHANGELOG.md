@@ -6,8 +6,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- When Claude is about to end a rule, take one out of a shared space or drop one agreed for this repo, remove a shared space, install or remove the commit check, or turn usage stats off, Claude Code asks you to approve that command first, also where Bash is allowed. Saving a rule never asks. Your own terminal and `!` work as before.
-- In a headless session (`claude -p`) nobody can answer, so those commands don't run there. Run them in your own terminal.
+- When Claude is about to end a rule, take one out of a shared space or drop one agreed for this repo, remove a shared space, install or remove the commit check, or turn usage stats off, Claude Code asks you to approve that command first, also where Bash is allowed. Saving a rule never asks, and neither do your own terminal and `!` (written out in full, without variables).
+- In a headless session (`claude -p`) nobody can answer, so those commands don't run there. Run them in your own terminal (removing a shared space: in an interactive session).
 
 ## [0.3.2] - 2026-12-22
 

@@ -807,6 +807,7 @@ const commands = {
     }
     if (sub === 'remove') {
       const r = pick(args.pos[1]);
+      if (!process.env.SUTARTA_SESSION) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared space, in their own message (for example "remove the ${r.name} shared space"). Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
       if (r.transport.leavesMachine) {
         // What this clone recorded but never pushed would be lost with it: push first.
         const waiting = (() => { try { return unsent(r.transport.dir); } catch { return null; } })();
@@ -1003,8 +1004,8 @@ function relist() {
 /** @param {string[]} argv */
 function approved(argv) {
   const { SUTARTA_SESSION: sid, SUTARTA_TOKEN: token } = process.env;
-  if (host.byPerson ? host.byPerson() : !sid) return true;
-  return !!(sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token));
+  if (sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token)) return true;
+  return host.byPerson ? host.byPerson(argv) : !sid;
 }
 
 // host: the host object (core/host.js) the adapter built for this run.
@@ -1028,7 +1029,7 @@ export async function main(argv, { host: h }) {
   }
   try {
     const asks = sensitive(argv);
-    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. Run the sutarta command on its own, written out plainly, and they are asked. They can also run it themselves, in their own terminal.`);
+    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. Run the sutarta command on its own, written out plainly, and they are asked. They can also run it themselves, ${asks.self || 'in their own terminal'}.`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     return code;

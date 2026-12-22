@@ -101,3 +101,12 @@ The code is at commit 36b045a. Each comes back only with its findings as cases i
   hold in one shared space not yet accepted suppressed a note with the same id in another; a shared
   space's name was stored unredacted.
 
+## Approval prompts: not covered yet
+
+The prompt covers the `sutarta` commands in `core/approval.js`. Two other ways to take a protection away
+don't ask:
+
+- **Deleting sutarta's files directly** with `find`, a glob or a script. The check on the data folder and
+  shared spaces reads the paths a command names, not what it reaches.
+- **Disabling or uninstalling the plugin** (`claude plugin disable`, `claude plugin uninstall`). Uninstalling
+  deletes the data folder too.

@@ -48,14 +48,14 @@ function tail(file, max) {
 // an entry, and still running? Claude Code puts it in its prompt history (history.jsonl, next to
 // projects/) before it runs, and in the transcript once it is over: a later line there means it has run,
 // and what runs now is Claude's.
-/** @param {string|null} transcriptPath @param {RegExp} what */
+/** @param {string|null} transcriptPath @param {(text: string) => boolean} what */
 export function justTyped(transcriptPath, what) {
   if (!transcriptPath) return false;
   const sid = path.basename(transcriptPath, '.jsonl');
   try {
     const last = tail(path.resolve(path.dirname(transcriptPath), '../../history.jsonl'), 256 * 1024).split('\n')
       .filter((l) => l.includes(sid)).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e?.sessionId === sid).pop();
-    return !!last && what.test(String(last.display)) && !(lines(transcriptPath) || []).some((e) => Date.parse(e.timestamp || '') > last.timestamp);
+    return !!last && last.timestamp <= Date.now() && what(String(last.display)) && !(lines(transcriptPath) || []).some((e) => Date.parse(e.timestamp || '') > last.timestamp);
   } catch { return false; }
 }
 

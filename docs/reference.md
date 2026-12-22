@@ -202,15 +202,15 @@ These take a protection away or change how the repo works, so when Claude is abo
 | `sutarta end` | Nothing holds Claude to the rule afterwards. A hold whose end sutarta can check (a branch, a tag, a date) ends by itself and never asks. |
 | `sutarta move … --to me` | The rule ends for everyone else who reads that shared space. |
 | `sutarta place --from <id> --decline '…'` | This repo is no longer told about the rule. |
-| `sutarta shared remove` | The rules kept there stop applying on this machine. |
+| `sutarta shared remove` | The rules kept there stop applying on this machine. Only in a session: from a terminal it is refused. |
 | `sutarta hook install`, `sutarta hook remove` | One changes how git works in this checkout; the other lets commits that break a hold or a block through. |
 | `sutarta stats off` | The counts are deleted. |
 
 - **In every mode tried:** default, accept edits, auto, bypass permissions and don't ask all show the prompt, also with Bash allowed (Claude Code 2.1.355; plan mode wasn't tried).
 - **Headless (`claude -p`):** nobody can answer, so Claude Code refuses the command. Run it in your own terminal.
-- **One approval, one run.** The approved command carries a single-use token, tied to that command and folder. Without one, `sutarta` refuses these commands from Claude, so one run through a script or an unusual spelling is refused instead of running unseen.
-- **Your own terminal and `!` never ask.** After `!` the command looks the same to `sutarta` as one Claude runs, so it checks the last prompt you typed in Claude Code's own prompt history.
-- This guards against Claude acting on its own, not against a program written to get around it.
+- **One approval, one run.** The approved command carries a single-use token, tied to that command and folder. Your next message cancels one that wasn't used. Without a token, `sutarta` refuses these commands from Claude, so one the hook didn't recognise is refused instead of running unseen.
+- **Your own terminal and `!` never ask.** After `!` the command looks the same to `sutarta` as one Claude runs, so it checks that the last prompt you typed, in Claude Code's own prompt history, holds this very command. Write it out in full: with a variable in it, or when that history can't be read, it is refused, and you run it in your terminal.
+- **What it doesn't stop.** It guards against Claude acting on its own, not against a script written to get around it: one that takes the session out of the environment (`env -u CLAUDECODE -u SUTARTA_SESSION …`) looks like your own terminal, and its command runs without a prompt.
 
 ## Requirements
 

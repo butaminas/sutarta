@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
-import { project, session, commandOf, tokenOf, denied, reasonOf } from './flow.mjs';
+import { project, session, commandOf, tokenOf, denied, reasonOf, ctxOf, write } from './flow.mjs';
 import { SENSITIVE, sensitive } from '../../../core/approval.js';
 
 const ok = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout; };
@@ -169,7 +169,87 @@ test('typed after !: runs, whatever the reason says, and only while it is what t
   typed(`!sutarta end ${b}`, { sessionId: 'another' }); assert.equal(end(b).status, 4, 'another session');
   typed(`!sutarta end ${b} --why x`); ok(end(b));
   typed(`!sutarta end ${block} --why x`); ok(end(block));
-  typed(`!sutarta end ${c} --why x`); assert.equal(s.bare(['end', c, '--why', 'x'], { SUTARTA_TRANSCRIPT: '' }).status, 4, 'no transcript to look beside');
+  typed(`!sutarta end ${c} --why x`); const r = s.bare(['end', c, '--why', 'x'], { SUTARTA_TRANSCRIPT: '' });
+  assert.equal(r.status, 4, 'no transcript to look beside');
+  assert.match(r.stderr, /in their own terminal/);
+});
+
+test('the prompt names the rule the command will end, not another id in it', () => {
+  const s = session(project());
+  s.prompt('End one.');
+  const [a, b] = ['docs/**', 'ui/**'].map((g, i) => idOf(s.sutarta(...holdOn(g).map((x) => (x === 'Leave docs alone' ? `Rule ${i ? 'B' : 'A'}` : x)))));
+  const o = ask(s, ['end', '--why', a, b]);
+  assert.match(o.permissionDecisionReason, /"Rule B"/);
+  assert.doesNotMatch(o.permissionDecisionReason, /"Rule A"/);
+});
+
+test('while another ! command runs, a script of Claude\'s still needs an approval', () => {
+  const { s, typed, env } = profile();
+  s.prompt('x');
+  const [a, b] = ['docs/**', 'ui/**'].map((g) => idOf(s.sutarta(...holdOn(g))));
+  for (const display of ['!sutarta list', '!cd ~/code/sutarta && npm run dev', `!sutarta end ${a} --why x`, '!echo sutarta stats off']) {
+    typed(display);
+    assert.equal(s.bare(['end', b, '--why', 'x'], env).status, 4, display);
+    assert.equal(s.bare(['stats', 'off'], env).status, 4, display);
+  }
+  typed(`!cd . && sutarta end ${b} --why "it is over"`);
+  ok(s.bare(['end', b, '--why', 'it is over'], env));
+});
+
+test('$, a backtick or a new line runs nothing on approval: only real single quotes make them text', () => {
+  const s = session(project());
+  s.prompt('Install the commit hook.');
+  for (const c of [`sutarta hook install "it's $(touch pwned) '"`, "sutarta hook install \"it's `touch pwned` '\"", "sutarta hook install \\'$(touch pwned)\\'", "sutarta hook install # '\ntouch pwned #'"]) {
+    assert.ok(denied(s.pre('Bash', { command: c })), c);
+  }
+  assert.equal(s.pre('Bash', { command: "sutarta hook install 'a $(b) `c`'" }).hookSpecificOutput.permissionDecision, 'ask');
+});
+
+test('an approval that was not used is gone at the next message', () => {
+  const s = session(project());
+  s.prompt('End it.');
+  const end = ['end', idOf(s.sutarta(...HOLD)), '--why', 'x'];
+  const token = tokenOf(ask(s, end)); // declined
+  s.prompt('No, leave it.');
+  assert.equal(s.bare(end, { SUTARTA_TOKEN: token }).status, 4);
+});
+
+test('a prompt history entry from the future vouches for nothing; an approval is used before the history is read', () => {
+  const { s, line, typed, env } = profile();
+  s.prompt('x');
+  const end = ['end', idOf(s.sutarta(...HOLD)), '--why', 'x'];
+  typed(`!${commandOf(end)}`, { timestamp: Date.now() + 3600000 });
+  assert.equal(s.bare(end, env).status, 4, 'an hour ahead');
+  typed(`!${commandOf(end)}`, { timestamp: undefined });
+  assert.equal(s.bare(end, env).status, 4, 'no time');
+  // Both an approval and a typed command: the approval is the one used up.
+  const install = ['hook', 'install'];
+  const token = tokenOf(ask(s, install));
+  typed('!sutarta hook install');
+  ok(s.bare(install, { ...env, SUTARTA_TOKEN: token }));
+  line({ type: 'user', message: { role: 'user', content: '<bash-input>sutarta hook install</bash-input>' } });
+  assert.equal(s.bare(install, { ...env, SUTARTA_TOKEN: token }).status, 4);
+});
+
+test("another project's cli.js is not sutarta, and a refused call uses up no rule", () => {
+  const root = project();
+  write(root, '.claude/rules/tools.md', '---\npaths: ["tools/**"]\n---\n- Tools print JSON.\n');
+  for (const f of ['tools/cli.js', 'tools/sutarta', 'tools/entry.cjs']) write(root, f, '');
+  const s = session(root);
+  s.prompt('Turn the stats off.');
+  assert.ok(denied(s.pre('Bash', { command: 'node tools/cli.js x && sutarta stats off' })));
+  const o = s.pre('Bash', { command: 'node tools/cli.js stats off' });
+  assert.ok(!denied(o));
+  assert.match(ctxOf(o), /Tools print JSON/);
+  for (const c of ['sh tools/sutarta stats off', './tools/sutarta stats off', 'node tools/entry.cjs cli stats off']) assert.ok(!denied(s.pre('Bash', { command: c })), c);
+});
+
+test('a quoted heredoc that is only printed or written runs nothing; one fed to a shell does', () => {
+  const s = session(project());
+  s.prompt('x');
+  const body = (head, end = 'EOF') => `${head}\nsutarta stats off\n${end}`;
+  for (const c of [body("cat <<'EOF'"), body('cat <<"EOF" > notes.txt'), body("cat > run.sh <<-'EOF'", '\tEOF'), body("tee notes.txt <<'EOF'") + '\nls']) assert.ok(!denied(s.pre('Bash', { command: c })), c);
+  for (const c of [body("bash <<'EOF'"), body("cat <<'EOF' | sh"), body("sudo -u x zsh -s <<'EOF'"), body("cat <<'EOF'") + '\nsutarta stats off', body("cat <<'EOF'", 'EOFF')]) assert.ok(denied(s.pre('Bash', { command: c })), c);
 });
 
 test('a skill loaded in the turn (a line in the transcript nobody typed): saving works, ending asks', () => {

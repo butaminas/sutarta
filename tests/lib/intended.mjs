@@ -151,7 +151,7 @@ export const INTENDED = [
     scenario: "the commands that take a protection away", step: "shop: sutarta shared remove team", reason: ASKED,
     new: [
       "permissionDecision: ask",
-      "permissionDecisionReason: sutarta: this removes a shared space from this machine. It runs only if a person approves it here, or runs it in their own terminal.",
+      "permissionDecisionReason: sutarta: this removes a shared space from this machine. It runs only if a person approves it here, or runs it after ! in this session.",
       "command: SUTARTA_TOKEN=<token> sutarta shared 'remove' 'team'",
     ],
   },
