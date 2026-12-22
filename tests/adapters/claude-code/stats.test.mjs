@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { project, session, fakeClaude, asked, nudgeOf } from './flow.mjs';
+import { project, session, fakeClaude, asked, nudgeOf, tokenOf } from './flow.mjs';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
 import { REPEAT } from '../../../core/text.js';
 
@@ -171,7 +171,7 @@ function talk(texts, { cfg = tmpdir(), data = tmpdir(), root = project(), env = 
   return { probe, run, setting, root, data, cfg };
 }
 
-test('stats on|off: only on the person\'s word; on is saved and counts at once; off deletes what was kept', () => {
+test('stats on|off: on only on the person\'s word, off with their approval; on is saved and counts at once; off deletes what was kept', () => {
   const quiet = talk(['Rename the column.']);
   const no = quiet.run('stats', 'on');
   assert.equal(no.status, 4);
@@ -188,7 +188,11 @@ test('stats on|off: only on the person\'s word; on is saved and counts at once; 
   assert.match(t.run('stats').stdout, /repeats[^\n]*1\n/);
   assert.ok(statsFiles(t.data).length >= 1);
 
+  assert.equal(t.run('stats', 'off').status, 4, 'not approved');
+  assert.ok(statsFiles(t.data).length >= 1);
+  process.env.SUTARTA_TOKEN = tokenOf(t.probe.pre('Bash', { command: 'sutarta stats off' }).hookSpecificOutput);
   const off = t.run('stats', 'off');
+  delete process.env.SUTARTA_TOKEN;
   assert.equal(off.status, 0, off.stderr);
   assert.match(off.stdout, /^Usage stats are off, and the counts kept so far/);
   assert.equal(t.setting(), false);

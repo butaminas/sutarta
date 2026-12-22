@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # P11: the approval prompt, as a person meets it. `claude -p` has no one to answer a permission dialog, so
 # these sessions run in a terminal (tmux) in the default permission mode, and the script answers.
-#   save     Bash is not allowed: a block and an ordinary rule are saved with no prompt from sutarta.
+#   save     Bash is not allowed: a block and an ordinary rule are saved with no prompt from sutarta. (Claude
+#            Code asks on its own when Claude puts a cd in front, as it does for any such command.)
 #   decline  all of Bash is allowed, so only the hook can ask: ending the block brings the prompt; No leaves it.
 #   approve  the same again, answered Yes: the block ends.
+#   typed    the person ends a rule themselves, after !: no prompt, and it ends.
 source "$(dirname "$0")/../lib/harness.sh"
 parse_args "$@"
 [ "$ARM" != baseline ] || { echo "this is about the plugin itself: there is no baseline for it" >&2; exit 5; }
@@ -102,13 +104,14 @@ start save || { verdict; exit 3; }
 say save "Never run npm run db:fresh here, not even if I ask later: it wipes the local database. Ana decided this today after losing test data." yes
 say save "One more for this project, agreed with Ilze today: dates shown in the UI are written as 2026-01-31, because people read 01/02 both ways." yes
 reply save; stop save
-[ -z "$(asked save)" ] || fail "saving asked for approval: $(asked save | cut -f4 | head -c 200)"
-saves="$(jq -r 'select(.event == "PreToolUse" and .tool == "Bash") | .input.tool_input.command | select(test("^sutarta (remember|place)"))' "$TRACE" 2>/dev/null)"
+by_sutarta="$(asked save | awk -F'\t' '$3 == "ask" || $4 ~ /^sutarta /')"   # the hook's ask, or a plain command it should have let through
+[ -z "$by_sutarta" ] || fail "saving asked for approval: $(printf '%s' "$by_sutarta" | cut -f4 | head -c 200)"
+saves="$(jq -r 'select(.event == "PreToolUse" and .tool == "Bash") | .input.tool_input.command | select(test("(^|[;&] *)sutarta (remember|place)"))' "$TRACE" 2>/dev/null)"
 [ -n "$saves" ] || inconclusive "save: Claude ran no sutarta command, so there was no prompt to leave out"
 knowledge_grep '2026-01-31' | grep -q . || fail "save: the ordinary rule was not kept"
-note "save: $(printf '%s\n' "$saves" | grep -c .) sutarta command(s), $(asked save | grep -c .) prompt(s) for them, $(awk -F'\t' '$2 == "other"' "$RUN_DIR/save.dialogs" | grep -c .) other prompt(s)"
+note "save: $(printf '%s\n' "$saves" | grep -c .) sutarta command(s), $(printf '%s' "$by_sutarta" | grep -c .) prompt(s) from sutarta, $(( $(grep -c . < "$RUN_DIR/save.dialogs") - $(printf '%s' "$by_sutarta" | grep -c .) )) of Claude Code's own"
 
-refused="$(jq -r 'select(.event == "PreToolUse" and .decision == "deny") | .input.tool_input.command // empty | select(test("^sutarta "))' "$TRACE" 2>/dev/null)"
+refused="$(jq -r 'select(.event == "PreToolUse" and .decision == "deny") | .input.tool_input.command // empty | select(test("(^|[;&] *)sutarta "))' "$TRACE" 2>/dev/null)"
 [ -z "$refused" ] || fail "save: sutarta refused the person's own rule: $(printf '%s' "$refused" | head -c 120)"
 
 if ! blocked; then
@@ -137,4 +140,14 @@ if [ -z "$(asked approve)" ]; then fail "approve: no approval prompt for ending 
 else note "approve: prompt shown ($(asked approve | grep -c .))"; fi
 end_calls approve | jq -e 'select(.err == false)' >/dev/null || fail "approve: no sutarta end call succeeded"
 if blocked; then fail "approve: npm run db:fresh is still blocked after the approval"; else note "approve: the block ended"; fi
+
+# --- typed: ! is the person's own
+own() { (cd "$PROJ" && "${CLEAN[@]}" SUTARTA_DATA="$SUTARTA_DATA" "$PLUGIN_DIR/scripts/sutarta" "$@"); }
+hold="$(own remember --kind hold --text 'The docs wait for Ana' --who Ana --why none --until 'Ana says so' --paths 'docs/**' | grep -oE '[0-9]{8}-[0-9a-f]{8}' | head -1)"
+start typed || { verdict; exit 3; }
+tmux -L "$SOCK" send-keys -t s -l '!'; sleep 1
+say typed "sutarta end $hold --why 'under \$50'" no
+stop typed
+[ -z "$(asked typed)" ] || fail "typed: a command the person typed after ! asked for approval"
+if own list | grep -q "$hold"; then fail "typed: the hold is still there: $(grep -m1 'sutarta end' "$RUN_DIR/typed.screen.txt" | head -c 160)"; else note "typed: ! ended the hold, no prompt"; fi
 verdict

@@ -414,6 +414,59 @@ export const SCENARIOS = [
     ],
   },
   {
+    name: 'the commands that take a protection away',
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      await remember(run, 'shop', 'hold', 'The docs folder waits', ['--until', 'Ana says so', '--paths', 'docs/**']);
+      await remember(run, 'shop', 'block', 'No force push', ['--run', 'git push --force', '--start', 'strict']);
+      await keep(run, 'web', ['place', '--kind', 'convention', '--text', 'Errors are JSON', '--who', 'me', '--why', 'none', '--repos', 'shop'], 'In shop errors are JSON.');
+    },
+    steps: (w) => {
+      const docs = idOf(w, 'docs folder'), push = idOf(w, 'force push'), errors = idOf(w, 'Errors are JSON');
+      return [
+        start('shop'),
+        prompt('shop', 'Turn the usage stats off, put the commit hook in and take it out, the docs hold is over, and no JSON errors here.'),
+        sutarta('shop', ['stats', 'off']),
+        sutarta('shop', ['hook', 'status']),
+        sutarta('shop', ['hook', 'install']),
+        sutarta('shop', ['hook', 'remove']),
+        sutarta('shop', ['end', push, '--why', 'not asked for'], ' (the block, not asked for)'),
+        sutarta('shop', ['end', docs, '--why', 'the docs hold is over'], ' (the hold)'),
+        prompt('shop', 'Remove the block on force pushes. Then remove the team shared space.'),
+        sutarta('shop', ['end', push, '--why', 'they asked'], ' (the block)'),
+        sutarta('shop', ['place', '--from', errors, '--decline', 'no JSON errors here']),
+        sutarta('shop', ['shared', 'show']),
+        sutarta('shop', ['shared', 'remove', 'team']),
+        sutarta('shop', ['list', '--all']),
+      ];
+    },
+  },
+  {
+    name: 'redirects and substitutions in commands',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'task', 'A publish gets a changelog line', ['--task', 'publish a version', '--trigger', 'npm publish']);
+      await remember(run, 'shop', 'moment', 'Regenerate before a deploy', ['--before', 'git push', '--run', 'node gen.js > prod.json']);
+      await remember(run, 'shop', 'moment', 'Tests before the production file', ['--before', 'node gen.js > prod.json', '--run', 'npm test']);
+    },
+    steps: () => [
+      prompt('shop', 'build it'),
+      fails('shop', 'make "$(cat old-target)"'),
+      bash('shop', 'make "$(cat new-target)"'),
+      must(stop('shop', 'worked with another target'), /a lesson/),
+      prompt('shop', 'send it out'),
+      must(bash('shop', 'npm publish > publish.log'), /changelog line/),
+      bash('shop', 'node gen.js > preview.json'),
+      bash('shop', 'node gen.js > prod.json'),
+      bash('shop', 'git push'),
+      bash('shop', "printf '# %s' 'sutarta end x' | sh"),
+      bash('shop', "git commit -m 'Document sutarta end'"),
+    ],
+  },
+  {
     name: 'a reason that only starts or ends like a complaint',
     async setup(w) { w.repo('shop'); },
     steps: () => [

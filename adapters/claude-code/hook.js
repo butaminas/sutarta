@@ -35,7 +35,7 @@ import { noteTime } from '../../core/stats.js';
  * @property {{ prompt?: string }[]} [session_crons]  Stop: what this session scheduled (a /loop too)
  * @property {string} [agent_type]         SubagentStart
  */
-/** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow', permissionDecisionReason?: string } }} HookOutput */
+/** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow'|'ask', permissionDecisionReason?: string, updatedInput?: ToolInput } }} HookOutput */
 
 async function readStdin() {
   /** @type {Buffer[]} */
@@ -56,10 +56,12 @@ export function context(input, env = process.env) {
 // The engine's results as hook output.
 /** @param {string} event @param {string} text @returns {HookOutput} */
 const extra = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
-/** @param {string} event @param {Result|null} r @returns {HookOutput|null} */
-function render(event, r) {
+/** @param {string} event @param {Result|null} r @param {HookInput} input @returns {HookOutput|null} */
+function render(event, r, input) {
   if (!r) return null;
   if (r.deny) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: r.deny } };
+  // Claude Code shows its permission prompt in every mode, bypassPermissions too; with no one to ask (claude -p) it refuses the call.
+  if (r.ask) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: r.ask, updatedInput: { ...input.tool_input, command: r.command }, ...(r.context ? { additionalContext: r.context } : {}) } };
   if (r.allow) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'allow', permissionDecisionReason: r.allow } };
   // Stop: non-error feedback ("Stop hook says: …"); Claude keeps working and gets the text. A
   // decision: "block" would show as "Stop hook reported a problem".
@@ -92,7 +94,7 @@ export async function handle(event, input, env = process.env) {
   const ctx = context(input, env);
   const result = await handler(ctx, input);
   engine.after(ctx);
-  const out = render(event, result);
+  const out = render(event, result, input);
   // With usage stats on: how long this hook has taken, from Node's start (stats.js).
   noteTime(ctx.host.dataRoot, event === 'PreToolUse' || event === 'PostToolUse' ? `${event}:${String(input.tool_name || '').replace(/[^A-Za-z]/g, '').slice(0, 20)}` : event, performance.now());
   return out;

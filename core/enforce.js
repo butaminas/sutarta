@@ -18,7 +18,7 @@ import { cameUp } from './unused.js';
 /** @import { Memory, Meta, Rules, SessionState } from './types.js' */
 /** @import { Store } from './store.js' */
 /** @import { Part } from './route.js' */
-/** What a moment in a session gives back (session.js); null: nothing to say. @typedef {{ deny?: string, allow?: string, context?: string, notice?: string, block?: string }} Result */
+/** What a moment in a session gives back (session.js); null: nothing to say. ask: the host asks the person, and on their yes runs `command` instead. @typedef {{ deny?: string, allow?: string, ask?: string, command?: string, context?: string, notice?: string, block?: string }} Result */
 /** A refusal, and the refuse-once keys to keep. @typedef {{ out: Result, keys?: string[] }} Refused */
 /** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null }} Where */
 
@@ -266,13 +266,6 @@ const NOT = /\b(?:don'?t|do not|never|no need to)\b[^.?!\n]{0,20}\b(?:unblock|re
 /** @param {string} prompt */
 export function asksUnblock(prompt) {
   return statements(prompt).some((s) => UNBLOCK.test(s) && !NOT.test(s));
-}
-// The person's own words asking to remove a shared space (what sutarta keeps there).
-const FORGET = /\b(?:remove|delete|forget|wipe|erase|clear|drop)\b[^.?!\n]{0,40}\b(?:shared (?:memor(?:y|ies)|spaces?)|memory folder|sutarta(?:'s)? memor(?:y|ies))\b/i;
-/** @param {string} prompt */
-export function asksForget(prompt) {
-  // "forget to update the shared space" is about doing something, not about forgetting it.
-  return statements(prompt).some((s) => FORGET.test(s) && !NOT.test(s) && !/\bforg[eo]t(?:ting)? to\b/i.test(s));
 }
 export const UNBLOCK_LINE = `${P}the person asked to lift a block. sutarta list --kind block shows the blocks; lift the one they mean with sutarta end <id> --why '<their words>'.`;
 

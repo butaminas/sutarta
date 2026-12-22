@@ -4,7 +4,7 @@
 // results into what its host reads:
 //   sessionStart(ctx, { source })   →  { context, notice }
 //   prompt(ctx, text)               →  { context }
-//   beforeTool(ctx, call)           →  { deny } | { allow } | { context }
+//   beforeTool(ctx, call)           →  { deny } | { allow } | { context } | { ask, command }
 //   afterTool(ctx, call)            →  { context }
 //   toolFailed(ctx, call)           →  { context }
 //   turnEnd(ctx, { quiet })         →  { block }
@@ -15,7 +15,7 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { findSecrets } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
-import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
+import { openStore, readIdentity, writeIdentity, shortHash, ID_RE, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { jobFor, start, verdictOn } from './judge.js';
@@ -26,7 +26,7 @@ import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
@@ -35,6 +35,8 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
+import { sensitive, issue } from './approval.js';
+import { attribution } from './render.js';
 
 /** @import { Env, Host, ToolCall } from './host.js' */
 /** @import { BadTeamConfig, Memory, Placed, Project, ReachedRepo, Rules, SessionState, TeamConfig, Turn } from './types.js' */
@@ -671,7 +673,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt), forget: asksForget(prompt) };
+      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: asksUnblock(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -721,6 +723,36 @@ export function prompt(ctx, text) {
 // in every repo the call reaches (fileRoutes, shellRoutes).
 /** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function beforeTool(ctx, call) {
+  const r = checkTool(ctx, call);
+  return call.kind === 'shell' && !r?.deny ? askPerson(ctx, String(call.command || ''), r) : r;
+}
+// A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
+// carries a token for that one command. r: what the other checks said.
+/** @param {Ctx} ctx @param {string} command @param {Result|null} r @returns {Result|null} */
+function askPerson(ctx, command, r) {
+  if (!/sutarta|\bcli\.js\b|\bentry\.cjs\b/.test(command)) return r;
+  const found = commands(command).map((c) => cliArgs(c.argv)).find((a) => sensitive(a));
+  if (!found) return r;
+  const { does } = sensitive(found) || {};
+  // Plain: what the token is for is what runs. ($ and the like are text between single quotes.)
+  const token = sutartaSafe(command.replace(/'[^']*'/g, "''")) ? issue(ctx.store, ctx.sessionId, ctx.cwd, found) : null;
+  if (!token) return { deny: `sutarta: this ${does}, so the person is asked first. Run the sutarta command on its own, written out plainly: no cd, pipe, redirect or variable around it.` };
+  /** @type {Memory|null} */
+  let m = null;
+  const id = found.find((w) => ID_RE.test(w));
+  try { if (id) m = ctx.store.read(id) || findInRooms(ctx.host.dataRoot, ctx.host.env, id)?.m || null; } catch { /* the id alone */ }
+  const which = m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
+  return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it in their own terminal.`, command: `SUTARTA_TOKEN=${token} ${command.trim()}`, context: r?.context };
+}
+// The arguments of a sutarta command, however it is started (by name, or its file by a shell or Node); [] for any other.
+/** @param {string[]} argv */
+function cliArgs(argv) {
+  const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|cli\.js|entry\.cjs)$/.test(w));
+  if (i < 0 || (i > 0 && !/(?:^|\/)(?:(?:ba|z|da|k)?sh|node)$/.test(argv[0]))) return [];
+  return argv.slice(argv[i].endsWith('entry.cjs') ? i + 2 : i + 1);
+}
+/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
+function checkTool(ctx, call) {
   const { host, sessionId: sid } = ctx;
   const data = host.dataRoot || null;
   const { store, project } = ctx;

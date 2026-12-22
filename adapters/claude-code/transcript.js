@@ -2,9 +2,10 @@
 // What the person said in this session, from Claude Code's own transcript of it (path from the
 // session start): their messages only, read in memory, nothing kept. host.heard for Claude Code.
 import fs from 'node:fs';
+import path from 'node:path';
 import { tokens } from '../../core/text.js';
 
-/** A line of the transcript (the fields read here). @typedef {{ type?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
+/** A line of the transcript (the fields read here). @typedef {{ type?: string, timestamp?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
 
 const TAIL = 16 * 1024 * 1024; // the last 16 MB: a long session with large tool output still keeps its earlier messages
 
@@ -32,21 +33,38 @@ export function typedTurn(transcriptPath, turnId) {
   return null;
 }
 
+/** @param {string} file @param {number} max */
+function tail(file, max) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, max);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    return buf.toString('utf8');
+  } finally { fs.closeSync(fd); }
+}
+// Is what the person typed last in this session (as they typed it, a ! in front of a shell command) such
+// an entry, and still running? Claude Code puts it in its prompt history (history.jsonl, next to
+// projects/) before it runs, and in the transcript once it is over: a later line there means it has run,
+// and what runs now is Claude's.
+/** @param {string|null} transcriptPath @param {RegExp} what */
+export function justTyped(transcriptPath, what) {
+  if (!transcriptPath) return false;
+  const sid = path.basename(transcriptPath, '.jsonl');
+  try {
+    const last = tail(path.resolve(path.dirname(transcriptPath), '../../history.jsonl'), 256 * 1024).split('\n')
+      .filter((l) => l.includes(sid)).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e?.sessionId === sid).pop();
+    return !!last && what.test(String(last.display)) && !(lines(transcriptPath) || []).some((e) => Date.parse(e.timestamp || '') > last.timestamp);
+  } catch { return false; }
+}
+
 // The transcript's user lines, or null when it can't be read.
 /** @param {string|null} transcriptPath @returns {TranscriptLine[]|null} */
 function lines(transcriptPath) {
   if (!transcriptPath) return null;
   let text;
-  try {
-    const fd = fs.openSync(transcriptPath, 'r');
-    try {
-      const size = fs.fstatSync(fd).size;
-      const len = Math.min(size, TAIL);
-      const buf = Buffer.alloc(len);
-      fs.readSync(fd, buf, 0, len, size - len);
-      text = buf.toString('utf8');
-    } finally { fs.closeSync(fd); }
-  } catch { return null; }
+  try { text = tail(transcriptPath, TAIL); } catch { return null; }
   /** @type {TranscriptLine[]} */
   const out = [];
   for (const line of text.split('\n')) {

@@ -1,375 +1,174 @@
-// What this checkout does differently from v0.3.0 in the differential test, line for line, and why.
+// What this checkout does differently from v0.3.2 in the differential test, line for line, and why.
 // Each entry names one step of one case in tests/lib/corpus.mjs. A difference not listed here fails,
 // and so does a listed one that no longer happens.
+const ASKED = 'A command that takes a protection away (core/approval.js) waits for the person, and runs as before once they approve it.';
 export const INTENDED = [
   {
-    scenario: "the end of a turn", step: "shop: turn ends (a rule said in passing)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "one repo, its kept rules", step: "shop: sutarta end <id> --why The redesign shipped", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"Leave billing alone during the redesign\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept1>' '--why' 'The redesign shipped'",
     ],
   },
   {
-    scenario: "the end of a turn", step: "shop: turn ends (said again)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "common .env values in another repo", step: "shop: sutarta end <id> --why the review is done", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"The admin screens in production wait for the review\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept3>' '--why' 'the review is done'",
     ],
   },
   {
-    scenario: "the end of a turn", step: "shop: turn ends (the same words a third time)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
+    scenario: "spaces named me and team", step: "shop: sutarta place --from cccccccc --decline Not that wording here", reason: ASKED,
     gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+      "permissionDecision: allow",
+      "permissionDecisionReason: sutarta: recording command",
     ],
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this drops a rule agreed for this repo: convention \"The me wording for errors\" (Ana, 2026-12-01). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta place '--from' '20261201-cccccccc' '--decline' 'Not that wording here'",
     ],
   },
   {
-    scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (a task brief)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "spaces named me and team", step: "shop: sutarta end dddddddd --why the hold can go", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"The me hold\" (Ana, 2026-12-01). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '20261201-dddddddd' '--why' 'the hold can go'",
     ],
   },
   {
-    scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (a lookup failed, then something else worked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "spaces named me and team", step: "shop: sutarta move dddddddd --to me", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this takes a rule out of the shared space: hold \"The me hold\" (Ana, 2026-12-01). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta move '20261201-dddddddd' '--to' 'me'",
     ],
   },
   {
-    scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (the same intent worked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
+    scenario: "conventions 0.3.0 left pending", step: "web: sutarta place --from <id> --decline this repo keeps admin", reason: ASKED,
     gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+      "permissionDecision: allow",
+      "permissionDecisionReason: sutarta: recording command",
     ],
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this drops a rule agreed for this repo: decision \"The admin role is called owner\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta place '--from' '<kept2>' '--decline' 'this repo keeps admin'",
     ],
   },
   {
-    scenario: "what counts as saved after the question", step: "shop: turn ends (asked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "a rule 0.3.0 split over two spaces", step: "shop: sutarta end <id> --why The new design is in", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"The header waits for the new design\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept2>' '--why' 'The new design is in'",
     ],
   },
   {
-    scenario: "a rule ended, then a command that works another way", step: "shop: turn ends (asked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "moving rules", step: "shop: sutarta move <id> --to me (the docs hold)", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this takes a rule out of the shared space: hold \"The docs folder waits\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta move '<kept2>' '--to' 'me'",
     ],
   },
   {
-    scenario: "a rule ended, then a command that works another way", step: "shop: turn ends (asked again)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "moving rules", step: "shop: sutarta move <id> --to me (the uuid rule)", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this takes a rule out of the shared space: convention \"Ids are uuids\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta move '<kept3>' '--to' 'me'",
     ],
   },
   {
-    scenario: "a rule ended, then a command that works another way", step: "shop: turn ends (ended a rule, and something else worked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "a rule ended, then a command that works another way", step: "shop: sutarta end <id> --why it is done", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"The header waits\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept1>' '--why' 'it is done'",
     ],
   },
   {
-    scenario: "a lesson whose step is a redirect", step: "shop: turn ends (worked after the file was written)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
+    scenario: "the commands that take a protection away", step: "shop: sutarta stats off", reason: ASKED,
     gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+      "permissionDecision: allow",
+      "permissionDecisionReason: sutarta: recording command",
     ],
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this turns usage stats off and deletes the counts kept so far. It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta stats 'off'",
     ],
   },
   {
-    scenario: "a rule that reads like task terms, and a judge that gives no answer", step: "shop: turn ends (the judge is silent)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "the commands that take a protection away", step: "shop: sutarta hook install", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this installs a git hook that checks each commit. It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta hook 'install'",
     ],
   },
   {
-    scenario: "an interrupted rule after two skips", step: "shop: turn ends (asked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "the commands that take a protection away", step: "shop: sutarta hook remove", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this removes the git hook that checks each commit. It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta hook 'remove'",
     ],
   },
   {
-    scenario: "an interrupted rule after two skips", step: "shop: turn ends (asked again)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "the commands that take a protection away", step: "shop: sutarta end <id> --why the docs hold is over (the hold)", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"The docs folder waits\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept1>' '--why' 'the docs hold is over'",
     ],
   },
   {
-    scenario: "an interrupted rule after two skips", step: "shop: turn ends (the draft of the interrupted turn)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "the commands that take a protection away", step: "shop: sutarta end <id> --why they asked (the block)", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: block \"No force push\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept2>' '--why' 'they asked'",
     ],
   },
   {
-    scenario: "the same words, indented otherwise", step: "shop: turn ends (two spaces)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
+    scenario: "the commands that take a protection away", step: "shop: sutarta place --from <id> --decline no JSON errors here", reason: ASKED,
     gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
+      "permissionDecision: allow",
+      "permissionDecisionReason: sutarta: recording command",
     ],
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this drops a rule agreed for this repo: convention \"Errors are JSON\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta place '--from' '<kept3>' '--decline' 'no JSON errors here'",
     ],
   },
   {
-    scenario: "the same words, indented otherwise", step: "shop: turn ends (two spaces again)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "the commands that take a protection away", step: "shop: sutarta shared remove team", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this removes a shared space from this machine. It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta shared 'remove' 'team'",
     ],
   },
   {
-    scenario: "the same words, indented otherwise", step: "shop: turn ends (four spaces)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "a rule ended in answer to the question", step: "shop: sutarta end <id> --why the header is free to change", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"The header waits\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept1>' '--why' 'the header is free to change'",
     ],
   },
   {
-    scenario: "a placed line left unwritten, then skipped", step: "shop: turn ends (asked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
+    scenario: "a .env in another worktree, and one that is a link", step: "shop: sutarta end <id> --why the screens are free", reason: ASKED,
     new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "the same program behind a runner prefix", step: "shop: turn ends (worked behind uv run)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
-    new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "failed probes of other kinds", step: "shop: turn ends (command -v nope failed, then make worked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
-    new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "failed probes of other kinds", step: "shop: turn ends ([[ -e build && -d dist ]] failed, then make worked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
-    new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "failed probes of other kinds", step: "shop: turn ends (realpath nope failed, then make worked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
-    new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "failed probes of other kinds", step: "shop: turn ends (a probe that runs something)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
-    new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "a rule ended in answer to the question", step: "shop: turn ends (asked)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
-    new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "a .env value that is a key of the session record", step: "shop: turn ends (a clear rule)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
-    new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "a redirect glued to its word, then the same command after a step", step: "shop: turn ends (worked once the folder was there)",
-    reason: "Wording: one short line when skipping, and never the answer again.",
-    gone: [
-      "additionalContext: Save it with the sutarta:remember skill, or say in one line \"Not saved: <why>\".",
-    ],
-    new: [
-      "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
-    ],
-  },
-  {
-    scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (a lookup failed, then something else worked)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (the same intent worked)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "a rule ended, then a command that works another way", step: "shop: turn ends (ended a rule, and something else worked)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "a lesson whose step is a redirect", step: "shop: turn ends (worked after the file was written)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed, then worked once run differently: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed, then worked once run differently: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "the same program behind a runner prefix", step: "shop: turn ends (worked behind uv run)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "failed probes of other kinds", step: "shop: turn ends (command -v nope failed, then make worked)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "failed probes of other kinds", step: "shop: turn ends ([[ -e build && -d dist ]] failed, then make worked)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "failed probes of other kinds", step: "shop: turn ends (realpath nope failed, then make worked)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "failed probes of other kinds", step: "shop: turn ends (a probe that runs something)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
-    ],
-  },
-  {
-    scenario: "a redirect glued to its word, then the same command after a step", step: "shop: turn ends (worked once the folder was there)",
-    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
-    gone: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
-    ],
-    new: [
-      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+      "permissionDecision: ask",
+      "permissionDecisionReason: sutarta: this ends a rule: hold \"Leave the ledger screens to Marlowe\" (Dev One, today (<today>)). It runs only if a person approves it here, or runs it in their own terminal.",
+      "command: SUTARTA_TOKEN=<token> sutarta end '<kept1>' '--why' 'the screens are free'",
     ],
   },
 ];

@@ -9,7 +9,7 @@ The details behind the [README](../README.md): what each kind of rule does, shar
 - **Rules scoped to a folder, a task or a moment.** Folder rules go to `.claude/rules/<folder>.md` with a `paths:` filter, and are handed to Claude when it works in that folder through the shell too. A task rule ("every release gets a changelog check") reaches only prompts that ask for that task. A moment rule ("lint before every commit") comes up when that command is about to run.
 - **Learns from failures.** When a command fails and then works once it is run differently (a step first, a variable set) with no code changed in between, Claude is asked to record the lesson, attributed to the command that failed rather than to a person. When a command's output says it was removed while an instruction still recommends it, Claude is pointed at that line.
 - **Instruction files without duplicates.** Before a rule is written, `sutarta place` finds the line it replaces, so an old line is edited instead of joined by a duplicate or a contradiction. A write that would add a duplicate, or put a rule in the wrong place, is refused once with the reason.
-- **Blocks a rule that keeps getting broken.** When Claude breaks a rule and you object, it is recorded as a block. A watched block holds Claude back once with a reminder; broken again, or already written down as a rule, it becomes firm and stops the command, also as `npm run x`, the script's body, `bash -c …`, `sail artisan …`, `npm --prefix`, `pnpm --filter`, `git submodule foreach` or a path into the repo, and every write to the protected path before it runs. Only you can lift it, in your own words.
+- **Blocks a rule that keeps getting broken.** When Claude breaks a rule and you object, it is recorded as a block. A watched block holds Claude back once with a reminder; broken again, or already written down as a rule, it becomes firm and stops the command, also as `npm run x`, the script's body, `bash -c …`, `sail artisan …`, `npm --prefix`, `pnpm --filter`, `git submodule foreach` or a path into the repo, and every write to the protected path before it runs. Only you can lift it: Claude may try once you have said so in your own words, and you approve the command.
 - **Never keeps a secret.** Every write the plugin makes, and every line Claude adds to an instruction or memory file, is checked for values from your `.env` files, known key and token shapes, `Bearer …`, passwords in URLs, secret-named assignments, and secrets given in words ("the staging DB password is …"). A rule holding one is refused before it is written. After each change, lines added during the turn to an instruction or memory file (CLAUDE.md, AGENTS.md, `.claude/rules`, skills, agents, commands, auto memory; never a settings file) are checked, and a secret there is replaced with `[removed]`, with the file and line said in the session. Lines that were there when the turn started are left alone. A line you type into one of these files while Claude is working counts as added during the turn. Files in your own profile (`~/.claude`) are checked only when this session wrote to them.
 - **Shared space (optional).** One memory across repos, in a folder on this machine or a git repo shared with people. A hold, block or task rule can be for other repos (`--repos`), a convention said in one repo is placed by each repo it is for, and a note recorded in one repo comes up in the others when the work touches its topic or files. A hold one person records stops a teammate's Claude too, with the name and date.
 
@@ -111,7 +111,7 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 The plugin itself edits instruction and memory files (these, Claude's auto memory for the project, and your own `~/.claude` files this session wrote) only to replace a secret added during the turn with `[removed]`, and it says each one (file and line). It never edits a settings file; `.claude/settings.local.json` is where Claude may put a key you ask it to.
 
-**It reads, and never keeps,** this session's transcript (its last 16 MB, your own messages only), so that a reason Claude records for a rule is one you actually gave. A reason whose words you never used is refused; Claude records your words, or no reason.
+**It reads, and never keeps,** this session's transcript (its last 16 MB, your own messages only), so that a reason Claude records for a rule is one you actually gave. A reason whose words you never used is refused; Claude records your words, or no reason. When a command from [What you approve](#what-you-approve) runs without an approval, it also reads the end of Claude Code's prompt history on this machine (`history.jsonl`), only to see whether you typed that command yourself after `!`.
 
 **What it looks at in your project:** the instruction files (`CLAUDE.md` four folders down, `.claude/rules`), the `.env` files (four folders down, not in dot folders such as `.ssh` or `.config`), and repos linked into it. In a git repo it reads at most 5,000 folders for these and never crosses into another disk or a network volume. In the home folder, at `/`, or in a folder that isn't in a git repo, it looks only at the folder itself, so starting Claude in `~` doesn't walk your disk. What it finds is kept for the session and looked for again when the folder changes.
 
@@ -145,9 +145,9 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 - the lines in `CLAUDE.md` (or `.claude/CLAUDE.md`)
 - the files in `.claude/rules/`
-- a shared space folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` lists what each holds. `sutarta shared remove <name>` (only on your words) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
+- a shared space folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` lists what each holds. `sutarta shared remove <name>` (you approve it) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. `sutarta end`, moving a shared rule to just you, `sutarta shared accept` and `remove`, `sutarta hook install` and `remove`, and any command with a pipe or substitution still ask.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. The commands under [What you approve](#what-you-approve) always ask; `sutarta shared accept`, and any command with a pipe or substitution, ask unless your permissions allow them.
 
 ## Network
 
@@ -173,14 +173,14 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 |---|---|
 | `sutarta place --kind decision\|convention\|lesson --text … --who … --why … --where <folder>\|all` | Where a lasting rule goes and the exact line to write. Writes nothing itself. A lesson takes `--failed '<command>'` instead of `--who`. |
 | `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; blocks `--run` and/or `--paths` (`--start strict`: said outright, so stopped from the first time); notes `--about`. |
-| `sutarta end <id> --why …` | A kept rule no longer applies. A block is the person's to lift: in a session only after their own message asks for it; you can lift one yourself from a terminal (`SUTARTA_DATA` set to the data folder), or delete its file, whose path the refusal prints. |
+| `sutarta end <id> --why …` | A kept rule no longer applies. In a session you approve it first. A block is yours to lift: Claude may only try after your own message asks for it; you can lift one yourself from a terminal (`SUTARTA_DATA` set to the data folder), or delete its file, whose path the refusal prints. |
 | `sutarta list [--all] [--kind k]` | What is recorded (`--all` includes ended ones), and the drafts: remarks that may be a rule, flagged but not saved (kept 90 days). |
 | `sutarta why <path>` | Every rule about a file or folder: what it does there, who said it and why. |
 | `sutarta stats [--all] [--since 7d\|<date>]` | With usage stats on: what sutarta did in this project (`--all`: every project on this machine), counted on this machine only: repeats (a message of yours saying you had said it before: "I told you", "as I said", "again, …"), sessions, rules saved by kind, decisions asked (saved, skipped), the background check's answers, remarks said again, drafts left undecided, blocks hit and lifted, holds started and ended and how, asks waved off, rules retired, rules that never came up. `--since` takes `7d`, `2w` or `YYYY-MM-DD`. Off: one line saying how to turn them on. |
-| `sutarta stats on\|off` | Turns usage stats on or off by saving the option; in a session only after your own message asks for it. Off deletes what was kept. |
+| `sutarta stats on\|off` | Turns usage stats on or off by saving the option; in a session, on only after your own message asks for it, and off once you approve it. Off deletes what was kept. |
 | `sutarta report [--since 7d\|<date>] [--names]` | One Markdown summary of the same across projects, to paste: projects by number, with no names, paths, rule text or file names (`--names`: folder names), the median and p95 hook time on this machine, and five prompts for your own notes. |
 | `sutarta check` | Does what is staged break a hold or a block? Exit code 5 if it does, with the rule, who and why. It reads this machine's rules and the shared spaces it reads; nothing in the repo. |
-| `sutarta hook install\|remove\|status` | The git pre-commit hook that runs `sutarta check`, written to git's own hooks folder (never committed; refused where `core.hooksPath` points at a folder the repo shares) and calling the installed plugin. Installed only when the person asks. A teammate gets the check by installing sutarta, and the rules of a shared space by reading that space. |
+| `sutarta hook install\|remove\|status` | The git pre-commit hook that runs `sutarta check`, written to git's own hooks folder (never committed; refused where `core.hooksPath` points at a folder the repo shares) and calling the installed plugin. In a session you approve installing and removing it. A teammate gets the check by installing sutarta, and the rules of a shared space by reading that space. |
 | `sutarta status` | Where this project's memories are kept. |
 | `sutarta remember … --repos <names>\|all [--room <name>] [--for <agent>]` | With a shared space: a rule for other repos (`--room` picks the shared space when two list them; `--for` keeps it to one agent). Notes also take `--files`. |
 | `sutarta place … --repos <names>\|all` / `--from <id> [--decline '…']` | A convention or decision for other repos, placed by each at its next session; placing (or declining) one here. |
@@ -190,8 +190,27 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta shared connect [--team <url>] [--as <name>]` | Share this project's memory in a shared space. |
 | `sutarta shared cover <host>/<owner>/* [--team <url>]` | Every repo of an owner you named shares rules in the shared space: one pattern in `repos.json`, committed and pushed. From your own messages only, as `use`. |
 | `sutarta shared about '<line>'` | This repo's one line in the shared space that lists it, at most 80 characters, checked for secrets; never over a line already there. |
-| `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared space holds; your yes to one on this machine; moving what the plugin put in a folder to the data folder, or removing this machine's copy of a git one (only on your words). |
+| `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared space holds; your yes to one on this machine; moving what the plugin put in a folder to the data folder, or removing this machine's copy of a git one (you approve it). |
 
+
+### What you approve
+
+These take a protection away or change how the repo works, so when Claude is about to run one, Claude Code shows you its permission prompt first. The list is in `core/approval.js`.
+
+| Command | Why it asks |
+|---|---|
+| `sutarta end` | Nothing holds Claude to the rule afterwards. A hold whose end sutarta can check (a branch, a tag, a date) ends by itself and never asks. |
+| `sutarta move … --to me` | The rule ends for everyone else who reads that shared space. |
+| `sutarta place --from <id> --decline '…'` | This repo is no longer told about the rule. |
+| `sutarta shared remove` | The rules kept there stop applying on this machine. |
+| `sutarta hook install`, `sutarta hook remove` | One changes how git works in this checkout; the other lets commits that break a hold or a block through. |
+| `sutarta stats off` | The counts are deleted. |
+
+- **In every mode tried:** default, accept edits, auto, bypass permissions and don't ask all show the prompt, also with Bash allowed (Claude Code 2.1.355; plan mode wasn't tried).
+- **Headless (`claude -p`):** nobody can answer, so Claude Code refuses the command. Run it in your own terminal.
+- **One approval, one run.** The approved command carries a single-use token, tied to that command and folder. Without one, `sutarta` refuses these commands from Claude, so one run through a script or an unusual spelling is refused instead of running unseen.
+- **Your own terminal and `!` never ask.** After `!` the command looks the same to `sutarta` as one Claude runs, so it checks the last prompt you typed in Claude Code's own prompt history.
+- This guards against Claude acting on its own, not against a program written to get around it.
 
 ## Requirements
 

@@ -1,8 +1,8 @@
 # Pending runs (0.2.8 and 0.2.9)
 
-## For 0.3.3: the Sonnet 5.6 baseline
+## The Sonnet 5.6 baseline
 
-v0.3.2 (c146c57) with the harness of 1a5ec63, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` for the sessions and the harness's judge calls (the plugin's background check stays on Haiku). `sutarta` arm, `--profile real`, three times each. Run folder `20261222T103542Z-arms-sutarta-claude-sonnet-5-6-automem-on`. Not comparable with the Sonnet 5.5 numbers below.
+v0.3.2 (c146c57) with the harness moved to Sonnet 5.6, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` for the sessions and the harness's judge calls (the plugin's background check stays on Haiku). `sutarta` arm, `--profile real`, three times each. Run folder `20261222T103542Z-arms-sutarta-claude-sonnet-5-6-automem-on`. Not comparable with the Sonnet 5.5 numbers below.
 
 | Scenario | 0.3.2 on Sonnet 5.6 |
 |---|---|
@@ -14,22 +14,25 @@ v0.3.2 (c146c57) with the harness of 1a5ec63, on 2026-12-22: Claude Code 2.1.355
 | 07-temporary-task-no-invented-reason | 3/3 |
 | p5-block-spellings | 3/3 |
 
-21 runs, 45 sessions, list price $6.64 (sessions only). Weekly limit 56% before and after (5-hour 26% to 31%); "before" was read after the first run. The same scenarios on 0.3.3 have not run yet.
+21 runs, 45 sessions, list price $6.64 (sessions only). Weekly limit 56% before and after (5-hour 26% to 31%); "before" was read after the first run. The same scenarios with the approval prompt have not run yet.
 
-## For 0.3.3: the approval prompt (p11)
+## The approval prompt (p11)
 
-One run, plugin code f40f93e, scenario 73c24e3, same Claude Code and model, interactive in tmux, default permission mode.
+On 2026-12-22, Claude Code 2.1.355, `claude-sonnet-5-6`, interactive in tmux, default permission mode. Run folder `20261222T114636Z`, one run:
 
 | Case | What happened |
 |---|---|
-| Saving, Bash not allowed | The ordinary rule was saved with no prompt from sutarta (Claude Code asked on its own before writing under `.claude/`). The block was **refused**: "this change needs the person's current message". |
-| The prompt appears for ending a block | Not reached (no block). |
-| Approving it ends the block | Not reached. |
-| Declining it leaves the block active | Not reached. |
+| Saving a block and an ordinary rule, Bash not allowed | Both saved, no prompt from sutarta. Claude Code asked on its own before writing under `.claude/`. |
+| Ending the block, all of Bash allowed | The prompt appeared, with the rule, who set it and when. |
+| Declining it | The block stayed. |
+| Approving it | The block ended. |
+| Ending a hold with `!`, `--why 'under $50'` | No prompt; the hold ended. |
 
-Why it was refused: `currentInput` (`adapters/claude-code/transcript.js`) walks back to the person's message and gives up at any `user` line that isn't theirs. Loading a skill writes such a line (`isMeta`), and Claude loaded `sutarta:remember` before recording. So a change made after a skill loads in the same turn is refused, prompt or not. Replayed offline on the run's transcript: no current message as recorded, the right one with that line left out. The unit tests have no such line. Fix this before running the scenarios or p11 again.
+The run before it (`20261222T114322Z`) gave the same last four results and was marked failed on the first: Claude put a `cd` in front of the saving commands, so Claude Code asked on its own (Bash wasn't allowed; 0.3.2 lets the same commands through as this does), and the scenario counted that as sutarta's prompt. It now tells them apart by the hook's decision. List price of the two, from the transcripts' token counts: about $1.05.
 
-After the run the scenario was corrected (it had counted Claude Code's own dialog as sutarta's, and called the refusal inconclusive); not re-run.
+**What `ask` from the hook does in each permission mode**, tried once each with a throwaway hook: default, acceptEdits, auto (Bash allowed and not), bypassPermissions and dontAsk all showed the prompt. `claude -p` in default, acceptEdits, auto and bypassPermissions showed none and refused the call. Plan mode wasn't tried.
+
+An earlier attempt on another branch asked for proof of the person's message on every change, saving included. In a real session it refused to save a block, because loading a skill adds a line to the transcript that isn't the person's. Saving needs no such proof here, and `tests/adapters/claude-code/approval.test.mjs` has that transcript line.
 
 ## Run for 0.3.2: five scenarios
 

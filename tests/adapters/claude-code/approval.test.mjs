@@ -1,0 +1,203 @@
+// The commands that remove or weaken a protection: Claude Code asks the person, and the command runs only
+// with what came with that approval. Every other command runs as it did in 0.3.2.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { project, session, commandOf, tokenOf, denied, reasonOf } from './flow.mjs';
+import { SENSITIVE, sensitive } from '../../../core/approval.js';
+
+const ok = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout; };
+const idOf = (r) => ok(r).match(/\d{8}-[0-9a-f]{8}/)[0];
+const HOLD = ['remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/**'];
+const holdOn = (glob) => HOLD.map((x) => (x === 'docs/**' ? glob : x));
+const BLOCK = ['remember', '--kind', 'block', '--text', 'Never run npm run db:fresh', '--who', 'Ana', '--why', 'none', '--run', 'npm run db:fresh', '--start', 'strict'];
+const ask = (s, args) => s.pre('Bash', { command: commandOf(args) })?.hookSpecificOutput;
+const active = (s, id) => ok(s.sutarta('list')).includes(id);
+
+// A profile as Claude Code lays it out: the transcript, and the prompt history next to projects/.
+function profile() {
+  const dir = tmpdir();
+  const root = project();
+  const s = session(root, undefined, { CLAUDE_CONFIG_DIR: dir });
+  const transcript = s.base.transcript_path, sid = s.base.session_id;
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  let at = Date.now() - 60000; // each line a second after the one before
+  const line = (o) => fs.appendFileSync(transcript, JSON.stringify({ sessionId: sid, timestamp: new Date(at += 1000).toISOString(), ...o }) + '\n');
+  const typed = (display, more = {}) => fs.appendFileSync(path.join(dir, 'history.jsonl'), JSON.stringify({ display, pastedContents: {}, timestamp: (at += 1000), project: root, sessionId: sid, ...more }) + '\n');
+  return { s, root, line, typed, env: { SUTARTA_TRANSCRIPT: transcript } };
+}
+
+test('the list: these commands and no others', () => {
+  const yes = [['end', 'x'], ['--why', 'y', 'end', 'x'], ['move', 'x', '--to', 'me'], ['move', 'x', '--to=me'], ['shared', 'remove', 'x'], ['hook', 'install'], ['hook', 'remove'], ['stats', 'off'], ['place', '--from', 'x', '--decline', 'no']];
+  const no = [[], ['help'], ['end', '--help'], ['status'], ['list', '--all'], ['why', 'end'], ['check'], ['report'], ['stats'], ['stats', 'on'], ['hook'], ['hook', 'status'], ['move', 'x', '--to', 'shared'],
+    ['shared'], ['shared', 'status'], ['shared', 'show'], ['shared', 'use', 'x'], ['shared', 'cover', 'h/o/*'], ['shared', 'about', 'x'], ['shared', 'connect'], ['shared', 'accept', 'x'], ['place', '--text', 'end'], ['place', '--from', 'x'], HOLD, BLOCK];
+  for (const a of yes) assert.ok(sensitive(a), a.join(' '));
+  for (const a of no) assert.ok(!sensitive(a), a.join(' '));
+  assert.ok(SENSITIVE.every((x) => x.does && x.why), 'each says what it does and why it is here');
+});
+
+test('ending a rule: asked, run once with the approval, refused without it', () => {
+  const s = session(project());
+  s.prompt('Ana is done with the docs, end that hold.');
+  const id = idOf(s.sutarta(...HOLD));
+  const end = ['end', id, '--why', 'done with them'];
+  const o = ask(s, end);
+  assert.equal(o.permissionDecision, 'ask');
+  assert.match(o.permissionDecisionReason, /ends a rule: hold "Leave docs alone" \(Ana, today/, 'the person sees which rule');
+  const token = tokenOf(o);
+  assert.equal(o.updatedInput.command, `SUTARTA_TOKEN=${token} ${commandOf(end)}`);
+
+  for (const [why, args, more] of [['no approval', end, {}], ['made up', end, { SUTARTA_TOKEN: 'a'.repeat(token.length) }], ['another command', ['end', id, '--why', 'x'], { SUTARTA_TOKEN: token }]]) {
+    const r = s.bare(args, more);
+    assert.equal(r.status, 4, why);
+    assert.match(r.stderr, /needs the person's approval/, why);
+  }
+  assert.ok(active(s, id));
+  ok(s.bare(end, { SUTARTA_TOKEN: token }));
+  assert.ok(!active(s, id));
+  assert.equal(s.bare(end, { SUTARTA_TOKEN: token }).status, 4, 'once');
+});
+
+test('a reason with a dollar sign in single quotes is asked about like any other', () => {
+  const s = session(project());
+  s.prompt('x');
+  const id = idOf(s.sutarta(...BLOCK));
+  s.prompt('Remove the block on db:fresh, it costs under $50.');
+  const end = ['end', id, '--why', 'under $50'];
+  const o = ask(s, end);
+  assert.equal(o.permissionDecision, 'ask');
+  assert.match(ok(s.bare(end, { SUTARTA_TOKEN: tokenOf(o) })), /under \$50/);
+});
+
+test('two asked for at once: each approval is for its own command', () => {
+  const s = session(project());
+  s.prompt('End both.');
+  const calls = [HOLD, holdOn('ui/**')].map((h) => ['end', idOf(s.sutarta(...h)), '--why', 'done']);
+  const tokens = calls.map((c) => tokenOf(ask(s, c)));
+  assert.equal(s.bare(calls[0], { SUTARTA_TOKEN: tokens[1] }).status, 4);
+  calls.forEach((c, i) => ok(s.bare(c, { SUTARTA_TOKEN: tokens[i] })));
+});
+
+test('the other commands on the list ask too, and do nothing without the approval', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Hello.');
+  const others = [
+    [['hook', 'install'], /git hook/], [['hook', 'remove'], /git hook/], [['stats', 'off'], /counts/], [['shared', 'remove', 'x'], /shared space/],
+    [['move', '20261201-aaaaaaaa', '--to', 'me'], /shared space/], [['place', '--from', '20261201-aaaaaaaa', '--decline', 'no'], /agreed for this repo/],
+  ];
+  for (const [args, says] of others) {
+    const o = ask(s, args);
+    assert.equal(o?.permissionDecision, 'ask', args.join(' '));
+    assert.match(o.permissionDecisionReason, says);
+    assert.equal(s.bare(args).status, 4, args.join(' '));
+  }
+  assert.ok(!fs.existsSync(path.join(root, '.git/hooks/pre-commit')));
+  assert.match(ok(s.sutarta('hook', 'install')), /Installed/);
+});
+
+test('saving and reading: approved by the hook as before, no token, none needed', () => {
+  const s = session(project());
+  s.prompt('Leave docs alone until Ana says so.');
+  for (const args of [HOLD, BLOCK, ['list'], ['status'], ['stats'], ['hook', 'status'], ['why', 'docs/a.md'], ['place', '--kind', 'convention', '--text', 'Dates are ISO', '--who', 'me', '--why', 'none', '--where', 'all']]) {
+    assert.deepEqual(ask(s, args), { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'sutarta: recording command' }, args.join(' '));
+    ok(s.bare(args));
+  }
+});
+
+test('written so that the hook cannot vouch for it: refused, never run silently', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('End it.');
+  const id = idOf(s.sutarta(...HOLD));
+  const bin = path.join(PLUGIN, 'scripts/sutarta');
+  // Seen by the hook, but not on its own or not plain: told to run it plainly.
+  for (const c of [`cd . && sutarta end ${id} --why x`, `sutarta end ${id} --why x | cat`, `env -i sutarta end ${id} --why x`, `env -u CLAUDECODE sutarta end ${id} --why x`, `bash -c 'sutarta end ${id} --why x'`,
+    `SUTARTA_TOKEN=x sutarta end ${id} --why x`, `"sutarta" end ${id} --why x`, `sh ${bin} end ${id} --why x`, `node ${path.join(PLUGIN, 'core/entry.cjs')} cli end ${id} --why x`]) {
+    const o = s.pre('Bash', { command: c });
+    assert.ok(denied(o), c);
+    assert.match(reasonOf(o), /on its own/, c);
+  }
+  // Not seen by the hook: the command itself refuses.
+  fs.writeFileSync(path.join(root, 'tidy.sh'), `sutarta end ${id} --why x\n`);
+  for (const c of [`x=sutarta; y=end; "$x" "$y" ${id} --why x`, 'sh tidy.sh']) {
+    const r = spawnSync('sh', ['-c', c], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${path.dirname(bin)}:${process.env.PATH}`, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: s.base.session_id, CLAUDECODE: '1' } });
+    assert.equal(r.status, 4, c + r.stderr);
+  }
+  assert.ok(!denied(s.pre('Bash', { command: 'sh tidy.sh' })));
+  assert.equal(s.bare(['end', id, '--why', 'x'], { SUTARTA_SESSION: '' }).status, 4, 'the session taken out of the environment');
+  assert.ok(active(s, id));
+  // Only words about it: nothing to ask.
+  for (const c of ["git commit -m 'Document sutarta end'", 'grep -rn "sutarta" end', 'echo sutarta hook install']) assert.equal(s.pre('Bash', { command: c }), null, c);
+});
+
+test('a block nobody asked to lift is refused, not asked about', () => {
+  const s = session(project());
+  s.prompt('x');
+  const id = idOf(s.sutarta(...BLOCK));
+  s.prompt('Tidy up.');
+  assert.match(reasonOf(s.pre('Bash', { command: `sutarta end ${id} --why x` })), /only the person can lift it/);
+});
+
+test("the person's own terminal needs no approval", () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('x');
+  const id = idOf(s.sutarta(...BLOCK));
+  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, SUTARTA_DATA: s.data } });
+  ok(run('hook', 'install')); ok(run('hook', 'remove'));
+  ok(run('end', id, '--why', 'x'));
+});
+
+test('typed after !: runs, whatever the reason says, and only while it is what the person just typed', () => {
+  const { s, line, typed, env } = profile();
+  s.prompt('x');
+  const [a, b, c] = ['docs/**', 'ui/**', 'server/**'].map((g) => idOf(s.sutarta(...holdOn(g))));
+  const block = idOf(s.sutarta(...BLOCK));
+  const end = (id, why = 'x') => s.bare(['end', id, '--why', why], env);
+  // The first thing in a session: no transcript yet. Claude Code writes the line there only afterwards.
+  typed(`!sutarta end ${a} --why 'under $50'`);
+  assert.match(ok(end(a, 'under $50')), /under \$50/);
+  line({ type: 'user', message: { role: 'user', content: `<bash-input>sutarta end ${a}</bash-input>` } });
+  line({ type: 'assistant', message: { role: 'assistant', content: [] } });
+  assert.equal(end(b).status, 4, 'it has run: what comes now is Claude');
+  typed('!ls'); assert.equal(end(b).status, 4, 'another command');
+  typed(`sutarta end ${b}`); assert.equal(end(b).status, 4, 'a message, not a command');
+  typed(`!sutarta end ${b}`, { sessionId: 'another' }); assert.equal(end(b).status, 4, 'another session');
+  typed(`!sutarta end ${b} --why x`); ok(end(b));
+  typed(`!sutarta end ${block} --why x`); ok(end(block));
+  typed(`!sutarta end ${c} --why x`); assert.equal(s.bare(['end', c, '--why', 'x'], { SUTARTA_TRANSCRIPT: '' }).status, 4, 'no transcript to look beside');
+});
+
+test('a skill loaded in the turn (a line in the transcript nobody typed): saving works, ending asks', () => {
+  const { s, line, env } = profile();
+  const text = 'Never run npm run db:fresh here: it wipes the local database. Ana decided this today.';
+  s.prompt(text);
+  line({ type: 'user', promptId: 'p1', origin: { kind: 'human' }, promptSource: 'typed', message: { role: 'user', content: text } });
+  line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Skill', input: { skill: 'sutarta:remember' } }] } });
+  line({ type: 'user', promptId: 'p1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Launching skill: sutarta:remember' }] } });
+  line({ type: 'user', promptId: 'p1', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: 'Base directory for this skill: /x\n\n# Record it once' }] } });
+  assert.equal(ask(s, BLOCK).permissionDecision, 'allow');
+  const id = idOf(s.bare(BLOCK, env));
+  s.prompt('Remove the block on db:fresh.');
+  const o = ask(s, ['end', id, '--why', 'dropped']);
+  assert.equal(o.permissionDecision, 'ask');
+  ok(s.bare(['end', id, '--why', 'dropped'], { ...env, SUTARTA_TOKEN: tokenOf(o) }));
+});
+
+test('updated in the middle of a session: what 0.3.2 left behind is enough', () => {
+  const s = session(project());
+  s.prompt('Leave docs alone.');
+  const projects = path.join(s.data, 'projects');
+  const f = path.join(projects, fs.readdirSync(projects)[0], 'sessions', `${s.base.session_id}.json`);
+  assert.ok(fs.existsSync(f));
+  // The session's file as 0.3.2 wrote it, then with none at all.
+  for (const left of [{ started: 1, turn: { p: 'x', cue: 'none' } }, null]) {
+    if (left) fs.writeFileSync(f, JSON.stringify(left)); else fs.rmSync(f);
+    const end = ['end', idOf(s.bare(HOLD)), '--why', 'done'];
+    ok(s.bare(end, { SUTARTA_TOKEN: tokenOf(ask(s, end)) }));
+  }
+});

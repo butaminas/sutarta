@@ -8,7 +8,7 @@ import { writeEnvFile } from '../../core/store.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
-import { heardWords, personTexts, isTyped, typedTurn } from './transcript.js';
+import { heardWords, personTexts, isTyped, typedTurn, justTyped } from './transcript.js';
 import { judges } from './judge.js';
 import { scopedFor, scopedText, scopedRules } from './scoped.js';
 
@@ -107,6 +107,8 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     texts: () => personTexts(transcriptPath),
     typed: isTyped,
     typedTurn: (turnId) => typedTurn(transcriptPath, turnId),
+    // The Bash tool and a command typed after ! get the same environment; only the prompt history tells them apart.
+    byPerson: () => !(env.CLAUDECODE || env.SUTARTA_SESSION) || justTyped(transcriptPath, /^\s*!.*\bsutarta\b/s),
     judges: () => judges(coreEnv(env, transcriptPath), { root: env.CLAUDE_PROJECT_DIR || process.cwd() }),
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),

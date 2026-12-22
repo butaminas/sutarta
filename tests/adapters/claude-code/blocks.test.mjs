@@ -114,9 +114,9 @@ test('a block: an end or move whose id is worked out, or that touches SUTARTA_SE
   const tricks = ["env -u SUTARTA_SESSION sutarta end $(sutarta list --kind block | awk '{print $1}') --why x", 'sutarta end `cat id.txt` --why x', `SUTARTA_SESSION=x sutarta move ${id.slice(0, 8)}-00000000 --to me`, 'sutarta end "$ID" --why x'];
   s.prompt('Tidy up the old rules.');
   for (const command of tricks) assert.match(reasonOf(s.pre('Bash', { command })), /only the person can do that/, command);
-  // Once the person asks, it goes to the usual permission prompt (not refused here).
+  // Once the person asks, it has to be written out: they are shown what they approve.
   s.prompt('Please remove the block on wiping the database.');
-  for (const command of tricks) assert.equal(denied(s.pre('Bash', { command })), false, command);
+  for (const command of tricks) assert.match(reasonOf(s.pre('Bash', { command })), /on its own, written out plainly/, command);
 });
 
 test('asking to lift a block', () => {

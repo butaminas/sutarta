@@ -61,7 +61,7 @@ sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<c
 - `--before`: the command itself (`git commit`, not "any commit"); `--run` may chain steps with `&&`, and all of them must run.
 
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.
-When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids).
+When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids). Run it on its own, written out plainly: the person gets a prompt to approve it. If they decline, the rule stays; don't try another way.
 
 ## When sutarta asks you to save or skip
 
