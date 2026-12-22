@@ -122,3 +122,14 @@ around them by accident, not on purpose.
 
 Each needs a failing case in the guard tests first, then the reading of the line in core/shell.js or
 core/strict.js widened to it.
+
+## Known: slow patterns on very long unbroken text
+All 597 patterns in `core/` and `adapters/` were tried with repeated pieces (0.3.5). None takes exponential time any
+more. Some take time that grows with the square of the length. It shows only on text no one writes by hand:
+
+- `core/secrets.js`, the name before `=` or `:`: 400 KB of `a-a-a…` or `a.a.a…` without a space takes over a minute
+  (40 KB: about a second). A limit on the name's length would change what is found, so it needs its own comparison.
+- `core/learn.js`, the exit code line in a command's output: about a second for 20,000 empty lines in a row.
+- 0.2 to 0.5 seconds for 20,000 repeats of one character or pair: patterns that trim the end of a text (`\s+$`,
+  `[.!?]+$`, `\/+$`), look for a backtick pair (`core/lines.js`, `core/guards.js`), a folder's name (`core/lines.js`),
+  or a write to an instruction file (`adapters/claude-code/knowledge.js`).

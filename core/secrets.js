@@ -64,7 +64,7 @@ const SHAPES = [
 ];
 // Groups: 1 = the part kept, 2 = the secret.
 const KEEP_PREFIX = [
-  /([a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)([^\s@/]{3,})(?=@)/gi,                  // a password inside a URL, before the @
+  /([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]+:)([^\s@/]{3,})(?=@)/gi,                  // a password inside a URL, before the @
   /(\b(?:Bearer|Basic|Token)\s+)((?=[A-Za-z0-9._~+/=-]*[0-9])[A-Za-z0-9._~+/=-]{12,}|[A-Za-z0-9._~+/=-]{20,})/g, // Authorization headers
   /(\b([A-Za-z][A-Za-z0-9_.-]*)["']?\s*[:=]\s*["']?)([^\s"'`,;]{8,})/g,  // name = value, when the name says secret
 ];
@@ -79,7 +79,8 @@ export function entropy(s) {
 }
 
 // A segment made of words (CamelCase or acronyms) and short digit groups: a name, not a key.
-const CAMEL = /^(?:[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|\d{1,4})+$/;
+// Each run can be cut in one way only: with several (\d{1,4} over eleven digits) a failing match tries them all, for minutes.
+const CAMEL = /^(?:[A-Z]?[a-z]{2,}(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|\d+(?!\d))+$/;
 // Words with at most two runs of digits (a year, a version). A hex string like ab3451aef7faed2547…
 // can split into "letters" and short digit runs too, but it has many of them, or a long one: random.
 const HEX = /^(?=.*\d)(?=.*[a-f])[0-9a-f]{16,}$/i; // 16+ hex digits with letters and digits: a hash or key, not words
