@@ -102,7 +102,8 @@ export function entropy(s) {
 }
 
 // A segment made of words (CamelCase or acronyms) and short digit groups: a name, not a key.
-const CAMEL = /^(?:[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|\d{1,4})+$/;
+// Each run can be cut in one way only: with several (\d{1,4} over eleven digits) a failing match tries them all, for minutes.
+const CAMEL = /^(?:[A-Z]?[a-z]{2,}(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|\d+(?!\d))+$/;
 // Words with at most two runs of digits (a year, a version). A hex string like ab3451aef7faed2547…
 // can split into "letters" and short digit runs too, but it has many of them, or a long one: random.
 const HEX = /^(?=.*\d)(?=.*[a-f])[0-9a-f]{16,}$/i; // 16+ hex digits with letters and digits: a hash or key, not words

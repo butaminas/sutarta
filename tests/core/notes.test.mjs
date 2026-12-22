@@ -2,6 +2,7 @@
 // rest stays and is left to the agent to judge. Every string is made here, so none that a scanner knows stands in the repo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { splitGuesses, looksRandom, randomPart, findSecrets } from '../../core/secrets.js';
 import { NOTES, count, maker } from '../lib/notes.mjs';
 
@@ -73,4 +74,12 @@ test('the prefixes services give their keys are certain, with nothing said about
   }
   // Names that only begin like one.
   plain('- `npm_config_registry`, `hf_hub_download_model_files`, `re_export_all_the_modules_now`, `key-value-store-for-sessions`');
+});
+
+test('a long hash with long runs of digits, or a long run of letters, is read at once', () => {
+  // Split so that no line of the repo holds the whole string. It took minutes: every way to cut a run in words was tried.
+  const slow = ['87ee96582068230aba8ff081eea54066' + 'ae16981639724bee28165ed029131a55', 'ab'.repeat(40) + '1a', 'AB'.repeat(40) + '1a', '1234'.repeat(20) + 'a'];
+  const script = `import { splitGuesses } from ${JSON.stringify(new URL('../../core/secrets.js', import.meta.url).href)}; for (const v of ${JSON.stringify(slow)}) splitGuesses('- Base image: node@sha256:' + v);`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 10000 });
+  assert.equal(r.status, 0, r.signal || String(r.stderr));
 });

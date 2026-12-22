@@ -9,6 +9,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Claude judges strings that only look random. In your instruction files, skills and Claude's memory such a string is no longer replaced with `[removed]` or refused: it stays, and Claude is told to decide from where it came from. An id, a hash or a public value stays without a word; if it is a key, or could be one, Claude asks you in one sentence. **Claude can misjudge a key in a format sutarta doesn't know, and then it stays in the file without a question.** Values from `.env`, known key formats, private keys, and anything with a word like "API key" or "password" on its line, label or heading are still removed at once, and so is a string you confirmed as a secret, in later sessions too. Rules sutarta keeps itself still never hold a random string.
 - More key formats are recognised, such as those of npm, PyPI, Docker, Hugging Face, SendGrid, Shopify, Google sign-in, Linear and Vault.
 
+### Fixed
+
+- Some long hashes with many digits, such as an image's sha256, no longer make sutarta's check hang until Claude Code gives up on it.
+
 ## [0.3.4] - 2026-12-22
 
 ### Fixed
