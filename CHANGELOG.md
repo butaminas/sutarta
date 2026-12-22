@@ -6,8 +6,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- When Claude is about to end a rule, take one out of a shared space or drop one agreed for this repo, remove a shared space, install or remove the commit check, or turn usage stats off, Claude Code asks you to approve that command first, also where Bash is allowed. Saving a rule never asks, and neither do your own terminal and `!` (written out in full, without variables).
-- Each of those commands now runs on its own. When one stands in a longer command, nothing in it runs: Claude is told to run that one alone, and you approve just that. So ending a rule, or taking one out of a shared space, no longer works in the same command as something else, with or without a `$` in it (0.3.4 let it through). Moving a rule into a shared space still does.
+- When Claude is about to end a rule, take one out of a shared space or drop one agreed for this repo, remove a shared space, install or remove the commit check, or turn usage stats off, Claude Code asks you to approve that command first, also where Bash is allowed. The prompt names what it acts on: the rule, the shared space and who loses its rules, or the repo the commit check is for. Saving a rule never asks, and neither do your own terminal and `!` (written out in full, without variables).
+- Each of those commands now runs on its own. When one stands in a longer command, nothing in it runs: Claude is told to split the line, in its own order, and you approve just that one. (Inside `$(…)`, only that one is refused; the rest of the line runs.) So ending a rule, or taking one out of a shared space, no longer works in the same command as something else, with or without a `$` in it (0.3.4 let it through). Moving a rule into a shared space still does.
 - In a headless session (`claude -p`) nobody can answer, so those commands don't run there. Run them in your own terminal (removing a shared space: in an interactive session).
 
 ## [0.3.5] - 2026-12-22

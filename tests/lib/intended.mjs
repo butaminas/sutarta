@@ -109,7 +109,7 @@ export const INTENDED = [
     scenario: "the commands that take a protection away", step: "shop: sutarta hook install", reason: ASKED,
     new: [
       "permissionDecision: ask",
-      "permissionDecisionReason: sutarta: this installs a git hook that checks each commit. It runs only if a person approves it here, or runs it in their own terminal.",
+      "permissionDecisionReason: sutarta: this installs a git hook that checks each commit, in <world>/repos/shop. It runs only if a person approves it here, or runs it in their own terminal.",
       "command: SUTARTA_TOKEN=<token> sutarta hook 'install'",
     ],
   },
@@ -117,7 +117,7 @@ export const INTENDED = [
     scenario: "the commands that take a protection away", step: "shop: sutarta hook remove", reason: ASKED,
     new: [
       "permissionDecision: ask",
-      "permissionDecisionReason: sutarta: this removes the git hook that checks each commit. It runs only if a person approves it here, or runs it in their own terminal.",
+      "permissionDecisionReason: sutarta: this removes the git hook that checks each commit, in <world>/repos/shop. It runs only if a person approves it here, or runs it in their own terminal.",
       "command: SUTARTA_TOKEN=<token> sutarta hook 'remove'",
     ],
   },
@@ -153,7 +153,7 @@ export const INTENDED = [
     scenario: "the commands that take a protection away", step: "shop: sutarta shared remove team", reason: ASKED,
     new: [
       "permissionDecision: ask",
-      "permissionDecisionReason: sutarta: this removes a shared space from this machine. It runs only if a person approves it here, or runs it after ! in this session.",
+      "permissionDecisionReason: sutarta: this removes a shared space: team. Its rules move out of the folder <world>/spaces/team, so everyone who uses that folder loses them. It runs only if a person approves it here, or runs it after ! in this session.",
       "command: SUTARTA_TOKEN=<token> sutarta shared 'remove' 'team'",
     ],
   },
@@ -177,7 +177,7 @@ export const INTENDED = [
     scenario: "rules about the commands that ask", step: "shop: sutarta hook install", reason: ASKED,
     new: [
       "permissionDecision: ask",
-      "permissionDecisionReason: sutarta: this installs a git hook that checks each commit. It runs only if a person approves it here, or runs it in their own terminal.",
+      "permissionDecisionReason: sutarta: this installs a git hook that checks each commit, in <world>/repos/shop. It runs only if a person approves it here, or runs it in their own terminal.",
       "command: SUTARTA_TOKEN=<token> sutarta hook 'install'",
     ],
   },
@@ -201,18 +201,22 @@ export const INTENDED = [
     scenario: "an end or a move in a longer command", step: "shop: a variable for something else", reason: ALONE,
     new: [
       "permissionDecision: deny",
-      "permissionDecisionReason: sutarta: nothing in this call ran. A command in it ends a rule: that needs the person's approval, and runs on its own. Next, run only this, as a call of its own. The person then gets a prompt to approve it, so don't ask them first:",
+      "permissionDecisionReason: sutarta: nothing in this call ran. A command in it ends a rule: that needs the person's approval, and runs on its own. Split the line, in its order:",
+      "permissionDecisionReason: 1. What stands before it, if anything, in its own call.",
+      "permissionDecisionReason: 2. Only if the line would then go on to it (after && that means it worked), and in the same folder: run only this, as a call of its own. The person then gets a prompt to approve it, so don't ask them first:",
       "permissionDecisionReason: sutarta end <kept2> --why 'not needed'",
-      "permissionDecisionReason: Anything else in the line goes in other calls, before or after it.",
+      "permissionDecisionReason: 3. What comes after it, on the same terms.",
     ],
   },
   {
     scenario: "an end or a move in a longer command", step: "shop: its exit code", reason: ALONE,
     new: [
       "permissionDecision: deny",
-      "permissionDecisionReason: sutarta: nothing in this call ran. A command in it ends a rule: that needs the person's approval, and runs on its own. Next, run only this, as a call of its own. The person then gets a prompt to approve it, so don't ask them first:",
+      "permissionDecisionReason: sutarta: nothing in this call ran. A command in it ends a rule: that needs the person's approval, and runs on its own. Split the line, in its order:",
+      "permissionDecisionReason: 1. What stands before it, if anything, in its own call.",
+      "permissionDecisionReason: 2. Only if the line would then go on to it (after && that means it worked), and in the same folder: run only this, as a call of its own. The person then gets a prompt to approve it, so don't ask them first:",
       "permissionDecisionReason: sutarta end <kept2> --why done",
-      "permissionDecisionReason: Anything else in the line goes in other calls, before or after it.",
+      "permissionDecisionReason: 3. What comes after it, on the same terms.",
     ],
   },
 ];

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
-import { project, session, commandOf, tokenOf, denied, reasonOf, ctxOf, write } from './flow.mjs';
+import { project, session, commandOf, tokenOf, denied, reasonOf, aloneIn, ctxOf, write } from './flow.mjs';
 import { SENSITIVE, sensitive, calls } from '../../../core/approval.js';
 
 const ok = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout; };
@@ -120,15 +120,14 @@ test('written so that the hook cannot vouch for it: refused, never run silently'
     const o = s.pre('Bash', { command: c });
     assert.ok(denied(o), c);
     assert.match(reasonOf(o), /on its own/, c);
-    assert.equal(reasonOf(o).split('\n')[1], `sutarta end ${id} --why x`, c);
-    assert.equal(/changes to another folder/.test(reasonOf(o)), c.startsWith('cd '), c);
+    assert.equal(aloneIn(reasonOf(o)), `sutarta end ${id} --why x`, c);
   }
   // Not seen by the hook: the command itself refuses.
   fs.writeFileSync(path.join(root, 'tidy.sh'), `sutarta end ${id} --why x\n`);
   for (const c of [`x=sutarta; y=end; "$x" "$y" ${id} --why x`, 'sh tidy.sh']) {
     const r = spawnSync('sh', ['-c', c], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${path.dirname(bin)}:${process.env.PATH}`, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: s.base.session_id, CLAUDECODE: '1' } });
     assert.equal(r.status, 4, c + r.stderr);
-    assert.equal(r.stderr.split('\n')[1], `sutarta end ${id} --why x`, c);
+    assert.equal(aloneIn(r.stderr), `sutarta end ${id} --why x`, c);
   }
   assert.ok(!denied(s.pre('Bash', { command: 'sh tidy.sh' })));
   assert.equal(s.bare(['end', id, '--why', 'x'], { SUTARTA_SESSION: '' }).status, 4, 'the session taken out of the environment');
@@ -142,15 +141,54 @@ test('the command to run alone is the one in the line: running it asks, and the 
   s.prompt('End it.');
   for (const why of ["it's done; (really) > that", 'say "x" | y & z', 'a\\b *.js ~ {1,2}', '']) {
     const id = idOf(s.sutarta(...HOLD)), typed = commandOf(['end', id, '--why', why]);
-    const alone = reasonOf(s.pre('Bash', { command: `npm test; ${typed} 2>&1 | tail -3` })).split('\n')[1];
+    const alone = aloneIn(reasonOf(s.pre('Bash', { command: `npm test; ${typed} 2>&1 | tail -3` })));
     const o = s.pre('Bash', { command: alone }).hookSpecificOutput;
     assert.equal(o.permissionDecision, 'ask', alone);
     assert.deepEqual(calls(alone, s.base.cwd), [['end', id, '--why', why]]);
   }
-  assert.match(reasonOf(s.pre('Bash', { command: 'npm test; sutarta stats off # not used' })), /Next, run only the sutarta command/);
   // Nothing to repeat for ever: written plainly, with no session to keep an approval in.
   const o = s.pre('Bash', { command: 'sutarta stats off', session_id: undefined });
-  assert.ok(!/Next, run/.test(reasonOf(o)), reasonOf(o));
+  assert.ok(!/run only/.test(reasonOf(o)), reasonOf(o));
+});
+
+test('a longer line is split in its own order: what stands before the command comes first, and it runs only if the line would get to it', () => {
+  const s = session(project());
+  s.prompt('End it.');
+  const id = idOf(s.sutarta(...HOLD));
+  for (const [line, alone] of [[`npm test && sutarta end ${id} --why 'tests passed'`, `sutarta end ${id} --why 'tests passed'`], ['sutarta hook install && cd ../web && npm test', 'sutarta hook install']]) {
+    const [, first, then, command, last, ...more] = reasonOf(s.pre('Bash', { command: line })).split('\n');
+    assert.match(first, /^1\. What stands before it, if anything/);
+    assert.match(then, /^2\. Only if the line would then go on to it \(after && that means it worked\), and in the same folder: run only this/);
+    assert.equal(command, alone);
+    assert.match(last, /^3\. What comes after it, on the same terms\.$/);
+    assert.deepEqual(more, []);
+  }
+});
+
+test('a comment is no part of the command: neither what is asked about nor what runs', () => {
+  const s = session(project());
+  s.prompt('End it.');
+  const id = idOf(s.sutarta(...HOLD));
+  const o = s.pre('Bash', { command: `sutarta end ${id} --why done # as agreed` }).hookSpecificOutput;
+  assert.equal(o.permissionDecision, 'ask');
+  const why = ['end', id, '--why', '#12 is done'];
+  assert.deepEqual(calls(`sutarta end ${id} --why '#12 is done' # don't; sutarta stats off`, s.base.cwd), [why]);
+  assert.deepEqual(calls(`echo a#b; sutarta end ${id} --why \\#12\\ is\\ done`, s.base.cwd), [why]);
+  assert.deepEqual(calls(`echo '# x'; sutarta end ${id} --why "#12 is done"`, s.base.cwd), [why]);
+  assert.deepEqual(calls('echo "a\n# b"; sutarta stats off', s.base.cwd), [['stats', 'off']]);
+  assert.deepEqual(calls('ls # x\nsutarta stats off', s.base.cwd), [['stats', 'off']]);
+  // Its approval is for what runs: the arguments without the comment.
+  const run = spawnSync('sh', ['-c', o.updatedInput.command], { cwd: s.base.cwd, encoding: 'utf8', env: { ...process.env, PATH: `${path.join(PLUGIN, 'scripts')}:${process.env.PATH}`, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: s.base.cwd, SUTARTA_SESSION: s.base.session_id, CLAUDECODE: '1' } });
+  assert.equal(run.status, 0, run.stderr);
+});
+
+test('the question about the commit check names the repo it acts on', () => {
+  const root = project();
+  const s = session(root);
+  s.prompt('Hello.');
+  for (const what of ['install', 'remove']) {
+    assert.ok(ask(s, ['hook', what]).permissionDecisionReason.includes(`checks each commit, in ${fs.realpathSync(root)}. It runs only if`), what);
+  }
 });
 
 test('a block nobody asked to lift is refused, not asked about', () => {

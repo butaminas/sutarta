@@ -27,7 +27,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
-import { nextStep, ruleOf, sensitive, spend } from './approval.js';
+import { nextStep, roomOf, ruleOf, sensitive, spend } from './approval.js';
 import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -778,9 +778,9 @@ const commands = {
     const cfg = teamConfig(host.env, { dataRoot });
     if (!cfg || cfg.error !== undefined) throw new Refusal(2, `sutarta shared ${sub}: no shared space is set. ${host.words.teamOff}`);
     const pick = (/** @type {string|undefined} */ want) => {
-      const r = all.filter((x) => x.name === want || x.url === want || x.dir === want);
-      if (r.length !== 1) throw new Refusal(2, `sutarta shared ${sub}: give one of: ${all.map((x) => x.name).join(', ') || 'none readable'}`);
-      return r[0];
+      const r = roomOf(all, want);
+      if (!r) throw new Refusal(2, `sutarta shared ${sub}: give one of: ${all.map((x) => x.name).join(', ') || 'none readable'}`);
+      return r;
     };
     const project = projectHere();
     if (sub === 'show') {
@@ -1029,7 +1029,7 @@ export async function main(argv, { host: h }) {
   }
   try {
     const asks = sensitive(argv);
-    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${asks.self || 'in their own terminal'}.`);
+    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${asks.self || 'in their own terminal'}.`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     return code;

@@ -254,6 +254,7 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   execFileSync('git', ['add', '-A'], { cwd: clone });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'unpushed'], { cwd: clone });
   a.prompt('Please remove the team shared space.');
+  assert.match(reasonOf(a.pre('Bash', { command: 'sutarta shared remove team' })), /removes a shared space: team\. Only this machine's copy of \S+ goes; the repo stays as it is\. It runs only if/);
   const kept = a.sutarta('shared', 'remove', 'team');
   assert.equal(kept.status, 4);
   assert.match(kept.stderr, /never reached .* Removing it now loses them/);
@@ -354,7 +355,9 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.match(show, /^restricted: [\s\S]*memories: 1 in force/m);
   assert.equal(m.bare(['shared', 'remove', 'restricted']).status, 4);
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
-  assert.equal(m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'ask', 'never approved by itself');
+  const asked = m.pre('Bash', { command: 'sutarta shared remove restricted' });
+  assert.equal(asked?.hookSpecificOutput?.permissionDecision, 'ask', 'never approved by itself');
+  assert.ok(reasonOf(asked).includes(`removes a shared space: restricted. Its rules move out of the folder ${w.restricted}, so everyone who uses that folder loses them. It runs only if`), reasonOf(asked));
   const own = m.bare(['shared', 'remove', 'restricted'], { SUTARTA_SESSION: '', CLAUDECODE: '' });
   assert.equal(own.status, 4, 'from a terminal: refused, as in 0.3.2');
   assert.match(own.stderr, /only the person can remove a shared space/);

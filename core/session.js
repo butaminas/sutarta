@@ -28,7 +28,7 @@ import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
-import { chainOf, realish, repoChain, submodules } from './repos.js';
+import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
 import { pendingFor } from './pending.js';
@@ -36,10 +36,11 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue, calls, plain, nextStep, ruleOf, dropUnused, withToken } from './approval.js';
+import { sensitive, issue, calls, plain, nextStep, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
+/** @import { Args } from './args.js' */
 /** @import { Env, Host, ToolCall } from './host.js' */
 /** @import { BadTeamConfig, Memory, Placed, Project, ReachedRepo, Rules, SessionState, TeamConfig, Turn } from './types.js' */
 /** @import { Store } from './store.js' */
@@ -905,6 +906,19 @@ function namesNoSpace({ host }, command) {
   const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot });
   return r.no ? { deny: `sutarta: ${r.no}` } : null;
 }
+// What such a command acts on, for the person to see before they approve it: looked up as the command does.
+/** @param {Ctx} ctx @param {Args} args */
+function actsOn({ store, host: { dataRoot, env }, cwd }, args) {
+  const [name, , space] = args.pos;
+  if (name === 'hook') { const root = rootOf(realish(cwd)); return root ? `, in ${root}` : ''; }
+  if (name === 'shared') {
+    const r = dataRoot && roomOf(rooms(dataRoot, env), space);
+    if (!r) return '';
+    return `: ${r.name}. ${r.transport.leavesMachine ? `Only this machine's copy of ${r.url} goes; the repo stays as it is` : `Its rules move out of the folder ${r.dir}, so everyone who uses that folder loses them`}`;
+  }
+  const m = ruleOf(args, { store, dataRoot, env })?.m;
+  return m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
+}
 // A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
 // carries a token for that one command.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
@@ -913,16 +927,16 @@ function askPerson(ctx, command) {
   if (!found) return null;
   const { does, self = 'in their own terminal' } = sensitive(found) || {};
   if (!plain(command)) {
-    // With a variable in it, or a comment behind it, its arguments aren't known here.
-    const known = !found.some((w) => /^#|[$`]/.test(w));
-    const moves = commands(command).some(({ argv }) => /^(?:cd|pushd)$/.test(argv[0]));
-    return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. ${nextStep(known ? found : null)}\nAnything else in the line goes in other calls, before or after it.${moves ? ' If the line changes to another folder, do that in a call before it.' : ''}` };
+    const known = !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
+    return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
+1. What stands before it, if anything, in its own call.
+2. Only if the line would then go on to it (after && that means it worked), and in the same folder: ${nextStep(known ? found : null)}
+3. What comes after it, on the same terms.` };
   }
   const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found);
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${self}.` };
-  let m = null;
-  try { m = ruleOf(parseArgs(found), { store: ctx.store, dataRoot: ctx.host.dataRoot, env: ctx.host.env })?.m; } catch { /* the command alone */ }
-  const which = m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
+  let which = '';
+  try { which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
 // `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused

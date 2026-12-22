@@ -69,6 +69,8 @@ export const ctxOf = (o) => o?.hookSpecificOutput?.additionalContext || '';
 // The end-of-turn question: Stop's non-error feedback (additionalContext), never a decision "block".
 export const nudgeOf = (o) => (o && o.decision === undefined && o.hookSpecificOutput?.hookEventName === 'Stop' ? o.hookSpecificOutput.additionalContext || '' : '');
 export const asked = (o) => nudgeOf(o) !== '';
+// The command a refusal says to run on its own: a line of it.
+export const aloneIn = (text) => text.split('\n').find((l) => /^sutarta /.test(l) && !/^sutarta [a-z ]+: /.test(l));
 export const reasonOf = (o) => o?.hookSpecificOutput?.permissionDecisionReason || '';
 export const git = (root, ...a) => execFileSync('git', a, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid' } }).toString();
 

@@ -14,6 +14,7 @@ import { ID_RE, shortHash } from './store.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env } from './host.js' */
+/** @import { ReadableRoom } from './route.js' */
 /** @import { Store } from './store.js' */
 /** does: as the person reads it in the prompt; why: the reason it is on the list; self: where the person can run it without being asked, if not their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, self?: string }} Sensitive */
 
@@ -24,7 +25,7 @@ export const SENSITIVE = [
   { is: ({ pos }) => pos[0] === 'end', does: 'ends a rule', why: 'nothing holds the agent to it afterwards' },
   { is: ({ pos, opt }) => pos[0] === 'move' && opt.to === 'me', does: 'takes a rule out of the shared space', why: 'it ends for everyone else who reads that space' },
   { is: ({ pos, opt }) => pos[0] === 'place' && opt.decline !== undefined, does: 'drops a rule agreed for this repo', why: 'this repo is no longer told about it' },
-  { is: ({ pos }) => pos[0] === 'shared' && pos[1] === 'remove', does: 'removes a shared space from this machine', why: 'all the rules kept there stop applying here', self: 'after ! in this session' },
+  { is: ({ pos }) => pos[0] === 'shared' && pos[1] === 'remove', does: 'removes a shared space', why: 'all the rules kept there stop applying here, and in a folder for everyone who uses it', self: 'after ! in this session' },
   { is: ({ pos }) => pos[0] === 'hook' && pos[1] === 'install', does: 'installs a git hook that checks each commit', why: 'it changes how git works in this checkout, for the person too' },
   { is: ({ pos }) => pos[0] === 'hook' && pos[1] === 'remove', does: 'removes the git hook that checks each commit', why: 'commits that break a hold or a block go through again' },
   { is: ({ pos }) => pos[0] === 'stats' && pos[1] === 'off', does: 'turns usage stats off and deletes the counts kept so far', why: 'the counts can\'t be brought back' },
@@ -48,10 +49,16 @@ export function ruleOf({ pos: [name, first], opt }, { store, dataRoot, env }) {
   return name === 'move' ? null : findInRooms(dataRoot, env, id);
 }
 
+/** The shared space `shared remove`, `show` or `accept` names, by name, address or folder; null when it isn't exactly one. @param {ReadableRoom[]} all @param {string|undefined} want */
+export function roomOf(all, want) {
+  const r = all.filter((x) => x.name === want || x.url === want || x.dir === want);
+  return r.length === 1 ? r[0] : null;
+}
+
 /** The arguments of each sutarta command a line runs: by name, or its own file, also through a shell or Node. @param {string} command @param {string} cwd */
 export function calls(command, cwd) {
   if (!/sutarta|\bentry\.cjs\b/.test(command)) return [];
-  return commands(asQuoted(unredirected(unprinted(command)))).flatMap(({ argv }) => {
+  return commands(asQuoted(unredirected(uncommented(unprinted(command))))).flatMap(({ argv }) => {
     if (argv[0] === 'sutarta') return [argv.slice(1)];
     const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|entry\.cjs)$/.test(w));
     if (i < 0 || (i > 0 && !/^(?:(?:ba|z|da|k)?sh|node)$/.test(path.basename(argv[0]))) || !isOurs(path.resolve(cwd, argv[i]))) return [];
@@ -71,8 +78,12 @@ export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED,
 export function nextStep(argv) {
   const words = ['sutarta', ...(argv || [])].map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`)).join(' ');
   const [what, command] = argv && plain(words) ? ['only this', `:\n${words}`] : ['only the sutarta command, on one line, with the id and each text written out in single quotes', '.'];
-  return `Next, run ${what}, as a call of its own. The person then gets a prompt to approve it, so don't ask them first${command}`;
+  return `run ${what}, as a call of its own. The person then gets a prompt to approve it, so don't ask them first${command}`;
 }
+// Without its comments: from a # that starts a word to the end of the line.
+const COMMENT = new RegExp(`(${QUOTED})|(?<=^|[\\s;&|()])#[^\\n]*`, 'g');
+/** @param {string} command */
+const uncommented = (command) => command.replace(COMMENT, (_, quoted) => quoted ?? '');
 // Without its redirects (> file, 2>&1, < file): they are the shell's, not the command's arguments.
 const REDIRECT = new RegExp(`(${QUOTED})|(?:(?<=\\s)\\d+|&)?(?:>>?\\|?|(?<!<)<>?(?!<))(?:&[\\d-]+|&?[ \\t]*(?:${QUOTED}|[^\\s;&|<>()"'\\\\])+)`, 'g');
 /** @param {string} command */

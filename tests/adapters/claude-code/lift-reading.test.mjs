@@ -3,7 +3,7 @@
 // words. Run through the real hook, with a block and an ordinary rule recorded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { project, session, denied, reasonOf } from './flow.mjs';
+import { project, session, denied, reasonOf, aloneIn } from './flow.mjs';
 
 const root = project();
 const s = session(root);
@@ -29,17 +29,17 @@ test('an end or move that can be read, in a longer line: the next step is that c
     [`(sutarta end ${RULE} --why done); echo $?`, end],
     [`if sutarta end ${RULE} --why done; then echo "ok $M"; fi`, end],
     [`sutarta end ${RULE} --why done | tail -1; echo "\${PIPESTATUS[0]}"`, end],
-    [`for f in a b; do echo "$f"; done; sutarta end ${RULE} --why done # $x is not used`, null],
+    [`for f in a b; do echo "$f"; done; sutarta end ${RULE} --why done # $x is not used`, end],
     [`sutarta move ${RULE} --to me; echo $?`, `sutarta move ${RULE} --to me`],
     [`LC_ALL=C sutarta end ${RULE} --why done; echo $?`, end],
     [`bash ./build.sh "$M"; sutarta end ${RULE} --why done`, end],
     [`npm test; echo $?; sutarta end ${RULE} --why done`, end],
   ]) {
     const why = reasonOf(run(command));
-    assert.match(why, /^sutarta: nothing in this call ran\. .* needs the person's approval, and runs on its own\. Next, run only /, command);
-    // A $ in its text, or a comment behind it: the agent writes the command out, since it isn't known here.
+    assert.match(why, /^sutarta: nothing in this call ran\. .* needs the person's approval, and runs on its own\. Split the line, in its order:\n1\. /, command);
+    // A $ in its text: the agent writes the command out, since it isn't known here.
     if (!alone) { assert.match(why, /each text written out in single quotes/, command); continue; }
-    assert.equal(why.split('\n')[1], alone, command);
+    assert.equal(aloneIn(why), alone, command);
     assert.equal(run(alone).hookSpecificOutput.permissionDecision, 'ask', alone);
   }
 });
@@ -51,6 +51,9 @@ test('a line that only mentions an end is no reason to refuse it', () => {
     `R=$(sutarta end ${RULE} --why done); echo "$R"`,
     `R=\`sutarta end ${RULE} --why done\`; echo "$R"`,
     // Nothing here ends or moves a rule.
+    `sutarta list # example: sutarta list; sutarta end ${RULE} --why done`,
+    `npm test # don't run this: x; sutarta end ${RULE} --why done`,
+    `npm test;# then sutarta list; sutarta end ${RULE} --why done\nls`,
     'grep -n "end" ~/code/sutarta/core/session.js; echo $?',
     'grep -n lift ~/code/sutarta/core/session.js | grep end; echo $?',
     'grep -rn "the end" ~/code/sutarta/docs | head -5; echo "$?"',

@@ -116,7 +116,7 @@ test('a block: an end or move whose id is worked out, or that touches SUTARTA_SE
   for (const command of tricks) assert.match(reasonOf(s.pre('Bash', { command })), /only the person can do that/, command);
   // Once the person asks, it has to be written out: they are shown what they approve.
   s.prompt('Please remove the block on wiping the database.');
-  for (const command of tricks) assert.match(reasonOf(s.pre('Bash', { command })), /runs on its own\. Next, run only /, command);
+  for (const command of tricks) assert.match(reasonOf(s.pre('Bash', { command })), /runs on its own\. Split the line, in its order:/, command);
 });
 
 test('asking to lift a block', () => {
