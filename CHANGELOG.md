@@ -4,6 +4,14 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- When sutarta replaces something with `[removed]`, it now says what kind of match it was: a value from `.env`, a known key or password format, or only a random-looking string, which is a guess. It never shows the value.
+
+### Fixed
+
+- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. A date or number in a page's title stays too. Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
+
 ## [0.3.2] - 2026-12-22
 
 ### Fixed
