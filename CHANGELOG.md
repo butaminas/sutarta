@@ -9,9 +9,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Claude judges strings that only look random. In your instruction files, skills and Claude's memory such a string is no longer replaced with `[removed]` or refused: it stays, and Claude is told to decide from where it came from. An id, a hash or a public value stays without a word; if it is a key, or could be one, Claude asks you in one sentence. **Claude can misjudge a key in a format sutarta doesn't know, and then it stays in the file without a question.** Values from `.env`, known key formats, private keys, and anything with a word like "API key" or "password" on its line, label or heading are still removed at once, and so is a string you confirmed as a secret, in later sessions too. Rules sutarta keeps itself still never hold a random string.
 - More key formats are recognised, such as those of npm, PyPI, Docker, Hugging Face, SendGrid, Shopify, Google sign-in, Linear and Vault.
 
+## [0.3.5] - 2026-12-22
+
 ### Fixed
 
-- Some long hashes with many digits, such as an image's sha256, no longer make sutarta's check hang until Claude Code gives up on it.
+- Some long hashes, such as the sha256 of an image, could make sutarta hang for seconds or longer when they stood in a file or a command. They are now checked at once, and so is a very long run of letters.
 
 ## [0.3.4] - 2026-12-22
 
@@ -174,7 +176,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/butaminas/sutarta/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2
