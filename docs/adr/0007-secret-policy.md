@@ -21,7 +21,8 @@ holds one is not sent and not kept. Values come from files on this machine and a
 
 **Amended 2026-12-22: ask when unsure.** A string that only looks random was removed too, and ids and links
 went with it. In the person's own files it is now left in place and Claude asks once whether it is a secret;
-what is certain is still removed. The cost is that a key of an unknown kind stays in the file until the
+what is certain is still removed, and so is a random string that its label, heading or table calls a secret, or that
+the person confirmed as one. What is plainly an id is left without a question. The cost is that a key of an unknown kind stays in the file until the
 person answers. sutarta's own store is as strict as before, because a shared rule reaches other people.
 
 ## Consequences

@@ -97,12 +97,13 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
   }
   const why = `${P}the new text holds what looks like a secret (a key, token or .env value), so nothing was written to ${label}. Write it again without the value; name the variable instead.`;
   if (findSecrets(fresh, { envValues, kinds: ['env', 'shape', 'assignment'] }).length) return { out: deny(why) };
+  const swept = host.isSwept && host.isSwept(abs, root);
   const guesses = () => {
-    if (!host.isSwept || !host.isSwept(abs, root)) return false;
     const lines = new Set(fresh.split('\n').map((l) => l.trim()));
     return !splitGuesses(edit ? edit.after : fresh, { envValues, known, skip: (l) => !lines.has(l.trim()) }).removed;
   };
-  if (findSecrets(fresh, { envValues, kinds: ['random'] }).length && !guesses()) {
+  if (findSecrets(fresh, { envValues, kinds: ['random'] }).length && !(swept && guesses())) {
+    if (swept) return { out: deny(why) }; // what stands around it, or the person, says it is one: the sweep would take it out
     const res = secretOnce('random', `${why} If it is not a secret (a hash, an id), make the same edit again and it will go through.`);
     if (res) return res;
   }

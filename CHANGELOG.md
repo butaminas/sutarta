@@ -6,7 +6,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- sutarta asks when it isn't sure. A string that only looks random is no longer replaced with `[removed]` or refused in your instruction files, skills and Claude's memory: it stays, and Claude asks you once whether it is a secret. So a key of a kind sutarta doesn't know stays in the file until you answer. Values from `.env`, known key formats, private keys, passwords and tokens are still removed at once, and rules sutarta keeps still never hold a random string; Claude is now told when that was only a guess.
+- sutarta asks when it isn't sure. A string that only looks random is no longer replaced with `[removed]` or refused in your instruction files, skills and Claude's memory: it stays, and Claude asks you once whether it is a secret. UUIDs, strings named as an id, a commit or a checksum, and ids in links and paths stay without a question. A string with a word like "API key" or "password" on its line, or in its label or heading, is still removed at once, and so is one you confirmed as a secret, in later sessions too. So a key of a kind sutarta doesn't know stays in the file until you answer. Values from `.env`, known key formats, private keys, passwords and tokens are still removed at once, and rules sutarta keeps still never hold a random string; Claude is now told when that was only a guess.
+- More key formats are recognised, such as those of npm, PyPI, Docker, Hugging Face, SendGrid, Shopify, Google sign-in, Linear and Vault.
 
 ### Fixed
 

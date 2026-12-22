@@ -440,6 +440,16 @@ export const INTENDED = [
     ],
   },
   {
+    scenario: "links to pages, and links that let someone in", step: "shop: write CLAUDE.md with a webhook link",
+    reason: "What stands around the string says it is a secret: refused every time, as it would be taken out after the write.",
+    gone: [
+      "permissionDecisionReason: sutarta: the new text holds what looks like a secret (a key, token or .env value), so nothing was written to CLAUDE.md. Write it again without the value; name the variable instead. If it is not a secret (a hash, an id), make the same edit again and it will go through.",
+    ],
+    new: [
+      "permissionDecisionReason: sutarta: the new text holds what looks like a secret (a key, token or .env value), so nothing was written to CLAUDE.md. Write it again without the value; name the variable instead.",
+    ],
+  },
+  {
     scenario: "links to pages, and links that let someone in", step: "shop: the sweep, a webhook link",
     reason: "The notice says what kind of match was removed, never the value.",
     gone: [

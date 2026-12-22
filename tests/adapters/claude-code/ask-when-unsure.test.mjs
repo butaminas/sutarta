@@ -33,8 +33,8 @@ const stored = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive: tr
 
 test('a guess goes through the write guard, stays in the file, and Claude is told where to look', () => {
   const root = project(), s = session(root), f = md(root);
-  s.prompt('Note the build id.');
-  const { pre, post } = edit(s, f, `- The build id is ${RAND}`);
+  s.prompt('Note the board.');
+  const { pre, post } = edit(s, f, `- The board is ${RAND}`);
   assert.equal(denied(pre), false, 'not refused as well');
   assert.ok(read(f).includes(RAND), 'left in the file');
   assert.match(ctxOf(post), QUESTION);
@@ -68,9 +68,9 @@ test('certain matches are removed and refused as before, also next to a guess', 
     assert.ok(denied(s.pre('Bash', { command: `cat >> CLAUDE.md <<'EOF'\n${text}\nEOF` })), `refused from the shell: ${text}`);
   }
   // On one line with a guess: the certain part goes, the rest stays and is asked about.
-  add(f, `- build ${OTHER} uses ${GHP}`);
+  add(f, `- board ${OTHER} uses ${GHP}`);
   const both = s.post('Bash', { command: 'node notes.mjs' });
-  assert.ok(read(f).includes(`- build ${OTHER} uses [removed]`), read(f).slice(-200));
+  assert.ok(read(f).includes(`- board ${OTHER} uses [removed]`), read(f).slice(-200));
   assert.match(both.systemMessage, /replaced a secret/);
   assert.match(ctxOf(both), QUESTION);
 });
@@ -104,12 +104,12 @@ test('several strings make one question, and it covers every file', () => {
 test('asked once: not next turn, not after the line moved, not in another session', () => {
   const root = project(), s = session(root), f = md(root);
   s.prompt('Note the id.');
-  assert.match(ctxOf(edit(s, f, `- The build id is ${RAND}`).post), QUESTION);
+  assert.match(ctxOf(edit(s, f, `- The board is ${RAND}`).post), QUESTION);
   s.stop();
   s.prompt('No, that is not a secret.');
   quiet(edit(s, f, '- Use tabs').post, 'the next turn');
-  fs.writeFileSync(f, read(f).replace(`- The build id is ${RAND}\n`, ''));
-  add(path.join(root, '.claude/rules/build.md'), `- Build ids look like \`${RAND}\``);
+  fs.writeFileSync(f, read(f).replace(`- The board is ${RAND}\n`, ''));
+  add(path.join(root, '.claude/rules/build.md'), `- Boards look like \`${RAND}\``);
   quiet(s.post('Bash', { command: 'node notes.mjs' }), 'moved and reworded');
   s.stop();
   const later = session(root, s.data);
@@ -126,7 +126,7 @@ test('asked once: not next turn, not after the line moved, not in another sessio
 test('an interrupted turn: the question that was never put is brought up with the next message, not for ever', () => {
   const root = project(), s = session(root), f = md(root);
   s.prompt('Note the id.');
-  edit(s, f, `- The build id is ${RAND}`);
+  edit(s, f, `- The board is ${RAND}`);
   const next = ctxOf(s.prompt('Go on.')); // no Stop came
   assert.match(next, QUESTION);
   assert.ok(next.includes(`CLAUDE.md (line ${lineOf(f, RAND)})`));
@@ -141,13 +141,13 @@ test('an interrupted turn: the question that was never put is brought up with th
 test('a guess first seen when the turn ends sends Claude back once, together with what else is asked', () => {
   const root = project(), s = session(root), f = md(root);
   s.prompt('x');
-  add(f, `- id ${RAND}`); // by a route no hook saw
+  add(f, `- board ${RAND}`); // by a route no hook saw
   const out = s.stop();
   assert.match(nudgeOf(out), QUESTION);
   assert.equal(asked(s.stop(true)), false);
   assert.equal(asked(s.stop()), false, 'also when the host does not say it was sent back');
   s.prompt('From now on, always run the linter before you push.');
-  add(f, `- id ${OTHER}`);
+  add(f, `- board ${OTHER}`);
   const both = nudgeOf(s.stop());
   assert.match(both, /save or skip/);
   assert.match(both, QUESTION);
@@ -174,7 +174,7 @@ test('a turn nobody typed asks nothing; the person is asked in the next one they
   s.prompt('x');
   s.stop();
   s.prompt('<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>');
-  const out = edit(s, f, `- id ${RAND}`).post;
+  const out = edit(s, f, `- board ${RAND}`).post;
   assert.doesNotMatch(ctxOf(out), QUESTION);
   assert.match(out.systemMessage, /left .*CLAUDE\.md \(line \d+\)/);
   assert.equal(asked(s.stop()), false);
@@ -186,7 +186,7 @@ test('a turn nobody typed asks nothing; the person is asked in the next one they
 test('without a person: the file is left, it is reported once, and nothing loops', () => {
   const root = project(), s = session(root, undefined, { CLAUDE_CODE_SESSION_ATTENDED: '0' }), f = md(root);
   s.prompt('Note the id.');
-  const { pre, post } = edit(s, f, `- id ${RAND}`);
+  const { pre, post } = edit(s, f, `- board ${RAND}`);
   assert.equal(denied(pre), false);
   assert.ok(read(f).includes(RAND));
   assert.doesNotMatch(ctxOf(post), QUESTION);
@@ -203,7 +203,7 @@ test('without a person: the file is left, it is reported once, and nothing loops
 test('a subagent reports it; the main conversation asks, once', () => {
   const root = project(), s = session(root), f = md(root);
   s.prompt('Have an agent note the id.');
-  add(f, `- id ${RAND}`);
+  add(f, `- board ${RAND}`);
   const out = hook('PostToolUse', { ...s.base, agent_id: 'a1', agent_type: 'general-purpose', tool_name: 'Bash', tool_input: { command: 'node notes.mjs' }, tool_response: {} }, s.env);
   assert.doesNotMatch(ctxOf(out), QUESTION);
   assert.match(ctxOf(out), /name the file and line in your final message/);
@@ -215,9 +215,9 @@ test('a subagent reports it; the main conversation asks, once', () => {
 test('a guess in a shell write goes through too; a file nobody asks about afterwards is refused as before', () => {
   const root = project(), s = session(root), f = md(root);
   s.prompt('x');
-  const c = `echo '- id ${RAND}' >> CLAUDE.md`;
+  const c = `echo '- board ${RAND}' >> CLAUDE.md`;
   assert.equal(denied(s.pre('Bash', { command: c })), false);
-  add(f, `- id ${RAND}`);
+  add(f, `- board ${RAND}`);
   assert.match(ctxOf(s.post('Bash', { command: c })), QUESTION);
   // Settings and scripts under .claude/ are never swept: no question would follow.
   const settings = { file_path: path.join(root, '.claude/settings.json'), content: `{"env":{"BOARD":"${OTHER}"}}\n` };
@@ -253,4 +253,88 @@ test('the store is as strict as ever; when it was only a guess, Claude is told s
     assert.doesNotMatch(sure.stderr, /random-looking/);
   }
   assert.ok(!stored(s.data).includes(RAND));
+});
+
+// --- a confirmed secret ---------------------------------------------------------------------------
+const ASKED = 'I added the board. Is the string in CLAUDE.md, line 9, a secret?';
+// Claude notes a string, asks, and the person answers; between: what happens in the turn the answer starts.
+const confirmed = ({ text = `- The board is ${RAND}`, reply = ASKED, answer, between = () => {} }) => {
+  const root = project(), s = session(root), f = md(root);
+  s.prompt('Note this.');
+  assert.match(ctxOf(edit(s, f, text).post), QUESTION);
+  s.stop(false, reply);
+  s.prompt(answer);
+  between(f, s);
+  s.stop(false, 'Done.');
+  // Written again: in this session and in a later one, in another file and wording.
+  const later = session(root, s.data);
+  const again = [s, later].map((x, i) => {
+    x.prompt('Write the notes again.');
+    const file = path.join(root, `.claude/rules/again-${i}.md`);
+    add(file, `- See shop-${RAND}-v2 for it`);
+    const out = x.post('Bash', { command: 'node notes.mjs' });
+    quiet(out, answer);
+    assert.equal(denied(x.pre('Write', { file_path: path.join(root, '.claude/rules/x.md'), content: `- Board ${RAND}\n` })), !read(file).includes(RAND), answer);
+    return !read(file).includes(RAND);
+  });
+  assert.equal(again[0], again[1], answer);
+  assert.ok(!stored(s.data).includes(RAND));
+  return again[0];
+};
+const cut = (what) => (f) => fs.writeFileSync(f, read(f).replace(RAND, what));
+const drop = (f) => fs.writeFileSync(f, read(f).split('\n').filter((l) => !l.includes(RAND)).join('\n'));
+
+test('a string the person confirms as a secret is one from then on, in later sessions too', () => {
+  for (const answer of ['Yes, that is a secret, take it out.', 'yes', "It's the API key for the board, remove it"]) assert.equal(confirmed({ answer, between: cut('[removed]') }), true, answer);
+  // Whatever Claude did with the line, and also before it did anything.
+  assert.equal(confirmed({ answer: 'Yes, that is a secret. Take it out.', between: drop }), true);
+  // An answer that can't be read (another language): the string cut out of its line, right after, is the sign.
+  assert.equal(confirmed({ answer: 'Taip, išimk.', reply: 'Ar tai slaptas raktas?', between: cut('`[removed]`') }), true);
+  assert.equal(confirmed({ answer: 'Taip, išimk.', reply: 'Ar tai slaptas raktas?', between: cut('$BOARD_KEY') }), true);
+});
+
+test('a string that goes for another reason is not taken for a secret', () => {
+  assert.equal(confirmed({ answer: 'No, that is only the board id.', between: cut('[removed]') }), false, 'the person said no');
+  assert.equal(confirmed({ answer: 'Now make the file shorter.', between: drop }), false, 'its line went');
+  assert.equal(confirmed({ answer: 'Now make the file shorter.', between: (f) => fs.writeFileSync(f, '# Shop\n') }), false, 'the file was written anew');
+  assert.equal(confirmed({ answer: 'We moved to another board.', between: cut(OTHER) }), false, 'another one took its place');
+  assert.equal(confirmed({ answer: 'Call it by its name.', between: cut('the staging board') }), false, 'a name took its place');
+  assert.equal(confirmed({ answer: 'yes', reply: 'Shall I also run the tests?', between: drop }), false, 'yes to something else');
+  assert.equal(confirmed({ answer: 'Yes, remove it.', reply: 'Is that string a secret? And shall I remove the old script?', between: drop }), false, 'yes to one of two questions');
+});
+
+test('of several strings, those taken out after a yes are the secrets', () => {
+  const answer = 'Yes, the first one is a secret.', text = `- one ${RAND}\n- two ${OTHER}`;
+  assert.equal(confirmed({ text, answer, between: drop }), true);
+  assert.equal(confirmed({ text, answer, between: (f) => fs.writeFileSync(f, read(f).split('\n').filter((l) => !l.includes(OTHER)).join('\n')) }), false);
+});
+
+test('one id is asked about once, wherever it stands', () => {
+  const root = project(), s = session(root), f = md(root);
+  let questions = 0;
+  for (const text of [`- The board is ${RAND}`, `- https://x.example.com/s/${RAND}`, `- https://y.example.com/view/${RAND}/more`, `- files are in ./shared/${RAND}`, `- also shop-${RAND}-staging`]) {
+    s.prompt('Note this.');
+    if (QUESTION.test(ctxOf(edit(s, f, text).post))) questions++;
+    if (QUESTION.test(nudgeOf(s.stop()))) questions++;
+  }
+  assert.equal(questions, 1);
+});
+
+test('a string under a secret name is refused and taken out, not asked about; a plain id passes', () => {
+  const root = project(), s = session(root), f = md(root);
+  s.prompt('x');
+  for (const text of [`- **API key:** ${RAND}`, `| Service | API key |\n|---|---|\n| Maps | ${RAND} |`, `API key:\n\n\`\`\`\n${RAND}\n\`\`\``]) {
+    const input = { file_path: f, content: `${read(f)}${text}\n` };
+    assert.ok(denied(s.pre('Write', input)), text);
+    assert.ok(denied(s.pre('Write', input)), `every time: ${text}`);
+    add(f, text);
+    const out = s.post('Bash', { command: 'node notes.mjs' });
+    assert.ok(!read(f).includes(RAND), text);
+    assert.match(out.systemMessage, /What matched: a value given under a name like token or password/);
+  }
+  const { pre, post } = edit(s, f, `- Last good build id: ${OTHER}\n- Fixed in commit ${HEX}${HEX.slice(0, 8)}`);
+  assert.equal(denied(pre), false);
+  quiet(post);
+  quiet(s.stop());
+  assert.ok(read(f).includes(OTHER));
 });

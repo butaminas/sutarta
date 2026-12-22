@@ -110,7 +110,9 @@ for (const [name, rows] of Object.entries(CLEANED)) {
   test(`in a file: ${name}`, () => {
     for (const [link, gone] of rows) for (const text of [`- ${link}`, `[x](${link}), then more`]) {
       const r = splitGuesses(text);
-      if (name === 'an unknown host') assert.ok(!r.removed && r.guesses.length === 1 && r.text === text, `${text} -> ${r.text}`);
+      // An id right after a folder with a name is one on any site; elsewhere it is asked about.
+      if (link.includes('/commit/') && name === 'an unknown host') assert.ok(!r.removed && !r.guesses.length, text);
+      else if (name === 'an unknown host') assert.ok(!r.removed && r.guesses.length === 1 && r.text === text, `${text} -> ${r.text}`);
       else assert.ok(r.removed && !r.text.includes(gone) && !r.guesses.length, `${text} -> ${r.text}`);
     }
   });
@@ -119,7 +121,8 @@ for (const [name, rows] of Object.entries(CLEANED)) {
 test('a random string is a guess only when nothing around it says more', () => {
   const sure = (text, opts) => { const r = splitGuesses(text, opts); return r.removed > 0 && !r.guesses.length && !r.text.includes(RAND); };
   for (const t of [`SESSION_COOKIE=${RAND}`, `"webhook-signature": "${RAND}"`, `salt: ${RAND}`, `The password for staging is ${RAND}`, `token: |\n${RAND}`, `deploy_key: >-\n  ${RAND}`, `api_key:\n    ${RAND}`, `x=1; ghp_${RAND}`, `Bearer ${RAND}`]) assert.ok(sure(t), t);
-  for (const t of [`Board ${RAND}`, `id: ${RAND}`, `The board is ${RAND}`, `\`${RAND}\``, `password policy: see page ${RAND}`]) assert.deepEqual(splitGuesses(t).guesses, [{ line: 1, value: RAND }], t);
+  for (const t of [`Board ${RAND}`, `The board is ${RAND}`, `\`${RAND}\``, `Build ${RAND} is broken`]) assert.deepEqual(splitGuesses(t).guesses, [{ line: 1, value: RAND }], t);
+  for (const t of [`id: ${RAND}`, `The board id is ${RAND}`]) assert.deepEqual([splitGuesses(t).guesses, splitGuesses(t).removed], [[], 0], t);
   assert.ok(sure(`Board ${RAND}`, { known: (v) => v === RAND }));
   assert.ok(sure(`Board ${RAND}`, { envValues: [{ value: RAND, strong: true }] }));
   // A link with a token in it is taken out as before, its id too: nothing to ask.
@@ -248,14 +251,14 @@ test('an .env value is removed inside an ordinary link too', () => {
 test('the sweep leaves the link in the file, and says what kind of match it removed', () => {
   const dir = tmpdir(), file = path.join(dir, 'note.md');
   const page = `- Reminder: https://claude.ai/artifact/${UUID}`;
-  fs.writeFileSync(file, `${page}\n- key ghp_${'aB3dE5fG7hJ9kL2mN4pQ6rS8'}\n- code ${RAND}\n- API_KEY=abc12345 and ${RAND}\n- pw is s3cretval\n`);
+  fs.writeFileSync(file, `${page}\n- key ghp_${'aB3dE5fG7hJ9kL2mN4pQ6rS8'}\n- code ${RAND}\n- board ${RAND} by ghp_${'aB3dE5fG7hJ9kL2mN4pQ6rS8'}\n- pw is s3cretval\n`);
   const r = sweepLines(file, [{ value: 's3cretval', strong: false }]);
   assert.equal(fs.readFileSync(file, 'utf8').split('\n')[0], page);
   assert.deepEqual(r.lines, [2, 4, 5]);
-  assert.deepEqual(r.kinds, [['shape'], ['assignment'], ['env']]);
+  assert.deepEqual(r.kinds, [['shape'], ['shape'], ['env']]);
   // What only looks random stays, also on a line something was taken out of.
   assert.deepEqual(r.guesses, [{ line: 3, value: RAND }, { line: 4, value: RAND }]);
-  assert.equal(fs.readFileSync(file, 'utf8').split('\n')[3], `- API_KEY=[removed] and ${RAND}`);
+  assert.equal(fs.readFileSync(file, 'utf8').split('\n')[3], `- board ${RAND} by [removed]`);
 });
 
 test('the notice names the kind of match, never the value', () => {

@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
-import { redact, redactDeep, findSecrets, splitGuesses, onlyGuess, guardSecrets, storeSecrets } from './secrets.js';
+import { redact, redactDeep, findSecrets, splitGuesses, randomPart, onlyGuess, guardSecrets, storeSecrets } from './secrets.js';
 import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost } from './team.js';
 
@@ -215,11 +215,14 @@ export class Store {
     return e;
   }
   // A string's fingerprint, to know it again without keeping it: keyed with a random key made once in the data
-  // folder, so it can't be worked out from the string alone. The same string as NAME=x, x or /x is one.
+  // folder, so it can't be worked out from the string alone. Of its random part only: x, NAME=x and builds/x-prod are one.
   /** @param {string} value */
   mark(value) {
-    const core = String(value).replace(/^[A-Za-z_][\w-]*=(?=.{16})/, '').replace(/^[/=+_-]+|[/=+_-]+$/g, '');
-    try { return crypto.createHmac('sha256', this.markKey ??= markKey(this.data)).update(core).digest('hex').slice(0, 12); } catch { return crypto.randomBytes(6).toString('hex'); } // no key: known to nobody
+    return this.keyed(randomPart(value));
+  }
+  /** @param {string} text */
+  keyed(text) {
+    try { return crypto.createHmac('sha256', this.markKey ??= markKey(this.data)).update(text).digest('hex').slice(0, 12); } catch { return crypto.randomBytes(6).toString('hex'); } // no key: known to nobody
   }
   /** @param {string} file @param {string} text */
   safeWrite(file, text) {

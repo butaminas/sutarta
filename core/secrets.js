@@ -14,13 +14,15 @@
 //   3. Long random-looking tokens (high entropy, letters mixed with digits), except the id of a page or
 //      document in an ordinary link to it (core/links.js). With nothing else to say for it, such a match
 //      is a guess ('random'): the store never keeps one, but in the person's own files it is asked about
-//      (guess.js). In a link that lets someone in, or after a name that says secret, it is no guess.
+//      (guess.js), unless what stands around it says that it is a secret, or plainly an id (around.js). In a
+//      link that lets someone in, or after a name that says secret, it is no guess.
 // Ordinary values such as DB_PATH=data/app.sqlite or PORT=3000 are not secrets and stay usable.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { walkTree, walkScope, cachedList } from './walk.js';
 import { withoutPageIds, opensAt } from './links.js';
+import { standing } from './around.js';
 
 /** @import { EnvEntry, EnvValue, SecretKind, SecretSpan } from './types.js' */
 /** @typedef {[start: number, end: number, kind: SecretKind]} Span */
@@ -59,10 +61,29 @@ const SHAPES = [
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\bglpat-[A-Za-z0-9_-]{16,}/g,
   /\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b/g,
   /\bAIza[0-9A-Za-z_-]{30,}/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bbase64:[A-Za-z0-9+/]{16,}={0,2}/g,
+  // The prefixes services give their keys, as the lists of gitleaks and trufflehog have them.
+  // Packages, registries, builds.
+  /\bnpm_[A-Za-z0-9]{30,}/g, /\bpypi-[A-Za-z0-9_-]{30,}/g, /\brubygems_[a-f0-9]{40,}/g, /\bdckr_[a-z]{2,5}_[A-Za-z0-9_-]{20,}/g, /\bCLOJARS_[A-Za-z0-9]{50,}/g, /\bpnu_[A-Za-z0-9]{30,}/g,
+  /\bgl(?:dt|rt|cbt|ptt|ft|soat|imt|agent|oas|ffct)-[A-Za-z0-9_-]{16,}/g, /\bCCIPAT_[A-Za-z0-9]{22}_[A-Fa-f0-9]{40}/g, /\bsgp_[A-Za-z0-9_]{30,}/g, /\bAKCp[A-Za-z0-9]{50,}/g,
+  // Hosting, databases, infrastructure.
+  /\bhv[sb]\.[A-Za-z0-9_-]{20,}/g, /\bdo[opr]_v1_[a-f0-9]{60,}/g, /\bHRKU-[A-Za-z0-9_-]{30,}/g, /\bfm[12][ar]?_[A-Za-z0-9+/]{40,}={0,3}/g, /\bfo1_[\w-]{40,}/g,
+  /\bpscale_(?:tkn|pw|oauth)_[\w.=-]{30,}/g, /\bsbp_[a-z0-9]{40}/g, /\bpul-[a-f0-9]{40}\b/g, /\btskey-[a-z]+-[A-Za-z0-9-]{16,}/g, /\bdapi[a-f0-9]{32}\b/g, /\bdp\.(?:pt|st|ct|sa|scim|audit)\.[A-Za-z0-9._-]{24,}/g,
+  /\b[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_=-]{50,}/g, /\bops_eyJ[A-Za-z0-9+/=_-]{40,}/g, /\bAGE-SECRET-KEY-1[A-Z0-9]{50,}/g, /\bsha256~[\w-]{43}/g, /\bABSK[A-Za-z0-9+/]{60,}={0,2}/g,
+  // Monitoring.
+  /\bgl(?:sa|c)_[A-Za-z0-9+/_]{32,}={0,3}/g, /\bsntry[su]_[A-Za-z0-9+/=_]{40,}/g, /\bNR(?:AK|JS|II)-[A-Za-z0-9_-]{18,}/g, /\bphx_[A-Za-z0-9_]{40,}/g,
+  // Mail, chat, shops, payments.
+  /\bSG\.[\w-]{16,32}\.[\w-]{16,64}/g, /\bkey-[a-f0-9]{32}\b/g, /\b[a-f0-9]{32}-us\d{1,2}\b/g, /\bre_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{16,}/g, /\bxkeysib-[a-f0-9]{40,}[A-Za-z0-9-]*/g, /\bxapp-\d-[A-Za-z0-9-]{20,}/g, /\bxoxe(?:\.xox[bp])?-\d-[A-Za-z0-9-]{20,}/g,
+  /\b\d{8,10}:AA[\w-]{32,33}/g, /\b[MNO][A-Za-z\d_-]{23,25}\.[\w-]{6}\.[\w-]{27,}/g, /\bSK[0-9a-f]{32}\b/g, /\bshp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}/g, /\bshippo_(?:live|test)_[a-f0-9]{40}/g, /\b(?:sk|rk)_prod_[A-Za-z0-9]{10,}/g, /\bwhsec_[A-Za-z0-9+/]{20,}={0,2}/g,
+  /\bsq0(?:atp|csp)-[\w-]{20,}/g, /\bEAAA[\w-]{50,}/g, /\bEZ[AT]K[A-Za-z0-9]{50,}/g, /\bFLWSECK(?:_TEST)?-[A-Za-z0-9-]{12,}/g, /\bduffel_(?:live|test)_[\w=-]{40,}/g, /\bEAA[A-Z][A-Za-z0-9]{80,}/g,
+  // Work tools, sign-in.
+  /\blin_(?:api|oauth)_[A-Za-z0-9]{30,}/g, /\bntn_[A-Za-z0-9]{40,}/g, /\bfig[doru]{1,2}_[A-Za-z0-9_-]{30,}/g, /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}\b/g, /\bpat-(?:na|eu|ap)\d-[a-f0-9-]{36}/g, /\bATATT3[A-Za-z0-9_=-]{28,}/g, /\bPMAK-[A-Za-z0-9-]{50,}/g, /\brdme_[a-z0-9]{60,}/g, /\bico-[A-Za-z0-9]{32}\b/g,
+  /\bGOCSPX-[A-Za-z0-9_-]{20,}/g, /\b[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,34}/g, /\btfp_[A-Za-z0-9_]{40,}/g,
+  // Models.
+  /\bhf_[A-Za-z0-9]{30,}/g, /\bapi_org_[A-Za-z]{34}/g, /\bgsk_[A-Za-z0-9]{40,}/g, /\br8_[A-Za-z0-9]{35,}/g, /\bxai-[A-Za-z0-9_-]{60,}/g, /\bpplx-[A-Za-z0-9]{40,}/g,
 ];
 // Groups: 1 = the part kept, 2 = the secret.
 const KEEP_PREFIX = [
@@ -86,7 +107,7 @@ const CAMEL = /^(?:[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|\d{1,4})+$/;
 // can split into "letters" and short digit runs too, but it has many of them, or a long one: random.
 const HEX = /^(?=.*\d)(?=.*[a-f])[0-9a-f]{16,}$/i; // 16+ hex digits with letters and digits: a hash or key, not words
 /** @param {string} x */
-const wordLike = (x) => { const runs = x.match(/\d+/g) || []; return CAMEL.test(x) && !HEX.test(x) && runs.length <= 2 && runs.every((r) => r.length <= 8); };
+export const wordLike = (x) => { const runs = x.match(/\d+/g) || []; return CAMEL.test(x) && !HEX.test(x) && runs.length <= 2 && runs.every((r) => r.length <= 8); };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Does this token look like a random secret rather than a word, a path, a UUID or an identifier?
@@ -372,6 +393,22 @@ function randomTokens(text, from = text) {
   return out;
 }
 
+// The random part of a string that was found, without what it is part of: a name before it, folders around it, a
+// suffix. So one id is one id, alone, in a path or as shop-<id>-prod.
+/** @param {string} value */
+export function randomPart(value) {
+  let v = String(value).replace(/^[A-Za-z_][\w-]*=(?=.{16})/, '').replace(/^[/=+_-]+|[/=+_-]+$/g, '');
+  const folders = v.split('/'), longest = (/** @type {string[]} */ l) => l.sort((a, b) => b.length - a.length)[0];
+  v = longest(folders.filter(looksRandom)) || (folders.some((p) => p.length > 2 && wordLike(p)) && longest(folders.filter((p) => p.length >= 16 && !wordLike(p)))) || v;
+  const parts = v.split(/([-_+=]+)/);
+  const whole = parts.filter((p, i) => i % 2 === 0 && p.length >= 20 && looksRandom(p));
+  if (whole.length === 1) return whole[0];
+  const extra = (/** @type {string} */ p) => p.length <= 4 || wordLike(p) || /^\d+$/.test(p);
+  while (parts.length > 2 && extra(parts[0]) && parts.slice(2).join('').length >= 16) parts.splice(0, 2);
+  while (parts.length > 2 && extra(parts[parts.length - 1]) && parts.slice(0, -2).join('').length >= 16) parts.splice(-2);
+  return parts.join('');
+}
+
 // Returns [{start, end, kind}] sorted, merged. envValues: strings (strong) or {value, strong}.
 // scope 'knowledge' (default) also matches weak .env values; scope 'code' doesn't.
 // kinds: which detectors run ('env', 'shape', 'assignment', 'said', 'random'). What the last one finds is
@@ -443,12 +480,12 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
 }
 
 // Does a random string follow a name that says its value is secret (WEBHOOK_SIGNATURE=…, salt: …)? Wider than
-// the names of an assignment, which also has to tell for values that don't look random.
+// the names of an assignment, which also has to tell for values that don't look random. Not "key" alone: a cache key.
 /** @param {string} s @param {number} at @param {string} token */
 function namedSecret(s, at, token) {
   const own = /^([A-Za-z][\w-]*)=/.exec(token);
   const name = own ? own[1] : /([A-Za-z][\w.-]*)["'`]?\s*[:=]\s*(?:[|>][+-]?\s+)?["'`]?$/.exec(s.slice(Math.max(0, at - 80), at))?.[1];
-  return !!name && secretEnvName(name.replace(/-/g, '_'));
+  return !!name && !/^keys?$/i.test(name) && secretEnvName(name.replace(/-/g, '_'));
 }
 
 // Overlapping finds are one, named by the surest kind of match.
@@ -504,8 +541,8 @@ export const cantKeep = (who, what, guess) => (guess
 
 const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY[A-Z ]*-----|$)/g;
 // One of the person's own files, line by line: what is certain is taken out, what only looks random stays
-// and is listed (guesses: its line, 1-based, and the string). A line is read on its own, but what stands
-// around it can make a random string certain: the body of a private key, a value on the line after its name.
+// and is listed (guesses: its line, 1-based, and the string) unless it is plainly an id. What stands around a
+// random string can make it certain: the body of a private key, a label, a heading, a table's header (around.js).
 // skip: lines left alone. known: a string known to be a secret (the person said so).
 /** @param {string} text @param {{ envValues?: EnvValue[], skip?: (line: string) => boolean, known?: (value: string) => boolean }} [opts] */
 export function splitGuesses(text, { envValues = [], skip = () => false, known = () => false } = {}) {
@@ -531,9 +568,11 @@ export function splitGuesses(text, { envValues = [], skip = () => false, known =
     const sure = [];
     for (const f of findSecrets(l, { envValues })) {
       const value = l.slice(f.start, f.end);
-      const kind = f.kind !== 'random' ? f.kind : surer(at + f.start, at + f.end) || (known(value) ? 'said' : null);
+      let kind = f.kind !== 'random' ? f.kind : surer(at + f.start, at + f.end) || (known(value) ? 'said' : null);
+      const is = kind ? null : standing(text, at + f.start, at + f.end, looksRandom);
+      if (is === 'secret') kind = 'assignment';
       if (kind) sure.push({ ...f, kind });
-      else guesses.push({ line: i + 1, value });
+      else if (is === 'unsure') guesses.push({ line: i + 1, value: randomPart(value) });
     }
     if (!sure.length) return l;
     removed += sure.length;
