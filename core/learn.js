@@ -191,9 +191,10 @@ export function maskedFailure(command, output) {
 // words: host.words (how the agent records something). sure: the same command worked once run
 // differently; otherwise only a different command worked, and the agent has to look at it harder.
 /** @param {import('./host.js').HostWords} words @param {boolean} [sure] */
-export const lessonLine = (words, sure = true) => sure
+export const lessonLine = (words, sure = true) => (sure
   ? 'A command failed, then worked once run differently: a lesson for the next session?'
-  : 'A command failed and a different one worked: a lesson for the next session?';
+  : 'A command failed and a different one worked: a lesson for the next session?')
+  + ' If so, give the cause you saw as its reason. Skip only if the project\'s instruction files or sutarta already say it; the fix sitting in the code or a script doesn\'t count.';
 
 // sutarta's own commands (and a line that runs one) never count as a failure or a fix: their
 // refusals and retries are setup, not how the project works.

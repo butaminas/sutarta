@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- Lessons are saved with their cause again. After a command failed and then worked, 0.3.0 and 0.3.1 often saved the lesson with no reason, or skipped it because the fix was already somewhere in the code or a script. Claude now records why it failed, and skips a lesson only when the instruction files already say it.
+
 ## [0.3.1] - 2026-12-20
 
 ### Changed

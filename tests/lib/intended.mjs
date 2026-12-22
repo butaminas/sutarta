@@ -272,4 +272,104 @@ export const INTENDED = [
       "additionalContext: Save it with the sutarta:remember skill, or add one short line: \"Not saved: <why>\". Don't repeat your answer.",
     ],
   },
+  {
+    scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (a lookup failed, then something else worked)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "turns that changed nothing, and failed commands", step: "shop: turn ends (the same intent worked)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "a rule ended, then a command that works another way", step: "shop: turn ends (ended a rule, and something else worked)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "a lesson whose step is a redirect", step: "shop: turn ends (worked after the file was written)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed, then worked once run differently: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed, then worked once run differently: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "the same program behind a runner prefix", step: "shop: turn ends (worked behind uv run)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "failed probes of other kinds", step: "shop: turn ends (command -v nope failed, then make worked)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "failed probes of other kinds", step: "shop: turn ends ([[ -e build && -d dist ]] failed, then make worked)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "failed probes of other kinds", step: "shop: turn ends (realpath nope failed, then make worked)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "failed probes of other kinds", step: "shop: turn ends (a probe that runs something)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
+  {
+    scenario: "a redirect glued to its word, then the same command after a step", step: "shop: turn ends (worked once the folder was there)",
+    reason: "Wording: a lesson is saved with the cause as its reason, and is skipped only when the instruction files already say it.",
+    gone: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session?",
+    ],
+    new: [
+      "additionalContext: sutarta: before you finish, decide: save or skip. A command failed and a different one worked: a lesson for the next session? If so, give the cause you saw as its reason. Skip only if the project's instruction files or sutarta already say it; the fix sitting in the code or a script doesn't count.",
+    ],
+  },
 ];

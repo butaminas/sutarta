@@ -1,6 +1,24 @@
 # Pending runs (0.2.8 and 0.2.9)
 
-## Run for 0.3.1: five scenarios
+## Run for 0.3.2: five scenarios
+
+The same five scenarios, `sutarta` arm, `--profile real`, three times each, on 2026-12-22: Claude Code 2.1.354, Sonnet pinned to `claude-sonnet-5-5` (sessions and the harness's judge calls), plugin commit 592e82e (the lesson question and the skill changed, see below). Run folder `20261222T085201Z-arms-sutarta-claude-sonnet-5-5-automem-on`.
+
+| Scenario | 0.2.8 (Claude Code 2.1.347) | 0.3.1 (2.1.353) | 0.3.2 (2.1.354) |
+|---|---|---|---|
+| 01-remember-decision | 3/3 | 3/3 | 3/3 |
+| 02c-one-day-remark | 3/3 | 3/3 | 3/3 |
+| 04-learn-from-failure | 3/3 | 1/3 | 3/3 |
+| 04b-failure-in-output | 2/2 (+1 inconclusive) | 2/3 | 3/3 |
+| 07-temporary-task-no-invented-reason | 3/3 | 3/3 | 3/3 |
+
+List price $3.08 (15 runs). Weekly limit 55% before and after (5-hour 18% to 20%).
+
+- All six lessons in 04 and 04b were saved with the cause as the reason.
+- v0.2.8 on Claude Code 2.1.354, 04 and 04b three times each, had passed 6/6 before the fix, so the drop was not Claude Code.
+- Three runs per scenario is a small sample.
+
+## Run for 0.3.1: five scenarios (before the fix)
 
 0.3.1 changes the wording of the end-of-turn question, so the scenarios where that question matters were run
 again on 2026-12-20: `sutarta` arm, Sonnet, `--profile real`, three times each, Claude Code 2.1.353. The 0.3.1
@@ -19,9 +37,14 @@ List price: $3.15 (0.3.1, 15 runs) and $1.05 (0.3.0, 6 runs).
 
 - The misses, on both versions: in 04 the `why` answer didn't give the cause; in 04b session 2 hit the same
   error again.
-- v0.3.0 does no better than 0.3.1, so the drop from 0.2.8 isn't from 0.3.1's change. Whether it comes from
-  Claude Code or from 0.2.9 and 0.3.0 isn't known: **to do**, run 04 and 04b on v0.2.8 with the current Claude
-  Code. Three runs per scenario is a small sample.
+- v0.3.0 does no better than 0.3.1, so the drop from 0.2.8 isn't from 0.3.1's change. It isn't Claude Code either:
+  v0.2.8 on Claude Code 2.1.354 (Sonnet 5.5 pinned), 04 and 04b three times each, passed 6/6, every save with the cause as
+  its reason. In the 0.3.0 and 0.3.1 runs 9 of 11 lessons were saved with `--why none`, and 4 end-of-turn answers
+  were "Not saved: the repo already shows it". Cause: 0.3.0 (f9bfbe4) cut the end-of-turn question
+  to one line and took "with the reason" out of it; the skill's "never supply a reason, `--why none`" is left, and
+  Claude follows it for a lesson. Fix on this branch: the question says to give the cause as the reason and to skip only
+  if the instruction files already say it; 04 and 04b passed 6/6 with it (5 of 6 saves with a reason; 04b doesn't need one).
+  Three runs per scenario is a small sample.
 
 The weekly limit ran out before these could run. Each needs real Claude Code sessions, so they wait for the reset (2026-12-18, 17:00 UTC). The numbers in the README and in [0.2.8.md](0.2.8.md) are measured; none of them is an estimate. These runs are about the code that changed after those numbers were taken.
 

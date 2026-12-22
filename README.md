@@ -136,7 +136,7 @@ Five optional settings in `/config` (search "sutarta"): the shared space, the en
 
 ## Proof
 
-Real Claude Code sessions (Sonnet) in staged repos, each scenario three times, the same words in both arms. Out of the box is Claude Code as it comes, with auto memory on. Measured on sutarta 0.2.8. The full comparison hasn't been repeated; of five scenarios run again for 0.3.1, two about lessons from failures passed less often, on 0.3.0 as well ([numbers](docs/proof/pending.md)).
+Real Claude Code sessions (Sonnet) in staged repos, each scenario three times, the same words in both arms. Out of the box is Claude Code as it comes, with auto memory on. Measured on sutarta 0.2.8. The full comparison hasn't been repeated; five scenarios were run again for 0.3.2 (Claude Code 2.1.354, Sonnet 5.5, three times each) and passed as often as on 0.2.8: 15/15 ([numbers](docs/proof/pending.md)).
 
 | | Out of the box | Sutarta |
 |---|---|---|
