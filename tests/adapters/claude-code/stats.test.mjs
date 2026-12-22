@@ -153,11 +153,12 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, OFF_LINE, cmd.join(' '));
   }
-  // The skip is still remembered: the same remark isn't asked about as if new.
+  // The skip is still kept, though the same words are asked about as a new remark.
+  assert.match(s.sutarta('list', '--all').stdout, /skipped/);
   const again = session(root, data);
   again.prompt('The export has to stay under two seconds, finance runs it live.');
   again.post('Edit', edit(root));
-  assert.match(nudgeOf(again.stop()), /first time|earlier|before/i);
+  assert.match(nudgeOf(again.stop()), /save or skip/);
   assert.deepEqual(statsFiles(data), []);
 });
 

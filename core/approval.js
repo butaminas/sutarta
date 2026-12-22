@@ -67,6 +67,12 @@ function isOurs(file) {
 const QUOTED = /\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/.source;
 /** Is it written plainly, so that what is read here is what runs? ($ and a backtick are text inside single quotes.) @param {string} command */
 export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED, 'g'), (q) => (q[0] === "'" ? q.replace(/[$`]/g, '_') : q)));
+/** What the agent does next, when the command can't be asked about as it stands: run it alone, written out. argv: null when it can't be read. @param {string[]|null} argv */
+export function nextStep(argv) {
+  const words = ['sutarta', ...(argv || [])].map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`)).join(' ');
+  const [what, command] = argv && plain(words) ? ['only this', `:\n${words}`] : ['only the sutarta command, on one line, with the id and each text written out in single quotes', '.'];
+  return `Next, run ${what}, as a call of its own. The person then gets a prompt to approve it, so don't ask them first${command}`;
+}
 // Without its redirects (> file, 2>&1, < file): they are the shell's, not the command's arguments.
 const REDIRECT = new RegExp(`(${QUOTED})|(?:(?<=\\s)\\d+|&)?(?:>>?\\|?|(?<!<)<>?(?!<))(?:&[\\d-]+|&?[ \\t]*(?:${QUOTED}|[^\\s;&|<>()"'\\\\])+)`, 'g');
 /** @param {string} command */

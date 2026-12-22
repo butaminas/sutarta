@@ -1,10 +1,10 @@
-// v0.3.2 and this checkout, given the same data and the same work: whatever one tells the agent, stops
+// The last release and this checkout, given the same data and the same work: whatever one tells the agent, stops
 // or writes that the other doesn't has to be in tests/lib/intended.mjs, with why.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkoutBaseline, compare, without } from '../../lib/differential.mjs';
+import { BASELINE, checkoutBaseline, compare, without } from '../../lib/differential.mjs';
 import { SCENARIOS } from '../../lib/corpus.mjs';
 import { INTENDED } from '../../lib/intended.mjs';
 
@@ -29,7 +29,7 @@ function unexplained(scenario, step, base, branch) {
 test.after(() => { if (process.env.DIFFERENTIAL_DUMP) fs.writeFileSync(process.env.DIFFERENTIAL_DUMP, JSON.stringify(dump, null, 1)); });
 
 for (const scenario of SCENARIOS) {
-  test(`against 0.3.2: ${scenario.name}`, async (t) => {
+  test(`against ${BASELINE}: ${scenario.name}`, async (t) => {
     const results = await compare(scenario, baseline.dir);
     // A label names one step, so that an entry of the allow-list does too.
     assert.deepEqual(results.map((r) => r.label).filter((l, i, all) => all.indexOf(l) !== i), []);
@@ -39,8 +39,8 @@ for (const scenario of SCENARIOS) {
         for (const [side, lines] of [['base', base], ['branch', branch]]) {
           if (expect[side]) assert.ok((lines.length ? lines : ['']).some((l) => expect[side].test(l)), `the case doesn't do what it says (${side}, ${expect[side]}):\n${lines.join('\n')}`);
         }
-        const left = unexplained(scenario.name, label, base, branch).map(([side, l]) => `${side === '-' ? '0.3.2 only:' : 'this only: '} ${l}`);
-        assert.equal(left.length, 0, `differs from 0.3.2 and tests/lib/intended.mjs doesn't say it should:\n${left.join('\n')}`);
+        const left = unexplained(scenario.name, label, base, branch).map(([side, l]) => `${side === '-' ? `${BASELINE} only:` : 'this only: '} ${l}`);
+        assert.equal(left.length, 0, `differs from ${BASELINE} and tests/lib/intended.mjs doesn't say it should:\n${left.join('\n')}`);
       });
     }
   });

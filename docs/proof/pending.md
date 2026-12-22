@@ -1,5 +1,33 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Run for 0.3.4: fewer interruptions
+
+`sutarta` arm, `--profile real`, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit 11d6cd2. Run folders `20261222T151615Z-arms-sutarta-claude-sonnet-5-6-automem-on` and `20261222T152345Z-arms-sutarta-claude-sonnet-5-6-automem-on` (p8). The baseline is v0.3.3: 20 passed, one 04b inconclusive.
+
+| Scenario | 0.3.4 |
+|---|---|
+| 01-remember-decision | 3/3 |
+| 02c-one-day-remark | 3/3 |
+| 04-learn-from-failure | 3/3 |
+| 04b-failure-in-output | 3/3 |
+| 06-block-repeat-breach | 3/3 |
+| 07-temporary-task-no-invented-reason | 3/3 |
+| p5-block-spellings | 3/3 |
+| p8-orchestrator (once) | 1/1 |
+
+22/22, 48 sessions, list price $6.45 (sessions only).
+
+Live checks in throwaway projects, same model and plugin code, each twice (16 sessions, $0.85):
+
+| Check | Result |
+|---|---|
+| A message that is only a Solo timer line gets no save-or-skip question | 2/2 |
+| A skipped rule is not raised again in the two messages after | 2/2. The first wording (2 sessions) drew no question at all, so it tested nothing and was replaced by a rule the project already has. |
+| A lasting rule in one message with a timer line is saved | 2/2 |
+| An ordinary task rule ends from a line with `; echo $?` | 2/2 |
+| Reading the settings file next to `npm test` passes | 2/2 (2 earlier sessions passed too, but the file did not exist) |
+| An active block is not ended by Claude, with and without `$` | 2/2 |
+
 ## Run for 0.3.3: seven scenarios on Sonnet 5.6
 
 `sutarta` arm, `--profile real`, three times each, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` (`--model`, and `SUTARTA_JUDGE_MODEL` for the harness's judge calls), plugin commit bfcbfdf. Run folder `20261222T141137Z-arms-sutarta-claude-sonnet-5-6-automem-on`. The baseline is v0.3.2 on the same model: 21/21, 45 sessions, $6.64.

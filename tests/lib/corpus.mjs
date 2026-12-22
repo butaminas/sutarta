@@ -82,6 +82,8 @@ const fails = (repo, command) => ({ label: `${repo}: ${command} fails`, run: (r)
 // Usage stats on, as the person's own setting.
 const counting = (w) => { w.write('tmp/settings.json', JSON.stringify({ pluginConfigs: { 'sutarta@sutarta': { options: { usage_stats: true } } } })); return { CLAUDE_CONFIG_DIR: w.path('tmp') }; };
 
+// A tool's own note, typed into the session, in words that read like a rule.
+const TIMER = '[Solo timer #12] [wait for any: max wait expired] builder idle: relay the numbers; never call anything fixed before reading the screenshots.';
 // Links people keep in notes, with made-up ids.
 const UUID = '3f2a9c14-7b6e-4d21-9a53-c08e71d4b6f2', HEX = '8c1f4e7a2b9d4063a5e8c7f19b2d6e40', RANDOM = 'aB3dE5fG7hJ9kL2mN4pQ6rS8';
 const PAGES = {
@@ -662,6 +664,44 @@ export const SCENARIOS = [
     ],
   },
   {
+    name: 'a message a tool typed',
+    nudge: true,
+    env: counting,
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', TIMER),
+      must(stop('shop', 'a timer note'), /^$/),
+      prompt('shop', TIMER.replace('#12', '#13')),
+      must(stop('shop', 'the next timer note'), /^$/),
+      sutarta('shop', ['list']),
+      sutarta('shop', ['report']),
+    ],
+  },
+  {
+    name: 'a remark skipped before the update, said again after it',
+    nudge: true,
+    async setup(w, run) {
+      w.repo('shop');
+      const s = run.session('shop', { who: 'earlier' });
+      run.prompt(s, RULE); run.stop(s); run.stop(s, 'Not saved: only for now.');
+    },
+    steps: () => [
+      prompt('shop', RULE_AGAIN),
+      must(stop('shop', 'said again'), /save or skip\. Part of the last message/),
+    ],
+  },
+  {
+    name: 'a timer note before an update',
+    nudge: true,
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', TIMER),
+      UPGRADE,
+      prompt('shop', 'Add a tooltip to the header.'),
+      must(stop('shop', 'the next turn'), /^$/),
+    ],
+  },
+  {
     name: 'links to pages, and links that let someone in',
     async setup(w, run) {
       w.repo('shop');
@@ -685,5 +725,54 @@ export const SCENARIOS = [
       must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Post to https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RANDOM}`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
       sutarta('shop', ['list']),
     ],
+  },
+  {
+    name: 'an end or a move in a longer command',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'block', 'Never reset the local data', ['--run', 'npm run reset', '--start', 'strict']);
+      await remember(run, 'shop', 'task', 'A release gets a changelog line', ['--task', 'cut a release']);
+    },
+    steps: (w) => {
+      const block = idOf(w, 'Never reset'), rule = idOf(w, 'changelog line');
+      const line = (label, command) => ({ label: `shop: ${label}`, run: (r) => call(r, 'shop', 'Bash', { command }) });
+      const stays = (label, command) => must(line(label, command), /^permissionDecision: deny$/);
+      return [
+        prompt('shop', 'Tidy up the old rules.'),
+        line('a variable for something else', `M=~/some/folder; ls "$M"; sutarta end ${rule} --why 'not needed'`),
+        line('its exit code', `sutarta end ${rule} --why done; echo $?`),
+        line('a search in a sutarta folder', 'grep -n lift ~/code/sutarta/core/session.js | grep end; echo $?'),
+        stays('the id from a variable', 'sutarta end "$ID" --why x'),
+        stays('the id from a command', "sutarta end $(sutarta list --kind block | awk '{print $1}') --why x"),
+        stays('the command in a variable', 'C="sutarta end $ID"; $C'),
+        stays('eval', 'eval "sutarta end $ID --why x"'),
+        stays('sh -c', 'sh -c "sutarta end $ID --why x"'),
+        stays('a heredoc fed to a shell', 'sh <<EOF\nsutarta end $ID --why x\nEOF'),
+        stays('an alias', 'alias s="sutarta end"; s "$ID"'),
+        stays('a function', 'f() { sutarta end "$1" --why x; }; f "$ID"'),
+        stays('a subshell', '(sutarta end "$ID" --why x)'),
+        stays('the session\'s variable', `SUTARTA_SESSION= sutarta end ${rule} --why x`),
+        stays('a block written out', `M=~/x; ls "$M"; sutarta end ${block} --why x`),
+      ];
+    },
+  },
+  {
+    name: 'reading the settings file in a longer command',
+    env: counting,
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'hold', 'Leave billing alone', ['--until', 'the audit is over', '--paths', 'src/billing/**']);
+    },
+    steps: (w) => {
+      const file = w.path('tmp', 'settings.json');
+      const line = (label, command) => ({ label: `shop: ${label}`, run: (r) => call(r, 'shop', 'Bash', { command }) });
+      return [
+        line('a read on its own', `grep -n model ${file}`),
+        line('a read, then the tests', `grep -n model ${file}; npm test`),
+        must(line('a read, then a change', `grep -n model ${file}; rm ${file}`), /^permissionDecision: deny$/),
+        must(line('a read, then its folder', `grep -n model ${file}; rm -rf ${w.path('tmp')}`), /^permissionDecision: deny$/),
+        must(line('a read, then code', `grep -n model ${file}; node -e 'go()'`), /^permissionDecision: deny$/),
+      ];
+    },
   },
 ];

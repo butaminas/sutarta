@@ -3,7 +3,7 @@
 // session start): their messages only, read in memory, nothing kept. host.heard for Claude Code.
 import fs from 'node:fs';
 import path from 'node:path';
-import { tokens } from '../../core/text.js';
+import { tokens, withoutToolText } from '../../core/text.js';
 
 /** A line of the transcript (the fields read here). @typedef {{ type?: string, timestamp?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
 
@@ -21,6 +21,15 @@ const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds 
 const WRAPPED = /^\s*(?:<(?:task-notification|cross-session-message|agent-message|teammate-message|channel|routine-fire-payload|system-reminder|local-command-|bash-)[\s>a-z-]|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message\b|\/(?:loop|schedule)\b)/;
 /** @param {string} text */
 export const isTyped = (text) => !WRAPPED.test(String(text || ''));
+// The person's own part of a message: '' when nobody typed any of it (what is above, or what a tool
+// typed into the session: core/text.js).
+// The elements Claude Code injects, by their exact names (a channel's message says its source).
+const BLOCKS = /<(task-notification|system-reminder|cross-session-message|agent-message|teammate-message|routine-fire-payload|local-command-(?:stdout|stderr|caveat)|bash-(?:input|stdout|stderr)|channel(?=\s+source=))(?:\s[^<>]*)?>[\s\S]*?<\/\1>/g;
+/** @param {string} text */
+export function personPart(text) {
+  const rest = String(text || '').replace(BLOCKS, '\n');
+  return isTyped(rest) ? withoutToolText(rest).trim() : '';
+}
 // What Claude Code wrote down about a line: a person's has the origin "human" (or none, in older versions
 // and in claude -p); a schedule's, an agent's and another session's say so.
 /** @param {TranscriptLine} e */

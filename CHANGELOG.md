@@ -7,7 +7,23 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - When Claude is about to end a rule, take one out of a shared space or drop one agreed for this repo, remove a shared space, install or remove the commit check, or turn usage stats off, Claude Code asks you to approve that command first, also where Bash is allowed. Saving a rule never asks, and neither do your own terminal and `!` (written out in full, without variables).
+- Each of those commands now runs on its own. When one stands in a longer command, nothing in it runs: Claude is told to run that one alone, and you approve just that. So ending a rule, or taking one out of a shared space, no longer works in the same command as something else, with or without a `$` in it (0.3.4 let it through). Moving a rule into a shared space still does.
 - In a headless session (`claude -p`) nobody can answer, so those commands don't run there. Run them in your own terminal (removing a shared space: in an interactive session).
+
+## [0.3.4] - 2026-12-22
+
+### Fixed
+
+- The end-of-turn question no longer asks about Solo timer notes (the line starting `[Solo timer #…]`), Paseo's system notes, or Claude Code's notifications and system reminders. They are not stored or sent to the background check. Anything else counts as yours, including the rest of a message that holds one. Unsaved remarks an earlier version kept stay, unless one is nothing but a Paseo note.
+- The end-of-turn question no longer lists your current message as an earlier one when the background check answers just in time.
+- Ending or moving a rule is no longer refused because a `$` stands somewhere else in the same command, such as `echo $?` or a variable for another folder. It is still refused when the rule, the other arguments or the command itself can't be read, when the same command sets a variable that the shell or a program reads by itself or one named like it (`PATH`, `HOME`, `TMPFILE`), and, with a `$` in the same command, when `sutarta` is run through another one (`command sutarta …`).
+- Reading Claude Code's settings file in the same command as something unrelated, such as running the tests, is no longer refused. When it still is, for example because the other part uses a variable, the message says to run the reading part on its own.
+
+### Changed
+
+- A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one; `sutarta list --all` still shows the skip and its reason, unless the list has filled up.
+- Only an answer that agrees or asks to save ("yes", "save it anyway", "yes, save it in CLAUDE.md") brings the last remark back. An answer with words of its own is no longer replaced by it: it is read for itself, or together with the remark when it may be answering it. Saving or skipping the two read together settles the remark too.
+- When the list of unsaved remarks is full, skipped ones make room first.
 
 ## [0.3.3] - 2026-12-22
 
@@ -155,7 +171,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/butaminas/sutarta/compare/v0.3.0...v0.3.1

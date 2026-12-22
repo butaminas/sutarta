@@ -120,18 +120,37 @@ test('written so that the hook cannot vouch for it: refused, never run silently'
     const o = s.pre('Bash', { command: c });
     assert.ok(denied(o), c);
     assert.match(reasonOf(o), /on its own/, c);
+    assert.equal(reasonOf(o).split('\n')[1], `sutarta end ${id} --why x`, c);
+    assert.equal(/changes to another folder/.test(reasonOf(o)), c.startsWith('cd '), c);
   }
   // Not seen by the hook: the command itself refuses.
   fs.writeFileSync(path.join(root, 'tidy.sh'), `sutarta end ${id} --why x\n`);
   for (const c of [`x=sutarta; y=end; "$x" "$y" ${id} --why x`, 'sh tidy.sh']) {
     const r = spawnSync('sh', ['-c', c], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${path.dirname(bin)}:${process.env.PATH}`, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: s.base.session_id, CLAUDECODE: '1' } });
     assert.equal(r.status, 4, c + r.stderr);
+    assert.equal(r.stderr.split('\n')[1], `sutarta end ${id} --why x`, c);
   }
   assert.ok(!denied(s.pre('Bash', { command: 'sh tidy.sh' })));
   assert.equal(s.bare(['end', id, '--why', 'x'], { SUTARTA_SESSION: '' }).status, 4, 'the session taken out of the environment');
   assert.ok(active(s, id));
   // Only words about it: nothing to ask.
   for (const c of ["git commit -m 'Document sutarta end'", 'grep -rn "sutarta" end', 'echo sutarta hook install']) assert.equal(s.pre('Bash', { command: c }), null, c);
+});
+
+test('the command to run alone is the one in the line: running it asks, and the approval ends that rule', () => {
+  const s = session(project());
+  s.prompt('End it.');
+  for (const why of ["it's done; (really) > that", 'say "x" | y & z', 'a\\b *.js ~ {1,2}', '']) {
+    const id = idOf(s.sutarta(...HOLD)), typed = commandOf(['end', id, '--why', why]);
+    const alone = reasonOf(s.pre('Bash', { command: `npm test; ${typed} 2>&1 | tail -3` })).split('\n')[1];
+    const o = s.pre('Bash', { command: alone }).hookSpecificOutput;
+    assert.equal(o.permissionDecision, 'ask', alone);
+    assert.deepEqual(calls(alone, s.base.cwd), [['end', id, '--why', why]]);
+  }
+  assert.match(reasonOf(s.pre('Bash', { command: 'npm test; sutarta stats off # not used' })), /Next, run only the sutarta command/);
+  // Nothing to repeat for ever: written plainly, with no session to keep an approval in.
+  const o = s.pre('Bash', { command: 'sutarta stats off', session_id: undefined });
+  assert.ok(!/Next, run/.test(reasonOf(o)), reasonOf(o));
 });
 
 test('a block nobody asked to lift is refused, not asked about', () => {

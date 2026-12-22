@@ -27,7 +27,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
-import { ruleOf, sensitive, spend } from './approval.js';
+import { nextStep, ruleOf, sensitive, spend } from './approval.js';
 import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -1029,7 +1029,7 @@ export async function main(argv, { host: h }) {
   }
   try {
     const asks = sensitive(argv);
-    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. Run the sutarta command on its own, written out plainly with its texts in single quotes, and they are asked. They can also run it themselves, ${asks.self || 'in their own terminal'}.`);
+    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${asks.self || 'in their own terminal'}.`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     return code;
