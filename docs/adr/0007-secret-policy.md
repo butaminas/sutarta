@@ -19,6 +19,11 @@ Session scratch is cleaned the same way. Text for the background judge, and rema
 every value and shape taken out, including secrets said in words; a message that still looks like it
 holds one is not sent and not kept. Values come from files on this machine and are never printed.
 
+**Amended 2026-12-22: ask when unsure.** A string that only looks random was removed too, and ids and links
+went with it. In the person's own files it is now left in place and Claude asks once whether it is a secret;
+what is certain is still removed. The cost is that a key of an unknown kind stays in the file until the
+person answers. sutarta's own store is as strict as before, because a shared rule reaches other people.
+
 ## Consequences
 - A rule that is mostly a secret can't be recorded; the person is told the value isn't kept.
 - Detection is local and pattern-based: it can miss an unusual secret, which is why nothing that is

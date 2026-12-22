@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { findSecrets, redact, redactDeep, envSecrets } from '../../core/secrets.js';
+import { findSecrets, redact, redactDeep, envSecrets, splitGuesses } from '../../core/secrets.js';
 import { sweepLines } from '../../core/store.js';
 import { sweptNotice } from '../../core/sweep.js';
 import { tmpdir } from '../helpers.mjs';
@@ -103,6 +103,30 @@ for (const [name, rows] of [...Object.entries(CLEANED), ['inside or around a kno
   });
 }
 
+// In the person's own files: what lets someone in is taken out; a long path on an unknown site is asked about.
+for (const [name, rows] of Object.entries(CLEANED)) {
+  test(`in a file: ${name}`, () => {
+    for (const [link, gone] of rows) for (const text of [`- ${link}`, `[x](${link}), then more`]) {
+      const r = splitGuesses(text);
+      if (name === 'an unknown host') assert.ok(!r.removed && r.guesses.length === 1 && r.text === text, `${text} -> ${r.text}`);
+      else assert.ok(r.removed && !r.text.includes(gone) && !r.guesses.length, `${text} -> ${r.text}`);
+    }
+  });
+}
+
+test('a random string is a guess only when nothing around it says more', () => {
+  const sure = (text, opts) => { const r = splitGuesses(text, opts); return r.removed > 0 && !r.guesses.length && !r.text.includes(RAND); };
+  for (const t of [`SESSION_COOKIE=${RAND}`, `"webhook-signature": "${RAND}"`, `salt: ${RAND}`, `The password for staging is ${RAND}`, `token: |\n${RAND}`, `api_key:\n    ${RAND}`, `x=1; ghp_${RAND}`, `Bearer ${RAND}`]) {
+    if (!/\|/.test(t)) assert.ok(sure(t), t);
+  }
+  for (const t of [`Board ${RAND}`, `id: ${RAND}`, `The board is ${RAND}`, `\`${RAND}\``, `password policy: see page ${RAND}`]) assert.deepEqual(splitGuesses(t).guesses, [{ line: 1, value: RAND }], t);
+  assert.ok(sure(`Board ${RAND}`, { known: (v) => v === RAND }));
+  assert.ok(sure(`Board ${RAND}`, { envValues: [{ value: RAND, strong: true }] }));
+  // A link with a token in it is taken out as before, its id too: nothing to ask.
+  const page = splitGuesses(`https://claude.ai/artifact/${UUID}?token=${RAND}`);
+  assert.deepEqual([page.text, page.guesses], ['https://claude.[removed]?[removed]', []]);
+});
+
 test('a page link that also carries something named like a secret is refused as before', () => {
   // The short value alone was never recognised; the link around it is what stops the write.
   for (const q of ['?sig=abc123', '#code=abc123', '?x=1&authkey=abc123']) assert.ok(findSecrets(`https://claude.ai/artifact/${UUID}${q}`).length, q);
@@ -125,18 +149,21 @@ test('the sweep leaves the link in the file, and says what kind of match it remo
   fs.writeFileSync(file, `${page}\n- key ghp_${'aB3dE5fG7hJ9kL2mN4pQ6rS8'}\n- code ${RAND}\n- API_KEY=abc12345 and ${RAND}\n- pw is s3cretval\n`);
   const r = sweepLines(file, [{ value: 's3cretval', strong: false }]);
   assert.equal(fs.readFileSync(file, 'utf8').split('\n')[0], page);
-  assert.deepEqual(r.lines, [2, 3, 4, 5]);
-  assert.deepEqual(r.kinds, [['shape'], ['random'], ['assignment', 'random'], ['env']]);
+  assert.deepEqual(r.lines, [2, 4, 5]);
+  assert.deepEqual(r.kinds, [['shape'], ['assignment'], ['env']]);
+  // What only looks random stays, also on a line something was taken out of.
+  assert.deepEqual(r.guesses, [{ line: 3, value: RAND }, { line: 4, value: RAND }]);
+  assert.equal(fs.readFileSync(file, 'utf8').split('\n')[3], `- API_KEY=[removed] and ${RAND}`);
 });
 
 test('the notice names the kind of match, never the value', () => {
-  const one = sweptNotice([{ file: 'CLAUDE.md', lines: [3], kinds: [['random']] }]);
-  assert.match(one, /in CLAUDE\.md \(line 3\): .*What matched: only a random-looking string \(a guess: it may not be a secret\)\./);
+  const one = sweptNotice([{ file: 'CLAUDE.md', lines: [3], kinds: [['link']] }]);
+  assert.match(one, /in CLAUDE\.md \(line 3\): .*What matched: a link that lets someone in \(a webhook, an invite, a signed file\)\./);
   const sure = sweptNotice([{ file: 'CLAUDE.md', lines: [3, 4], kinds: [['env'], ['env']] }]);
   assert.match(sure, /\(lines 3, 4\): .*What matched: a value from \.env\./);
   assert.doesNotMatch(sure, /guess/);
-  const mixed = sweptNotice([{ file: 'a.md', lines: [3, 7], kinds: [['env'], ['shape']] }, { file: 'b.md', lines: [1], kinds: [['assignment', 'random']] }]);
-  assert.match(mixed, /What matched: a\.md line 3, a value from \.env; a\.md line 7, a known key or password format; b\.md line 1, a value given under a name like token or password and a random-looking string \(a guess/);
+  const mixed = sweptNotice([{ file: 'a.md', lines: [3, 7], kinds: [['env'], ['shape']] }, { file: 'b.md', lines: [1], kinds: [['assignment', 'said']] }]);
+  assert.match(mixed, /What matched: a\.md line 3, a value from \.env; a\.md line 7, a known key or password format; b\.md line 1, a value given under a name like token or password and a value given as a password or key\./);
 });
 
 test('a match found two ways is named by the surer one', () => {

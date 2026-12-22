@@ -446,7 +446,7 @@ export const INTENDED = [
       "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 7): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
     ],
     new: [
-      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 9): it was added during this turn. What matched: only a random-looking string (a guess: it may not be a secret). If that line was yours, put the value back in the file (or in .env) yourself.",
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 9): it was added during this turn. What matched: a link that lets someone in (a webhook, an invite, a signed file). If that line was yours, put the value back in the file (or in .env) yourself.",
     ],
   },
   {
@@ -456,7 +456,7 @@ export const INTENDED = [
       "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 8): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
     ],
     new: [
-      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 10): it was added during this turn. What matched: only a random-looking string (a guess: it may not be a secret). If that line was yours, put the value back in the file (or in .env) yourself.",
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 10): it was added during this turn. What matched: a link that lets someone in (a webhook, an invite, a signed file). If that line was yours, put the value back in the file (or in .env) yourself.",
     ],
   },
   {
@@ -476,17 +476,19 @@ export const INTENDED = [
       "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 10): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
     ],
     new: [
-      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 12): it was added during this turn. What matched: a value given as a password or key and a random-looking string (a guess: it may not be a secret). If that line was yours, put the value back in the file (or in .env) yourself.",
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 12): it was added during this turn. What matched: a value given as a password or key and a link that lets someone in (a webhook, an invite, a signed file). If that line was yours, put the value back in the file (or in .env) yourself.",
     ],
   },
   {
     scenario: "links to pages, and links that let someone in", step: "shop: the sweep, an unknown host",
-    reason: "The notice says what kind of match was removed, never the value.",
+    reason: "Asked when unsure: a string that only looks random stays in the file, and Claude asks the person once.",
     gone: [
       "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 11): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- an unknown host: https://unknown.example.[removed]",
     ],
     new: [
-      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 13): it was added during this turn. What matched: only a random-looking string (a guess: it may not be a secret). If that line was yours, put the value back in the file (or in .env) yourself.",
+      "additionalContext: sutarta: a random-looking string was added in CLAUDE.md (line 13). It may be a secret or only an id, so it is still there. If it is plainly public (a page link, a commit), leave it without a word. If not, when you finish, ask the person in one plain sentence whether it is a secret (one question for all from this turn), naming the file and line, never the string. If yes, take it out; if no, leave it. This is asked once.",
+      "changed repos/shop/CLAUDE.md: +- an unknown host: https://unknown.example.com/x/3f2a9c14-7b6e-4d21-9a53-c08e71d4b6f2",
     ],
   },
   {
@@ -595,6 +597,117 @@ export const INTENDED = [
     ],
     new: [
       "permissionDecisionReason: sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). In a longer command, run the part that reads it on its own. Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.",
+    ],
+  },
+  {
+    scenario: "strings that only look random, beside certain ones", step: "shop: write CLAUDE.md with a random string",
+    reason: "Asked when unsure: a string that only looks random stays in the file, and Claude asks the person once. No refusal before it.",
+    gone: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: the new text holds what looks like a secret (a key, token or .env value), so nothing was written to CLAUDE.md. Write it again without the value; name the variable instead. If it is not a secret (a hash, an id), make the same edit again and it will go through.",
+    ],
+    new: [
+      "additionalContext: sutarta: a random-looking string was added in CLAUDE.md (line 3). It may be a secret or only an id, so it is still there. If it is plainly public (a page link, a commit), leave it without a word. If not, when you finish, ask the person in one plain sentence whether it is a secret (one question for all from this turn), naming the file and line, never the string. If yes, take it out; if no, leave it. This is asked once.",
+      "changed repos/shop/CLAUDE.md: +- The board is aB3dE5fG7hJ9kL2mN4pQ6rS8",
+      "changed repos/shop/CLAUDE.md: +",
+    ],
+  },
+  {
+    scenario: "strings that only look random, beside certain ones", step: "shop: write CLAUDE.md with it again",
+    reason: "Already in the file and asked about: nothing changes and nothing is said.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 3): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- The board is [removed]",
+      "changed repos/shop/CLAUDE.md: +",
+    ],
+  },
+  {
+    scenario: "strings that only look random, beside certain ones", step: "shop: the sweep, two more",
+    reason: "Asked when unsure: a string that only looks random stays in the file, and Claude asks the person once. Two strings, one question.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 4): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- two more: [removed] and [removed]",
+    ],
+    new: [
+      "additionalContext: sutarta: random-looking strings were added in CLAUDE.md (line 4). They may be secrets or only ids, so they are still there. Leave the ones that are plainly public (a page link, a commit) without a word. For the rest, when you finish, ask the person in one plain sentence whether any is a secret: one question for all from this turn, naming the file and lines, never the strings. Take out what they say is one; leave the rest. This is asked once.",
+      "changed repos/shop/CLAUDE.md: +- two more: 8c1f4e7a2b9d4063a5e8c7f19b2d6e40 and ab3de5fg7hj9kl2mn4pq6rs8",
+    ],
+  },
+  {
+    scenario: "strings that only look random, beside certain ones", step: "shop: the sweep, one in words",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 5): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 5): it was added during this turn. What matched: a value given as a password or key. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+  },
+  {
+    scenario: "strings that only look random, beside certain ones", step: "shop: the sweep, a header",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 6): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 6): it was added during this turn. What matched: a known key or password format. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+  },
+  {
+    scenario: "strings that only look random, beside certain ones", step: "shop: the sweep, a guess beside a .env value",
+    reason: "The .env value is still removed; the string beside it that only looks random is asked about.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 7): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- a guess beside a .env value: [removed] and [removed]",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 7): it was added during this turn. What matched: a value from .env. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "additionalContext: sutarta: a random-looking string was added in CLAUDE.md (line 7). It may be a secret or only an id, so it is still there. If it is plainly public (a page link, a commit), leave it without a word. If not, when you finish, ask the person in one plain sentence whether it is a secret (one question for all from this turn), naming the file and line, never the string. If yes, take it out; if no, leave it. This is asked once.",
+      "changed repos/shop/CLAUDE.md: +- a guess beside a .env value: 8c1f4e7a2b9d4063a5e8c7f19b2d6e408c1f4e7a and [removed]",
+    ],
+  },
+  {
+    scenario: "strings that only look random, beside certain ones", step: "shop: the sweep, one of them again",
+    reason: "Asked about in the turn before: left, and not asked again.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 8): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- one of them again: [removed]",
+    ],
+    new: [
+      "changed repos/shop/CLAUDE.md: +- one of them again: 8c1f4e7a2b9d4063a5e8c7f19b2d6e40",
+    ],
+  },
+  {
+    scenario: "strings that only look random, beside certain ones", step: "shop: sutarta remember --kind hold --text Leave board aB3dE5fG7hJ9kL2mN4pQ6rS8 alone --who me --why none --until the launch --paths src/app.js",
+    reason: "Refused as before; Claude is told it was only a guess, so it can ask or word the rule without it.",
+    gone: [
+      "err: sutarta remember: the text holds what looks like a secret (a password, key or token). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. \"the staging DB password\"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.",
+    ],
+    new: [
+      "err: sutarta remember: the text holds only a random-looking string: a guess, it may not be a secret. Memories never hold one, because a shared rule reaches other people. Run this again with the string left out (name what it stands for instead, e.g. \"the staging board\"). If the rule needs it, ask the person what it is and where it should be kept. Say in one line what was saved and what wasn't.",
+    ],
+  },
+  {
+    scenario: "a string that only looks random, with nobody there", step: "shop: the sweep, a random string",
+    reason: "Nobody to ask: the file is left and Claude is told to report it.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 2): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+      "changed repos/shop/CLAUDE.md: +- a random string: [removed]",
+    ],
+    new: [
+      "systemMessage: sutarta: left a random-looking string in CLAUDE.md (line 2): it may be a secret, and nothing was removed. If so, take it out.",
+      "additionalContext: sutarta: a random-looking string was added in CLAUDE.md (line 2). It may be a secret, and nobody can be asked from here: leave the file as it is, and name the file and line in your final message, never the string.",
+      "changed repos/shop/CLAUDE.md: +- a random string: aB3dE5fG7hJ9kL2mN4pQ6rS8",
+    ],
+  },
+  {
+    scenario: "a string that only looks random, with nobody there", step: "shop: the sweep, a known key",
+    reason: "The notice says what kind of match was removed, never the value.",
+    gone: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 3): it was added during this turn. If that line was yours, put the value back in the file (or in .env) yourself.",
+    ],
+    new: [
+      "systemMessage: sutarta: replaced a secret with [removed] in CLAUDE.md (line 3): it was added during this turn. What matched: a known key or password format. If that line was yours, put the value back in the file (or in .env) yourself.",
     ],
   },
 ];

@@ -613,6 +613,40 @@ export const SCENARIOS = [
     ],
   },
   {
+    name: 'strings that only look random, beside certain ones',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off', CLAUDE_CODE_SESSION_ATTENDED: '1' }),
+    async setup(w) { w.repo('shop'); dotEnv(w, 'shop', SHOP_ENV); },
+    steps: () => [
+      prompt('shop', 'Note the board and the build.'),
+      edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with a random string'),
+      edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with it again'),
+      swept('two more', `${HEX} and ${RANDOM.toLowerCase()}`),
+      must(edit('shop', 'CLAUDE.md', `# shop\n\n- api_key: ${RANDOM}\n`, ' with one under a secret name'), /^permissionDecision: deny$/),
+      must(edit('shop', 'CLAUDE.md', `# shop\n\n- The deploy key is ${SECRET}\n`, ' with a .env value'), /^permissionDecision: deny$/),
+      swept('one in words', `the token is ${RANDOM}`),
+      swept('a header', `Authorization: Bearer ${RANDOM}`),
+      swept('a guess beside a .env value', `${HEX}${HEX.slice(0, 8)} and ${SECRET}`),
+      stop('shop', 'asked already'),
+      prompt('shop', 'No, none of those is a secret.'),
+      swept('one of them again', HEX),
+      stop('shop', 'nothing new'),
+      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
+    ],
+  },
+  {
+    name: 'a string that only looks random, with nobody there',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off', CLAUDE_CODE_SESSION_ATTENDED: '0' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'Note the board.'),
+      swept('a random string', RANDOM),
+      swept('a known key', `ghp_${RANDOM}`),
+      stop('shop', 'reported already'),
+    ],
+  },
+  {
     name: 'an end or a move in a longer command',
     async setup(w, run) {
       w.repo('shop');

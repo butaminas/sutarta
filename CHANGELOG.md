@@ -6,11 +6,12 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- When sutarta replaces something with `[removed]`, it now says what kind of match it was: a value from `.env`, a known key or password format, or only a random-looking string, which is a guess. It never shows the value.
+- sutarta asks when it isn't sure. A string that only looks random is no longer replaced with `[removed]` or refused in your instruction files, skills and Claude's memory: it stays, and Claude asks you once whether it is a secret. So a key of a kind sutarta doesn't know stays in the file until you answer. Values from `.env`, known key formats, private keys, passwords and tokens are still removed at once, and rules sutarta keeps still never hold a random string; Claude is now told when that was only a guess.
+- When sutarta replaces something with `[removed]`, it now says what kind of match it was, such as a value from `.env` or a known key or password format. It never shows the value.
 
 ### Fixed
 
-- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
+- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. Webhook, invite, reset and signed links, and passwords and tokens in a link, are still removed. A long random link on another site is asked about.
 - Ending or moving a rule is no longer refused because a `$` stands somewhere else in the same command, such as `echo $?` or a variable for another folder. It is still refused when the rule, the other arguments or the command itself can't be read.
 - Reading Claude Code's settings file in the same command as something unrelated, such as running the tests, is no longer refused. When it still is, the message says to run the reading part on its own.
 

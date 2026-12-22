@@ -12,13 +12,15 @@
 //   2. Known shapes: provider key prefixes, JWTs, PEM private keys, credentials in URLs, bearer
 //      tokens, `NAME_TOKEN=value` assignments.
 //   3. Long random-looking tokens (high entropy, letters mixed with digits), except the id of a page or
-//      document in an ordinary link to it (core/links.js).
+//      document in an ordinary link to it (core/links.js). With nothing else to say for it, such a match
+//      is a guess ('random'): the store never keeps one, but in the person's own files it is asked about
+//      (guess.js). In a link that lets someone in, or after a name that says secret, it is no guess.
 // Ordinary values such as DB_PATH=data/app.sqlite or PORT=3000 are not secrets and stay usable.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { walkTree, walkScope, cachedList } from './walk.js';
-import { withoutPageIds } from './links.js';
+import { withoutPageIds, opensAt } from './links.js';
 
 /** @import { EnvEntry, EnvValue, SecretKind, SecretSpan } from './types.js' */
 /** @typedef {[start: number, end: number, kind: SecretKind]} Span */
@@ -356,8 +358,8 @@ const flagGlued = (s, i) => i >= 2 && s[i - 2] === '-' && /[A-Za-z]/.test(s[i - 
 
 // Returns [{start, end, kind}] sorted, merged. envValues: strings (strong) or {value, strong}.
 // scope 'knowledge' (default) also matches weak .env values; scope 'code' doesn't.
-// kinds: which detectors run ('env', 'shape', 'assignment', 'random'); the guards use it to tell a
-// value with provenance (refused every time) from one that only looks random (refused once).
+// kinds: which detectors run ('env', 'shape', 'assignment', 'said', 'random'). What the last one finds is
+// 'random' (a guess) unless what stands around it says more: 'link' or 'assignment'.
 /** @param {string} text @param {FindOptions} [opts] @returns {SecretSpan[]} */
 export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly = false, kinds = null } = {}) {
   const on = (/** @type {SecretKind} */ k) => !kinds || kinds.includes(k);
@@ -410,20 +412,33 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
   });
   if (on('random')) {
     const open = withoutPageIds(s);
+    /** @type {[number, number][]|undefined} */
+    let doors;
     for (const m of open.matchAll(/[A-Za-z0-9_\-+/=]{20,}/g)) {
       // What follows a page's id is the rest of a link, not an absolute path.
       const rest = m.index > 0 && open[m.index - 1] !== s[m.index - 1];
       if (!looksRandom(rest ? `x${m[0]}` : m[0])) continue;
       if (/(?:\bsha(?:1|224|256|384|512)[:-]|\bcommit\s+|\brev(?:ision)?\s+)$/i.test(s.slice(Math.max(0, m.index - 12), m.index))) continue; // a digest or a commit
-      spans.push([m.index, m.index + m[0].length, 'random']);
+      const end = m.index + m[0].length;
+      doors ??= opensAt(s);
+      spans.push([m.index, end, doors.some(([a, b]) => m.index < b && end > a) ? 'link' : namedSecret(s, m.index, m[0]) ? 'assignment' : 'random']);
     }
   }
   return mergeSpans(spans);
 }
 
+// Does a random string follow a name that says its value is secret (WEBHOOK_SIGNATURE=…, salt: …)? Wider than
+// the names of an assignment, which also has to tell for values that don't look random.
+/** @param {string} s @param {number} at @param {string} token */
+function namedSecret(s, at, token) {
+  const own = /^([A-Za-z][\w-]*)=/.exec(token);
+  const name = own ? own[1] : /([A-Za-z][\w.-]*)["'`]?\s*[:=]\s*["'`]?$/.exec(s.slice(Math.max(0, at - 80), at))?.[1];
+  return !!name && secretEnvName(name.replace(/-/g, '_'));
+}
+
 // Overlapping finds are one, named by the surest kind of match.
 /** @type {SecretKind[]} */
-const SUREST = ['env', 'shape', 'assignment', 'said', 'random'];
+const SUREST = ['env', 'shape', 'assignment', 'said', 'link', 'random'];
 /** @param {Span[]} spans */
 function mergeSpans(spans) {
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
@@ -447,10 +462,71 @@ export function redact(text, opts) {
   const s = String(text);
   const found = findSecrets(s, opts);
   if (!found.length) return { text: s, removed: 0, kinds: [] };
+  return { text: takeOut(s, found), removed: found.length, kinds: kindsOf(found) };
+}
+/** @param {string} s @param {SecretSpan[]} found */
+function takeOut(s, found) {
   let out = '', at = 0;
   for (const f of found) { out += s.slice(at, f.start) + REMOVED; at = f.end; }
-  out += s.slice(at);
-  return { text: out, removed: found.length, kinds: SUREST.filter((k) => found.some((f) => f.kind === k)) };
+  return out + s.slice(at);
+}
+/** @param {SecretSpan[]} found */
+const kindsOf = (found) => SUREST.filter((k) => found.some((f) => f.kind === k));
+
+// Is a random-looking string all that is found here (a guess), and something is?
+/** @param {string} text @param {EnvValue[]} [envValues] */
+export function onlyGuess(text, envValues = []) {
+  const found = findSecrets(text, { envValues });
+  return found.length > 0 && found.every((f) => f.kind === 'random');
+}
+
+// Why sutarta doesn't keep a text, for the agent. what: what was found, when it is certain. A guess is said to be
+// one: the agent can ask, or word it differently. Kept out all the same, as a shared rule reaches other people.
+/** @param {string} who the command @param {string} what @param {boolean} guess */
+export const cantKeep = (who, what, guess) => (guess
+  ? `${who}: the text holds only a random-looking string: a guess, it may not be a secret. Memories never hold one, because a shared rule reaches other people. Run this again with the string left out (name what it stands for instead, e.g. "the staging board"). If the rule needs it, ask the person what it is and where it should be kept. Say in one line what was saved and what wasn't.`
+  : `${who}: the text holds what looks like a secret (${what}). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. "the staging DB password"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.`);
+
+const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY[A-Z ]*-----|$)/g;
+// One of the person's own files, line by line: what is certain is taken out, what only looks random stays
+// and is listed (guesses: its line, 1-based, and the string). A line is read on its own, but what stands
+// around it can make a random string certain: the body of a private key, a value on the line after its name.
+// skip: lines left alone. known: a string known to be a secret (the person said so).
+/** @param {string} text @param {{ envValues?: EnvValue[], skip?: (line: string) => boolean, known?: (value: string) => boolean }} [opts] */
+export function splitGuesses(text, { envValues = [], skip = () => false, known = () => false } = {}) {
+  let removed = 0, from = 0;
+  /** @type {number[]} */
+  const lines = [];
+  /** @type {SecretKind[][]} */
+  const kinds = [];
+  /** @type {{ line: number, value: string }[]} */
+  const guesses = [];
+  /** @type {SecretSpan[]|undefined} */
+  let around;
+  /** @param {number} start @param {number} end @returns {SecretKind|undefined} */
+  const surer = (start, end) => {
+    around ??= [...findSecrets(text, { envValues }).filter((f) => f.kind !== 'random'), ...[...text.matchAll(KEY_BLOCK)].map((m) => ({ start: m.index, end: m.index + m[0].length, kind: /** @type {SecretKind} */ ('shape') }))];
+    return around.find((f) => start < f.end && end > f.start)?.kind;
+  };
+  const out = text.split('\n').map((l, i) => {
+    const at = from;
+    from += l.length + 1;
+    if (!l.trim() || skip(l)) return l;
+    /** @type {SecretSpan[]} */
+    const sure = [];
+    for (const f of findSecrets(l, { envValues })) {
+      const value = l.slice(f.start, f.end);
+      const kind = f.kind !== 'random' ? f.kind : surer(at + f.start, at + f.end) || (known(value) ? 'said' : null);
+      if (kind) sure.push({ ...f, kind });
+      else guesses.push({ line: i + 1, value });
+    }
+    if (!sure.length) return l;
+    removed += sure.length;
+    lines.push(i + 1);
+    kinds.push(kindsOf(sure));
+    return takeOut(l, sure);
+  }).join('\n');
+  return { text: out, removed, lines, kinds, guesses };
 }
 
 // Redact every string inside a JSON-like value.

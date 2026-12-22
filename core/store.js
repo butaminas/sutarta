@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
-import { redact, redactDeep, findSecrets, guardSecrets, storeSecrets } from './secrets.js';
+import { redact, redactDeep, findSecrets, splitGuesses, onlyGuess, guardSecrets, storeSecrets } from './secrets.js';
 import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost } from './team.js';
 
@@ -26,7 +26,13 @@ export const FORMAT = 1;
 const BODY_MAX = 600;
 const SESSION_TTL_MS = 3 * 24 * 3600 * 1000;
 
-export class SecretError extends Error {}
+/** The rules a random-looking string was cleaned from in this run, by id: the command says so. */
+export const guessCleaned = new Set();
+
+export class SecretError extends Error {
+  /** Only a random-looking string was found: it may not be a secret. */
+  guess = false;
+}
 /** @param {unknown} e */
 export const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 /** A system error's code (ENOENT, EEXIST, …). @param {unknown} e */
@@ -161,6 +167,8 @@ export class Store {
   constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null, indexName = null }) {
     this.data = data;
     this.project = project;
+    /** @type {string|undefined} */
+    this.markKey = undefined;
     this.dir = path.join(data, 'projects', project.key);
     this.memDir = memDir || path.join(this.dir, 'memories');
     this.lockPath = lockDir || path.join(this.dir, '.lock');
@@ -198,7 +206,20 @@ export class Store {
   cleanText(text) { return redact(text, { envValues: this.envValues }).text; }
   /** @param {string} text */
   assertClean(text) {
-    if (findSecrets(text, { envValues: this.envValues }).length) throw new SecretError('refused: the text still looks like it holds a secret');
+    if (findSecrets(text, { envValues: this.envValues }).length) throw this.refused('refused: the text still looks like it holds a secret', text);
+  }
+  /** @param {string} message @param {string} text what was refused */
+  refused(message, text) {
+    const e = new SecretError(message);
+    e.guess = onlyGuess(text, this.envValues);
+    return e;
+  }
+  // A string's fingerprint, to know it again without keeping it: keyed with a random key made once in the data
+  // folder, so it can't be worked out from the string alone. The same string as NAME=x, x or /x is one.
+  /** @param {string} value */
+  mark(value) {
+    const core = String(value).replace(/^[A-Za-z_][\w-]*=(?=.{16})/, '').replace(/^[/=+_-]+|[/=+_-]+$/g, '');
+    try { return crypto.createHmac('sha256', this.markKey ??= markKey(this.data)).update(core).digest('hex').slice(0, 12); } catch { return crypto.randomBytes(6).toString('hex'); } // no key: known to nobody
   }
   /** @param {string} file @param {string} text */
   safeWrite(file, text) {
@@ -211,7 +232,7 @@ export class Store {
   /** @template T @param {T} meta @returns {T} */
   cleanMeta(meta) {
     const r = redactDeep(meta, { envValues: this.envValues });
-    if (r.removed) throw new SecretError('refused: a field holds what looks like a secret');
+    if (r.removed) throw this.refused('refused: a field holds what looks like a secret', JSON.stringify(meta));
     return r.value;
   }
 
@@ -497,6 +518,7 @@ export class Store {
       // value has since appeared in it, so a rule can always be ended.
       const meta = { ...this.clean(cur.meta), ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
       const body = this.cleanText(cur.body);
+      if (body !== cur.body && onlyGuess(cur.body, this.envValues)) guessCleaned.add(id);
       // A teammate's rule is never rewritten with parts of it removed by this machine's .env.
       if (this.shared && (body !== cur.body || JSON.stringify(this.clean(cur.meta)) !== JSON.stringify(cur.meta))) throw new SecretError('refused: this shared rule holds a value from this machine\'s .env');
       this.safeWrite(this.memoryFile(id), serialize(meta, body));
@@ -686,29 +708,34 @@ export function saveWalks(file, lists) {
 /** @param {string} line */
 export const lineHash = (line) => shortHash(String(line).replace(/\r$/, '').trim(), 10);
 
-// Redact secrets in a knowledge file, line by line, leaving alone the lines whose hash is in `keep`
+// The key of the marks (Store.mark): made once, by whichever hook gets there first. A UUID, as that passes the filter.
+/** @param {string} data */
+function markKey(data) {
+  const file = path.join(data, 'mark-key');
+  const read = () => { try { return fs.readFileSync(file, 'utf8').trim(); } catch { return ''; } };
+  const have = read();
+  if (have) return have;
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(tmp, crypto.randomUUID() + '\n', { mode: 0o600 });
+  try { fs.linkSync(tmp, file); } catch { /* another hook made it */ } finally { fs.rmSync(tmp, { force: true }); }
+  const key = read();
+  if (!key) throw new Error('no key');
+  return key;
+}
+
+// Take the secrets out of a knowledge file, line by line, leaving alone the lines whose hash is in `keep`
 // (the lines the file had before the agent touched it: the person's own). keep = null sweeps every line.
-// Writes through a symlink. Returns { removed, lines (1-based numbers of the lines changed), kinds (what
-// kinds of match, per changed line), text }, or
-// null when the file can't be read.
-/** @param {string} file @param {EnvValue[]} envValues @param {Set<string>|null} [keep] */
-export function sweepLines(file, envValues, keep = null) {
+// A string that only looks random stays (guesses). Writes through a symlink. Returns what splitGuesses
+// (secrets.js) does: { text, removed, lines, kinds, guesses }, or null when the file can't be read.
+/** @param {string} file @param {EnvValue[]} envValues @param {Set<string>|null} [keep] @param {(value: string) => boolean} [known] */
+export function sweepLines(file, envValues, keep = null, known = undefined) {
   let real, text;
   try { real = fs.realpathSync(file); text = fs.readFileSync(real, 'utf8'); } catch { return null; }
   if (text.includes('\u0000')) return null; // binary: not knowledge
-  let removed = 0;
-  /** @type {number[]} */
-  const lines = [];
-  /** @type {import('./types.js').SecretKind[][]} */
-  const kinds = [];
-  const out = text.split('\n').map((l, i) => {
-    if (!l.trim() || (keep && keep.has(lineHash(l)))) return l;
-    const r = redact(l, { envValues });
-    if (r.removed) { removed += r.removed; lines.push(i + 1); kinds.push(r.kinds); }
-    return r.text;
-  }).join('\n');
-  if (removed) atomicWrite(real, out);
-  return { removed, lines, kinds, text: removed ? out : text };
+  const r = splitGuesses(text, { envValues, skip: (l) => !!keep && keep.has(lineHash(l)), known });
+  if (r.removed) atomicWrite(real, r.text);
+  return r;
 }
 
 // data: the data root (host.dataRoot). env: the environment with the shared space setting (host.env).

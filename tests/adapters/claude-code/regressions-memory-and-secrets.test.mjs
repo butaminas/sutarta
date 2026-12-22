@@ -195,7 +195,7 @@ test('paths that used to skip the check: a parent CLAUDE.md, the config folder, 
   assert.equal(denied(s.pre('Write', { file_path: path.join(cfg, 'projects', 'x', 'other.jsonl'), content: `{"k":"${KEY}"}\n` })), false);
 });
 
-test('headings, fences and frontmatter are checked too; a hash is asked about once, a commit passes', () => {
+test('headings, fences and frontmatter are checked too; a string that only looks random and a commit pass', () => {
   const root = withEnv(project());
   const s = session(root);
   s.prompt('x');
@@ -203,8 +203,7 @@ test('headings, fences and frontmatter are checked too; a hash is asked about on
   assert.ok(denied(s.pre('Edit', { file_path: cm, old_string: '# Pulse', new_string: `# Pulse\n\n## Staging ${GHP}` })));
   assert.ok(denied(s.pre('Write', { file_path: path.join(root, '.claude/rules/x.md'), content: `---\npaths: ["ui/**"]\ndescription: ${KEY}\n---\n- rule\n` })));
   const fenced = { file_path: cm, old_string: '# Pulse', new_string: '# Pulse\n\n```\n' + RAND + '\n```' };
-  assert.ok(denied(s.pre('Edit', fenced)), 'random: asked once');
-  assert.equal(denied(s.pre('Edit', fenced)), false, 'then allowed');
+  assert.equal(denied(s.pre('Edit', fenced)), false, 'random only: asked about after the write (ask-when-unsure.test.mjs)');
   assert.equal(denied(s.pre('Edit', { file_path: cm, old_string: '# Pulse', new_string: `# Pulse\n\n- Pinned to upstream commit ${SHA}.\n- Image ghcr.io/acme/app@${DIGEST}` })), false);
 });
 

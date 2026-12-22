@@ -38,21 +38,41 @@ const PAGES = [
   { page: at('https://(?:www\\.|music\\.)?youtube\\.com/', 'watch|playlist'), also: more('[?&]list=', '(?:PL|UU|OL|RD|LL|FL)[\\w-]{10,41}') },
 ];
 
+const LINK = /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s"'`<>]+/gi;
+
 // A query or fragment name that says its value lets someone in (token, sig, code, authkey).
 /** @param {string} name */
 const opens = (name) => secretEnvName(name.replace(/-/g, '_')) || /^(?:.*[_-])?(?:sig|code|jwt|ticket|session|access)$/i.test(name);
+/** @param {string} link */
+const named = (link) => [...link.matchAll(/[?&#;]([\w.-]+)=/g)].some((q) => opens(q[1]));
+
+// The links in a text that let whoever has them in: with a password in the address or a parameter whose name
+// says so, or one that acts on being opened or called (a webhook, an invite, a reset, a private feed).
+// A random string there is no guess (secrets.js).
+const ACTS = /^(?:(?:web)?hooks?|webhookb?\d*|incomingwebhook|(?:\w+_)?invit(?:e|es|ation|ations)|(?:password-?)?reset.*|magic.*|verify.*|confirm.*|activate.*|signed|macros|private-.*|bot\d+:.*)$/i;
+/** @param {string} text @returns {[number, number][]} */
+export function opensAt(text) {
+  /** @type {[number, number][]} */
+  const out = [];
+  for (const m of text.matchAll(LINK)) {
+    const url = m[0], [, host, rest] = /^[^/]*\/\/(?:[^/?#@]*@)?([^/?#]*)([^?#]*)/.exec(url) || ['', '', ''];
+    const acts = [...host.split('.'), ...rest.split('/')].some((part) => ACTS.test(part)) || /^hc-ping\.com$/i.test(host) || /\/services\/T[A-Z0-9]+\/B/.test(rest);
+    if (acts || /^[^/]*\/\/[^/?#@]*:[^/?#@]+@/.test(url) || named(url)) out.push([m.index, m.index + url.length]);
+  }
+  return out;
+}
 
 // The text with the ids of known page links blanked out, same length, for the "looks random" check.
 /** @param {string} text */
 export function withoutPageIds(text) {
   // Whole links, left to right: one inside another link's query is that link's, not a page of its own.
-  return text.replace(/(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s"'`<>]+/gi, (url) => {
+  return text.replace(LINK, (url) => {
     for (const { page, also } of PAGES) {
       page.lastIndex = 0;
       const m = page.exec(url);
       if (!m) continue;
       const rest = url.slice(m[0].length);
-      if ([...rest.matchAll(/[?&#;]([\w.-]+)=/g)].some((q) => opens(q[1]))) return url;
+      if (named(rest)) return url;
       const blank = (/** @type {string} */ whole, /** @type {string} */ before) => before + ' '.repeat(whole.length - before.length);
       return blank(m[0], m[1]) + (also ? rest.replace(also, blank) : rest);
     }
