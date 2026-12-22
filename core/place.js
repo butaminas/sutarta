@@ -4,7 +4,7 @@
 // person sees it. Which file is the host's (host.files): its main file, or a folder-rule file.
 import fs from 'node:fs';
 import path from 'node:path';
-import { findSecrets, envNamesIn, onlyGuess, cantKeep } from './secrets.js';
+import { findSecrets, splitGuesses, envNamesIn, cantKeep } from './secrets.js';
 import { localDate } from './render.js';
 import { whoami } from './project.js';
 import { TEMP, MOMENT, TASK, sameTopic, topicScore, rulePart, PROV, matched, tokens } from './text.js';
@@ -258,9 +258,11 @@ export function place(opt, { root, host, envValues = [], now = new Date(), heard
   const date = resolveWhen(opt.when ?? 'today', now);
   if (!date) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
   const said = [opt.text, opt.who, opt.why, opt.where, opt.failed].filter((x) => typeof x === 'string').join('\n');
-  if (findSecrets(said, { envValues }).length) {
+  // A string that only looks random may be an id: the line goes into the person's own file, where the agent judges it.
+  // Not in a folder's name, which becomes the name of a file.
+  if (splitGuesses(said, { envValues }).removed || (typeof opt.where === 'string' && findSecrets(opt.where, { envValues }).length)) {
     const names = envNamesIn(said, envValues);
-    throw new Refusal(3, cantKeep('sutarta place', names.length ? `the value of ${names.join(', ')} from .env` : 'a password, key or token', onlyGuess(said, envValues)));
+    throw new Refusal(3, cantKeep('sutarta place', names.length ? `the value of ${names.join(', ')} from .env` : 'a password, key or token', false));
   }
   if (!opt['as-is']) {
     const t = matched(TEMP, text);

@@ -13,8 +13,8 @@
 //      tokens, `NAME_TOKEN=value` assignments.
 //   3. Long random-looking tokens (high entropy, letters mixed with digits), except the id of a page or
 //      document in an ordinary link to it (core/links.js). With nothing else to say for it, such a match
-//      is a guess ('random'): the store never keeps one, but in the person's own files it is asked about
-//      (guess.js), unless what stands around it says that it is a secret, or plainly an id (around.js). In a
+//      is a guess ('random'): the store never keeps one, but in the person's own files it stays and the agent
+//      judges it (guess.js), unless what stands around it calls it a secret (around.js). In a
 //      link that lets someone in, or after a name that says secret, it is no guess.
 // Ordinary values such as DB_PATH=data/app.sqlite or PORT=3000 are not secrets and stay usable.
 
@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { walkTree, walkScope, cachedList } from './walk.js';
 import { withoutPageIds, opensAt } from './links.js';
-import { standing } from './around.js';
+import { calledSecret } from './around.js';
 
 /** @import { EnvEntry, EnvValue, SecretKind, SecretSpan } from './types.js' */
 /** @typedef {[start: number, end: number, kind: SecretKind]} Span */
@@ -107,7 +107,7 @@ const CAMEL = /^(?:[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|\d{1,4})+$/;
 // can split into "letters" and short digit runs too, but it has many of them, or a long one: random.
 const HEX = /^(?=.*\d)(?=.*[a-f])[0-9a-f]{16,}$/i; // 16+ hex digits with letters and digits: a hash or key, not words
 /** @param {string} x */
-export const wordLike = (x) => { const runs = x.match(/\d+/g) || []; return CAMEL.test(x) && !HEX.test(x) && runs.length <= 2 && runs.every((r) => r.length <= 8); };
+const wordLike = (x) => { const runs = x.match(/\d+/g) || []; return CAMEL.test(x) && !HEX.test(x) && runs.length <= 2 && runs.every((r) => r.length <= 8); };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Does this token look like a random secret rather than a word, a path, a UUID or an identifier?
@@ -541,7 +541,7 @@ export const cantKeep = (who, what, guess) => (guess
 
 const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY[A-Z ]*-----|$)/g;
 // One of the person's own files, line by line: what is certain is taken out, what only looks random stays
-// and is listed (guesses: its line, 1-based, and the string) unless it is plainly an id. What stands around a
+// and is listed (guesses: its line, 1-based, and the string), unless it is a UUID with a name around it (not in a link). What stands around a
 // random string can make it certain: the body of a private key, a label, a heading, a table's header (around.js).
 // skip: lines left alone. known: a string known to be a secret (the person said so).
 /** @param {string} text @param {{ envValues?: EnvValue[], skip?: (line: string) => boolean, known?: (value: string) => boolean }} [opts] */
@@ -568,11 +568,9 @@ export function splitGuesses(text, { envValues = [], skip = () => false, known =
     const sure = [];
     for (const f of findSecrets(l, { envValues })) {
       const value = l.slice(f.start, f.end);
-      let kind = f.kind !== 'random' ? f.kind : surer(at + f.start, at + f.end) || (known(value) ? 'said' : null);
-      const is = kind ? null : standing(text, at + f.start, at + f.end, looksRandom);
-      if (is === 'secret') kind = 'assignment';
+      const kind = f.kind !== 'random' ? f.kind : surer(at + f.start, at + f.end) || (known(value) ? 'said' : calledSecret(text, at + f.start, at + f.end) ? 'assignment' : null);
       if (kind) sure.push({ ...f, kind });
-      else if (is === 'unsure') guesses.push({ line: i + 1, value: randomPart(value) });
+      else if (!UUID.test(randomPart(value)) || /:\/\/\S*$/.test(l.slice(0, f.start))) guesses.push({ line: i + 1, value: randomPart(value) });
     }
     if (!sure.length) return l;
     removed += sure.length;

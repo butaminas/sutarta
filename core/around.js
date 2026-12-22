@@ -1,20 +1,14 @@
 // @ts-check
-// What a random-looking string is, by what stands around it in the person's own files (secrets.js, splitGuesses).
-// The rules, in this order:
-//   1. Named: right after the word "id", or after a word for a hash when it is one, it is what that says.
-//   2. Placed: inside a link or a path, after a folder with a name, or as a file's name, it is an id.
-//   3. A secret word on its line, or in the label, heading or table header it belongs to, makes it a secret.
-//   4. A UUID with words around it is a UUID.
-//   5. Anything else is a guess, and so is one that is named or placed as an id and called a secret as well.
-import { randomPart, wordLike } from './secrets.js';
+// Does what stands around a random-looking string in the person's own files call it a secret? A secret word
+// on its line, or in the label, heading or table header it belongs to (secrets.js, splitGuesses). Nothing here says
+// that a string is harmless: that can't be told from the text, so the agent is asked to judge it (guess.js).
 
-/** 'secret': taken out. 'plain': left without a word. 'unsure': left, and asked about (guess.js). @typedef {'secret'|'plain'|'unsure'} Standing */
+import { randomPart } from './secrets.js';
 
 const SECRET = /^(?:passwords?|passwd|passphrase|passcode|pwd|pw|secrets?|tokens?|credentials?|creds|bearer|apikeys?|keys?)$/;
-const HASH = /^(?:commits?|sha\d*|md\d|checksums?|digests?|hash|hashes|revision|rev)$/;
 
 /** @param {string} text @returns {string[]} */
-const words = (text) => text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/\b(sha|md)[-_ ]?(\d+)\b/gi, '$1$2').toLowerCase().match(/[a-z]+(?:\d+(?![a-z0-9]))?/g) || [];
+const words = (text) => text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z]+/g) || [];
 // Links and paths are places, not words said about the string.
 const PLACES = /\S*[/\\]\S*/g;
 /** @param {string} text */
@@ -75,36 +69,6 @@ function above(lines, i, col, fenced) {
   return labels;
 }
 
-// Does a label say that a string is an id, or its hash? By its last word, right before it ("id 7: x" is not one).
-/** @param {string} label @param {string} value */
-function named(label, value) {
-  const said = label.replace(PLACES, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/\b(sha|md)[-_ ]?(\d+)\b/gi, '$1$2');
-  const last = (/([a-z]+\d*)[^a-z0-9]*(?:(?:is|was|the|a|to|at|in)[^a-z0-9]+)*$/i.exec(said)?.[1] || '').toLowerCase();
-  return /^ids?$/.test(last) || (HASH.test(last) && /^[0-9a-f]{32,128}$/i.test(value)) || /\bsha-?\d{3}-$/i.test(label);
-}
-
-// A name of letters, as folders have: not what a random string happens to hold between two slashes.
-const NAME = /^[@.~]*(?:[A-Z]?[a-z]{3,}|[A-Z]{4,})(?:[-_.](?:[A-Z]?[a-z]+|\d{1,4}))*$/;
-// In a link: right after a folder with a name, or as an "…id" of its query. In a path: after such a folder, with only
-// words and numbers for the others. A base64 key can begin with abc/ by chance, so where the string has capitals the
-// name needs five letters.
-// Or as a file's name. A link or a path that says secret itself is no such place.
-/** @param {string} line @param {number} start @param {number} end @param {string} part the random part of what stands there @returns {boolean} */
-function placed(line, start, end, part) {
-  let from = start, to = end;
-  while (from > 0 && !/[\s"'`<>()|,]/.test(line[from - 1])) from--;
-  while (to < line.length && !/[\s"'`<>()|,]/.test(line[to])) to++;
-  const whole = line.slice(from, to), link = /[a-z][a-z0-9+.-]*:\/\//i.exec(whole);
-  if (words(whole.split(part).join(' ')).some((w) => SECRET.test(w))) return false;
-  if (/^(?:\.[a-z][a-z0-9]{0,7}){1,2}(?![\w-]|\.\w)/.test(line.slice(end))) return true;
-  const [address, ...query] = (link ? whole.slice(link.index + link[0].length) : whole).split(/[?#]/);
-  const folders = address.split(/[/\\]/), at = folders.findIndex((f) => f.includes(part));
-  if (at < 0) return query.some((q) => q.split('&').some((p) => p.includes(part) && /^(?:\w*[_-])?id=|^\w*Id=/.test(p)));
-  if (link) return at > 1 && NAME.test(folders[at - 1]);
-  const least = /[A-Z]/.test(part) ? 5 : 3;
-  return folders.slice(0, at).some((f) => f.length >= least && NAME.test(f)) && folders.every((f, k) => k === at || f.split(/[-_.@~]+/).every((w) => !w || wordLike(w)));
-}
-
 const NEAR = 400;
 // The text last looked at, by line: where each starts, and whether it is inside a code fence.
 let seen = { text: '', lines: [''], starts: [0], fenced: [false] };
@@ -117,24 +81,15 @@ function byLine(text) {
   return (seen = { text, lines, starts, fenced });
 }
 
-const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i;
-// text: the whole file. start, end: where the string stands in it. random: does a text look random?
-/** @param {string} text @param {number} start @param {number} end @param {(value: string) => boolean} random @returns {Standing} */
-export function standing(text, start, end, random) {
+// text: the whole file. start, end: where the string stands in it.
+/** @param {string} text @param {number} start @param {number} end @returns {boolean} */
+export function calledSecret(text, start, end) {
   const { lines, starts, fenced } = byLine(text);
   let i = 0, high = starts.length - 1;
   while (i < high) { const mid = (i + high + 1) >> 1; if (starts[mid] <= start) i = mid; else high = mid - 1; }
-  // On a very long line (a minified file, a log) only what is near.
-  const col = start - starts[i], cut = Math.max(0, col - NEAR), line = lines[i].slice(cut, col + end - start + NEAR);
-  const from = col - cut, to = from + end - start, token = line.slice(from, to), part = randomPart(token);
+  const col = start - starts[i], at = col + end - start;
   // What the string is glued to counts as said before or after it: NAME=x, --token=x.
-  const own = from + token.indexOf(part), before = line.slice(0, own), after = line.slice(own + part.length);
-
-  const over = above(lines, i, col, fenced[i]);
-  const label = before.split(/[|;,(]/).pop() || '';
-  const isId = named(words(label).length ? label : over[0] || '', part) || placed(line, from, to, part);
-  const isSecret = callsSecret(before) || callsSecret(after) || over.some(callsSecret);
-  if (isId) return isSecret ? 'unsure' : 'plain';
-  if (isSecret) return 'secret';
-  return UUID.test(token) && !random(token.replace(UUID, '')) && !/:\/\/\S*$/.test(before) ? 'plain' : 'unsure';
+  const token = lines[i].slice(col, at), part = randomPart(token), own = col + token.indexOf(part);
+  // On a very long line (a minified file, a log) only what is near.
+  return callsSecret(lines[i].slice(Math.max(0, own - NEAR), own)) || callsSecret(lines[i].slice(own + part.length, at + NEAR)) || above(lines, i, col, fenced[i]).some(callsSecret);
 }

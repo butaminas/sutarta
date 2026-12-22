@@ -1,10 +1,9 @@
 // @ts-check
-// Strings that only look random (secrets.js, kind 'random') in the person's own files: a guess, so the file
-// stays as it is and the person decides. The agent is told the file and line, never the string, and asks in
-// one sentence. Once per string: what was asked is kept for the project (state 'guesses') and what is still
-// to be asked for the session (SessionState.guesses), both as keyed hashes (Store.mark), so a later
-// turn, a moved line or another session doesn't raise it again. One the person confirms is kept by its mark
-// too (state 'secrets'): from then on it is certain, in later sessions as well.
+// Strings that only look random (secrets.js, kind 'random') in the person's own files. The text can't tell an id
+// from a key, so the file stays as it is and the agent judges, by where the string came from: it is told the file and
+// line, never the string, in the output after the tool call. Once per string (state 'guesses') and once per turn,
+// all as keyed hashes (Store.mark). A string that turns out to be a secret is kept by its mark too (state
+// 'secrets'): from then on it is certain, in later sessions as well.
 import fs from 'node:fs';
 import { findSecrets, randomPart } from './secrets.js';
 
@@ -12,84 +11,79 @@ import { findSecrets, randomPart } from './secrets.js';
 /** @import { GuessSpot, PutGuesses } from './types.js' */
 /** A guess in a file: its line (1-based) and the string's mark. @typedef {{ file: string, line: number, h: string }} Guess */
 
-const P = 'sutarta: ';
-const MAX_ASKED = 500, MAX_OPEN = 50, TELLS = 2;
-const MAX_BYTES = 512 * 1024;
+const MAX_KEPT = 500, MAX_BYTES = 512 * 1024;
 
 // The random-looking strings of a text, as marks (what a file held before is the person's: sweep.js).
 /** @param {Store} store @param {string} text @returns {string[]} */
 export const marksIn = (store, text) => [...new Set(findSecrets(text, { kinds: ['random'] }).map((f) => store.mark(text.slice(f.start, f.end))))];
 
-/** @param {Store} store @returns {Record<string, string>} */
-const askedOf = (store) => store.getState('guesses', /** @type {Record<string, string>} */ ({}));
-
-// Strings known to be secrets: the person said so.
+/** The marks kept for the project. @param {Store} store @param {'guesses'|'secrets'} name @returns {Record<string, string>} */
+const kept = (store, name) => store.getState(name, /** @type {Record<string, string>} */ ({}));
+// Strings known to be secrets.
 /** @param {Store} store @returns {Set<string>} */
-export const secretsOf = (store) => new Set(Object.keys(store.getState('secrets', /** @type {Record<string, string>} */ ({}))));
+export const secretsOf = (store) => new Set(Object.keys(kept(store, 'secrets')));
 /** @param {Store} store @param {string[]} marks */
-export function confirm(store, marks) {
-  if (marks.length) keep(store, 'secrets', marks);
+export const confirm = (store, marks) => keep(store, 'secrets', marks);
+
+// Found when the agent can't be told any more (the turn is over): kept for its next one.
+/** @param {Store} store @param {string} sid @param {Guess[]} found */
+export function later(store, sid, found) {
+  const known = kept(store, 'guesses'), fresh = [...new Set(found.map((g) => g.h))].filter((h) => !Object.hasOwn(known, h));
+  if (fresh.length) store.updateSession(sid, (cur) => { cur.guesses = [...new Set([...(cur.guesses || []), ...fresh])].slice(-MAX_KEPT); });
 }
 
-// Found now: kept as open for the session. Returns the ones neither asked about nor known to be open.
-/** @param {Store} store @param {string} sid @param {Guess[]} found @returns {Guess[]} */
-export function open(store, sid, found) {
-  if (!found.length) return [];
-  const asked = askedOf(store);
-  const known = new Set((store.getSession(sid).guesses || []).map((g) => g.h));
-  const fresh = found.filter((g) => !Object.hasOwn(asked, g.h) && !known.has(g.h));
-  if (fresh.length) store.updateSession(sid, (cur) => { cur.guesses = [...(cur.guesses || []), ...[...new Set(fresh.map((g) => g.h))].map((h) => ({ h }))].slice(-MAX_OPEN); });
-  return fresh;
-}
-
-// The open ones not brought up yet in this turn (p), where they stand now; they count as brought up from here.
-// One that is gone from the files is forgotten.
-/** @param {Store} store @param {string} sid @param {string} p @param {() => string[]} files @returns {Guess[]} */
-export function due(store, sid, p, files) {
-  const waiting = (store.getSession(sid).guesses || []).filter((g) => g.p !== p);
-  if (!waiting.length) return [];
-  const want = new Set(waiting.filter((g) => (g.n || 0) < TELLS).map((g) => g.h));
+// What to tell the agent about now: the strings found (and those left by later()) that it wasn't told about yet.
+// Nothing when it was told in this turn (p) already: that note covers what it writes after it. p null: a helper
+// agent, which didn't read that note.
+/** @param {Store} store @param {string} sid @param {Guess[]} found @param {string|null} p @param {() => string[]} files @returns {Guess[]} */
+export function toTell(store, sid, found, p, files) {
+  const waiting = store.getSession(sid).guesses || [];
+  if (!found.length && !waiting.length) return [];
+  const known = kept(store, 'guesses');
+  const want = new Set([...waiting, ...found.map((g) => g.h)].filter((h) => !Object.hasOwn(known, h)));
   /** @type {Guess[]} */
   const at = [];
   /** @type {Map<string, GuessSpot[]>} */
   const spots = new Map();
-  if (want.size) eachLine(files(), (l, file, i) => {
+  if (want.size) eachLine(waiting.length ? files() : [...new Set(found.map((g) => g.file))], (l, file, i) => {
     for (const f of findSecrets(l, { kinds: ['random'] })) {
-      const value = l.slice(f.start, f.end), h = store.mark(value);
+      const value = l.slice(f.start, f.end), h = store.mark(value), part = randomPart(value);
       if (!want.has(h)) continue;
       if (!at.some((g) => g.file === file && g.line === i + 1 && g.h === h)) at.push({ file, line: i + 1, h });
-      const spot = spotOf(store, l, f.start + value.indexOf(randomPart(value)), randomPart(value).length), list = spots.get(h) || [];
-      if (spot && list.length < 3) spots.set(h, [...list, spot]);
+      const spot = spotOf(store, l, f.start + value.indexOf(part), part.length), list = spots.get(h) || [];
+      spots.set(h, spot && list.length < 3 ? [...list, spot] : list);
     }
   });
-  const here = new Set(at.map((g) => g.h));
-  store.updateSession(sid, (cur) => { cur.guesses = (cur.guesses || []).filter((g) => g.p === p || here.has(g.h)).map((g) => (here.has(g.h) ? { h: g.h, p, n: (g.n || 0) + 1, at: spots.get(g.h) } : g)); });
-  const over = waiting.filter((g) => (g.n || 0) >= TELLS).map((g) => g.h);
-  if (over.length) settle(store, over);
-  return at;
+  let first = true;
+  store.updateSession(sid, (cur) => {
+    delete cur.guesses;
+    first = !p || cur.judged?.p !== p;
+    if (at.length) cur.judged = { p: p || cur.judged?.p, g: [...(cur.judged?.g || []), ...[...spots].map(([h, s]) => ({ h, at: s }))].slice(-MAX_KEPT) };
+  });
+  keep(store, 'guesses', [...spots.keys()]);
+  return first ? at : [];
 }
 
-// The turn (p) ended: what was brought up in it has been asked, for good. What the question before it was about
-// is settled too: the person's answer came with this turn. reply: the agent's last message.
-/** @param {Store} store @param {string} sid @param {string} p @param {() => string[]} files @param {string|null} [reply] */
-export function closeTurn(store, sid, p, files, reply = null) {
-  const { guesses = [], put } = store.getSession(sid);
-  const done = guesses.filter((g) => g.p === p);
-  if (put?.a) confirm(store, takenOut(store, put, files()));
-  if (!done.length && !put?.a) return;
-  settle(store, done.map((g) => g.h));
-  // The question can be put and answered within the turn.
-  const out = done.length ? takenOut(store, { g: done, a: 'unclear' }, files()) : [];
-  confirm(store, out);
-  const left = done.filter((g) => !out.includes(g.h)).map((g) => ({ h: g.h, at: g.at }));
+// The turn ended. A string the agent was told about and cut out of its line is a secret from here on. If its reply
+// asks something, the person's answer decides about the rest (answered). One that went with its line is forgotten:
+// written again, it is new. reply: the agent's last message.
+/** @param {Store} store @param {string} sid @param {() => string[]} files @param {string|null} [reply] */
+export function closeTurn(store, sid, files, reply = null) {
+  const { judged, put } = store.getSession(sid);
+  if (!judged && !put?.a) return;
+  const g = [...(put?.a ? put.g : []), ...(judged?.g || [])];
+  const { gone, cut } = takenOut(store, g, files());
+  confirm(store, put?.a === 'some' ? [...cut, ...gone.filter((h) => put.g.some((x) => x.h === h))] : cut);
+  forget(store, gone.filter((h) => !cut.includes(h)));
+  const left = (judged?.g || []).filter((x) => !gone.includes(x.h));
   store.updateSession(sid, (cur) => {
-    cur.guesses = (cur.guesses || []).filter((g) => g.p !== p);
-    if (left.length) cur.put = { g: left, q: asksOnlyThis(reply) };
+    delete cur.judged;
+    if (left.length && /\?/.test(reply || '')) cur.put = { g: left, q: asksOnlyThis(reply) };
     else if (cur.put?.a) delete cur.put;
   });
 }
 
-// The person's next message after the question. A clear "yes, that is a secret" confirms the string it was about; of
+// The person's next message after a question. A clear "yes, that is a secret" confirms the string it was about; of
 // several, those that are gone when the turn ends. A "no" ends it. Anything else decides nothing by itself:
 // then only a string that was cut out of its line counts, not one that went with its line or its file.
 /** @param {Store} store @param {string} sid @param {string} text @param {() => string[]} files */
@@ -98,7 +92,7 @@ export function answered(store, sid, text, files) {
   if (!put) return;
   const says = put.a ? null : answer(text, !!put.q);
   // Cut out by hand before the message, or in a turn that never reached its end.
-  const out = says === 'no' ? [] : takenOut(store, { ...put, a: put.a || 'unclear' }, files());
+  const out = says === 'no' ? [] : takenOut(store, put.g, files()).cut;
   const all = says === 'yes' && (put.g.length === 1 || ALL.test(text));
   confirm(store, all ? put.g.map((g) => g.h) : out);
   const left = put.g.filter((g) => !out.includes(g.h));
@@ -138,16 +132,15 @@ function spotOf(store, line, start, length) {
   return /[\p{L}\p{N}]{2}/u.test(b + a) ? { b: store.keyed(b), n: b.length, a: store.keyed(a), m: a.length } : null;
 }
 const GONE = /^(?:|removed|redacted|hidden|masked|secret|value removed|not kept|x{3,}|\*+|…|\.{3}|(?:(?:see|in|from|kept in|stored in|read from|set in|now in|moved to)\s+)?(?:the\s+)?(?:\.env\S*|environment|env|vault|keychain|1password|password manager|secrets? (?:manager|store|vault)).{0,30})$/i, NAME = /^\$?\{?[A-Z][A-Z0-9]*_[A-Z0-9_]+\}?$/;
-// The strings that are in none of the files any more. After "yes" to some of several that is enough; else the
-// line must still stand, with nothing or a placeholder in the string's place.
-/** @param {Store} store @param {PutGuesses} put @param {string[]} files @returns {string[]} */
-function takenOut(store, put, files) {
-  const gone = new Set(put.g.map((g) => g.h));
+// The strings that are in none of the files any more, and those of them that were cut out: the line still stands,
+// with nothing or a placeholder in the string's place.
+/** @param {Store} store @param {PutGuesses['g']} g @param {string[]} files @returns {{ gone: string[], cut: string[] }} */
+function takenOut(store, g, files) {
+  const gone = new Set(g.map((x) => x.h));
   eachLine(files, (l) => { for (const h of marksIn(store, l)) gone.delete(h); });
-  if (put.a === 'some' || !gone.size) return [...gone];
   /** @type {Set<string>} */
   const cut = new Set();
-  const spots = put.g.filter((g) => gone.has(g.h)).flatMap((g) => (g.at || []).map((s) => ({ ...s, h: g.h })));
+  const spots = g.filter((x) => gone.has(x.h)).flatMap((x) => (x.at || []).map((s) => ({ ...s, h: x.h })));
   if (spots.length) eachLine(files, (l) => {
     for (const s of spots) {
       if (l.length < s.n + s.m || store.keyed(l.slice(0, s.n)) !== s.b || store.keyed(l.slice(l.length - s.m)) !== s.a) continue;
@@ -155,7 +148,7 @@ function takenOut(store, put, files) {
       if (GONE.test(put) || NAME.test(put)) cut.add(s.h);
     }
   });
-  return [...cut];
+  return { gone: [...gone], cut: [...cut] };
 }
 /** @param {string[]} files @param {(line: string, file: string, i: number) => void} fn */
 function eachLine(files, fn) {
@@ -166,41 +159,26 @@ function eachLine(files, fn) {
   }
 }
 
-/** @param {Store} store @param {string[]} marks */
-const settle = (store, marks) => { if (marks.length) keep(store, 'guesses', marks); };
 /** @param {Store} store @param {'guesses'|'secrets'} name @param {string[]} marks */
 function keep(store, name, marks) {
+  if (!marks.length) return;
   const day = new Date().toISOString().slice(0, 10);
-  store.updateState(name, (cur) => Object.fromEntries([...Object.entries(cur).filter(([h]) => !marks.includes(h)), ...marks.map((h) => [h, day])].slice(-MAX_ASKED)), /** @type {Record<string, string>} */ ({}));
+  store.updateState(name, (cur) => Object.fromEntries([...Object.entries(cur).filter(([h]) => !marks.includes(h)), ...marks.map((h) => [h, day])].slice(-MAX_KEPT)), /** @type {Record<string, string>} */ ({}));
+}
+/** @param {Store} store @param {string[]} marks */
+function forget(store, marks) {
+  if (marks.length) store.updateState('guesses', (cur) => Object.fromEntries(Object.entries(cur).filter(([h]) => !marks.includes(h))), /** @type {Record<string, string>} */ ({}));
 }
 
-// "notes.md (lines 3, 7); docs/x.md (line 1)", and whether it is more than one string.
-/** @param {Guess[]} at @param {(file: string) => string} show */
-function where(at, show) {
+// The note for the agent. alone: nobody can answer it (headless, a helper agent).
+/** @param {Guess[]} at @param {(file: string) => string} show @param {boolean} alone */
+export function judgeLine(at, show, alone) {
   /** @type {Map<string, Set<number>>} */
   const files = new Map();
   for (const g of at) files.set(g.file, (files.get(g.file) || new Set()).add(g.line));
   const places = [...files].map(([f, n]) => `${show(f)} (line${n.size > 1 ? 's' : ''} ${[...n].sort((a, b) => a - b).join(', ')})`).join('; ');
-  return { places, many: new Set(at.map((g) => g.h)).size > 1 };
-}
-
-// For the agent, with the person there to ask.
-/** @param {Guess[]} at @param {(file: string) => string} show */
-export function askLine(at, show) {
-  const { places, many } = where(at, show);
-  return many
-    ? `${P}random-looking strings were added in ${places}. They may be secrets or only ids, so they are still there. Leave the ones that are plainly public (a page link, a commit) without a word. For the rest, when you finish, ask the person in one plain sentence whether any is a secret: one question for all from this turn, naming the file and lines, never the strings. Take out what they say is one; leave the rest. This is asked once.`
-    : `${P}a random-looking string was added in ${places}. It may be a secret or only an id, so it is still there. If it is plainly public (a page link, a commit), leave it without a word. If not, when you finish, ask the person in one plain sentence whether it is a secret (one question for all from this turn), naming the file and line, never the string. If yes, take it out; if no, leave it. This is asked once.`;
-}
-// For an agent with nobody to ask (headless, a helper).
-/** @param {Guess[]} at @param {(file: string) => string} show */
-export function reportLine(at, show) {
-  const { places, many } = where(at, show);
-  return `${P}${many ? 'random-looking strings were added in' : 'a random-looking string was added in'} ${places}. ${many ? 'They may be secrets' : 'It may be a secret'}, and nobody can be asked from here: leave the file as it is, and name the file and line in your final message, never the string.`;
-}
-// For the person, where no question comes with it.
-/** @param {Guess[]} at @param {(file: string) => string} show */
-export function leftNotice(at, show) {
-  const { places, many } = where(at, show);
-  return `${P}left ${many ? 'random-looking strings' : 'a random-looking string'} in ${places}: ${many ? 'they' : 'it'} may be ${many ? 'secrets' : 'a secret'}, and nothing was removed. If so, take ${many ? 'them' : 'it'} out.`;
+  const many = new Set(at.map((g) => g.h)).size > 1;
+  return `sutarta: ${many ? 'random-looking strings were' : 'a random-looking string was'} added in ${places}, and left there. Decide${many ? ' for each' : ''} from where it came from. If you know it is an id, a hash, a public value or a link, carry on and say nothing about it or about this note. If it is a key, password or token, or could be one because nothing says what it is, ${alone
+    ? 'name the file and line in your final message, never the string: nobody can be asked from here'
+    : 'ask the person in one plain sentence when you finish, naming the file and line, never the string'}; if you already know it is one, take it out. The same goes for any other such string you write in this turn.`;
 }

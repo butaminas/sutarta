@@ -19,7 +19,7 @@ import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFl
 import { walkSession, freshWalks } from './walk.js';
 import { endsPlainly } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
-import { open as openGuesses, due as dueGuesses, closeTurn, answered, confirm, secretsOf, askLine, reportLine, leftNotice } from './guess.js';
+import { later, toTell, closeTurn, answered, confirm, secretsOf, judgeLine } from './guess.js';
 import { jobFor, start, verdictOn } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
@@ -288,26 +288,14 @@ function knownSecret({ store }) {
   let marks;
   return (value) => { marks ??= secretsOf(store); return marks.size > 0 && marks.has(store.mark(value)); };
 }
-// What to do about strings that only look random: the agent asks the person about them, once, in a turn the
-// person started (context: for the agent). A helper or a headless agent reports them (context, and a notice for the
-// person); in a turn nobody typed they wait for the next one that is. found: from the sweep just made.
-/** @param {Ctx} ctx @param {import('./guess.js').Guess[]} found @param {{ typed?: boolean, ends?: boolean }} [opts] ends: the turn is over, only a question may still go out @returns {{ context?: string, notice?: string }} */
-function guessed(ctx, found, { typed, ends = false } = {}) {
-  const { host, store, sessionId: sid, turnId } = ctx;
-  if (!sid) return {};
-  if (store.readOnly) return found.length ? { notice: leftNotice(found, shown(ctx)) } : {};
-  const fresh = openGuesses(store, sid, found);
-  const session = store.getSession(sid);
-  if (!(session.guesses || []).length) return {};
-  const alone = ctx.helper || host.attended === false;
-  const person = !alone && (typed ?? (turnOf(session, turnId).typed !== false && !(host.typedTurn && turnId && host.typedTurn(turnId) === false)));
-  if (!person) return fresh.length ? { notice: leftNotice(fresh, shown(ctx)), ...(alone && !ends ? { context: reportLine(fresh, shown(ctx)) } : {}) } : {};
-  const at = dueGuesses(store, sid, turnMark(turnId), sweptFiles(ctx));
-  return at.length ? { context: askLine(at, shown(ctx)) } : {};
+// The note for the agent about strings that only look random (guess.js), or null. found: from the sweep just made.
+/** @param {Ctx} ctx @param {import('./guess.js').Guess[]} found */
+function guessed(ctx, found) {
+  const { store, sessionId: sid, helper } = ctx;
+  if (!sid) return null;
+  const at = store.readOnly ? found : toTell(store, sid, found, helper ? null : ctx.turnId ? shortHash(ctx.turnId) : 'none', sweptFiles(ctx));
+  return at.length ? judgeLine(at, shown(ctx), helper || ctx.host.attended === false) : null;
 }
-const turnMark = (/** @type {string|null} */ turnId) => (turnId ? shortHash(turnId) : 'none');
-/** @param {...(string|null|undefined)} texts */
-const joined = (...texts) => texts.filter(Boolean).join('\n') || null;
 // A write this call makes to a file the sweep checks (an edit, or a path its shell command names): what
 // the file holds now is the person's (the baseline), and it is swept from here on in this session (the
 // person's own profile only then; a new file in the project although the walk is kept for the session).
@@ -749,15 +737,11 @@ export function prompt(ctx, text) {
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
-  // Strings the last turn left unasked (it was stopped, or nobody had typed it).
-  /** @type {ReturnType<typeof guessed>} */
-  let g = {};
-  try { g = guessed(ctx, swept.guesses, { typed }); } catch { /* next time */ }
-  if (g.context) lines.push(g.context);
+  // Strings the last turn's end found, too late to tell the agent.
+  try { const g = guessed(ctx, swept.guesses); if (g) lines.push(g); } catch { /* next time */ }
   /** @type {Result} */
   const out = lines.length ? contextOut(lines.join('\n')) : {};
-  const notice = joined(swept.notice, g.notice);
-  if (notice) out.notice = notice;
+  if (swept.notice) out.notice = swept.notice;
   return Object.keys(out).length ? out : null;
 }
 // The random-looking strings the person gives as a secret in a message ("the token is …"), as marks: in a file
@@ -1012,15 +996,14 @@ export function afterTool(ctx, call) {
   // The safety net, after every change by any route: lines the agent added to a knowledge file are swept.
   /** @type {string|null} */
   let swept = null;
-  /** @type {string|undefined} */
-  let ask;
+  /** @type {string|null} */
+  let judge = null;
   try {
     const s = sweep(ctx, 'sweep');
     swept = s.notice;
-    const g = guessed(ctx, s.guesses);
-    ask = g.context; swept = joined(swept, g.notice);
+    judge = guessed(ctx, s.guesses);
   } catch { /* best effort */ }
-  if (store.readOnly) return swept ? { notice: swept } : null;
+  if (store.readOnly) return swept || judge ? { ...(judge ? contextOut(judge) : {}), ...(swept ? { notice: swept } : {}) } : null;
   const shell = call.kind === 'shell';
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
@@ -1085,7 +1068,7 @@ export function afterTool(ctx, call) {
   });
   if (settled) { try { dropRemark(store, settled); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');
-  context = joined(context, ask);
+  if (judge) context = context ? `${context}\n${judge}` : judge;
   /** @type {Result} */
   const out = context ? contextOut(context) : {};
   if (swept) out.notice = swept;
@@ -1121,17 +1104,10 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   if (!sid) return null;
   /** @type {string|null} */
   let swept = null;
-  /** @type {string|undefined} */
-  let ask;
-  // Sent back at most once: what can't go out now waits for the next message.
-  const was = turnOf(store.getSession(sid), turnId);
-  const ends = quiet || !turnId || nudgeOff(host) || !!was.blocked || !!was.asked;
   try {
     const s = sweep(ctx, 'sweep', { fresh: true });
     swept = s.notice;
-    if (!store.readOnly) closeTurn(store, sid, turnMark(turnId), sweptFiles(ctx), reply); // asked in this turn
-    const g = guessed(ctx, s.guesses, { ...(ends ? { typed: false } : {}), ends: true });
-    ask = g.context; swept = joined(swept, g.notice);
+    if (!store.readOnly) { closeTurn(store, sid, sweptFiles(ctx), reply); later(store, sid, s.guesses); } // the turn is over: no question of its own
   } catch { /* best effort */ }
   const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
   if (store.readOnly) return said(null);
@@ -1193,8 +1169,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
       store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.remark = id || late?.id || null; });
     } catch { /* not kept */ }
   }
-  const text = joined(back.text, ask && `${ask} Don't repeat your answer.`);
-  return said(text ? { block: text } : null);
+  return said(back.text ? { block: back.text } : null);
 }
 // After the agent was asked: recorded, skipped in so many words, or still open.
 /** @param {Store} store @param {string} sid @param {Turn} t @param {string|null} reply */

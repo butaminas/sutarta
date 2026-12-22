@@ -110,9 +110,7 @@ for (const [name, rows] of Object.entries(CLEANED)) {
   test(`in a file: ${name}`, () => {
     for (const [link, gone] of rows) for (const text of [`- ${link}`, `[x](${link}), then more`]) {
       const r = splitGuesses(text);
-      // An id right after a folder with a name is one on any site; elsewhere it is asked about.
-      if (link.includes('/commit/') && name === 'an unknown host') assert.ok(!r.removed && !r.guesses.length, text);
-      else if (name === 'an unknown host') assert.ok(!r.removed && r.guesses.length === 1 && r.text === text, `${text} -> ${r.text}`);
+      if (name === 'an unknown host') assert.ok(!r.removed && r.guesses.length === 1 && r.text === text, `${text} -> ${r.text}`);
       else assert.ok(r.removed && !r.text.includes(gone) && !r.guesses.length, `${text} -> ${r.text}`);
     }
   });
@@ -121,8 +119,7 @@ for (const [name, rows] of Object.entries(CLEANED)) {
 test('a random string is a guess only when nothing around it says more', () => {
   const sure = (text, opts) => { const r = splitGuesses(text, opts); return r.removed > 0 && !r.guesses.length && !r.text.includes(RAND); };
   for (const t of [`SESSION_COOKIE=${RAND}`, `"webhook-signature": "${RAND}"`, `salt: ${RAND}`, `The password for staging is ${RAND}`, `token: |\n${RAND}`, `deploy_key: >-\n  ${RAND}`, `api_key:\n    ${RAND}`, `x=1; ghp_${RAND}`, `Bearer ${RAND}`]) assert.ok(sure(t), t);
-  for (const t of [`Board ${RAND}`, `The board is ${RAND}`, `\`${RAND}\``, `Build ${RAND} is broken`]) assert.deepEqual(splitGuesses(t).guesses, [{ line: 1, value: RAND }], t);
-  for (const t of [`id: ${RAND}`, `The board id is ${RAND}`]) assert.deepEqual([splitGuesses(t).guesses, splitGuesses(t).removed], [[], 0], t);
+  for (const t of [`Board ${RAND}`, `The board is ${RAND}`, `\`${RAND}\``, `Build ${RAND} is broken`, `id: ${RAND}`, `The board id is ${RAND}`]) assert.deepEqual(splitGuesses(t).guesses, [{ line: 1, value: RAND }], t);
   assert.ok(sure(`Board ${RAND}`, { known: (v) => v === RAND }));
   assert.ok(sure(`Board ${RAND}`, { envValues: [{ value: RAND, strong: true }] }));
   // A link with a token in it is taken out as before, its id too: nothing to ask.

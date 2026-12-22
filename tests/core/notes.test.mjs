@@ -1,5 +1,5 @@
-// Random-looking strings in the person's own files, by what stands around them: secrets go, ids stay without a
-// question, the rest is asked about. Every string is made here, so none that a scanner knows stands in the repo.
+// Random-looking strings in the person's own files, by what stands around them: what is called a secret goes, the
+// rest stays and is left to the agent to judge. Every string is made here, so none that a scanner knows stands in the repo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { splitGuesses, looksRandom, randomPart, findSecrets } from '../../core/secrets.js';
@@ -13,12 +13,13 @@ const gone = (text, v) => { const r = run(text); assert.ok(r.removed && !r.text.
 const plain = (text) => { const r = run(text); assert.deepEqual([r.removed, r.guesses], [0, []], `${text}\n -> ${r.text}`); };
 const asks = (text) => { const r = run(text); assert.ok(!r.removed && r.guesses.length, text); };
 
-test('a hundred notes: how many questions, ids taken out, and secrets left without a word', () => {
+test('a hundred notes: what is certain is taken out, and no secret is left without the agent being told', () => {
   const { which, ...n } = count(NOTES);
   const show = `${JSON.stringify(n)}\n${Object.entries(which).map(([k, s]) => `${k}:\n  ${[...s].join('\n  ')}`).join('\n')}`;
   assert.equal(n.ordinary + n.secrets, 100);
-  // Before the surroundings were read: 37 questions, 1 taken out, 14 secrets taken out.
-  assert.ok(n.questions <= 15 && n.wronglyRemoved <= 3 && n.removed >= 42, show);
+  assert.ok(n.removed >= 42, show);
+  // Of the ordinary ones, only those with a secret word beside the string.
+  assert.ok(n.wronglyRemoved <= 3, show);
   // The few missed are strings of 20 that happen to read like words, as in 0.3.2.
   assert.ok(n.missed <= 1, show);
 });
@@ -37,13 +38,14 @@ test('a string called a secret is taken out, however the label is written', () =
   gone(`authorization: bearer ${v}`, v);
 });
 
-test('named or placed as an id, or a hash named as one: no question; called a secret as well: asked', () => {
+test('without a secret word the string stays, and the agent is told, whatever it seems to be; a UUID needs no judging', () => {
   const sha = rand('hex', 40), id = rand('alnum', 24), hex = rand('hex', 32), uuid = make('uuid');
-  for (const t of [`Fixed in commit ${sha}`, `SHA-256: ${rand('hex', 64)}`, `uses: acme/x@${sha}`, `The deployment id is ${id}`, `| Build ID |\n|---|\n| ${id} |`, `{ "boardId": "${id}" }`, `BUILD_ID=${id}`, `web-${uuid}-prod`,
-    `https://ci.example.com/builds/${id}`, `https://x.example.com/view?boardId=${id}`, `public/media/${hex}.png`, `backup-${hex}.sql.gz`, `s3://acme/exports/${hex}/orders.csv`]) plain(t);
-  for (const t of [id, `Maps: ${id}`, `The board is ${id}`, `Since ${sha}`, 'Maps: L6dVAXf+fua4UPJZJdo7oQUnGw' + 'cPx/wuc/l5TvVhG0qe', `Project id 7: ${id}`, `https://x.example.com/v3/${hex}`, `https://x.example.com/key/${id}`, `https://x.example.com/s/${id}`, `https://x.example.com/view?q=${id}`,
-    `The token refresh was fixed, checksum ${sha.slice(0, 32)}`, `See the token page, https://x.example.com/projects/${id}`, `The password hash is ${hex}`, `## API keys\n\n- web id: ${id}`]) asks(t);
-  for (const t of [`build token: ${id}`, `token for project id 7: ${id}`, `the key (id 4) is ${id}`, `web-${uuid}-token`]) gone(t, t.includes(id) ? id : uuid);
+  for (const t of [id, `Maps: ${id}`, `The board id is ${id}`, `Since ${sha}`, `| Build ID |\n|---|\n| ${id} |`, `BUILD_ID=${id}`, `https://ci.example.com/builds/${id}`, `public/media/${hex}.png`]) asks(t);
+  for (const t of [uuid, `web-${uuid}-prod`, `Fixed in commit ${sha}`]) plain(t);
+  asks(`https://x.example.com/s/${uuid}`); // in a link it may be what opens it
+  for (const t of [`build token: ${id}`, `the key (id 4) is ${id}`, `## API keys\n\n- web: ${id}`, `web-${uuid}-token`]) gone(t, t.includes(id) ? id : uuid);
+  // A link or a path that says "token" is a place, not a word about the string.
+  asks(`Board ${id}, see docs/tokens.md`);
 });
 
 test('one id is one string: alone, in links and paths, with a suffix', () => {
