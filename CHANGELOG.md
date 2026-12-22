@@ -11,7 +11,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one; the skip and its reason stay in `sutarta list --all`.
+- A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one; `sutarta list --all` still shows the skip and its reason, unless the list has filled up.
 - Only an answer that agrees or asks to save ("yes", "save it anyway") brings the last remark back. An answer with words of its own is no longer replaced by it: it is read for itself, or together with the remark when it may be answering it.
 - When the list of unsaved remarks is full, skipped ones make room first.
 
