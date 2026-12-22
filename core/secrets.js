@@ -447,7 +447,7 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
 /** @param {string} s @param {number} at @param {string} token */
 function namedSecret(s, at, token) {
   const own = /^([A-Za-z][\w-]*)=/.exec(token);
-  const name = own ? own[1] : /([A-Za-z][\w.-]*)["'`]?\s*[:=]\s*["'`]?$/.exec(s.slice(Math.max(0, at - 80), at))?.[1];
+  const name = own ? own[1] : /([A-Za-z][\w.-]*)["'`]?\s*[:=]\s*(?:[|>][+-]?\s+)?["'`]?$/.exec(s.slice(Math.max(0, at - 80), at))?.[1];
   return !!name && secretEnvName(name.replace(/-/g, '_'));
 }
 

@@ -118,9 +118,7 @@ for (const [name, rows] of Object.entries(CLEANED)) {
 
 test('a random string is a guess only when nothing around it says more', () => {
   const sure = (text, opts) => { const r = splitGuesses(text, opts); return r.removed > 0 && !r.guesses.length && !r.text.includes(RAND); };
-  for (const t of [`SESSION_COOKIE=${RAND}`, `"webhook-signature": "${RAND}"`, `salt: ${RAND}`, `The password for staging is ${RAND}`, `token: |\n${RAND}`, `api_key:\n    ${RAND}`, `x=1; ghp_${RAND}`, `Bearer ${RAND}`]) {
-    if (!/\|/.test(t)) assert.ok(sure(t), t);
-  }
+  for (const t of [`SESSION_COOKIE=${RAND}`, `"webhook-signature": "${RAND}"`, `salt: ${RAND}`, `The password for staging is ${RAND}`, `token: |\n${RAND}`, `deploy_key: >-\n  ${RAND}`, `api_key:\n    ${RAND}`, `x=1; ghp_${RAND}`, `Bearer ${RAND}`]) assert.ok(sure(t), t);
   for (const t of [`Board ${RAND}`, `id: ${RAND}`, `The board is ${RAND}`, `\`${RAND}\``, `password policy: see page ${RAND}`]) assert.deepEqual(splitGuesses(t).guesses, [{ line: 1, value: RAND }], t);
   assert.ok(sure(`Board ${RAND}`, { known: (v) => v === RAND }));
   assert.ok(sure(`Board ${RAND}`, { envValues: [{ value: RAND, strong: true }] }));
