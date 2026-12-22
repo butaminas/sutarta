@@ -99,6 +99,13 @@ The code is at commit 36b045a. Each comes back only with its findings as cases i
 
 With a full list of remembered remarks, repeating a skipped one can drop its old reason.
 
+## Known: two answers the save-or-skip question misreads
+
+- After an interrupted remark, a next message such as "OK, end the billing hold first" followed by a
+  successful `sutarta end` drops the unsaved remark, so it isn't asked about. Nothing saved is lost.
+- "Yes, save it in `CLAUDE.md`." with backticks isn't recognised as an answer that brings the remark back
+  when the background check is off.
+
 ## Known: three ways past the shell checks
 
 All three are in 0.3.2 too. The checks read a command line without running it, and stop someone going
