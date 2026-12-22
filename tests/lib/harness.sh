@@ -376,15 +376,19 @@ run_claude() {
   return 0
 }
 
+# click_through DIR: what a person clicked through once: the first-run screens, DIR's trust, an API key's approval.
+click_through() {
+  local tok="${ANTHROPIC_API_KEY:-}"; [ -f "$CLAUDE_CFG/.claude.json" ] || echo '{}' > "$CLAUDE_CFG/.claude.json"
+  jq --arg d "$1" --arg k "${tok: -20}" '.hasCompletedOnboarding = true | .theme = "dark" | .projects[$d].hasTrustDialogAccepted = true
+    | if $k != "" then .customApiKeyResponses.approved = [$k] else . end' "$CLAUDE_CFG/.claude.json" > "$CLAUDE_CFG/.claude.json.new" && mv "$CLAUDE_CFG/.claude.json.new" "$CLAUDE_CFG/.claude.json"
+}
+
 # interactive NAME PROMPT: a session in a terminal (tmux, on a server of its own), as a person has it:
 # one message, its reply (kept in $NAME.reply.txt, from the transcript), and out.
 interactive() {
-  local name="$1" prompt="$2" id sock="sutarta-$$" i=0 t="" d tok
+  local name="$1" prompt="$2" id sock="sutarta-$$" i=0 t="" d
   id="$(uuidgen | tr '[:upper:]' '[:lower:]')"; echo "$id" > "$RUN_DIR/$name.id"; echo "${CWD:-$PROJ}" > "$RUN_DIR/$name.cwd"
-  # What a person clicked through once: the first-run screens, the folder's trust, an API key's approval.
-  d="$(cd "${CWD:-$PROJ}" && pwd -P)"; tok="${ANTHROPIC_API_KEY:-}"; [ -f "$CLAUDE_CFG/.claude.json" ] || echo '{}' > "$CLAUDE_CFG/.claude.json"
-  jq --arg d "$d" --arg k "${tok: -20}" '.hasCompletedOnboarding = true | .theme = "dark" | .projects[$d].hasTrustDialogAccepted = true
-    | if $k != "" then .customApiKeyResponses.approved = [$k] else . end' "$CLAUDE_CFG/.claude.json" > "$CLAUDE_CFG/.claude.json.new" && mv "$CLAUDE_CFG/.claude.json.new" "$CLAUDE_CFG/.claude.json"
+  d="$(cd "${CWD:-$PROJ}" && pwd -P)"; click_through "$d"
   local -a cmd=(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ATTENDED -u CLAUDE_CODE_PLUGIN_DIRS ENABLE_CLAUDEAI_MCP_SERVERS=false
     SUTARTA_TRACE="$RUN_DIR/trace.jsonl" SUTARTA_SCENARIO="$SCENARIO" claude --setting-sources "$SETTING_SOURCES" --model "$MODEL" --session-id "$id")
   [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] && cmd+=(--plugin-dir "$PLUGIN_DIR")

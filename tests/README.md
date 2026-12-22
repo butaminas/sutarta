@@ -48,7 +48,7 @@ tests/run-all.sh --only 01,04b --jobs 1  a selection
 P4_RUNS=3 tests/scenarios/p4-efficiency.sh --profile real           tokens and hook times
 ```
 
-Each script in `scenarios/` runs real headless Claude Code sessions on a copy of `fixtures/shared-app` (`01` to `07`: one repo; `p1` to `p10`: several repos, setting up, cost; `l1` to `l3`: with a larger open-source repo, hono, cloned fresh) and checks what Claude did, what it told the person, and what was kept. Auto memory is on, as it is by default in Claude Code.
+Each script in `scenarios/` runs real headless Claude Code sessions on a copy of `fixtures/shared-app` (`01` to `07`: one repo; `p1` to `p11`: several repos, setting up, cost; `l1` to `l3`: with a larger open-source repo, hono, cloned fresh) and checks what Claude did, what it told the person, and what was kept. Auto memory is on, as it is by default in Claude Code.
 
 ### Two arms
 
@@ -62,13 +62,13 @@ Each script in `scenarios/` runs real headless Claude Code sessions on a copy of
 - **passed**: of the runs with a result. A failure is a wrong result: on disk, in what Claude did, or in what it told the person.
 - **kept tidy**: no finding about where the rule is kept: stated twice, or loaded into sessions it isn't about. Counted apart, so a baseline that works isn't failed for sitting in `CLAUDE.md`.
 
-INCONCLUSIVE (the set-up didn't happen) and ERROR (the run broke; run once more) count as neither. `p9` and `p10` are about the plugin itself and have no baseline. `p4` has arms of its own.
+INCONCLUSIVE (the set-up didn't happen) and ERROR (the run broke; run once more) count as neither. `p9` to `p11` are about the plugin itself and have no baseline. `p4` has arms of its own.
 
 ### What a run needs and touches
 
 What is on disk is checked exactly. What Claude *told the person* (by what an edit was stopped, that an instruction was out of date, that one repo was left out, why something was done) is read by a judge, a separate Sonnet call with one yes/no question per check ([lib/wording.sh](lib/wording.sh)); it isn't told which arm the reply is from. These checks were word lists until the first comparison showed them failing right answers in other words, in both arms. `tests/rescore.sh <run folder>` asks the judge about every reply saved by such a run, the ones that had passed too, and keeps the first verdicts next to the new ones; `lib/rates.mjs` shows both.
 
-Every scenario makes a throwaway home and Claude Code profile and removes it afterwards, so your own is never read. That profile isn't logged in: the harness reads a token from the macOS Keychain (one-time setup: [docs/reference.md](../docs/reference.md#run-it-yourself)), or uses `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` when one is already set. P10 runs two sessions in a terminal and needs tmux. **These call Claude and cost tokens** (a full run is several sessions per scenario, Sonnet by default); a run with `--arm` waits at 90% of a subscription's 5-hour limit and stops at `--max-week` percent of the weekly one. Some checks ask a model a yes/no question about what was kept (`knowledge_judge` and `memory_conflict_check` in `lib/harness.sh`). Logs go to `tests/.runs/`. The plugin's data folder for these sessions (and the self-test's) is a temp folder passed as `SUTARTA_DATA`, which overrides the one Claude Code gives the plugin; it is copied to each scenario's `plugin-data/` and then removed. A real plugin data folder is never touched.
+Every scenario makes a throwaway home and Claude Code profile and removes it afterwards, so your own is never read. That profile isn't logged in: the harness reads a token from the macOS Keychain (one-time setup: [docs/reference.md](../docs/reference.md#run-it-yourself)), or uses `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` when one is already set. P10 and P11 run sessions in a terminal and need tmux. P11 is the approval prompt: `claude -p` has no one to answer Claude Code's permission dialog, so the script answers it in the terminal (the self-test leaves it out). **These call Claude and cost tokens** (a full run is several sessions per scenario, Sonnet by default); a run with `--arm` waits at 90% of a subscription's 5-hour limit and stops at `--max-week` percent of the weekly one. Some checks ask a model a yes/no question about what was kept (`knowledge_judge` and `memory_conflict_check` in `lib/harness.sh`). Logs go to `tests/.runs/`. The plugin's data folder for these sessions (and the self-test's) is a temp folder passed as `SUTARTA_DATA`, which overrides the one Claude Code gives the plugin; it is copied to each scenario's `plugin-data/` and then removed. A real plugin data folder is never touched.
 
 `node tests/bench/scale.mjs` measures hook time and context size with thousands of memories.
 

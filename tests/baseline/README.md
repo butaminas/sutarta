@@ -24,4 +24,4 @@ A folder is `<scenario>/<step>/<repo>/`. `project` is the repo of a one-repo sce
 - **01, 03, 03b, 04, 04b, 05, p2, p3, p6, l3**: these are about doing something, not about stopping something, so there is nothing to deny.
 - **02b**: nothing. The scenario is an instruction that went stale because nobody updated it.
 - **p7**: nothing. It is one session, the one where the hold is said.
-- **p9, p10**: about the plugin itself; they only run with it.
+- **p9, p10, p11**: about the plugin itself; they only run with it.
