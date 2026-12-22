@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-22
+
 ### Fixed
 
 - Lessons are saved with their cause again. After a command failed and then worked, 0.3.0 and 0.3.1 often saved the lesson with no reason, or skipped it because the fix was already somewhere in the code or a script. Claude now records why it failed, and skips a lesson only when the instruction files already say it.
@@ -138,7 +140,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/butaminas/sutarta/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/butaminas/sutarta/compare/v0.2.11...v0.3.0
 [0.2.11]: https://github.com/butaminas/sutarta/compare/v0.2.10...v0.2.11
