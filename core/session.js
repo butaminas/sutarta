@@ -91,7 +91,9 @@ const SECRET_LINE = `${P}this message holds what looks like a password, key or t
 const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 // An answer with nothing of its own: it agrees, or asks to save ("yes, save it", "save it anyway").
 const ONLY_AGREES = /^(?:[^\p{L}\p{N}]|\b(?:yes|yep|yeah|ok|okay|sure|go ahead|sounds good|do|please|save|record|remember|keep|add|note|down|it|that|this|one|as|a|the|rule|for me|too|anyway|then|just|now|thanks|thank you)\b)+$/iu;
-const agrees = (/** @type {string} */ s) => s.length < 80 && ONLY_AGREES.test(s) && (YES.test(s) || /\b(?:save|record|remember|keep)\b/i.test(s));
+// Where or how to save it adds nothing of its own either ("in NOTES.md", "as a rule for the api folder").
+const WHERE = /\b(?:in|into|to|under|for|as)\s+(?:(?:the|this|that|a|an|our|your)\s+)?(?:[\w./-]*\.md\b|(?:[\w./-]+\s+)?(?:memory|rules?|repo(?:sitory)?|project|folder|directory|convention|decision|lesson)\b)/giu;
+const agrees = (/** @type {string} */ s) => s.length < 80 && ONLY_AGREES.test(s.replace(WHERE, ' ')) && (YES.test(s) || /\b(?:save|record|remember|keep)\b/i.test(s));
 
 /** @param {SessionState} session @param {string|null} turnId @returns {Turn} */
 const turnOf = (session, turnId) => {
@@ -691,12 +693,15 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt), forget: typed && asksForget(prompt) };
+      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true, ...(prev.remark ? { also: prev.remark } : {}) } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt), forget: typed && asksForget(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
     if (mine && REPEAT.test(mine)) bump(store, 'repeats');
-    const u = /** @type {{ text: string, id: string|null }|null} */ (undecided); if (u) { try { keepRemark(store, { text: u.text, id: u.id, sid }); } catch { /* not kept */ } }
+    const u = /** @type {{ text: string, id: string|null }|null} */ (undecided); if (u) { try {
+      const id = keepRemark(store, { text: u.text, id: u.id, sid });
+      if (joined && id) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.also = id; });
+    } catch { /* not kept */ } }
   }
   if (typed && sid && !store.readOnly && !store.getSession(sid).counted) {
     try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); bump(store, 'sessions'); } catch { /* not counted */ }
@@ -1023,10 +1028,10 @@ export function afterTool(ctx, call) {
   for (const r of rs) {
     try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, parts: r.parts, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
   }
-  let settled = null;
+  let settled = null, also = null;
   store.updateSession(sid, (cur) => {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;
-    if (turn && recorded) { turn.recorded = true; settled = turn.remark || turn.verdict?.id || null; }
+    if (turn && recorded) { turn.recorded = true; settled = turn.remark || turn.verdict?.id || null; also = turn.also || null; }
     if (turn && inProject) turn.recorded_project = true;
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
@@ -1037,7 +1042,7 @@ export function afterTool(ctx, call) {
     else if (turn && shell && !edited) noteSuccess(turn, c);
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
   });
-  if (settled) { try { dropRemark(store, settled); } catch { /* listed a while longer */ } }
+  for (const id of [settled, also]) { try { dropRemark(store, id); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');
   /** @type {Result} */
   const out = context ? contextOut(context) : {};
@@ -1108,7 +1113,7 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     holds = mayHoldRule(t) && !(host.typedTurn && host.typedTurn(turnId) === false);
     const all = known(store);
     if (holds && v && v.v === 'returning') before = all.find((r) => r.id === v.id && r.s !== 'skipped');
-    if (now.typed !== false) late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id);
+    if (now.typed !== false) late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id && !(holds && r.id === now.also));
   }
   store.updateSession(sid, (cur) => {
     const t = cur.turn;
@@ -1142,10 +1147,12 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
 // After the agent was asked: recorded, skipped in so many words, or still open.
 /** @param {Store} store @param {string} sid @param {Turn} t @param {string|null} reply */
 function settleRemark(store, sid, t, reply) {
+  // t.also: the remark read together with this turn's answer. What settles the turn settles it too.
+  if (t.recorded) dropRemark(store, t.also);
   if (t.remark && t.recorded) { dropRemark(store, t.remark); return; }
   const why = t.blocked && !t.recorded && !t.learned && !t.settled ? skipSaid(reply) : null;
   if (why === null) return;
-  if (t.remark) skipRemark(store, t.remark, why);
+  for (const id of [t.remark, t.also]) if (id) skipRemark(store, id, why);
   bump(store, 'skipped');
   store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === t.p) cur.turn.settled = true; });
 }

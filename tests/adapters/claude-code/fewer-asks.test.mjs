@@ -278,3 +278,46 @@ test('words of its own are not replaced by a remark sutarta asked the person abo
   assert.match(turn(s, 'OK, exports must finish in two seconds.'), /save or skip/);
   assert.ok(draftsOf(s.data).includes('OK, exports must finish in two seconds.'));
 });
+
+for (const judge of ['on', 'off']) {
+  const env = judge === 'off' ? { SUTARTA_JUDGE: 'off' } : {};
+
+  test(`an answer that agrees and only says where or how to save brings the remark back, judge ${judge}`, () => {
+    for (const answer of ['Yes, save it in CLAUDE.md.', 'save it for this repo', 'yes, as a rule for the api folder']) {
+      const root = project();
+      const s = session(root, undefined, env);
+      skipped(s, 'Always lint', 'Not saved: CI handles it.');
+      s.prompt(answer);
+      // The line it then writes is still checked for who said it and when.
+      const refused = s.pre('Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: '## Conventions\n', new_string: '## Conventions\n- Run the linter on each change\n' });
+      assert.match(refused?.hookSpecificOutput?.permissionDecisionReason || '', /no name and date/, answer);
+      assert.match(nudgeOf(s.stop()), /reads like a rule/, answer);
+      saves(s, 'Always lint');
+      s.stop(true, 'Saved.');
+      assert.doesNotMatch(s.sutarta('list', '--all').stdout, /Always lint"/, answer);
+    }
+  });
+
+  for (const [how, first] of [['asked about', (s) => skipped(s, 'Always lint', 'Which linter?')], ['cut off', (s, root) => interrupted(s, root, 'Always lint')]]) {
+    test(`a remark read with its answer is saved with it, ${how} before, judge ${judge}`, () => {
+      const root = project();
+      const s = session(root, undefined, env);
+      first(s, root);
+      assert.match(turn(s, 'OK, use Biome'), /save or skip/);
+      saves(s, 'Always lint with Biome');
+      s.stop(true, 'Saved.');
+      assert.deepEqual(draftsOf(s.data), []);
+      assert.equal(turn(s, 'Add a tooltip to the header.'), '');
+    });
+
+    test(`a remark read with its answer is skipped with it, ${how} before, judge ${judge}`, () => {
+      const root = project();
+      const s = session(root, undefined, env);
+      first(s, root);
+      assert.match(turn(s, 'OK, use Biome'), /save or skip/);
+      s.stop(true, 'Not saved: only for this change.');
+      assert.deepEqual(draftsOf(s.data), []);
+      assert.ok(remarks(s.data).some((r) => r.text === 'Always lint' && r.s === 'skipped' && /only for this change/.test(r.why)));
+    });
+  }
+}
