@@ -110,3 +110,6 @@ don't ask:
   shared spaces reads the paths a command names, not what it reaches.
 - **Disabling or uninstalling the plugin** (`claude plugin disable`, `claude plugin uninstall`). Uninstalling
   deletes the data folder too.
+
+One command is refused although it runs nothing: a shell that only checks syntax, given text that names one
+of these commands. The check goes by the shell's name, not by its options.
