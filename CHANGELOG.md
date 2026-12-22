@@ -10,7 +10,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. So does a title with dates or numbers, when hyphens, underscores or spaces separate its words (`ReleaseNotes2026Q4Final` is still removed). Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
+- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. Titles with dates or numbers stay too, when hyphens, underscores or spaces separate the words (`ReleaseNotes2026Q4Final` is still removed). Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
 
 ## [0.3.2] - 2026-12-22
 
