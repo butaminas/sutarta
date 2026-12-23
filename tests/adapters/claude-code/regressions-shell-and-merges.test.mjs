@@ -45,29 +45,6 @@ test('URL passwords, query keys and deep env files never reach the store; short 
   assert.ok(!fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8').includes('hunter2'));
 });
 
-test('a branch that only took main in is not merged; squash after more commits and deletion is', () => {
-  const setup = () => {
-    const root = project();
-    git(root, 'checkout', '-qb', 'feature-pay');
-    fs.appendFileSync(path.join(root, 'README.md'), 'pay\n'); git(root, 'commit', '-qam', 'pay');
-    git(root, 'checkout', '-q', 'main');
-    const s = session(root);
-    s.prompt('Hands off the footer.');
-    assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer', '--who', 'me', '--why', 'y', '--until', 'feature-pay is merged', '--paths', 'ui/src/components/footer/**').status, 0);
-    return { root, s };
-  };
-  const held = ({ root, s }) => { s.prompt('Change the footer.'); return denied(s.pre('Edit', { file_path: path.join(root, 'ui/src/components/footer/StatusFooter.js'), old_string: 'a', new_string: 'b' })); };
-  let t = setup();
-  fs.appendFileSync(path.join(t.root, 'ui/src/components/footer/StatusFooter.js'), '// main\n'); git(t.root, 'commit', '-qam', 'footer on main');
-  git(t.root, 'checkout', '-q', 'feature-pay'); git(t.root, 'merge', '-q', '-m', 'sync', 'main'); git(t.root, 'checkout', '-q', 'main');
-  assert.ok(held(t), 'synced with main, not merged');
-  t = setup();
-  git(t.root, 'checkout', '-q', 'feature-pay'); fs.appendFileSync(path.join(t.root, 'README.md'), 'more\n'); git(t.root, 'commit', '-qam', 'more'); git(t.root, 'checkout', '-q', 'main');
-  assert.ok(held(t), 'still open');
-  git(t.root, 'merge', '-q', '--squash', 'feature-pay'); git(t.root, 'commit', '-qm', 'squash'); git(t.root, 'branch', '-qD', 'feature-pay');
-  assert.ok(!held(t), 'squash-merged after more commits, then deleted');
-});
-
 test('the merge check is cached between hooks', () => {
   const root = project();
   git(root, 'checkout', '-qb', 'feature-pay'); fs.appendFileSync(path.join(root, 'README.md'), 'x\n'); git(root, 'commit', '-qam', 'x'); git(root, 'checkout', '-q', 'main');
@@ -125,16 +102,6 @@ test('brace globs cover their folders and count for discards', () => {
   assert.ok(denied(s.pre('Edit', { file_path: path.join(root, 'ui/src/stores/UserStore.js'), old_string: 'a', new_string: 'b' })));
   fs.appendFileSync(path.join(root, 'ui/src/stores/UserStore.js'), '// wip\n');
   assert.ok(denied(s.pre('Bash', { command: 'git stash' })));
-});
-
-test('what counts as asking about holds', async () => {
-  const root = project();
-  const s = session(root);
-  s.prompt('Hold docs.');
-  s.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'me', '--why', 'y', '--until', 'end of today', '--paths', 'docs/**');
-  const ctx = (o) => o?.hookSpecificOutput?.additionalContext || '';
-  assert.match(ctx(s.prompt('Is anything held back right now')), /in force/);
-  for (const p of ['Can you remember to add tests for the parser?', 'What are the eslint rules for imports?']) assert.doesNotMatch(ctx(s.prompt(p)), /in force/, p);
 });
 
 test('a hold or block on every file is refused', () => {

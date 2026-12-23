@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
-import { hook, session as claude, tokenOf } from './flow.mjs';
+import { hook, session as claude } from './flow.mjs';
 
 // A hook's JSON in the words the tests use. Anything the contract has no word for is an error, not silence.
 function said(o) {
@@ -35,25 +35,31 @@ const native = (root, c) => {
 
 export default {
   name: 'claude-code',
-  can: ['ask', 'allow'],
+  can: ['ask', 'allow', 'judge', 'sweep', 'helpers'],
   remember: 'sutarta:remember skill',
   mainFile: 'CLAUDE.md',
-  session(root, { data = tmpdir(), env = {} } = {}) {
-    // The background judge is optional, so the contract is tested without it.
-    const extra = { SUTARTA_JUDGE: 'off', ...env };
+  session(root, { data = tmpdir(), env = {}, judge = 'off' } = {}) {
+    const extra = { SUTARTA_JUDGE: judge, ...env };
     const s = claude(root, data, extra);
-    let approval; // what the last question to the person came with
+    let approval = null; // the command a yes to the last question runs
+    const by = (helper) => (helper ? { agent_id: helper, agent_type: 'general-purpose' } : {});
     return {
       root, data, first: said(s.first),
       starts: (source = 'startup') => said(hook('SessionStart', { ...s.base, source }, s.env)),
       says: (text) => said(s.prompt(text)),
-      tries(call) { const o = s.pre(...native(root, call)); approval = tokenOf(o?.hookSpecificOutput); return said(o); },
-      did: (call, output = '') => said(s.post(...native(root, call), call.shell === undefined ? {} : { stdout: output, stderr: '' })),
+      tries(call, helper) {
+        const o = s.pre(...native(root, call), by(helper));
+        approval = o?.hookSpecificOutput?.permissionDecision === 'ask' ? o.hookSpecificOutput.updatedInput.command : null;
+        return said(o);
+      },
+      did: (call, output = '', helper = null) => said(s.post(...native(root, call), call.shell === undefined ? {} : { stdout: output, stderr: '' }, by(helper))),
       failed: (command, error) => said(s.fail(command, error)),
-      ends: ({ again = false, reply } = {}) => said(s.stop(again, reply)),
+      ends: ({ again = false, reply, scheduled = [] } = {}) => said(s.stop(again, reply, scheduled.length ? { session_crons: scheduled.map((prompt) => ({ prompt })) } : {})),
+      approval: () => approval,
       // What Claude Code's Bash tool gets from the file the session start wrote.
       handed: () => Object.fromEntries([...fs.readFileSync(s.env.CLAUDE_ENV_FILE, 'utf8').matchAll(/^export (SUTARTA_\w+)='(.*)'$/gm)].map((m) => [m[1], m[2]])),
-      agentRuns: (args, approved) => s.bare(args, approved ? { SUTARTA_TOKEN: approval } : {}),
+      agentShell: (line) => s.line(line),
+      agentRuns: (args, approved) => (approved ? s.line(approval) : s.bare(args)),
       personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_HOST: 'claude-code', SUTARTA_DATA: data } }),
     };
   },

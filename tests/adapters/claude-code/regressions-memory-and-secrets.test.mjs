@@ -34,68 +34,11 @@ test('once the project files hold this turn\'s remark, a copy in auto memory is 
   assert.ok(denied(s.pre('Write', note)), 'firm');
 });
 
-test('"yes" carries an unrecorded remark once, not down a chain of short replies', () => {
-  const root = project();
-  const s = session(root);
-  s.prompt('From now on, commit messages are Conventional Commits.');
-  assert.ok(asked(s.stop()));
-  s.prompt('Yes, go ahead with what you proposed.');
-  assert.ok(asked(s.stop()), 'the carried turn still asks');
-  for (const p of ['ok thanks', 'sure']) {
-    s.prompt(p);
-    assert.equal(s.stop(), null, p);
-  }
-});
-
-test('question-shaped prompts without a "?" record nothing; remarks still do', () => {
-  for (const q of ['Explain why we never use axios in the UI.', 'Why do we never use axios in the UI', 'Tell me what Rasa and I agreed on axios.', 'Remind me: what was agreed about axios']) {
-    assert.equal(cue(q), 'none', q);
-  }
-  for (const r of ['Do not touch ui/ until the redesign is merged.', 'You missed the API revision. Any change in server/api/ that changes what an endpoint returns must bump API_REVISION, from now on.', 'From now on, always run lint before committing.']) {
-    assert.equal(cue(r), 'strong', r);
-  }
-});
-
-test('ordinary names and stock passwords from .env are usable in code and rules', () => {
-  const root = project();
-  fs.writeFileSync(path.join(root, '.env'), 'DB_PASSWORD=postgres\nS3_BUCKET=acme-prod-uploads-2024\nDATABASE_NAME=my_app_production_2\nAPP_KEY=base64:q3J5cHRvZ3JhcGhpY2tleTEyMzQ1Njc4OTBhYmNkZWY=\n');
-  const s = session(root);
-  s.prompt('Add the bucket to the server config.');
-  const cfg = { file_path: path.join(root, 'server/config.js'), content: "export const bucket = process.env.S3_BUCKET || 'acme-prod-uploads-2024';\nexport const db = 'my_app_production';\n" };
-  assert.equal(s.pre('Write', cfg), null);
-  const rule = { file_path: path.join(root, 'CLAUDE.md'), old_string: '# ', new_string: '- Write migrations for postgres only.\n# ' };
-  assert.equal(denied(s.pre('Edit', rule)), false);
-  const r = s.sutarta('place', '--kind', 'convention', '--text', 'Write migrations for postgres only', '--who', 'me', '--why', 'production runs postgres', '--where', 'all');
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  // The key itself is still refused, every time.
-  const leak = { file_path: path.join(root, 'server/config.js'), content: "export const key = 'q3J5cHRvZ3JhcGhpY2tleTEyMzQ1Njc4OTBhYmNkZWY=';\n" };
-  assert.ok(denied(s.pre('Write', leak)));
-  assert.ok(denied(s.pre('Write', leak)));
-});
-
 const KEY = 'base64:q3J5cHRvZ3JhcGhpY2tleTEyMzQ1Njc4OTBhYmNkZWY=';
 const SHA = '3f9a1c7e5b2d8f04a6c1e9b7d3f5a2c8e0b4d6f1';
 const DIGEST = 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
 const withEnv = (root) => { fs.writeFileSync(path.join(root, '.env'), `APP_KEY=${KEY}\nDB_PATH=data/app.sqlite\n`); return root; };
 const read = (f) => fs.readFileSync(f, 'utf8');
-
-test('the sweep leaves the person\'s own lines alone, also ones they add between turns', () => {
-  const root = withEnv(project());
-  const cm = path.join(root, 'CLAUDE.md');
-  fs.appendFileSync(cm, `\n- Pinned to upstream commit ${SHA}.\n`);
-  const s = session(root);
-  s.prompt('Add a line about two-space indentation to CLAUDE.md.');
-  fs.appendFileSync(cm, '- Use two-space indentation.\n');
-  s.post('Edit', { file_path: cm });
-  s.stop();
-  assert.match(read(cm), new RegExp(SHA));
-  // The person edits by hand between turns.
-  fs.appendFileSync(cm, `- Image: ghcr.io/acme/app@${DIGEST}\n`);
-  s.prompt('Rename the Last Used header to Last Seen.');
-  s.post('Edit', { file_path: path.join(root, 'ui/src/components/ClientList.js') });
-  s.stop();
-  assert.match(read(cm), new RegExp(DIGEST.replace(':', '.')));
-});
 
 test('a shell write of the key into any knowledge file is swept right after the command', () => {
   const root = withEnv(project());
@@ -144,37 +87,6 @@ test('the sweep never touches settings files, and a key may go into settings.loc
   s.stop();
   assert.match(read(local), /q3J5cHRvZ3JhcGhp/);
   assert.match(read(shared), /q3J5cHRvZ3JhcGhp/);
-});
-
-test('a turn that never reached Stop is swept before the next prompt', () => {
-  const root = withEnv(project());
-  const s = session(root);
-  s.prompt('Do something.');
-  fs.appendFileSync(path.join(root, 'CLAUDE.md'), `- key ${KEY}\n`); // written by a tool no hook saw
-  s.prompt('Next.');
-  assert.doesNotMatch(read(path.join(root, 'CLAUDE.md')), /q3J5cHRvZ3JhcGhp/);
-});
-
-test('a symlinked CLAUDE.md stays a symlink after a sweep', () => {
-  const root = withEnv(project());
-  fs.renameSync(path.join(root, 'CLAUDE.md'), path.join(root, 'AGENTS.md'));
-  fs.symlinkSync('AGENTS.md', path.join(root, 'CLAUDE.md'));
-  const s = session(root);
-  s.prompt('x');
-  fs.appendFileSync(path.join(root, 'CLAUDE.md'), `- key ${KEY}\n`);
-  s.post('Bash', { command: 'true' });
-  assert.ok(fs.lstatSync(path.join(root, 'CLAUDE.md')).isSymbolicLink());
-  assert.doesNotMatch(read(path.join(root, 'AGENTS.md')), /q3J5cHRvZ3JhcGhp/);
-});
-
-test('with no baseline (plugin enabled mid-session) nothing is swept, only noted', () => {
-  const root = withEnv(project());
-  const cm = path.join(root, 'CLAUDE.md');
-  fs.appendFileSync(cm, `\n- Pinned to upstream commit ${SHA}.\n`);
-  const s = session(root);
-  fs.rmSync(path.join(s.data, 'projects'), { recursive: true, force: true }); // no SessionStart record
-  s.post('Bash', { command: 'true' });
-  assert.match(read(cm), new RegExp(SHA));
 });
 
 const GHP = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
@@ -246,20 +158,6 @@ test('lasting rules with "until" or "before merging" are placed, not sent to hol
   assert.equal(place("Don't touch the footer until the new-footer branch is merged", 'ui').status, 4, 'a hold is still a hold');
   assert.equal(place('Run npm run lint before every commit', 'all').status, 4, 'a moment is still a moment');
   assert.equal(place('For today, use port 4000', 'all').status, 4);
-});
-
-test('one Write that trips several checks is refused once, with every reason', () => {
-  const root = project();
-  const s = session(root);
-  s.prompt('From now on, add these rules.');
-  const cm = path.join(root, 'CLAUDE.md');
-  const lines = ['- Run npm run lint before every commit.', "- Don't touch db/ until the migration branch is merged.", '- In ui/src/stores, keep one store per resource.', '- Tests sit next to the code as *.test.js files using node:test.'];
-  const w = { file_path: cm, content: read(cm) + lines.join('\n') + '\n' };
-  const first = s.pre('Write', w);
-  assert.ok(denied(first));
-  const why = reasonOf(first);
-  for (const re of [/temporary/, /one kind of task or one moment/, /one folder/, /no name and date/, /two versions of one rule: CLAUDE\.md, line 17/]) assert.match(why, re);
-  assert.equal(s.pre('Write', w), null, 'the same Write again goes through');
 });
 
 test('a large instruction-file write is judged quickly and only for secrets', () => {

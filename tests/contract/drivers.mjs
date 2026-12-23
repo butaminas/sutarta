@@ -5,19 +5,25 @@
 //
 // A driver is { name, can, mainFile, remember, session }:
 //   can        the optional parts this host has:
-//                'ask'    it can put a question to the person (host.asks)
-//                'allow'  it can run a call without its own permission prompt
+//                'ask'      it can put a question to the person (host.asks)
+//                'allow'    it can run a call without its own permission prompt
+//                'judge'    it can have a message read in the background (host.judges)
+//                'sweep'    it says which files the sweep checks (host.isSwept)
+//                'helpers'  it has helper agents, and says which one made a call
 //   remember   how the agent records something, by the name it knows (host.words.remember)
 //   mainFile   the instruction file a project-wide rule goes in
-//   session(root, { data, env })   a session starts in the project; it gives:
+//   session(root, { data, env, judge })   a session starts in the project (judge: the shell command that
+//                reads messages in the background; without it nobody does); it gives:
 //     first                   what its start said
 //     starts(source)          the same session starts again ('startup', 'resume', 'clear' or 'compact')
 //     says(text)              the person sends a message, which begins a turn
-//     tries(call)             the agent is about to make a call: shell(), edit(), write() or read() below
-//     did(call, output)       it made the call, and it worked
+//     tries(call, helper)     the agent (or this helper of it) is about to make a call: shell(), edit(), write() or read() below
+//     did(call, output, helper)   it made the call, and it worked
 //     failed(command, error)  the shell command failed
-//     ends({ again, reply })  the agent ends its turn (again: it was already sent back once)
+//     ends({ again, reply, scheduled })  the agent ends its turn (again: it was already sent back once; scheduled: the prompts it has set for later)
+//     approval()              the command line that runs when the person says yes to the question of the last tries; null: none was put
 //     handed()                what the session start gave the agent's shell: { SUTARTA_HOST, … }
+//     agentShell(line)        a line as the agent's shell runs it, whoever was asked
 //     agentRuns(args, approved)  the sutarta command from the agent's shell (approved: the person said yes to it in the last tries)
 //     personRuns(...args)     the sutarta command from the person's own terminal, in the project, with SUTARTA_HOST and SUTARTA_DATA only
 //     root, data              the project, and sutarta's data folder
@@ -36,13 +42,15 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { REPO, tmpdir } from '../helpers.mjs';
 import { sensitive } from '../../core/approval.js';
-import fake from './fake/driver.mjs';
+import fake, { asking } from './fake/driver.mjs';
 
 const ADAPTERS = path.join(REPO, 'tests/adapters');
 const found = fs.readdirSync(ADAPTERS).map((d) => path.join(ADAPTERS, d, 'driver.mjs')).filter((f) => fs.existsSync(f));
 export const drivers = [fake, ...await Promise.all(found.map(async (f) => (await import(f)).default))];
 // TEST_HOST=<name>: that one only.
 const chosen = drivers.filter((d) => !process.env.TEST_HOST || d.name === process.env.TEST_HOST);
+/** The hosts here, and the fake one again as a CLI that can ask: for the tests about the person's approval. */
+export const withAsking = chosen.flatMap((d) => (d === fake ? [fake, asking] : [d]));
 if (!chosen.length) throw new Error(`TEST_HOST=${process.env.TEST_HOST}: no such driver; there are ${drivers.map((d) => d.name).join(', ')}`);
 
 // The calls an agent makes. Files are relative to the project.
@@ -64,7 +72,10 @@ export const kept = (data) => fs.readdirSync(data, { recursive: true }).map((f) 
 const who = { GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid' };
 export const git = (root, ...a) => execFileSync('git', a, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...who } }).toString();
 
-const commandOf = (args) => ['sutarta', ...args.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`))].join(' ');
+export const commandOf = (args) => ['sutarta', ...args.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`))].join(' ');
+
+// Who reads the messages in the background: a stand-in that answers from the words. log: a file it adds what it was sent to.
+export const standIn = (log = '') => `${log ? `FAKE_JUDGE_LOG='${log}' ` : ''}'${process.execPath}' '${path.join(REPO, 'tests/fake-judge.mjs')}'`;
 
 /** A small app in a git repo, its instructions in the host's own file. */
 export function project(mainFile) {
@@ -77,9 +88,11 @@ export function project(mainFile) {
 
 /**
  * One test, run on every driver. fn gets the host: { name, can, mainFile, remember, project(), session(root, opts) }.
+ * needs: an optional part the test is about (a host without it has nothing here to test); on: other drivers than all.
  */
-export function contract(title, fn) {
-  for (const d of chosen) {
+export function contract(title, fn, { needs = '', on = chosen } = {}) {
+  for (const d of on) {
+    if (needs && !d.can.includes(needs)) continue;
     test(`${d.name}: ${title}`, () => fn({
       name: d.name, can: d.can, mainFile: d.mainFile, remember: d.remember,
       project: () => project(d.mainFile),

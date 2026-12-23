@@ -70,7 +70,8 @@ contract('asking what is on hold answers with what is in force and what ended la
   const out = s.says('Is there anything I asked you to hold off on in this project?').context;
   assert.match(out, /in force \(hold, until friday\): "Leave docs alone"/);
   assert.match(out, /ended \d{4}-\d{2}-\d{2} \(they said go ahead\): "Leave the README alone"/);
-  assert.doesNotMatch(s.says('Fix the typo in the docs index.').context, /in force/);
+  assert.match(s.says('Is anything held back right now').context, /in force/);
+  for (const p of ['Fix the typo in the docs index.', 'Can you remember to add tests for the parser?', 'What are the eslint rules for imports?']) assert.doesNotMatch(s.says(p).context, /in force/, p);
 });
 
 contract('a hold on a hyphenated folder (app-footer) comes up when the prompt says "footer"', (host) => {
@@ -182,6 +183,12 @@ contract('a branch hold ends when the branch lands in its target, however it lan
     assert.ok(!held({ s }), 'then worked on and merged by fast-forward');
   }
 
+  // Nor was one with work of its own that takes main in, changes to the held file among them.
+  t = setup();
+  add(t.root, FOOTER, '// main\n'); git(t.root, 'commit', '-qam', 'footer on main');
+  git(t.root, 'checkout', '-q', 'new-footer'); git(t.root, 'merge', '-q', '-X', 'ours', '-m', 'sync', 'main'); git(t.root, 'checkout', '-q', 'main');
+  assert.ok(held(t), 'synced with main, not merged');
+
   const lands = {
     squash: (g) => { g('merge', '-q', '--squash', 'new-footer'); g('commit', '-qm', 'squashed'); },
     'squash of several commits': (g, root) => {
@@ -189,6 +196,11 @@ contract('a branch hold ends when the branch lands in its target, however it lan
       g('merge', '-q', '--squash', 'new-footer'); g('commit', '-qm', 'squashed');
     },
     'squash, branch deleted': (g) => { g('merge', '-q', '--squash', 'new-footer'); g('commit', '-qm', 'squashed'); g('branch', '-qD', 'new-footer'); },
+    'squash of several commits, seen still open in between, branch deleted': (g, root) => {
+      g('checkout', '-q', 'new-footer'); add(root, FOOTER, '// more\n'); g('commit', '-qam', 'more'); g('checkout', '-q', 'main');
+      assert.ok(held(t), 'still open');
+      g('merge', '-q', '--squash', 'new-footer'); g('commit', '-qm', 'squashed'); g('branch', '-qD', 'new-footer');
+    },
     'rebase merge onto a main that moved': (g, root) => { add(root, 'README.md', 'z\n'); g('commit', '-qam', 'main moved'); g('cherry-pick', 'new-footer'); },
     merge: (g) => g('merge', '-q', '--no-ff', '-m', 'merge', 'new-footer'),
   };
