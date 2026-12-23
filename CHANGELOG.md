@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-23
+
 ### Fixed
 
 - Correcting a rule in an instruction file no longer gets refused once as a second version of the same rule. That happened even with the exact edit `sutarta place` had given Claude. A near-copy added next to the old line is still held back once.
@@ -218,7 +220,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.8...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.9...HEAD
+[0.3.9]: https://github.com/butaminas/sutarta/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/butaminas/sutarta/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/butaminas/sutarta/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/butaminas/sutarta/compare/v0.3.5...v0.3.6
