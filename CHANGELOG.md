@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- Correcting a rule in an instruction file no longer gets refused once as a second version of the same rule. That happened even with the exact edit `sutarta place` had given Claude. A near-copy added next to the old line is still held back once.
+
 ## [0.3.8] - 2026-12-23
 
 ### Changed

@@ -72,6 +72,7 @@ const UPGRADE = { label: 'upgrade', upgrade: true };
 /** @returns {Step} */
 const must = (step, base, branch = base) => ({ ...step, expect: { base, branch } });
 
+const SCOPE = (/** @type {string} */ how) => `- Commit messages are Conventional Commits ${how} a scope — Ana, 2026-12-05`;
 const RULE = 'The export has to stay under two seconds, finance runs it live.';
 const INDENTED = (pad) => `Always indent the config like this:\nserver:\n${pad}port: 80`;
 // The version of this checkout's plugin.
@@ -459,6 +460,18 @@ export const SCENARIOS = [
         sutarta('shop', ['list', '--all']),
       ];
     },
+  },
+  {
+    name: 'a rule corrected in place, and a near-copy of one',
+    async setup(w) {
+      w.repo('shop', { 'CLAUDE.md': `# Shop\n\n## Conventions\n\n${SCOPE('without')}\n- Dates are stored in UTC — Ana, 2026-12-05\n` });
+    },
+    steps: () => [
+      prompt('shop', 'Dates are in UTC, also in the exports.'),
+      must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('without')}\n- Dates are stored in UTC — Ana, 2026-12-05\n- Dates are stored in UTC in exports — Ana, 2026-12-06\n`, ', a near-copy added'), /two versions of one rule/),
+      prompt('shop', 'Commit messages get a scope now.'),
+      must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('with')}\n- Dates are stored in UTC — Ana, 2026-12-05\n`, ', the scope line replaced'), /two versions of one rule/, /^changed .*with a scope/),
+    ],
   },
   {
     name: 'rules about the commands that ask',

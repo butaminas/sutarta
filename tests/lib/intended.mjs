@@ -3,4 +3,17 @@
 // and so does a listed one that no longer happens.
 // An entry: { scenario, step, reason, gone: [lines only the release has], new: [lines only this has] }.
 export const INTENDED = [
+  {
+    scenario: "a rule corrected in place, and a near-copy of one", step: "shop: write CLAUDE.md, the scope line replaced",
+    reason: "The line that is replaced is no second version of the rule: the correction goes through at the first try.",
+    gone: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: nothing was written to CLAUDE.md yet. It would leave two versions of one rule: CLAUDE.md, line 5, and the new line. Replace that line instead (one Edit whose old_string is the old line), or delete it in the same turn.",
+      "permissionDecisionReason: If it is right as it is, make the same edit again and it will go through.",
+    ],
+    new: [
+      "changed repos/shop/CLAUDE.md: -- Commit messages are Conventional Commits without a scope — Ana, 2026-12-05",
+      "changed repos/shop/CLAUDE.md: +- Commit messages are Conventional Commits with a scope — Ana, 2026-12-05",
+    ],
+  },
 ];
