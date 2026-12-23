@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- [docs/adapters.md](docs/adapters.md) says how to add support for another agent CLI, and which tests it has to pass. Nothing changes in Claude Code.
+
 ## [0.3.6] - 2026-12-23
 
 ### Added

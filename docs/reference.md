@@ -277,7 +277,7 @@ scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cj
 
 The engine sees a tool call as `{ kind: 'read' | 'write' | 'shell' | 'other', file, edit, text, command, output, error }` and answers with `{ deny }`, `{ allow }`, `{ context }`, `{ notice }` or `{ block }`. The adapter turns these into what its host reads.
 
-**A new host** gets a folder under `adapters/` with a `host.js` exporting `createHost({ env, transcriptPath })`, an entry in `adapters/index.js`, and whatever wires the host's events to the engine (for Claude Code, `hook.js` and `hooks.json`). Its session start writes `SUTARTA_HOST` so the command builds the same host. Core does not change: a static test fails if `core/` names Claude Code, its tools, its hook events or its menus.
+**A new host** ([adapters.md](adapters.md) is the full contract) gets a folder under `adapters/` with a `host.js` exporting `createHost({ env, transcriptPath })`, an entry in `adapters/index.js`, and whatever wires the host's events to the engine (for Claude Code, `hook.js` and `hooks.json`). Its session start writes `SUTARTA_HOST` so the command builds the same host. Core does not change: a static test fails if `core/` names Claude Code, its tools, its hook events or its menus.
 
 
 ## Benchmarks and proof
@@ -474,12 +474,12 @@ Each run writes its sessions, trace, replay timings and verdict to `tests/.runs/
 ## Running tests
 
 ```
-node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
+node --test tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs
 tests/selftest.sh
 pnpm install && pnpm typecheck
 ```
 
-The unit tests (`tests/core/` for the core modules, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. `tests/update.sh` installs the version before this one in a throwaway profile with a real Claude Code, updates it to this checkout and checks that what was saved still works and that no package manager is started (no model).
+The unit tests (`tests/core/` for the core modules, `tests/contract/` for what core promises on every host, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. `tests/update.sh` installs the version before this one in a throwaway profile with a real Claude Code, updates it to this checkout and checks that what was saved still works and that no package manager is started (no model).
 
 The code is plain JavaScript with its types in comments: the shapes of what is stored are in `core/types.js`, the host's in `core/host.js`. `pnpm typecheck` runs `tsc --noEmit` on `core/` and `adapters/` with full `strict`, and builds nothing. TypeScript and `@types/node` are dev dependencies for that check only: the plugin runs with nothing installed, and so do the unit tests. See [tests/README.md](../tests/README.md).
 

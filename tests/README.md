@@ -5,12 +5,12 @@ Run everything from the repo root.
 ## Unit tests
 
 ```
-node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
+node --test tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs
 ```
 
 Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` command the way Claude Code does, against throwaway git repos, without a model. No network, no tokens. Needs Node 22+ and git.
 
-`core/` tests the host-agnostic modules, and checks that `core/` names no host (no Claude Code names, tool names, hook events or menus) and imports nothing from `adapters/`. `adapters/claude-code/` tests the Claude Code adapter end to end: `flow.mjs` feeds hook JSON to `adapters/claude-code/run.sh` and runs `scripts/sutarta`. Shared helpers are in `helpers.mjs`.
+`core/` tests the host-agnostic modules, and checks that `core/` names no host (no Claude Code names, tool names, hook events or menus) and imports nothing from `adapters/`. `contract/` tests what core promises (holds, blocks, tasks, moments, conventions, lessons), once, on every host: a made-up CLI with only what an adapter must have (`contract/fake/`), and each adapter that has a `driver.mjs`. `TEST_HOST=<name>` runs one of them. A test there says what the person says and the agent does, never how a CLI reports it; a new test of a rule belongs there. [docs/adapters.md](../docs/adapters.md) is the contract. `adapters/claude-code/` tests the Claude Code adapter end to end: `flow.mjs` feeds hook JSON to `adapters/claude-code/run.sh` and runs `scripts/sutarta`. Shared helpers are in `helpers.mjs`.
 
 `tests/node-matrix.sh` runs the same tests in Docker on Node 22.0, 22, 23, 24, 25 and 26.
 
@@ -20,7 +20,7 @@ Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` com
 pnpm install && pnpm typecheck
 ```
 
-`tsc --noEmit` on `core/` and `adapters/` (`tsconfig.json`, full `strict`), from the types in the JSDoc comments. Nothing else here needs an install.
+`tsc --noEmit` on `core/`, `adapters/` and the fake host (`tsconfig.json`, full `strict`), from the types in the JSDoc comments. Nothing else here needs an install.
 
 ## Self-test
 

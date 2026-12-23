@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
-      - run: node --version && node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
+      - run: node --version && node --test tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs
   types:
     runs-on: ubuntu-latest
     timeout-minutes: 10
