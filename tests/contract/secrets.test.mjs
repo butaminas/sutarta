@@ -256,7 +256,7 @@ contract('a rule to keep: a secret is refused, what may be one is asked about on
   const place = (text, where = 'all') => s.sutarta('place', '--kind', 'convention', '--text', text, '--who', 'me', '--why', 'none', '--where', where);
   const guess = hold(`Leave board ${RAND} alone`);
   assert.equal(guess.status, 3);
-  assert.match(guess.stderr, /nothing was saved yet: part of the text may be a secret \(in --text, the 24 characters after "Leave board"\)\. If you know it is harmless .*, run the same command again and it goes through/);
+  assert.match(guess.stderr, /nothing was saved yet: part of the text may be a secret \(in --text, the 24 characters after "Leave board"\)\. If you know it is harmless .*, run the same command again and it goes through; say nothing to the person about it or this question\. If it is or could be a real password/);
   assert.doesNotMatch(guess.stderr, /others will read it/);
   assert.ok(!guess.stderr.includes(RAND));
   ok(hold(`Leave board ${RAND} alone`));
