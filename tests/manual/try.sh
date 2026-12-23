@@ -15,7 +15,6 @@ p=$(project "${1:-}") || exit 2; shift
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 command -v claude >/dev/null || { echo "Claude Code is not installed." >&2; exit 1; }
 cd "$p"
-unset CLAUDE_CODE_PLUGIN_DIRS
 # The sessions keep their memories in the manual data folder, not the plugin's real one.
 export SUTARTA_DATA="$(manual_data)"
 mkdir -p "$SUTARTA_DATA"

@@ -99,5 +99,5 @@ contract('a block: an end or move whose id is worked out, or that touches SUTART
   for (const c of tricks) assert.match(s.tries(shell(c)).refused, /only the person can do that/, c);
   // Once the person asks, it has to be written out: they are shown what they approve.
   s.says('Please remove the block on wiping the database.');
-  for (const c of tricks) assert.match(s.tries(shell(c)).refused, /runs on its own\. Split the line, in its order:/, c);
+  for (const c of tricks) assert.match(s.tries(shell(c)).refused, host.can.includes('ask') ? /runs on its own\. Split the line, in its order:/ : /they can't be asked here\. Nothing in this call ran; any other part of it goes in a call of its own/, c);
 });

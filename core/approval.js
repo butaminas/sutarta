@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from './args.js';
 import { realish } from './repos.js';
 import { findInRooms } from './route.js';
@@ -13,10 +14,10 @@ import { sutartaSafe } from './guards.js';
 import { ID_RE, shortHash } from './store.js';
 
 /** @import { Args } from './args.js' */
-/** @import { Env } from './host.js' */
+/** @import { Env, Host } from './host.js' */
 /** @import { ReadableRoom } from './route.js' */
 /** @import { Store } from './store.js' */
-/** does: as the person reads it in the prompt; why: the reason it is on the list; self: where the person can run it without being asked, if not their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, self?: string }} Sensitive */
+/** does: as the person reads it in the prompt; why: the reason it is on the list; here: the person runs it inside the session where the host has a way (words.typedHere), not in their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, here?: boolean }} Sensitive */
 
 /** @type {Sensitive[]} */
 export const SENSITIVE = [
@@ -25,7 +26,7 @@ export const SENSITIVE = [
   { is: ({ pos }) => pos[0] === 'end', does: 'ends a rule', why: 'nothing holds the agent to it afterwards' },
   { is: ({ pos, opt }) => pos[0] === 'move' && opt.to === 'me', does: 'takes a rule out of the shared space', why: 'it ends for everyone else who reads that space' },
   { is: ({ pos, opt }) => pos[0] === 'place' && opt.decline !== undefined, does: 'drops a rule agreed for this repo', why: 'this repo is no longer told about it' },
-  { is: ({ pos }) => pos[0] === 'shared' && pos[1] === 'remove', does: 'removes a shared space', why: 'all the rules kept there stop applying here, and in a folder for everyone who uses it', self: 'after ! in this session' },
+  { is: ({ pos }) => pos[0] === 'shared' && pos[1] === 'remove', does: 'removes a shared space', why: 'all the rules kept there stop applying here, and in a folder for everyone who uses it', here: true },
   { is: ({ pos }) => pos[0] === 'hook' && pos[1] === 'install', does: 'installs a git hook that checks each commit', why: 'it changes how git works in this checkout, for the person too' },
   { is: ({ pos }) => pos[0] === 'hook' && pos[1] === 'remove', does: 'removes the git hook that checks each commit', why: 'commits that break a hold or a block go through again' },
   { is: ({ pos }) => pos[0] === 'stats' && pos[1] === 'off', does: 'turns usage stats off and deletes the counts kept so far', why: 'the counts can\'t be brought back' },
@@ -74,9 +75,25 @@ function isOurs(file) {
 const QUOTED = /\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/.source;
 /** Is it written plainly, so that what is read here is what runs? ($ and a backtick are text inside single quotes.) @param {string} command */
 export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED, 'g'), (q) => (q[0] === "'" ? q.replace(/[$`]/g, '_') : q)));
+/** @param {string} w */
+const word = (w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+/** Where the person can run such a command without being asked. @param {Host} host @param {Sensitive|undefined} s */
+export const where = (host, s) => (s?.here && host.words.typedHere) || 'in their own terminal';
+const COMMAND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/sutarta');
+/** A sutarta command for the person's own terminal, which has nothing of the session's. @param {Host} host @param {string[]} argv */
+export function inTerminal(host, argv) {
+  const set = { SUTARTA_HOST: host.name, SUTARTA_DATA: host.dataRoot, SUTARTA_SHARED: host.env.SUTARTA_SHARED };
+  const env = Object.entries(set).flatMap(([k, v]) => (v ? [`${k}=${word(v)}`] : []));
+  return [...env, 'sh', word(COMMAND), ...argv.map(word)].join(' ');
+}
+/** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv */
+export function leftToThem(host, argv) {
+  if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
+  return `Tell the person what it does; they can run it themselves, in their own terminal, in this folder:\n${inTerminal(host, argv)}`;
+}
 /** What the agent does next, when the command can't be asked about as it stands: run it alone, written out. argv: null when it can't be read. @param {string[]|null} argv */
 export function nextStep(argv) {
-  const words = ['sutarta', ...(argv || [])].map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`)).join(' ');
+  const words = ['sutarta', ...(argv || [])].map(word).join(' ');
   const [what, command] = argv && plain(words) ? ['only this', `:\n${words}`] : ['only the sutarta command, on one line, with the id and each text written out in single quotes', '.'];
   return `run ${what}, as a call of its own. The person then gets a prompt to approve it, so don't ask them first${command}`;
 }

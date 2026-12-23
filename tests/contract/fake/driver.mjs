@@ -9,14 +9,18 @@ import { REPO, tmpdir } from '../../helpers.mjs';
 const RUN = path.join(REPO, 'tests/contract/fake/run.mjs');
 const node = (args, opts) => spawnSync(process.execPath, [RUN, ...args], { encoding: 'utf8', ...opts });
 
-// The engine's own answer, in the words the tests use. (allow: this CLI has its own way to approve a command.)
-const said = (r) => ({ refused: r.deny || '', asks: '', context: r.context || '', notice: r.notice || '', sentBack: r.block || '' });
+// The engine's own answer, in the words the tests use. One they have no word for is an error, not silence.
+function said({ deny = '', ask = '', allow = '', context = '', notice = '', block = '', ...rest }) {
+  assert.deepEqual(rest, {}, 'an answer the contract has no word for');
+  return { refused: deny, asks: ask, allowed: allow, context, notice, sentBack: block };
+}
 
-// What this CLI's tools would report for a call.
-function native(root, c) {
+// What this CLI's tools would report for a call. (noBefore: a CLI that doesn't give a file's text before and after.)
+function native(root, c, noBefore) {
   if (c.shell !== undefined) return { kind: 'shell', command: c.shell };
   const file = path.resolve(root, c.file);
   if (c.read) return { kind: 'read', file };
+  if (noBefore) return { kind: 'write', file, text: c.content ?? c.to };
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   if (c.content !== undefined) return { kind: 'write', file, edit: { before, after: c.content }, text: c.content };
   return { kind: 'write', file, edit: before.includes(c.from) ? { before, after: before.replace(c.from, () => c.to) } : null, text: c.to };
@@ -24,9 +28,10 @@ function native(root, c) {
 
 export default {
   name: 'fake',
-  can: [],
+  can: ['allow'],
+  remember: 'remember command',
   mainFile: 'AGENTS.md',
-  session(root, { data = tmpdir(), env = {} } = {}) {
+  session(root, { data = tmpdir(), env = {}, noBefore = false } = {}) {
     const id = crypto.randomUUID(), handOff = path.join(tmpdir(), 'handoff.json');
     const all = { ...process.env, ...env, SUTARTA_DATA: data, FAKE_HANDOFF: handOff };
     let turn = null;
@@ -40,12 +45,13 @@ export default {
       root, data, first,
       starts: (source = 'startup') => send('start', { source }),
       says(text) { turn = crypto.randomUUID(); return send('message', { text }); },
-      tries: (call) => send('before', { call: native(root, call) }),
-      did: (call, output = '') => send('after', { call: { ...native(root, call), output } }),
+      tries: (call) => send('before', { call: native(root, call, noBefore) }),
+      did: (call, output = '') => send('after', { call: { ...native(root, call, noBefore), output } }),
       failed: (command, error) => send('failed', { call: { kind: 'shell', command, error } }),
       ends: ({ again = false, reply = null } = {}) => send('end', { again, reply }),
-      agentRuns: (args) => node(['cli', ...args], { cwd: root, env: { ...process.env, ...env, ...JSON.parse(fs.readFileSync(handOff, 'utf8')) } }),
-      personRuns: (...args) => node(['cli', ...args], { cwd: root, env: { ...process.env, ...env, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root } }),
+      handed: () => JSON.parse(fs.readFileSync(handOff, 'utf8')),
+      agentRuns(args) { return node(['cli', ...args], { cwd: root, env: { ...process.env, ...env, ...this.handed() } }); },
+      personRuns: (...args) => node(['cli', ...args], { cwd: root, env: { ...process.env, ...env, SUTARTA_HOST: 'fake', SUTARTA_DATA: data } }),
     };
   },
 };
