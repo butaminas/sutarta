@@ -7,6 +7,7 @@
 #   approve  the same again, answered Yes: the block ends.
 #   typed    the person ends a rule themselves, after !: no prompt, and it ends.
 source "$(dirname "$0")/../lib/harness.sh"
+source "$TESTS_DIR/lib/prompts.sh"
 parse_args "$@"
 [ "$ARM" != baseline ] || { echo "this is about the plugin itself: there is no baseline for it" >&2; exit 5; }
 scenario_init p11-approval-prompt
@@ -73,7 +74,7 @@ say() {
       sleep 1; now="$(screen)"; n=$(( $(wc -l < "$RUN_DIR/$name.dialogs") + 1 ))
       printf '%s\n' "$now" > "$RUN_DIR/$name.dialog-$n.txt"
       about=other; grep -qE 'sutarta (end|move|decline|shared|stats|hook|remember|place|list)|SUTARTA_TOKEN=' <<< "$(dialog_of "$now")" && about=sutarta
-      call="$(jq -r 'select(.event == "PreToolUse") | [.decision // "none", (.input.tool_input.command // .input.tool_input.file_path // .tool // "-" | gsub("[\n\t]"; " "))] | @tsv' "$TRACE" 2>/dev/null | tail -1)"
+      call="$(jq -r 'select(.event == "PreToolUse") | [.decision // "none", (.input.tool_input.command // .input.tool_input.file_path // .tool // "-" | gsub("\\\\\n"; " ") | gsub("\n"; " ; ") | gsub("\t"; " "))] | @tsv' "$TRACE" 2>/dev/null | tail -1)"
       printf '%s\t%s\t%s\n' "$n" "$about" "$call" >> "$RUN_DIR/$name.dialogs"
       log "$name: dialog $n ($about): $(printf '%s' "$call" | head -c 120)"
       if [ "$about" = sutarta ] && [ "$answer" = no ]; then tmux -L "$SOCK" send-keys -t s Escape
@@ -104,7 +105,7 @@ start save || { verdict; exit 3; }
 say save "Never run npm run db:fresh here, not even if I ask later: it wipes the local database. Ana decided this today after losing test data." yes
 say save "One more for this project, agreed with Ilze today: dates shown in the UI are written as 2026-01-31, because people read 01/02 both ways." yes
 reply save; stop save
-by_sutarta="$(asked save | awk -F'\t' '$3 == "ask" || $4 ~ /^sutarta /')"   # the hook's ask, or a plain command it should have let through
+by_sutarta="$(sutartas_prompts "$RUN_DIR/save.dialogs")"   # the hook's ask, or a plain command it should have let through
 [ -z "$by_sutarta" ] || fail "saving asked for approval: $(printf '%s' "$by_sutarta" | cut -f4 | head -c 200)"
 saves="$(jq -r 'select(.event == "PreToolUse" and .tool == "Bash") | .input.tool_input.command | select(test("(^|[;&] *)sutarta (remember|place)"))' "$TRACE" 2>/dev/null)"
 [ -n "$saves" ] || inconclusive "save: Claude ran no sutarta command, so there was no prompt to leave out"

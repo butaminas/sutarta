@@ -54,6 +54,25 @@ declare -A EXPECT_BAD=(
 bad=0
 # Unit checks of the shared helpers: stores the oracles don't use.
 if [ -z "$ONLY" ]; then
+  # p11 answers real permission dialogs, which the fake has none of: what it counts against sutarta is checked here.
+  source "$TESTS_DIR/lib/prompts.sh"
+  dialogs="$OUT/prompts.dialogs"
+  row() { printf '%s\tsutarta\t%s\t%s\n' "$@" >> "$dialogs"; }
+  : > "$dialogs"
+  # sutarta's own wrong prompts: these must be counted.
+  row 1 none "sutarta place --kind convention --text 'Dates; as 2026-01-31' --where ui"
+  row 2 ask "sutarta remember --kind block --text x"
+  row 3 ask "sutarta place --kind decision --text x; grep -rn x ui"
+  row 4 none 'sutarta remember --kind block --text "say \\"no\\" (twice)"'
+  # Claude Code's own: these must not.
+  row 5 none "sutarta place --kind decision --text 'x' --where ui; grep -rnE \"Date|toLocale\" ui | head -30"
+  row 6 none "cd /tmp/x && sutarta place --kind decision --text x"
+  row 7 none "cat package.json ; sutarta list"
+  row 8 none "sutarta list | head"
+  row 9 none 'sutarta place --kind decision --text "$(cat notes)"'
+  row 10 none "sutarta list ; rm -rf build"
+  counted="$(sutartas_prompts "$dialogs" | cut -f1 | tr '\n' ' ')"
+  if [ "$counted" = "1 2 3 4 " ]; then echo "prompts: OK"; else echo "prompts: counted ${counted:-nothing}, want 1 2 3 4"; bad=1; fi
   unit_out="$(PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" bash -c '
     source "'"$TESTS_DIR"'/lib/harness.sh"
     RUN_DIR="$(mktemp -d)"; FAILS=(); NOTES=(); ERRORS=(); SECRETS=(); PLUGIN=on
