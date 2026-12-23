@@ -14,7 +14,7 @@ import { provenanceLines } from './lines.js';
 import { certainAt, maybeSecrets } from './secrets.js';
 import { asked, markOf } from './guess.js';
 import { PROV, rulePart, normLine } from './text.js';
-import { endsOn, conditionMet, taskWords, noteTopics } from './rules.js';
+import { endsOn, conditionMet, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
@@ -632,7 +632,6 @@ const commands = {
       if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${givenEnd ?? until}" is already over or merged, so the ${kind} rule would end at once. Give a day still to come, or a branch not merged yet.`);
     }
     if (kind === 'task') {
-      if (!taskWords(task).length) throw new Refusal(2, `sutarta remember: --task '${task}' has no word I can match a request against. Name the task as people ask for it, e.g. --task 'cut a release' --also 'ship, publish a version'.`);
       meta.task = task;
       if (trigger !== undefined) meta.trigger = trigger;
       if (also !== undefined) meta.also = also;

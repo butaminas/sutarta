@@ -69,8 +69,8 @@ test('the rules in force reach a helper agent, and come back after the conversat
   assert.equal(r.status, 0, r.stderr);
   for (const agent_type of ['general-purpose', 'Explore']) {
     const out = hook('SubagentStart', { ...s.base, agent_id: 'a1', agent_type }, s.env);
-    assert.match(ctxOf(out), /in force now:\n- ui\/\*\*: Leave the ui folder alone/, agent_type);
+    assert.match(ctxOf(out), /in force now.*\n- on hold, ui\/\*\*: Leave the ui folder alone/, agent_type);
   }
   const compact = hook('SessionStart', { ...s.base, source: 'compact' }, s.env);
-  assert.match(ctxOf(compact), /in force now:[\s\S]*Leave the ui folder alone/);
+  assert.match(ctxOf(compact), /in force now[\s\S]*Leave the ui folder alone/);
 });

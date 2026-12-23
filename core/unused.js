@@ -21,7 +21,9 @@ function after(host) {
 // The rules kept for this repo itself. One that a shared space brings from another repo can be in daily
 // use there, which this machine can't see.
 /** @param {Store} store */
-const ours = (store) => [...store.list({ kind: ['hold', 'block', 'moment', 'task'] }), ...store.notes()].filter((m) => !m.room || m.room.names.includes(m.meta.repo || ''));
+const ours = (store) => [...store.list({ kind: ['hold', 'block', 'moment', 'task'] }), ...store.notes()].filter((m) => shows(m) && (!m.room || m.room.names.includes(m.meta.repo || '')));
+/** Can it be seen to come up? A task rule without a trigger only stands in the list at a session start. @param {Memory} m */
+export const shows = (m) => m.meta.kind !== 'task' || !!m.meta.trigger;
 
 // The rules brought up during this hook (enforce.js adds to it), kept when the hook ends.
 /** @type {Set<string>} */

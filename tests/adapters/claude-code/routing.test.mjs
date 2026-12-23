@@ -116,13 +116,13 @@ test('routing: the orchestrator is told the repos it reaches through its links, 
   assert.match(start, /no shared space lists this repo/);
   assert.match(start, /Repos you reach, by shared space: shared: backend, submodule-a, submodule-b\./);
   assert.match(start, /--repos <names>/);
-  assert.ok(start.length < 700, `start line ${start.length} characters`);
+  assert.ok(start.length < 1000, `start line ${start.length} characters`);
   // The session's hot file names the held folder by the link's path, so the runner sends that read to Node.
   const r = o.pre('Read', { file_path: path.join(w.orchestrator, 'submodule-a/src/billing/invoice.js') });
   assert.match(ctxOf(r), /\(in submodule-a\) is on hold/);
   assert.equal(o.pre('Read', { file_path: path.join(w.orchestrator, 'submodule-a/src/user/profile.js') }), null, 'elsewhere: no Node');
-  // A prompt naming the held code gets the rule, though it is submodule-a's.
-  assert.match(ctxOf(o.prompt('Change the billing invoice code in submodule-a.')), /src\/billing\/\*\* \(in submodule-a\) is on hold/);
+  // The start lists the hold, though it is submodule-a's.
+  assert.match(start, /- in submodule-a, on hold, src\/billing\/\*\*: Leave the billing calls of submodule-a alone \(until Friday\)/);
   // On a message meant to last, the repos' descriptions come too, for mapping the person's words.
   assert.match(ctxOf(o.prompt('From now on, never change the user profile pages without asking Ana.')), /the repos you reach, for --repos: .*submodule-b \(shared\): billing and user profiles/);
 });

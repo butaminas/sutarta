@@ -122,7 +122,6 @@
  * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean }} [prev]
  * @property {Turn} [last]               the last typed turn, while turns nobody typed come after it
  * @property {string[]} [crons]          hashes of the prompts this session has scheduled
- * @property {string[]} [told]           ids of task rules given
  * @property {string[]} [refused]        refuse-once keys
  * @property {string[]} [notes]          ids of notes given
  * @property {string[]} [scoped]         folder-rule files given

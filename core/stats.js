@@ -16,6 +16,7 @@ import path from 'node:path';
 import { Store, appendCapped, removeFile } from './store.js';
 import { known } from './remarks.js';
 import { localDate } from './render.js';
+import { shows } from './unused.js';
 
 /** @import { Memory } from './types.js' */
 /** A count's name: saved, saved.<kind>, asked, askedSaved, skipped, verdict.<v>, returning, repeats,
@@ -125,7 +126,7 @@ export function summarize(store, since) {
   let neverCameUp = 0;
   try {
     const ever = new Set(/** @type {{ ever?: string[] }} */ (store.getState('unused', {})).ever || []);
-    neverCameUp = store.listOwn({ kind: ['hold', 'block', 'moment', 'task', 'note'] }).filter((m) => !ever.has(m.meta.id)).length;
+    neverCameUp = store.listOwn({ kind: ['hold', 'block', 'moment', 'task', 'note'] }).filter((m) => shows(m) && !ever.has(m.meta.id)).length;
   } catch { /* none */ }
   return { counts, holdsEnded, drafts, neverCameUp };
 }

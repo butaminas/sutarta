@@ -51,14 +51,15 @@ A line with no `— <who>, <date>` ending was written by a person. Never add one
 
 ```
 sutarta remember --kind hold --text '…' --who '…' --when '…' --why '…' --until '<what ends it, their words>' --ends '<YYYY-MM-DD | branch | none>' --paths '<folder>/**'
-sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the kind of task, in the words people use>' --also '<other ways people ask for it, comma-separated>' --trigger '<command that does it, e.g. git tag>' [--until '…' --ends '…']
+sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the kind of task>' --trigger '<command that does it, e.g. git tag>' [--until '…' --ends '…']
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
 - `--until`: what ends it, in their words. A hold always has one; a task or moment rule only when it was said for a while ("just for today").
 - `--ends`: the same as something sutarta can check, so the rule ends by itself: its last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch, as git names it, whose merge ends it (`new-header`, or `new-header into release`). `none` when it is neither ("after the demo", "until Ana says so"): it then stays until the person ends it.
 - `--paths`: the files or folders it covers (globs, comma-separated; a single file is fine).
-- `--task`, `--also`: a request gets the rule when it has every word of `--task` or of one `--also` wording ("cut a release" / "ship, publish a version, tag a version").
+- `--task`: the kind of task ("cutting a release"). Every session starts with a list of these rules, and you judge which requests are such a task.
+- `--trigger`: the command that does it. Give one when there is one: it is held back once, with the rule.
 - `--before`: the command itself (`git commit`, not "any commit"); `--run` may chain steps with `&&`, and all of them must run.
 
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.

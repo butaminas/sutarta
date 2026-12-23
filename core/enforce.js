@@ -1,12 +1,12 @@
 // @ts-check
 // Acting on the rules the plugin keeps (holds, moment rules, task rules) during a session. Each one
 // reaches the agent only when it applies: a hold when a held path is about to change (or is read), a
-// moment rule when its command is about to run, a task rule when the person asks for that task.
+// moment rule when its command is about to run, a task rule when its command is about to run.
 import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
@@ -114,7 +114,6 @@ export function endedHoldNote({ store, root, cwd, file, told = [], now = new Dat
 }
 
 const NOTES_SHOWN = 3;
-const TASKS_SHOWN = 4;
 
 // Team notes whose topic this prompt, file or command touches, each once per session. They go to
 // the agent, to shape the work, not to the person.
@@ -203,7 +202,7 @@ export function checkTaskTrigger({ rules, root, command, session, repo = null })
     const triggers = String(t.meta.trigger || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
     const key = `task:${t.meta.id}`;
-    if ((session.told || []).includes(t.meta.id) || (session.refused || []).includes(key)) continue;
+    if ((session.refused || []).includes(key)) continue;
     return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
   return null;
@@ -259,73 +258,30 @@ export function blockBookkeeping({ rules, root, cwd, command, parts, file, store
 
 // --- a prompt -------------------------------------------------------------------------------------
 
-// The words of a held path someone would use for it: the last one or two named segments, skipping
-// generic folder names (src, components, ui); a file by its whole name or its name without extension.
-const GENERIC = new Set(['src', 'lib', 'app', 'apps', 'ui', 'web', 'server', 'client', 'api', 'components', 'component', 'pages', 'views', 'utils', 'util', 'common', 'shared', 'core', 'test', 'tests', 'spec', 'docs', 'doc', 'public', 'assets', 'styles', 'packages', 'internal', 'pkg', 'cmd', 'resources', 'config', 'scripts', 'stores', 'models', 'services']);
-/** @param {string} glob */
-function holdWords(glob) {
-  const segs = glob.split('/').filter((x) => x && !/[*?[{]/.test(x)).slice(-2);
-  /** @type {string[]} */
-  const out = [];
-  for (const seg of segs) {
-    const low = seg.toLowerCase();
-    if (low.includes('.')) { out.push(low); const base = low.replace(/\.[^.]+$/, ''); if (base.length >= 6 && !GENERIC.has(base) && base !== 'package' && base !== 'index') out.push(base); }
-    else if (!GENERIC.has(low) && low.length >= 3) {
-      out.push(low.replace(/[^a-z0-9]/g, ''));
-      // app-footer, user_settings: the distinctive part is the word people say ("the footer").
-      for (const part of low.split(/[-_]+/)) if (part !== low && part.length >= 5 && !GENERIC.has(part)) out.push(part);
-    }
-  }
-  return out;
-}
-
 const LIST_Q = /\b(?:on hold|hold(?:ing)? (?:off|back)|held(?: back)?|blocked|(?:what|which|any)(?:thing)? (?:rules?|conventions?|decisions?)\b(?! for\b| on\b)|what (?:did|have) (?:i|we) (?:agree|decide|ask)|what(?:'s| is| are) (?:remembered|recorded|kept))/i;
 
-// repo: the name of the repo these rules are for, when it isn't the session's (a submodule, a linked checkout).
-/** @param {{ rules: Rules, root: string, prompt: string, store?: Store|null, now?: Date, repo?: string|null }} input */
-export function promptLines({ rules, root, prompt, store = null, now = new Date(), repo = null }) {
-  /** @type {string[]} */
-  const lines = [];
-  /** @type {string[]} */
-  const told = [];
-  const here = repo || 'this project';
-  for (const t of rules.task) {
-    if (told.length >= TASKS_SHOWN) break;
-    if (taskMatches(prompt, t.meta.task, t.meta.also)) {
-      lines.push(`${P}${here} has a rule for ${t.meta.task}: ${said(t, root)}. Follow it in this task${repo ? ` when it touches ${repo}` : ''}.`);
-      told.push(t.meta.id);
-    }
+/** Asked what is on hold or what the rules are: the answer, or null. @param {{ rules: Rules, root: string, prompt: string, store?: Store|null, now?: Date, repo?: string|null }} input */
+export function rulesAnswer({ rules, root, prompt, store = null, now = new Date(), repo = null }) {
+  // Said here, with what ended lately, rather than leave the agent to look (it searches the docs and
+  // misses what the plugin keeps).
+  if (!LIST_Q.test(prompt) || /\b(?:code )?block in\b/i.test(prompt)) return null;
+  const kept = [...rules.hold, ...rules.block, ...rules.task, ...rules.moment];
+  /** @type {Memory[]} */
+  const recent = [];
+  if (store) {
+    try {
+      for (const m of store.list({ status: 'ended', kind: ['hold', 'block', 'task', 'moment'] })) {
+        if (m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < 14 * 864e5) recent.push(m);
+      }
+    } catch { /* none */ }
   }
-  const flat = String(prompt).toLowerCase().replace(/[^a-z0-9.]+/g, '');
-  const words = new Set(String(prompt).toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean));
-  for (const h of rules.hold) {
-    if ((h.meta.paths || []).some((g) => holdWords(g).some((w) => (w.includes('.') ? words.has(w) || flat.includes(w) : words.has(w) || flat.includes(w) && w.length >= 8)))) {
-      lines.push(holdNote(h, root, (h.meta.paths || []).join(', '), repo));
-    }
-  }
-  // Asked what is on hold or what the rules are: say it here, with what ended lately, rather than
-  // leave the agent to look (it searches the docs and misses what the plugin keeps).
-  if (LIST_Q.test(prompt) && !/\b(?:code )?block in\b/i.test(prompt)) {
-    const kept = [...rules.hold, ...rules.block, ...rules.task, ...rules.moment];
-    /** @type {Memory[]} */
-    const recent = [];
-    if (store) {
-      try {
-        for (const m of store.list({ status: 'ended', kind: ['hold', 'block', 'task', 'moment'] })) {
-          if (m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < 14 * 864e5) recent.push(m);
-        }
-      } catch { /* none */ }
-    }
-    if (kept.length || recent.length) {
-      const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
-      const rows = [
-        ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
-        ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),
-      ];
-      lines.push(`${P}what ${here} keeps outside its instruction files (holds, blocks, task and moment rules):\n${rows.join('\n')}\nAnswer from this together with the instruction files; say plainly which are in force and which have ended.`);
-    }
-  }
-  return { lines, told };
+  if (!kept.length && !recent.length) return null;
+  const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
+  const rows = [
+    ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
+    ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),
+  ];
+  return `${P}what ${repo || 'this project'} keeps outside its instruction files (holds, blocks, task and moment rules):\n${rows.join('\n')}\nAnswer from this together with the instruction files; say plainly which are in force and which have ended.`;
 }
 
 // --- after a tool call -----------------------------------------------------------------------------

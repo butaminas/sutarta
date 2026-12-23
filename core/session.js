@@ -28,7 +28,7 @@ import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
@@ -628,11 +628,12 @@ export function sessionStart(ctx, { source = null } = {}) {
     if (source !== 'resume') { try { lines.push(unusedLine(store, host)); } catch { /* next session */ } }
   }
   // The conversation was summarised or cleared: what was said once this session may be gone from it, so
-  // it may be said again, and the rules in force are listed.
+  // it may be said again.
   if (source === 'compact' || source === 'clear') {
-    if (sessionId && !store.readOnly) { try { store.updateSession(sessionId, (cur) => { for (const k of /** @type {const} */ (['told', 'notes', 'scoped', 'pending', 'endedTold'])) delete cur[k]; }); } catch { /* optional */ } }
-    if (source === 'compact') { try { lines.push(inForceLines(ctx)); } catch { /* each still comes up where it applies */ } }
+    if (sessionId && !store.readOnly) { try { store.updateSession(sessionId, (cur) => { for (const k of /** @type {const} */ (['notes', 'scoped', 'pending', 'endedTold'])) delete cur[k]; }); } catch { /* optional */ } }
   }
+  // Blocks and moment rules speak up at their command, so a start leaves them out; a summary may have lost why.
+  try { lines.push(inForceLines(ctx, { kinds: source === 'compact' ? undefined : ['task', 'hold'] })); } catch { /* each still comes up where it applies */ }
   const text = lines.filter(Boolean).join('\n');
   if (text) out.context = text;
   return Object.keys(out).length ? out : null;
@@ -744,20 +745,16 @@ export function prompt(ctx, text) {
   let rules = null;
   try { rules = refresh(store, project.root); } catch { /* none */ }
   if (rules) {
-    const r = promptLines({ rules, root: project.root, prompt, store });
-    lines.push(...r.lines);
-    if (r.told.length && sid && !store.readOnly) {
-      try { store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; }); } catch { /* optional */ }
-    }
+    const a = rulesAnswer({ rules, root: project.root, prompt, store });
+    if (a) lines.push(a);
   }
   // The rules of the other repos the session reaches (its parents, submodules, linked checkouts).
   for (const n of reachable(ctx)) {
     if (n.root === project.root) continue;
     try {
       const sc = scopeOf(ctx, n.root);
-      const r = promptLines({ rules: sc.rules(), root: sc.root, prompt, store: sc.store, repo: sc.repo });
-      lines.push(...r.lines);
-      if (r.told.length && sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; });
+      const a = rulesAnswer({ rules: sc.rules(), root: sc.root, prompt, store: sc.store, repo: sc.repo });
+      if (a) lines.push(a);
     } catch { /* the next repo */ }
   }
   const notes = dueNotes(store, project.root, sid, prompt);
@@ -1258,25 +1255,28 @@ function settleRemark(store, sid, t, reply) {
 }
 
 // --- rules for an agent that wasn't there --------------------------------------------------------------
-const CARRIED = 12;
-// The rules in force, a line each: for a helper agent (it starts with an empty context), and after the
-// conversation was summarised (what was brought up before may be gone). loads: the agent gets the
-// project's instruction files by itself; else the lines recorded there come too.
-/** @param {Ctx} ctx @param {{ loads?: boolean }} [opts] */
-function inForceLines(ctx, { loads = true } = {}) {
-  const { store, project, host } = ctx;
-  const rules = refresh(store, project.root);
+const CARRIED = 20;
+// The rules in force, a line each, of the project and the repos the session reaches: at a session start (the agent
+// judges which task or file a message is about), after the conversation was summarised, and for a helper agent (it
+// starts with an empty context). Task rules first: only this list brings up one without a trigger. loads: the agent
+// gets the project's instruction files by itself; else the lines recorded there come too.
+/** @param {Ctx} ctx @param {{ loads?: boolean, kinds?: ('task'|'hold'|'block'|'moment')[] }} [opts] */
+function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'moment'] } = {}) {
+  const { project, host } = ctx;
+  const scopes = [project.root, ...reachable(ctx).map((n) => n.root).filter((r) => r !== project.root)].map((r) => scopeOf(ctx, r));
   const what = (/** @type {Memory} */ m) => {
-    const at = (m.meta.paths || []).join(', ');
     if (m.meta.kind === 'task') return `for ${m.meta.task}: `;
     if (m.meta.kind === 'moment') return `before \`${m.meta.before}\`: `;
-    return at ? `${at}: ` : '';
+    const at = (m.meta.paths || []).join(', ');
+    return `${m.meta.kind === 'hold' ? 'on hold, ' : ''}${at ? `${at}: ` : ''}`;
   };
-  const list = [...rules.block, ...rules.hold, ...rules.moment, ...rules.task].map((m) => `- ${what(m)}${cut(unhidden(m.body.split('\n')[0]), 200)}${m.meta.until ? ` (until ${m.meta.until})` : ''}`);
+  /** @type {Set<string>} */
+  const seen = new Set(); // one for several repos is listed once
+  const list = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => `- ${s.repo ? `in ${s.repo}, ` : ''}${what(m)}${cut(unhidden(m.body.split('\n')[0]), 200)}${m.meta.until ? ` (until ${m.meta.until.replace(/^\s*until\s+/i, '')})` : ''}`)));
   const lines = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${cut(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
   const all = [...list, ...lines];
   if (!all.length) return '';
-  return `${P}rules the person set for this project, in force now:\n${all.slice(0, CARRIED).join('\n')}${all.length > CARRIED ? `\n(${all.length - CARRIED} more: sutarta list)` : ''}`;
+  return `${P}rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:\n${all.slice(0, CARRIED).join('\n')}${all.length > CARRIED ? `\n(${all.length - CARRIED} more: sutarta list)` : ''}`;
 }
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {

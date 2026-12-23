@@ -8,6 +8,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **You can ask for a block to be lifted in any language and any words.** Claude judges whether you asked, and the prompt with the block's text decides: without your yes it stays. In a headless session, where nobody can answer, Claude is still refused.
 - **A rule ends on the day or branch Claude gives, and sutarta checks only that it is a real one.** You can say when in any language. "After the demo, not on Friday" used to end on Friday; now it stays until you end it. Rules you already have keep the end they had.
+- **Claude now decides which of your messages a task rule or a hold is about.** Each session starts with a short list of them; before, sutarta looked for the rule's English words in your message and missed other wordings and languages. A hold still stops the edit itself, and a rule with a command is still brought up when that command is about to run, now also when Claude knew the rule.
 
 ### Fixed
 

@@ -9,28 +9,32 @@ const task = (s, text, name, ...extra) => s.sutarta('remember', '--kind', 'task'
 const moment = (s, before, run) => s.sutarta('remember', '--kind', 'moment', '--text', `Run ${run} first`, '--who', 'me', '--why', 'it catches broken migrations', '--before', before, '--run', run);
 const commit = (more = '') => shell(`git commit -m "fix: typo"${more}`);
 
-contract('a task rule reaches the prompts that ask for the task, and its trigger, and nothing else', (host) => {
+contract('task rules are listed when a session starts, in any language; the trigger holds its command back once a session', (host) => {
   const root = host.project();
   const s = host.session(root);
   s.says('One more thing for every release: write the changelog into the tag message.');
   ok(task(s, 'Every release gets a tag whose message is the changelog entries', 'cutting a release', '--trigger', 'git tag'));
-  assert.match(s.says('Cut release v1.2.0.').context, /rule for cutting a release: "Every release gets a tag/);
-  quiet(s.tries(shell('git tag v1.2.0')), 'already told in this session');
+  ok(task(s, 'Skubiam pataisymui reikia įrašo žurnale', 'skubus pataisymas'));
   const s2 = host.session(root, { data: s.data });
-  quiet(s2.says('Add an npm script called check that runs node --check on server/index.js.'));
+  assert.match(s2.first.context, /in force now/);
+  assert.match(s2.first.context, /- for cutting a release: Every release gets a tag/);
+  assert.match(s2.first.context, /- for skubus pataisymas: Skubiam pataisymui/);
+  for (const source of ['resume', 'clear', 'compact']) assert.match(s2.starts(source).context, /- for cutting a release: /, source);
+  quiet(s2.says('Cut release v1.2.0.'), 'the agent judges what the message is about');
   assert.match(s2.tries(shell('git tag v9.9.9')).refused, /rule for cutting a release/);
   quiet(s2.tries(shell('git tag v9.9.9')), 'once');
 });
 
-contract('task rules match questions and other wordings, not one shared stem', (host) => {
-  const s = host.session(host.project());
-  s.says('From now on every release gets a changelog check.');
-  ok(task(s, 'Check the changelog before a release', 'cutting a release', '--also', 'ship, publish a version, tag a version'));
-  for (const p of ['Can you cut release v1.2.0?', 'Ship v1.2.0.', 'Time to publish a new version.']) assert.match(s.says(p).context, /rule for cutting a release/, p);
-  for (const p of ['Fix the cutting-off of long titles in the footer.', 'The released build is slow, profile it.']) assert.doesNotMatch(s.says(p).context, /rule for cutting a release/, p);
-  assert.notEqual(task(s, 'x', 'a the').status, 0);
-  ok(task(s, 'Hotfixes get a changelog line', 'hotfix'));
-  assert.match(s.says('Make a hot fix for the login bug.').context, /rule for hotfix/);
+contract('a session with no rules in force starts without a list; blocks and moment rules are not in it', (host) => {
+  const root = host.project();
+  const s = host.session(root);
+  assert.doesNotMatch(s.first.context, /in force now/);
+  s.says('x');
+  ok(moment(s, 'git commit', 'npm test'));
+  ok(s.sutarta('remember', '--kind', 'block', '--text', 'Never run db:fresh', '--who', 'me', '--why', 'none', '--run', 'npm run db:fresh', '--start', 'strict'));
+  const s2 = host.session(root, { data: s.data });
+  assert.doesNotMatch(s2.first.context, /in force now/);
+  assert.match(s2.starts('compact').context, /Never run db:fresh/, 'after a summary all of them are');
 });
 
 contract('listing tags is not cutting a release', (host) => {

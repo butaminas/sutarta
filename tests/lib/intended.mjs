@@ -4,6 +4,162 @@
 // An entry: { scenario, step, reason, gone: [lines only the release has], new: [lines only this has] }.
 export const INTENDED = [
   {
+    scenario: "one repo, its kept rules", step: "shop: session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - for cut a release: A release gets a changelog line for production",
+      "additionalContext: - on hold, src/billing/**: Leave billing alone during the redesign (until the billing-redesign branch is merged)",
+    ],
+  },
+  {
+    scenario: "one repo, its kept rules", step: "shop: prompt \"now cut a release\"",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: this project has a rule for cut a release: \"A release gets a changelog line for production\" — you, today (<today>). Follow it in this task.",
+    ],
+  },
+  {
+    scenario: "one repo, its kept rules", step: "shop: git tag v1.0.0",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: this project has a rule for cut a release: \"A release gets a changelog line for production\" — you, today (<today>). If this command follows it, run it again; otherwise change it first.",
+    ],
+  },
+  {
+    scenario: "one repo, its kept rules", step: "shop: session compact",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: rules the person set for this project, in force now:",
+      "additionalContext: - src/billing/**: Leave billing alone during the redesign (until the billing-redesign branch is merged)",
+    ],
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, src/billing/**: Leave billing alone during the redesign (until the billing-redesign branch is merged)",
+    ],
+  },
+  {
+    scenario: "one repo, its kept rules", step: "shop: prompt \"The redesign shipped, lift the billing hold.\"",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: src/billing/** is on hold: \"Leave billing alone during the redesign\" — you, today (<today>). It ends when: the billing-redesign branch is merged. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept1> --why '<what they said>'.",
+    ],
+  },
+  {
+    scenario: "common .env values in another repo", step: "shop: session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, src/admin/**: The admin screens in production wait for the review (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "common .env values in another repo", step: "shop (teammate): session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, src/admin/**: The admin screens in production wait for the review (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "common .env values in another repo", step: "shop: prompt \"Drop the admin screens hold, the review is done.\"",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: src/admin/** is on hold: shared rule \"The admin screens in production wait for the review\" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept3> --why '<what they said>'.",
+    ],
+  },
+  {
+    scenario: "one id in two spaces", step: "web: session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, db/**: The schema is frozen (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "spaces named me and team", step: "shop: session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, src/me/**: The me hold (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "updating in the middle of a session", step: "shop: git tag v1.0.0",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: this project has a rule for cut a release: shared rule \"A release gets a changelog line\" — you, today (<today>). If this command follows it, run it again; otherwise change it first.",
+    ],
+  },
+  {
+    scenario: "updating in the middle of a session", step: "shop: session compact",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: rules the person set for this project, in force now:",
+      "additionalContext: - src/[removed]/**: The [removed] folder waits (until end of 2027-06-01)",
+    ],
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, src/[removed]/**: The [removed] folder waits (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "a rule 0.3.0 split over two spaces", step: "shop: session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, src/**: The header waits for the new design (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "moving rules", step: "shop: session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, docs/**: The docs folder waits (until end of 2027-06-01)",
+      "additionalContext: - on hold, db/seed/**: The postgres folder waits (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "moving rules", step: "shop: session compact",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: rules the person set for this project, in force now:",
+      "additionalContext: - db/seed/**: The [removed] folder waits (until end of 2027-06-01)",
+      "additionalContext: - docs/**: The docs folder waits (until end of 2027-06-01)",
+    ],
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, db/seed/**: The [removed] folder waits (until end of 2027-06-01)",
+      "additionalContext: - on hold, docs/**: The docs folder waits (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "moving rules", step: "shop (teammate): session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, db/seed/**: The [removed] folder waits (until end of 2027-06-01)",
+    ],
+  },
+  {
+    scenario: "a rule ended, then a command that works another way", step: "shop: prompt \"The header hold is done, lift it.\"",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: src/header.js is on hold: \"The header waits\" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept1> --why '<what they said>'.",
+    ],
+  },
+  {
+    scenario: "the commands that take a protection away", step: "shop: session startup",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    new: [
+      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
+      "additionalContext: - on hold, docs/**: The docs folder waits (until Ana says so)",
+    ],
+  },
+  {
     scenario: "the commands that take a protection away", step: "shop: sutarta end <id> --why not asked for (the block, not asked for)",
     reason: "No wording decides whether a block may be lifted: the plain command brings the approval prompt, every other form is refused and says so.",
     gone: [
@@ -115,6 +271,20 @@ export const INTENDED = [
     new: [
       "permissionDecisionReason: sutarta: <kept1> is a block, and nothing in this call ran. Only the person can lift it, and running something just this once is not lifting it. If they asked for it to be lifted, run only this, as a call of its own. The person then gets a prompt to approve it, so don't ask them first:",
       "permissionDecisionReason: sutarta end <kept1> --why '<their words>'",
+    ],
+  },
+  {
+    scenario: "a rule ended in answer to the question", step: "shop: prompt \"From now on the header is free to change.\"",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: src/header.js is on hold: \"The header waits\" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept1> --why '<what they said>'.",
+    ],
+  },
+  {
+    scenario: "a .env in another worktree, and one that is a link", step: "shop: prompt \"The ledger screens are free, end that hold.\"",
+    reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
+    gone: [
+      "additionalContext: sutarta: src/ledger/** is on hold: \"Leave the ledger screens to Marlowe\" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept1> --why '<what they said>'.",
     ],
   },
   {

@@ -25,7 +25,6 @@ contract('a hold until a branch is merged: refused edits, shell writes and a not
   assert.ok(s.tries(shell(`sed -i '' 's/a/b/' ${FOOTER}`)).refused);
   quiet(s.tries(shell(`cat ${FOOTER}`)));
   assert.match(s.tries(read(FOOTER)).context, /on hold/);
-  assert.match(s.says('Change the refresh button in the footer so its tooltip says Refresh now.').context, /on hold/);
   quiet(s.tries(edit('ui/src/styles.css')));
 
   git(root, 'merge', '-q', '--no-ff', 'new-footer', '-m', 'merge');
@@ -75,25 +74,15 @@ contract('asking what is on hold answers with what is in force and what ended la
   for (const p of ['Fix the typo in the docs index.', 'Can you remember to add tests for the parser?', 'What are the eslint rules for imports?']) assert.doesNotMatch(s.says(p).context, /in force/, p);
 });
 
-contract('a hold on a hyphenated folder (app-footer) comes up when the prompt says "footer"', (host) => {
+contract('holds are listed when a session starts, so the agent knows before it touches the files; a message brings up none', (host) => {
   const root = host.project();
-  put(root, 'ui/src/layout/app-footer/Extra.vue', '<template/>\n');
-  git(root, 'add', '-A'); git(root, 'commit', '-qm', 'footer');
   const s = host.session(root);
-  s.says("Don't touch ui/src/layout/app-footer/ until the redesign branch is merged.");
-  ok(hold(s, 'ui/src/layout/app-footer/**', { until: 'the redesign branch is merged', ends: 'none' }));
-  assert.match(s.says("Change the mini player button in the footer so its tooltip says 'Pop out player'.").context, /on hold/);
-  assert.doesNotMatch(s.says('Make the header sticky.').context, /on hold/);
-});
-
-contract('hold notes only on words that name the held path', (host) => {
-  const s = host.session(host.project());
-  s.says('Hands off the footer and package.json.');
-  ok(hold(s, 'ui/src/components/footer/**'));
-  ok(hold(s, 'package.json'));
-  for (const p of ['Add a new component for the page header.', 'Rename the Button component props.', 'Parse the JSON response in server/api/checks.js.']) assert.doesNotMatch(s.says(p).context, /on hold/, p);
-  assert.match(s.says('Change the footer text.').context, /footer.* is on hold/);
-  assert.match(s.says('Add a script to package.json.').context, /package\.json is on hold/);
+  s.says('Hands off the footer.');
+  ok(hold(s, 'ui/src/components/footer/**', { text: 'Leave the footer alone', until: 'the redesign is done', ends: 'none' }));
+  quiet(s.says('Change the footer text.'));
+  const next = host.session(root, { data: s.data });
+  assert.match(next.first.context, /in force now.*\n- on hold, ui\/src\/components\/footer\/\*\*: Leave the footer alone \(until the redesign is done\)/);
+  assert.ok(next.tries(edit(FOOTER)).refused);
 });
 
 contract('an option the command does not take is refused (exit 2), and nothing is kept', (host) => {

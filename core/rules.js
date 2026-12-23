@@ -487,12 +487,11 @@ export function chainedBefore(line, run, before, root) {
   return runsCommand(cs.slice(0, at).map((c) => c.argv.join(' ')).join(' && '), run, root);
 }
 
-// --- tasks ----------------------------------------------------------------------------------------
+// --- notes ----------------------------------------------------------------------------------------
 
-// Does the person's prompt name the kind of task a task rule is for?
 // A word's stem, enough to match "shipping"/"ship", "merging"/"merge", "releases"/"released".
 /** @param {string} w */
-export function stem(w) {
+function stem(w) {
   let x = w.toLowerCase();
   if (x.length > 4 && x.endsWith('ing')) x = x.slice(0, -3);
   else if (x.length > 3 && x.endsWith('ed')) x = x.slice(0, -2);
@@ -509,8 +508,6 @@ export function taskWords(text) {
   return String(text).toLowerCase().replace(/[`'’]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !WORD_STOP.has(w) && !/^\d+$/.test(w)).map(stem);
 }
 
-// Does the person's prompt name the kind of task a task rule is for? Every word of the task (or of
-// one of its other wordings, --also) must be in the prompt; "hot fix" also matches "hotfix".
 // A team note's topics (--about 'auth, login, user session'): the phrases that bring it up. A phrase
 // of only everyday words ("user", "server", "test") would come up in every session: left out.
 const BROAD = new Set(['user', 'users', 'server', 'servers', 'test', 'tests', 'testing', 'app', 'api', 'data', 'code', 'file', 'files', 'page', 'pages', 'config', 'change', 'fix', 'update', 'feature', 'project', 'repo', 'service', 'frontend', 'backend', 'front', 'back', 'end', 'ui', 'side', 'web', 'memory', 'process', 'processes', 'performance', 'cache', 'database', 'db', 'queue', 'job', 'jobs', 'error', 'errors', 'log', 'logs', 'request', 'requests', 'response', 'model', 'models', 'component', 'components', 'environment', 'env']);
@@ -548,13 +545,6 @@ function wordSet(text) {
   for (let i = 0; i + 1 < words.length; i++) have.add(stem(words[i] + words[i + 1]));
   return have;
 }
-/** @param {string} prompt @param {string|null|undefined} task @param {string|null} [also] */
-export function taskMatches(prompt, task, also = '') {
-  const have = wordSet(prompt);
-  const phrases = [task, ...String(also || '').split(',')].map(taskWords).filter((w) => w.length);
-  return phrases.some((want) => want.every((w) => have.has(w)));
-}
-
 // --- blocks ---------------------------------------------------------------------------------------
 
 // The spellings of one forbidden command: itself, and the body of its package script when that is a
