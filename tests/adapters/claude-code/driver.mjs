@@ -1,6 +1,7 @@
 // Drives the Claude Code adapter for the contract tests: hook JSON in and out, through run.sh, and
 // scripts/sutarta. The interface is described in ../../contract/drivers.mjs.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
@@ -8,14 +9,20 @@ import { hook, session as claude } from './flow.mjs';
 
 // A hook's JSON in the words the tests use. Anything the contract has no word for is an error, not silence.
 function said(o) {
-  const out = { refused: '', asks: '', context: '', notice: '', sentBack: '' };
+  const out = { refused: '', asks: '', allowed: '', context: '', notice: '', sentBack: '' };
   if (!o) return out;
   const { systemMessage = '', hookSpecificOutput: h = {}, ...rest } = o;
   assert.deepEqual(rest, {}, 'a hook output the contract has no word for');
+  const { hookEventName, permissionDecision: decision, permissionDecisionReason: why = '', additionalContext = '', updatedInput, ...more } = h;
+  assert.deepEqual(more, {}, 'a hook output the contract has no word for');
   out.notice = systemMessage;
-  if (h.permissionDecision === 'deny') out.refused = h.permissionDecisionReason;
-  if (h.permissionDecision === 'ask') out.asks = h.permissionDecisionReason;
-  out[h.hookEventName === 'Stop' ? 'sentBack' : 'context'] = h.additionalContext || '';
+  if (decision !== undefined) {
+    const word = { deny: 'refused', ask: 'asks', allow: 'allowed' }[decision];
+    assert.ok(word && why, `a decision the contract has no word for, or no reason: ${decision}`);
+    out[word] = why;
+  }
+  assert.equal(updatedInput !== undefined, decision === 'ask', 'the call is changed only for the approval to go with it');
+  out[hookEventName === 'Stop' ? 'sentBack' : 'context'] = additionalContext;
   return out;
 }
 
@@ -28,7 +35,8 @@ const native = (root, c) => {
 
 export default {
   name: 'claude-code',
-  can: ['ask', 'judge', 'sweep', 'helpers'],
+  can: ['ask', 'allow', 'judge', 'sweep', 'helpers'],
+  remember: 'sutarta:remember skill',
   mainFile: 'CLAUDE.md',
   session(root, { data = tmpdir(), env = {}, judge = 'off' } = {}) {
     const extra = { SUTARTA_JUDGE: judge, ...env };
@@ -48,9 +56,11 @@ export default {
       failed: (command, error) => said(s.fail(command, error)),
       ends: ({ again = false, reply, scheduled = [] } = {}) => said(s.stop(again, reply, scheduled.length ? { session_crons: scheduled.map((prompt) => ({ prompt })) } : {})),
       approval: () => approval,
+      // What Claude Code's Bash tool gets from the file the session start wrote.
+      handed: () => Object.fromEntries([...fs.readFileSync(s.env.CLAUDE_ENV_FILE, 'utf8').matchAll(/^export (SUTARTA_\w+)='(.*)'$/gm)].map((m) => [m[1], m[2]])),
       agentShell: (line) => s.line(line),
       agentRuns: (args, approved) => (approved ? s.line(approval) : s.bare(args)),
-      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root } }),
+      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_HOST: 'claude-code', SUTARTA_DATA: data } }),
     };
   },
 };

@@ -14,6 +14,7 @@
 # the part that matters by render.mjs, and photographed by agent-browser at 2x.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd -P)"
+source "$REPO/tests/lib/clean-env.sh"
 OUT="${SHOTS_OUT:-$REPO/assets/readme}"
 KEEP=0 RENDER_ONLY="" SMOKE=0
 while [ $# -gt 0 ]; do case "$1" in --keep) KEEP=1; shift ;; --render) RENDER_ONLY="$2"; shift 2 ;; --smoke) SMOKE=1; KEEP=1; shift ;; *) echo "unknown: $1" >&2; exit 2 ;; esac; done

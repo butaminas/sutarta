@@ -12,7 +12,7 @@ import { createHost } from '../contract/fake/host.mjs';
 
 const root = tmpdir(), env = { SUTARTA_DATA: tmpdir(), FAKE_HANDOFF: path.join(tmpdir(), 'handoff.json') };
 fs.mkdirSync(path.join(root, '.git'));
-const host = { ...createHost({ env }), ownEnv: /^FAKE/ };
+const host = { ...createHost({ env }), ownEnv: /^FAKE/, asks: true };
 const at = (sessionId = 's1') => engine.context(host, { cwd: root, sessionId, turnId: 't1' });
 engine.sessionStart(at(), { source: 'startup' });
 const { store } = at();

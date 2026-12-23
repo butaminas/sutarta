@@ -273,7 +273,7 @@ scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cj
 - `attended`: whether a person is at the session (no greeting without one).
 - `handOff`: at session start, give the `sutarta` command what it needs in the agent's shell.
 - `words`: host wording in core's messages (how to edit, how to record, the help title).
-- Optional: `scoped` (folder rules the shell would miss) and `sizeNotice` (a long main file).
+- Optional: `asks` (the CLI can put a question to the person; without it core refuses and gives them the command), `scoped` (folder rules the shell would miss) and `sizeNotice` (a long main file).
 
 The engine sees a tool call as `{ kind: 'read' | 'write' | 'shell' | 'other', file, edit, text, command, output, error }` and answers with `{ deny }`, `{ allow }`, `{ context }`, `{ notice }` or `{ block }`. The adapter turns these into what its host reads.
 

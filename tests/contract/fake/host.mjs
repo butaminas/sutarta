@@ -51,6 +51,7 @@ const words = {
   teamOff: 'Ask the person which folder or git URL to share rules in.',
   statsOn: 'set SUTARTA_STATS=on',
   setByHand: (where) => `Tell the person to set SUTARTA_SHARED to ${where}.`,
+  setStats: (on) => `set SUTARTA_STATS=${on ? 'on' : 'off'}`,
 };
 
 /** @param {{ env: Env }} from @returns {Host} */
@@ -71,7 +72,7 @@ export function createHost({ env }) {
     heard: () => null, // it can't look up what the person said
     // What the sutarta command gets in the agent's shell: this CLI hands it over in a file.
     handOff({ project, sessionId }) {
-      fs.writeFileSync(String(env.FAKE_HANDOFF), JSON.stringify({ SUTARTA_DATA: env.SUTARTA_DATA, SUTARTA_PROJECT_ROOT: project.root, SUTARTA_SESSION: sessionId }));
+      fs.writeFileSync(String(env.FAKE_HANDOFF), JSON.stringify({ SUTARTA_HOST: 'fake', SUTARTA_DATA: env.SUTARTA_DATA, SUTARTA_PROJECT_ROOT: project.root, SUTARTA_SESSION: sessionId }));
     },
     words,
   };

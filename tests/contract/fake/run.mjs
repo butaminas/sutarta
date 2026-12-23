@@ -27,18 +27,17 @@ const events = {
 
 const [mode, ...args] = process.argv.slice(2);
 const host = createHost({ env: process.env });
+if (process.env.FAKE_ASKS) host.asks = true;
 if (mode === 'cli') process.exitCode = await command(args, { host });
 else {
   /** @type {FakeEvent} */
   const e = JSON.parse(fs.readFileSync(0, 'utf8'));
   // A command that ran comes back with its approval in it: taken out before anything reads it.
   if (e.event !== 'before' && e.call?.command) e.call.command = withoutToken(e.call.command);
-  const { FAKE_JUDGE, FAKE_ASKS } = process.env;
+  const { FAKE_JUDGE } = process.env;
   if (FAKE_JUDGE) host.judges = () => [{ by: 'fake', shell: FAKE_JUDGE }];
   const ctx = engine.context(host, { cwd: e.cwd, sessionId: e.session, turnId: e.turn, helper: e.helper });
-  let r = events[e.event](ctx, e);
+  const r = events[e.event](ctx, e);
   engine.after(ctx);
-  // A CLI that can't put a question to the person: what waits for their approval is refused.
-  if (r?.ask && !FAKE_ASKS) r = { deny: r.ask };
   process.stdout.write(JSON.stringify(r || {}));
 }

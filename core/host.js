@@ -43,6 +43,8 @@
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
  * @property {(text: string) => string} [personPart]  the person's own part of a message, '' when nobody typed any of it: only this is read as a remark
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
+ * @property {boolean} [asks]         it can put a question to the person before a call runs, and on a yes run another command in its place. Without it
+ *                                    core refuses what needs their approval, and gives the command for their own terminal
  * @property {(argv: string[]) => boolean} [byPerson]  is a person running this sutarta command (its arguments) themselves (their own terminal, or typed into the
  *                                    session's own shell prompt)? Without it: whoever runs it outside a session
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
@@ -101,6 +103,8 @@
  * @property {string} teamOff         how to set a shared space
  * @property {string} statsOn         how the person turns usage stats on
  * @property {(where: string) => string} setByHand  the step for the person when saveShared is unsupported
+ * @property {(on: boolean) => string} setStats  the same for saveStats, read after "tell the person to" ("open …")
+ * @property {string} [typedHere]     how the person runs a command themselves inside the session ("after ! in this session"), when they can
  */
 
 /**

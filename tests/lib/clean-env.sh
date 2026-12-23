@@ -6,12 +6,14 @@
 # After this the environment is the one CI has, or the run stops. tests/helpers.mjs does the same for the
 # unit tests; tests/core/isolation.test.mjs checks both.
 
-# What the harness hands from one of its scripts to the next stays (lib/harness.sh).
+# What the harness hands from one of its scripts to the next stays (lib/harness.sh), and what the person
+# sets for the manual scripts. CLAUDE_CODE_EXECPATH names the developer's own claude: the plugin's
+# background judge would run that one, not the one a test puts on PATH.
 for _v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case "$_v" in
-    SUTARTA_NODE|SUTARTA_PLUGIN_DIR|SUTARTA_TEST_DATA|SUTARTA_SHARED_RUN|SUTARTA_JUDGE_MODEL) ;;
+    SUTARTA_NODE|SUTARTA_PLUGIN_DIR|SUTARTA_TEST_DATA|SUTARTA_SHARED_RUN|SUTARTA_JUDGE_MODEL|SUTARTA_MANUAL_*) ;;
     SUTARTA_JUDGE) [ -z "${FAKE_ORACLE:-}" ] || unset SUTARTA_JUDGE ;;   # the self-test asks no model
-    SUTARTA_*|CLAUDE_PLUGIN_*|CLAUDE_ENV_FILE|CLAUDE_PROJECT_DIR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ATTENDED|CLAUDE_CODE_PLUGIN_DIRS) unset "$_v" ;;
+    SUTARTA_*|CLAUDE_PLUGIN_*|CLAUDE_ENV_FILE|CLAUDE_PROJECT_DIR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ATTENDED|CLAUDE_CODE_PLUGIN_DIRS|CLAUDE_CODE_EXECPATH) unset "$_v" ;;
   esac
 done
 

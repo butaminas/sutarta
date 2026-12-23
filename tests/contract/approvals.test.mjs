@@ -19,14 +19,17 @@ const told = (host, s, args) => {
   assert.equal(s.approval() === null, !said.asks);
   return said.asks || said.refused;
 };
-// The command a refusal says to run on its own: a line of it.
-const aloneIn = (text) => text.split('\n').find((l) => /^sutarta /.test(l) && !/^sutarta [a-z ]+: /.test(l));
+// The command a refusal says to run: a line of it. On its own, or, where nobody can be asked, by the
+// person in their own terminal; that line starts with the settings it needs.
+const aloneIn = (text) => text.split('\n').find((l) => /^sutarta /.test(l) && !/^sutarta [a-z ]+: /.test(l))
+  || text.split('\n').find((l) => l.startsWith('SUTARTA_HOST='))?.replace(/^SUTARTA_HOST=.*\/scripts\/sutarta /, 'sutarta ');
+const THEIRS = "can't be asked here\\. .*they can run it themselves, in their own terminal, in this folder:";
 
 contract('ending a rule waits for the person, who sees which rule; their yes is for one run of that command', (host) => {
   const s = host.session(host.project());
   s.says('Ana is done with the docs, end that hold.');
   const id = hold(s);
-  assert.match(told(host, s, end(id)), /ends a rule: hold "Leave docs alone" \(Ana, today.*runs only if a person approves it here, or runs it in their own terminal/);
+  assert.match(told(host, s, end(id)), new RegExp(`ends a rule: hold "Leave docs alone" \\(Ana, today.*${host.can.includes('ask') ? 'runs only if a person approves it here, or runs it in their own terminal' : THEIRS}`));
   const yes = s.approval();
   const refused = (r, why) => { assert.equal(r.status, 4, why); assert.match(r.stderr, /needs the person's approval, and nothing was done/, why); };
   refused(s.agentRuns(end(id)), 'no yes');
@@ -61,12 +64,15 @@ contract('every other command that takes something away waits too, says what it 
   const s = host.session(root);
   s.says('Hello.');
   const others = [
-    [['hook', 'install'], `installs a git hook that checks each commit, in ${fs.realpathSync(root)}. It runs only if`], [['hook', 'remove'], `removes the git hook that checks each commit, in ${fs.realpathSync(root)}. It runs only if`],
-    [['stats', 'off'], 'deletes the counts kept so far'], [['shared', 'remove', 'x'], 'removes a shared space. It runs only if a person approves it here, or runs it after ! in this session'],
+    [['hook', 'install'], `installs a git hook that checks each commit, in ${fs.realpathSync(root)}`], [['hook', 'remove'], `removes the git hook that checks each commit, in ${fs.realpathSync(root)}`],
+    [['stats', 'off'], 'deletes the counts kept so far'], [['shared', 'remove', 'x'], 'removes a shared space'],
     [['move', '20261201-aaaaaaaa', '--to', 'me'], 'takes a rule out of the shared space'], [['place', '--from', '20261201-aaaaaaaa', '--decline', 'no'], 'drops a rule agreed for this repo'],
   ];
   for (const [args, says] of others) {
-    assert.ok(told(host, s, args).includes(says), args.join(' '));
+    const text = told(host, s, args);
+    assert.ok(text.includes(says), args.join(' '));
+    assert.match(text, host.can.includes('ask') ? /It runs only if a person approves it here, or runs it / : new RegExp(THEIRS), args.join(' '));
+    if (args[1] === 'remove' && args[0] === 'shared') assert.equal(/after ! in this session/.test(text), host.name === 'claude-code', 'only where a session has that');
     const r = s.agentRuns(args);
     assert.equal(r.status, 4, args.join(' '));
     assert.match(r.stderr, /needs the person's approval/);
@@ -79,7 +85,9 @@ contract('saving and reading need nobody', (host) => {
   s.says('Leave docs alone until Ana says so.');
   for (const args of [['remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/**'], ['list'], ['status'], ['stats'], ['hook', 'status'], ['why', 'docs/a.md'],
     ['place', '--kind', 'convention', '--text', 'Dates are ISO', '--who', 'me', '--why', 'none', '--where', 'all']]) {
-    quiet(s.tries(shell(commandOf(args))), args.join(' '));
+    const { allowed, ...rest } = s.tries(shell(commandOf(args)));
+    assert.equal(!!allowed, host.can.includes('allow'), args.join(' '));
+    quiet({ ...rest, allowed: '' }, args.join(' '));
     ok(s.agentRuns(args));
   }
 });
@@ -90,17 +98,19 @@ contract('in a longer line it is refused, with the command to run on its own: th
   const id = hold(s), one = commandOf(end(id, 'x'));
   for (const c of [`cd . && ${one}`, `${one} | cat`, `${one}; echo $?`, `env -i ${one}`, `bash -c '${one}'`, `SUTARTA_TOKEN=x ${one}`, `cat <<'EOF' | sh\n${one}\nEOF`]) {
     const { refused } = s.tries(shell(c));
-    assert.match(refused, /nothing in this call ran\. .*needs the person's approval, and runs on its own/, c);
+    assert.match(refused, host.can.includes('ask') ? /nothing in this call ran\. .*needs the person's approval, and runs on its own/ : /needs the person's approval, and they can't be asked here\. Nothing in this call ran/, c);
     assert.equal(aloneIn(refused), one, c);
     assert.equal(s.approval(), null, c);
   }
-  // In its own order: what stands before it first, and it runs only if the line would get to it.
-  const [, first, then, command, last, ...more] = s.tries(shell(`npm test && ${one}`)).refused.split('\n');
-  assert.match(first, /^1\. What stands before it, if anything/);
-  assert.match(then, /^2\. Only if the line would then go on to it \(after && that means it worked\), and in the same folder: run only this/);
-  assert.equal(command, one);
-  assert.match(last, /^3\. What comes after it, on the same terms\.$/);
-  assert.deepEqual(more, []);
+  if (host.can.includes('ask')) {
+    // In its own order: what stands before it first, and it runs only if the line would get to it.
+    const [, first, then, command, last, ...more] = s.tries(shell(`npm test && ${one}`)).refused.split('\n');
+    assert.match(first, /^1\. What stands before it, if anything/);
+    assert.match(then, /^2\. Only if the line would then go on to it \(after && that means it worked\), and in the same folder: run only this/);
+    assert.equal(command, one);
+    assert.match(last, /^3\. What comes after it, on the same terms\.$/);
+    assert.deepEqual(more, []);
+  }
   // Reasons a shell could misread come back as they were.
   for (const why of ["it's done; (really) > that", 'a\\b *.js ~ {1,2}', '']) {
     const it = end(hold(s, 'ui/**', 'Leave the ui alone'), why);
@@ -138,7 +148,7 @@ contract('the approved command is the one that was asked about: quotes, a backsl
     assert.ok(!inForce(s, id));
   }
   // $, a backtick or a new line outside real single quotes would run something else on their yes.
-  for (const c of [`sutarta hook install "it's $(touch pwned) '"`, "sutarta hook install \"it's `touch pwned` '\"", "sutarta hook install \\'$(touch pwned)\\'", "sutarta hook install # '\ntouch pwned #'"]) assert.match(s.tries(shell(c)).refused, /on its own/, c);
+  for (const c of [`sutarta hook install "it's $(touch pwned) '"`, "sutarta hook install \"it's `touch pwned` '\"", "sutarta hook install \\'$(touch pwned)\\'", "sutarta hook install # '\ntouch pwned #'"]) assert.match(s.tries(shell(c)).refused, /on its own|written out|in a call of its own/, c);
 });
 
 contract('the question names the rule that would end, not another id in the command', (host) => {
@@ -162,7 +172,7 @@ contract('a block nobody asked to lift is refused, not asked about; the person c
   assert.match(s.tries(shell(commandOf(end(id)))).refused, /only the person can lift it/);
   s.says('Remove the block on db:fresh.');
   assert.match(told(host, s, end(id)), /ends a rule: block "Never run npm run db:fresh"/);
-  ok(s.personRuns('hook', 'install')); ok(s.personRuns('hook', 'remove'));
+  ok(s.personRuns('hook', 'remove'));
   ok(s.personRuns(...end(id)));
   assert.ok(!inForce(s, id));
 });
