@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { CERTAIN, findSecrets, splitGuesses } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
+import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, placeOf, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { endsPlainly, onlyWritesText } from './strict.js';
@@ -37,7 +37,7 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue, calls, plain, nextStep, inTerminal, leftToThem, where, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, where, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -915,8 +915,8 @@ function changesSetting({ host, cwd }, call) {
   const why = host.guardSetting ? host.guardSetting(call, cwd) : null;
   return why ? { deny: why } : null;
 }
-// `sutarta shared use <location>` runs only for a location the person named, and written plainly (no
-// variable, pipe or inner shell), so what is checked here is what runs. The command checks it again.
+// `sutarta shared use <location>` runs only written plainly (no variable, pipe or inner shell), so what is
+// checked here is what runs. One the person didn't name is put to them (askPerson).
 const USE_HOW = 'To share rules, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
 const USE_PLAIN = `sutarta: run it on its own. ${USE_HOW}`;
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
@@ -934,8 +934,8 @@ function namesNoSpace({ host }, command) {
   if (!found) return null;
   const { argv } = commands(command)[0];
   if (!sutartaSafe(command) || argv.length !== 4) return { deny: USE_PLAIN };
-  const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot, unread: host.texts ? '' : host.words.setByHand(argv[3]) });
-  return r.no ? { deny: `sutarta: ${r.no}` } : null;
+  const { no } = placeOf(argv[3], { dataRoot: host.dataRoot });
+  return no ? { deny: `sutarta: ${no}` } : null;
 }
 // What such a command acts on, for the person to see before they approve it: looked up as the command does.
 /** @param {Ctx} ctx @param {Args} args */
@@ -954,12 +954,14 @@ function actsOn({ store, host: { dataRoot, env }, cwd }, args) {
 // carries a token for that one command.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function askPerson(ctx, command) {
-  const found = calls(command, ctx.cwd).find((a) => sensitive(a));
-  if (!found) return null;
-  const { does } = sensitive(found) || {}, self = where(ctx.host, sensitive(found));
+  const at = { host: ctx.host, project: () => ctx.project }, found = calls(command, ctx.cwd).find((a) => sensitive(a, at));
+  const s = found && sensitive(found, at);
+  if (!found || !s) return null;
+  const { does } = s, self = where(ctx.host, s);
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
   let which = '';
-  try { if (known) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
+  if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(ctx.host, s, found)}` };
+  try { if (known && !('place' in s)) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   if (!ctx.host.asks) return { deny: `sutarta: this ${does}${which}, so it needs the person's approval, and they can't be asked here. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null)}` };
   if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:

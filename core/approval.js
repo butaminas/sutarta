@@ -8,16 +8,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from './args.js';
 import { realish } from './repos.js';
-import { findInRooms } from './route.js';
+import { findInRooms, rooms } from './route.js';
 import { commands } from './shell.js';
 import { sutartaSafe } from './guards.js';
-import { ID_RE, shortHash } from './store.js';
+import { ID_RE, roomYes, shortHash } from './store.js';
+import { connectsTo, coverPattern, ownerSaid, parseLocations, placeOf, repoKey, saidLocation, teamConfig, unhidden } from './team.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env, Host } from './host.js' */
 /** @import { ReadableRoom } from './route.js' */
 /** @import { Store } from './store.js' */
+/** @import { Project } from './types.js' */
 /** does: as the person reads it in the prompt; why: the reason it is on the list; here: the person runs it inside the session where the host has a way (words.typedHere), not in their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, here?: boolean }} Sensitive */
+/** Sharing with a place the person didn't name (place). @typedef {{ does: string, place: string, here?: undefined }} Unnamed */
+/** Where a command would run. @typedef {{ host: Host, project: () => Project }} At */
 
 /** @type {Sensitive[]} */
 export const SENSITIVE = [
@@ -32,11 +36,40 @@ export const SENSITIVE = [
   { is: ({ pos }) => pos[0] === 'stats' && pos[1] === 'off', does: 'turns usage stats off and deletes the counts kept so far', why: 'the counts can\'t be brought back' },
 ];
 
-/** The entry a command falls under, or undefined. @param {string[]} argv */
-export function sensitive(argv) {
+/** The entry a command falls under, or undefined. at: also look at where it would share rules. @param {string[]} argv @param {At} [at] @returns {Sensitive|Unnamed|undefined} */
+export function sensitive(argv, at) {
   const args = parseArgs(argv);
   if (args.opt.help !== undefined || args.pos.includes('-h')) return undefined; // prints the help
-  return SENSITIVE.find((x) => x.is(args));
+  return SENSITIVE.find((x) => x.is(args)) || (at && unnamed(args, at)) || undefined;
+}
+
+// Sharing rules needs a place, or an owner, that stands in the person's own messages (or in the setting
+// they saved, or that they said yes to before). For any other the prompt asks them, naming it and who
+// reads the rules there. null: nothing to ask. What can't be shared at all, the command itself refuses.
+/** @param {Args} args @param {At} at @returns {Unnamed|null} */
+function unnamed({ pos: [name, sub, what], opt }, { host, project }) {
+  if (!/^(?:shared|team)$/.test(name) || !/^(?:use|cover|connect|accept)$/.test(sub)) return null;
+  const dataRoot = host.dataRoot || '', texts = host.texts ? host.texts() : null;
+  const ask = (/** @type {string} */ place, /** @type {string} */ shares, /** @type {boolean} */ folder) => ({
+    place, does: unhidden(`shares ${shares}${host.texts ? ", a place not named in the person's own messages" : ", and what the person writes can't be read here"} (${folder ? 'a folder: every agent and person who can open it reads them' : 'everyone who can read that git repo reads them'})`),
+  });
+  if (sub === 'use') {
+    const loc = placeOf(what, { dataRoot });
+    return loc.no !== undefined || saidLocation(texts, what, { dataRoot }) ? null : ask(what, `this project's rules in ${loc.url}`, loc.kind === 'folder');
+  }
+  const cfg = teamConfig(host.env, { dataRoot });
+  if (!cfg || cfg.error !== undefined) return null;
+  if (sub === 'cover') {
+    const c = coverPattern(what);
+    if (c.error !== undefined || ownerSaid(texts, c.owner)) return null;
+    return { place: c.owner, does: `shares the rules of every repo in ${c.pattern}, their own holds and blocks too, with everyone who can read the shared space, and ${host.texts ? `"${c.owner}" isn't named in the person's own messages` : "what the person writes can't be read here"}` };
+  }
+  const room = sub === 'accept' ? roomOf(rooms(dataRoot, host.env), what) : null, key = sub === 'connect' ? repoKey(project()) : null;
+  const url = room ? room.url : key ? connectsTo(dataRoot, cfg, key, typeof opt.team === 'string' ? opt.team : null).team?.url : null;
+  const loc = url ? placeOf(url, { dataRoot }) : null;
+  if (!loc || loc.no !== undefined || loc.kind === 'folder' || roomYes(dataRoot, loc.id)) return null;
+  const chosen = parseLocations(host.personSet ? host.personSet() : '', { dataRoot })?.locations || [];
+  return chosen.some((l) => l.id === loc.id) || saidLocation(texts, loc.url, { dataRoot }) ? null : ask(loc.url, `this project's rules in ${loc.url}`, false);
 }
 
 // The rule `end`, `move` or `place --from` acts on, and the shared space it was found in (null: this
@@ -77,7 +110,7 @@ const QUOTED = /\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/.source;
 export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED, 'g'), (q) => (q[0] === "'" ? q.replace(/[$`]/g, '_') : q)));
 /** @param {string} w */
 const word = (w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
-/** Where the person can run such a command without being asked. @param {Host} host @param {Sensitive|undefined} s */
+/** Where the person can run such a command without being asked. @param {Host} host @param {Sensitive|Unnamed|undefined} s */
 export const where = (host, s) => (s?.here && host.words.typedHere) || 'in their own terminal';
 const COMMAND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/sutarta');
 /** A sutarta command for the person's own terminal, which has nothing of the session's. @param {Host} host @param {string[]} argv */
@@ -91,6 +124,9 @@ export function leftToThem(host, argv) {
   if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
   return `Tell the person what it does; they can run it themselves, in their own terminal, in this folder:\n${inTerminal(host, argv)}`;
 }
+/** The same, for sharing with a place they didn't name. @param {Host} host @param {Unnamed} s @param {string[]} argv */
+export const nameIt = (host, { place }, argv) => (host.texts ? 'Ask them, in a plain message, to write it themselves if they want it (a yes to a suggestion doesn\'t name it), then run this again.'
+  : argv[1] === 'use' && !host.saveShared ? host.words.setByHand(place) : leftToThem(host, argv));
 /** What the agent does next, when the command can't be asked about as it stands: run it alone, written out. argv: null when it can't be read. @param {string[]|null} argv */
 export function nextStep(argv) {
   const words = ['sutarta', ...(argv || [])].map(word).join(' ');

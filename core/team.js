@@ -91,16 +91,17 @@ export const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
 /** @param {string} x */
 export const holdsCredential = (x) => credentialed(x) || findSecrets(x).length > 0 || /^[^/\s]*:[^/\s]*@/.test(x.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''));
 
+// Does what stands before a name take it back ("not ~/x", "every repo except acme")?
+const takenBack = (/** @type {string} */ before) => /\b(?:do not|don'?t|never|not|instead of|rather than|avoid|except)\b[^.?!,;]{0,40}$/i.test(before.replace(/’/g, "'"));
+
 // The location the person named in their own messages (texts), in their spelling, when it is the one
 // wanted; null when they never named it. The same place in another spelling counts (~/x and its full
 // path, https and ssh), but theirs is what is used: the agent can't change the host part or scheme.
-// Their latest mention decides ("not ~/x" takes back an earlier "use ~/x"). A yes to a suggestion
-// names nothing.
+// Their latest mention decides ("not ~/x" takes back an earlier "use ~/x").
 /** @param {string[]|null} texts @param {string} want @param {LocationOptions} [opts] */
 export function saidLocation(texts, want, opts = {}) {
   const target = parseLocation(want, opts);
   if (!target.id) return null;
-  const refused = (/** @type {string} */ before) => /\b(?:do not|don'?t|never|not|instead of|rather than|avoid)\b[^.?!,;]{0,40}$/i.test(before.replace(/’/g, "'"));
   const home = opts.home || os.homedir();
   // A folder with a space in its name is looked for written out as it is.
   const spaced = target.kind === 'folder' && /\s/.test(target.path)
@@ -120,25 +121,20 @@ export function saidLocation(texts, want, opts = {}) {
     }
     const last = hits.sort((p, q) => p.at - q.at).pop();
     if (!last) continue;
-    return refused(text.slice(0, last.at)) ? null : last.x;
+    return takenBack(text.slice(0, last.at)) ? null : last.x;
   }
   return null;
 }
 
-// Why `sutarta shared use <where>` may not run, or { where } (the person's spelling). texts: their
-// messages this session, null when they can't be read; unread: what is left to the person where a host
-// never gives them. A credential is never repeated in the answer.
-/** @param {string[]|null} texts @param {unknown} where @param {LocationOptions & { unread?: string }} [opts] @returns {{ where: string, no?: undefined } | { no: string, where?: undefined }} */
-export function mayUse(texts, where, opts = {}) {
+// The location `sutarta shared use` is given, read, or { no }: why it can't be one. A credential is never
+// repeated in the answer.
+/** @param {unknown} where @param {LocationOptions} [opts] @returns {(Location & { no?: undefined }) | { no: string }} */
+export function placeOf(where, opts = {}) {
   const x = typeof where === 'string' ? where.trim() : '';
   if (!x) return { no: 'give the folder or git URL the person named: sutarta shared use <location>' };
   if (holdsCredential(x)) return { no: 'that location holds a password or token. It is not saved and not repeated here. Ask the person for the URL without it (git uses their ssh key or credential helper), and suggest they replace that token: it is in this conversation now.' };
   const loc = parseLocation(x, opts);
-  if (loc.warning !== undefined) return { no: loc.warning.replace(/, so it is left out\b/, ', so it can\'t be used') };
-  if (opts.unread) return { no: `what the person writes can't be read here, so a shared space isn't set from a session, also when they named it. ${opts.unread}` };
-  const said = saidLocation(texts, x, opts);
-  if (!said) return { no: `the person hasn't named ${x} in their own messages this session, so it isn't saved: a yes to a suggestion isn't enough. Ask them, in a plain message, to write the folder or git URL they want, then run this again.` };
-  return { where: said };
+  return loc.warning !== undefined ? { no: loc.warning.replace(/, so it is left out\b/, ', so it can\'t be used') } : loc;
 }
 
 // null when no shared space is set; { teams: [location], url, warning? } (url: the usable ones, for
@@ -384,12 +380,19 @@ export function pickTeam(cfg, want) {
   return { error: `--team ${want} names ${loose.length ? 'more than one' : 'none'} of the shared spaces: ${cfg.teams.map((t) => t.url).join(', ')}` };
 }
 
+// The space `shared connect` puts this project in: the one named, else the one that lists it.
+/** @param {string} data @param {TeamConfig} cfg @param {string} key @param {string|null} team */
+export function connectsTo(data, cfg, key, team) {
+  const best = bestTeam(data, cfg, key);
+  const fits = !team && best ? cfg.teams.find((t) => t.id === best.id) : null;
+  return { best, ...(fits ? { team: fits } : pickTeam(cfg, team)) };
+}
+
 // `sutarta team connect`: the person's yes to sharing this project with a team. Adds it to that team's
 // repos.json when it isn't listed there exactly yet. Returns the team ({ id, url, name }) to record
 // as accepted on this machine.
 // `join`: the name of a project already in repos.json (say the UI repo) that this repo (the API) is part of:
 // the two then share one memory.
-// consent(team): the reason it may not be added, or null (a git repo needs the person's own words).
 // as: the name of a listed entry this repo is the same repo as (an ssh alias, an old entry): allowed
 // only for a near miss, so it can't merge two different repos into one entry for everyone.
 /**
@@ -399,20 +402,16 @@ export function pickTeam(cfg, want) {
  * @property {string|null} [as]
  * @property {string|null} [team]
  * @property {EnvValue[]} [envValues]
- * @property {((t: Location) => string|null)|null} [consent]
  */
 /** @typedef {{ dir: string, id: string, name: string, url: string, already?: boolean, inFolder: boolean, pushed?: boolean, pushError?: string, error?: undefined, refused?: undefined, listedIn?: undefined }} Connected */
 /** @typedef {{ error: string, refused?: boolean, listedIn?: string }} NotConnected */
 /** @param {string} data @param {TeamConfig} cfg @param {Project} project @param {ConnectOptions} [opts] @returns {Connected|NotConnected} */
-export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [], consent = null } = {}) {
+export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [] } = {}) {
   const key = repoKey(project);
   if (!key) return { error: 'this project has no git history yet, so other checkouts could not recognise it. Commit once, then connect.' };
-  const best = bestTeam(data, cfg, key);
-  const fits = !team && best ? cfg.teams.find((t) => t.id === best.id) : null;
-  const pick = fits ? { team: fits } : pickTeam(cfg, team);
+  const { best, ...pick } = connectsTo(data, cfg, key, team);
   if (!pick.team) return { error: pick.error };
   const t = pick.team;
-  if (consent) { const no = consent(t); if (no) return { error: no, refused: true }; }
   if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta shared connect --team ${best.url}`, listedIn: best.url };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
@@ -494,13 +493,12 @@ export function ownerSaid(texts, owner) {
   if (!owner) return false;
   const esc = owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(?<![a-z0-9_.-])${esc}(?![a-z0-9_-])`, 'gi');
-  const refused = (/** @type {string} */ before) => /\b(?:do not|don'?t|never|not|instead of|rather than|avoid|except|but not)\b[^.?!,;]{0,40}$/i.test(before.replace(/’/g, "'"));
   for (const t of [...(texts || [])].reverse()) {
     const text = String(t);
     const hits = [...text.matchAll(re)];
     if (!hits.length) continue;
     const last = /** @type {RegExpMatchArray} */ (hits[hits.length - 1]);
-    return !refused(text.slice(0, last.index));
+    return !takenBack(text.slice(0, last.index));
   }
   return false;
 }

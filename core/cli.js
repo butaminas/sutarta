@@ -17,9 +17,9 @@ import { PROV, rulePart, normLine } from './text.js';
 import { endsOn, conditionMet, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
-import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
+import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocations, placeOf, saidLocation, quoted, coverPattern, cover, setAbout, ABOUT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
-import { markRoomAccepted, roomYes, removeDir, removeFile, moveDir, markHere } from './store.js';
+import { markRoomAccepted, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { parse as parseMemory } from './frontmatter.js';
@@ -28,7 +28,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
-import { leftToThem, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
+import { leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
 import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -49,19 +49,6 @@ function onPath(prog) {
 import { splitGlobs, validGlob, matchesAny } from './glob.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
 
-// Whether the person's last message asks to share this project's memory ("share it with the team",
-// "connect it", or a yes to the agent's question). Fails closed: a transcript that can't be read is no.
-// Only the last message: "sync the lockfile" an hour ago is not a yes to pushing memory to a remote.
-// 'yes!': a message that agreed to what was asked (host.heard marks it).
-const SHARE_WORDS = ['share', 'shari', 'yes!'];
-/** @param {Host} host */
-function askedToShare(host) {
-  if (!host.lastHeard) return !process.env.SUTARTA_SESSION; // never read here: a run of their own is the yes
-  /** @type {Set<string>} */
-  let heard = new Set();
-  try { heard = (host.lastHeard && host.lastHeard()) || heard; } catch { /* unreadable */ }
-  return SHARE_WORDS.some((w) => heard.has(w)) || (heard.has('conne') && ['memor', 'share'].some((w) => heard.has(w)));
-}
 /** --since, read; a refusal when it can't be. @param {string} name @param {Record<string, unknown>} opt */
 function sinceOf(name, opt) {
   try { return sinceDay(opt.since); } catch (e) { throw new Refusal(2, `sutarta ${name}: ${e instanceof Error ? e.message : e}.`); }
@@ -352,19 +339,17 @@ function writeRouted(project, store, plan, meta, text, { pending = false } = {})
   return { ids: metas.map((m) => m.id), meta: metas[0], sent };
 }
 
-// `sutarta shared use <location>`: the person named where their repos share rules. Put this project in
-// it, then save it in their setting, next to what is there. Only a location from their own messages;
-// from a terminal (no session) it is the person who runs it.
+// `sutarta shared use <location>`: where the person's repos share rules. Put this project in it, then save
+// it in their setting, next to what is there, as they spelled it. One they didn't name got here with their
+// approval (approval.js).
 /** @param {Args} args */
 function useSpace({ pos, opt }) {
   const opts = { dataRoot };
   const extra = Object.keys(opt).length || pos.length > 2;
   if (extra) throw new Refusal(2, 'sutarta shared use: give one location, a folder or a git URL (in quotes when it has a space)');
-  const inSession = !!(process.env.SUTARTA_SESSION || process.env.SUTARTA_TRANSCRIPT);
-  const r = mayUse(inSession ? (host.texts ? host.texts() : null) : [pos[1]], pos[1], { ...opts, unread: inSession && !host.texts ? host.words.setByHand(String(pos[1])) : '' });
-  if (r.no !== undefined) throw new Refusal(2, `sutarta shared use: ${r.no}`);
-  const loc = parseLocation(r.where, opts);
-  if (loc.warning !== undefined) throw new Refusal(2, `sutarta shared use: ${loc.warning}`);
+  const loc = placeOf(pos[1], opts);
+  if (loc.no !== undefined) throw new Refusal(2, `sutarta shared use: ${loc.no}`);
+  const r = { where: saidLocation(host.texts ? host.texts() : null, loc.url, opts) || loc.url };
   const saved = host.personSet ? host.personSet() : null;
   if (saved == null) throw new Refusal(1, `sutarta shared use: the person's settings can't be read, so nothing was changed. ${host.words.setByHand(r.where)}`);
   const before = (parseLocations(saved, opts) || {}).locations || [];
@@ -397,8 +382,8 @@ const ABOUT_ASK = `Give this repo its one line there: read its README (or packag
 /** @param {{ dir: string }} room @param {string|null} key */
 const needsAbout = (room, key) => { try { const m = repoMatch(room.dir, key); return !!m && !m.about; } catch { return false; } };
 
-// `sutarta shared cover <host>/<owner>/*`: every repo of an owner the person named in their own words
-// shares rules in the space, by one pattern entry in its repos.json. From a terminal it is the person.
+// `sutarta shared cover <host>/<owner>/*`: every repo of an owner the person named, or approved, shares
+// rules in the space, by one pattern entry in its repos.json.
 /** @param {Args} args */
 function coverOwner({ pos, opt }) {
   if (pos.length > 2) throw new Refusal(2, 'sutarta shared cover: give one owner, as <host>/<owner>/*');
@@ -407,9 +392,6 @@ function coverOwner({ pos, opt }) {
   const cfg = teamConfig(host.env, { dataRoot });
   if (!cfg) throw new Refusal(2, `sutarta shared cover: no shared space is set. First the person names one: sutarta shared use <location>.`);
   if (cfg.error !== undefined) throw new Refusal(2, `sutarta shared cover: ${cfg.error}`);
-  const inSession = !!(process.env.SUTARTA_SESSION || process.env.SUTARTA_TRANSCRIPT);
-  if (inSession && !host.texts) throw new Refusal(2, `sutarta shared cover: what the person writes can't be read here, so it can't be told whether they named this owner. Nothing is covered. ${leftToThem(host, ['shared', 'cover', String(pos[1])])}`);
-  if (inSession && !ownerSaid(host.texts ? host.texts() : null, c.owner)) throw new Refusal(2, `sutarta shared cover: the person hasn't named "${c.owner}" in their own messages this session, so nothing is covered: a yes to a suggestion isn't enough. Ask them which owner's repos should share rules, then run this again.`);
   const project = projectHere();
   const store = open(project, { push: 'none' });
   const r = cover(dataRoot, cfg, { pattern: c.pattern, owner: c.owner, team: textOf('shared cover', opt, 'team') || null, envValues: store.envValues });
@@ -771,12 +753,7 @@ const commands = {
       if (cfg.error !== undefined) throw new Refusal(2, `sutarta shared connect: ${cfg.error}`);
       const value = (/** @type {string} */ k) => textOf('shared connect', opt, k) || null;
       const store = open(project, { push: 'none' });
-      // A git repo takes this project's memory off the machine: only when the person asked for it.
-      // The yes: given on this machine before, the person saved this URL in the plugin's setting
-      // themselves, or their last message asks to share.
-      const chose = (/** @type {Location} */ t) => { try { return ((parseLocations(host.personSet ? host.personSet() : '', { dataRoot }) || {}).locations || []).some((l) => l.id === t.id); } catch { return false; } };
-      const consent = (/** @type {Location} */ t) => (t.kind !== 'folder' && !roomYes(dataRoot, t.id) && !chose(t) && !askedToShare(host) ? `sending this project's memory to ${t.url} needs the person's own yes, and ${host.lastHeard ? 'they haven\'t asked for it in this conversation. Ask them; run this again once they say so.' : `what they write can't be read here. ${leftToThem(host, ['shared', 'connect', ...Object.entries(opt).flatMap(([k, v]) => (v === true ? [`--${k}`] : [`--${k}`, String(v)]))])}`}` : null);
-      const r = connect(dataRoot, cfg, project, { name: value('name'), join: value('join'), as: value('as'), team: value('team'), envValues: store.envValues, consent });
+      const r = connect(dataRoot, cfg, project, { name: value('name'), join: value('join'), as: value('as'), team: value('team'), envValues: store.envValues });
       if (r.error !== undefined) throw new Refusal(r.refused ? 2 : 1, `sutarta shared connect: ${r.error}`);
       const others = otherProjects(r.dir, [r.name]);
       const ask = needsAbout(r, repoKey(project)) ? ` ${ABOUT_ASK}` : '';
@@ -824,7 +801,6 @@ const commands = {
     if (sub === 'accept') {
       const r = pick(args.pos[1]);
       if (!r.transport.leavesMachine) { out(`${r.name} is a folder on this machine: it needs no yes.`); return 0; }
-      if (!askedToShare(host)) throw new Refusal(2, `sutarta shared accept: keeping memories in ${r.url} sends them off this machine, and the person hasn't asked for that in their last message. Ask them; run this again once they say yes.`);
       markRoomAccepted(dataRoot, r.id);
       out(`This machine now keeps memories for other repos in ${r.name} (${r.url}) when they are for repos it lists. Everyone who can read ${r.url} reads them.`);
       return 0;
@@ -1054,8 +1030,10 @@ export async function main(argv, { host: h }) {
     dataRoot = h.dataRoot || '';
   }
   try {
-    const asks = sensitive(argv);
-    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${where(h, asks)}.` : `They can't be asked here. ${leftToThem(h, argv)}`}`);
+    const asks = sensitive(argv, { host: h, project: projectHere });
+    const no = asks && !approved(argv);
+    if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nameIt(h, asks, argv)}`);
+    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${where(h, asks)}.` : `They can't be asked here. ${leftToThem(h, argv)}`}`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     return code;

@@ -70,7 +70,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
 | `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
 | `attended` | the session counts as attended. Set `false` where nobody is there |
-| `texts`, `lastHeard` | nothing that needs the person's own words is done from a session, also when they said them: `sutarta shared use` (a folder too), `shared cover`, sharing through a git repo, turning usage stats on. Core tells the agent what the person does instead: a setting (`words`), or a command in their own terminal |
+| `texts`, `lastHeard` | it can't be told that the person named a place, so with `asks` they are asked each time, and without it this isn't done from a session, also when they named it: `sutarta shared use` (a folder too), `shared cover`, sharing through a git repo. Usage stats aren't turned on from a session either. Core tells the agent what the person does instead: a setting (`words`), or a command in their own terminal |
 | `personSet`, `saveShared`, `saveStats` | the person sets the shared space and usage stats by hand; core tells them how (`words.setByHand`, `words.setStats`) |
 | `guardSetting`, `ownEnv` | an agent that changes the CLI's own sutarta settings, or its variables on a command line, isn't stopped |
 | `isSwept` | instruction files outside the project, such as the person's own, aren't checked after this session writes to them. Inside it, a note about what may be a secret comes for the files `knowledgeFiles` lists and for ordinary code and docs, not for others the CLI reads, such as its settings |

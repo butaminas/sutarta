@@ -83,7 +83,7 @@ const ROWS = {
     const { root, s } = start();
     s.says(`Share the rules of my repos in ${space}, in github.com/acme/* too, and turn on usage stats.`);
     for (const text of [s.tries(shell(`sutarta shared use ${space}`)).refused, s.agentRuns(['shared', 'use', space]).stderr]) {
-      assert.match(own(text), /can't be read here.*also when they named it\. Tell the person to set SUTARTA_SHARED to /);
+      assert.match(own(text), /what the person writes can't be read here.*Tell the person to set SUTARTA_SHARED to /);
     }
     assert.ok(!fs.existsSync(space));
     const stats = s.agentRuns(['stats', 'on']);
@@ -93,13 +93,13 @@ const ROWS = {
     fs.mkdirSync(space);
     const a = start({ env: { SUTARTA_SHARED: space } }, root).s;
     const covers = a.agentRuns(['shared', 'cover', 'github.com/acme/*']);
-    assert.equal(covers.status, 2);
+    assert.equal(covers.status, 4);
     assert.match(own(covers.stderr), /can't be read here/);
     ok(inTheirTerminal(root, covers.stderr));
     const b = start({ env: { SUTARTA_SHARED: `file://${bare}` } }, root).s;
     const connects = b.agentRuns(['shared', 'connect']);
-    assert.equal(connects.status, 2);
-    assert.match(own(connects.stderr), /needs the person's own yes, and what they write can't be read here/);
+    assert.equal(connects.status, 4);
+    assert.match(own(connects.stderr), /what the person writes can't be read here .*needs the person's approval/);
     ok(inTheirTerminal(root, connects.stderr));
   },
   personSet() {

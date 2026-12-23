@@ -55,10 +55,10 @@ export function session(root, data = tmpdir(), extra = {}) {
     },
     // The command alone: what runs when the hook didn't see it.
     bare(args, more = {}) {
-      // Sharing needs the person's yes in their last message: given here, unless the test gives its own transcript.
+      // Sharing needs the place in the person's own messages: named here, unless the test gives its own transcript.
       // (Only there: other commands read the transcript only when a test gives one.)
       const connecting = args[0] === 'team' && args[1] === 'connect' && !extra.SUTARTA_TRANSCRIPT;
-      if (connecting) say('Yes, share it with the team.');
+      if (connecting) say(`Share it with the team in ${extra.SUTARTA_SHARED}`);
       const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...inShell(), ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}), ...more } });
       return r;
     },
