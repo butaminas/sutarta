@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { parseArgs } from '../../core/args.js';
 
 test('boolean flags never eat the next word', () => {

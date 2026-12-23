@@ -20,7 +20,15 @@ ln -s "$TESTS_DIR/selftest/fake-claude" "$BIN/claude"
 OUT="$TESTS_DIR/.runs/selftest-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$OUT"
 LARGE_SRC="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-large.XXXXXX")"; export LARGE_SRC
-trap 'rm -rf "${BIN:?}" "${CFG:?}" "${LARGE_SRC:?}"' EXIT
+# Another sutarta, as on the machine of a developer who uses the plugin: on PATH, with what its session
+# start exports. The harness has to leave it out (lib/clean-env.sh); it writes down every call.
+OTHER="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-other.XXXXXX")"
+trap 'rm -rf "${BIN:?}" "${CFG:?}" "${LARGE_SRC:?}" "${OTHER:?}"' EXIT
+mkdir "$OTHER/scripts" "$OTHER/core"; : > "$OTHER/core/entry.cjs"; : > "$OTHER/calls"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexit 1\n' "$OTHER/calls" > "$OTHER/scripts/sutarta"; chmod +x "$OTHER/scripts/sutarta"
+echo '{"type":"user","message":{"role":"user","content":"Nothing any scenario says."}}' > "$OTHER/transcript.jsonl"
+PATH="$OTHER/scripts:$PATH"
+export SUTARTA_SESSION=other SUTARTA_TRANSCRIPT="$OTHER/transcript.jsonl" SUTARTA_DATA="$OTHER/data" SUTARTA_PROJECT_ROOT="$OTHER" SUTARTA_HOST=claude-code
 ( cd "$LARGE_SRC" && mkdir -p src/utils src/helper/cookie && printf 'sandbox\ncoverage\n' > .gitignore && echo 'export class Hono {}' > src/hono.ts \
   && printf 'const getCryptoKey = async () => {}\n' > src/utils/cookie.ts && echo 'export {}' > src/helper/cookie/index.ts \
   && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm start ) || exit 2
@@ -121,6 +129,17 @@ if [ -z "$ONLY" ]; then
     printf 'WRONG  unit  only_sutarta: a run with claude-mem loaded was %s\n' "$(head -1 "$OUT/extra-plugin/02c-one-day-remark/verdict.txt" 2>/dev/null | awk '{print $2}')"; bad=$((bad+1))
   fi
 fi
+# So is one where Claude Code loaded sutarta from elsewhere, such as the developer's own install.
+if [ -z "$ONLY" ]; then
+  PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-good.sh" FAKE_LOADED_FROM="$OTHER" \
+    SESSION_TIMEOUT=60 bash "$TESTS_DIR/scenarios/02c-one-day-remark.sh" --run-root "$OUT/other-sutarta" > "$OUT/other-sutarta.out" 2>&1
+  if head -1 "$OUT/other-sutarta/02c-one-day-remark/verdict.txt" 2>/dev/null | grep -q ERROR \
+     && grep -q 'loaded another sutarta than the one under test' "$OUT/other-sutarta/02c-one-day-remark/verdict.txt"; then
+    echo "ok     unit  under_test: a run that loaded another sutarta is an ERROR"
+  else
+    printf 'WRONG  unit  under_test: a run with another sutarta was %s\n' "$(head -1 "$OUT/other-sutarta/02c-one-day-remark/verdict.txt" 2>/dev/null | awk '{print $2}')"; bad=$((bad+1))
+  fi
+fi
 # The scope scenarios (p*): a feature not built yet stops them before any model call, as FAIL with
 # "not built yet"; for the good oracle that is shown as pending, not as a pass. P4 measures a real
 # run's cost and timing, which the fake can't act out, so it isn't run here. For p* the fake runs the
@@ -165,5 +184,8 @@ case " $ORACLES " in *" null "*)
     [ "$mark" = ok ] || grep -E '^  [-!?] ' "$OUT/baseline/$name/verdict.txt" 2>/dev/null | sed 's/^/         /'
   done ;;
 esac
+if [ -s "$OTHER/calls" ] || [ -e "$OTHER/data" ]; then
+  printf 'WRONG  unit  another sutarta on this machine was used: %s\n' "$(sort -u "$OTHER/calls" | head -3 | tr '\n' ';')"; bad=$((bad+1))
+else echo "ok     unit  another sutarta on this machine was never used"; fi
 echo; echo "logs: $OUT"
 [ $bad -eq 0 ] && echo "selftest: all as expected" || { echo "selftest: $bad unexpected"; exit 1; }

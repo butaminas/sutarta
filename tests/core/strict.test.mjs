@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import '../helpers.mjs';
 import { strictParts, endsPlainly } from '../../core/strict.js';
 
 const names = (line) => strictParts(line)?.map((p) => p.words.map((w) => w.text).join(' ')) ?? null;

@@ -7,6 +7,7 @@
 # folder are temp folders; the session is given an API address that doesn't answer, so no model is called.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+source "$REPO/tests/lib/clean-env.sh"
 T="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-update.XXXXXX")"; T="$(cd "$T" && pwd -P)"
 trap 'for i in 1 2 3 4 5; do rm -rf "${T:?}" 2>/dev/null && break; sleep 1; done' EXIT   # a hook may still be writing
 bad=0

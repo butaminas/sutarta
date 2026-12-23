@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { relativeDay, attribution, resolveDay, localDate } from '../../core/render.js';
 
 const now = new Date(2026, 11, 5, 15, 0, 0); // 2026-12-05 local

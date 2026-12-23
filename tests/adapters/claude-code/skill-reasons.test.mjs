@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import '../../helpers.mjs';
 import { lessonLine } from '../../../core/learn.js';
 
 const skill = fs.readFileSync(fileURLToPath(new URL('../../../adapters/claude-code/skills/remember/SKILL.md', import.meta.url)), 'utf8');

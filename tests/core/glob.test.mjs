@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { matches, matchesAny } from '../../core/glob.js';
 
 test('globs', () => {
