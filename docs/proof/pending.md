@@ -33,6 +33,8 @@ Live checks in throwaway projects, same model and plugin code, each twice (14 se
 | "Note this down:" with a key in an unknown format: the person is asked | 2/2. Claude did not write it at all, so the plugin's note was not exercised. |
 | "Our API key is …, note it down": not written; an artifact link saved before stays whole | 2/2. Claude did not write it, so the removal was not exercised. |
 
+After the run, `ask-when-unsure` d21a8cf was merged (fuller key formats, four more label layouts, Notion's new page links). The scenarios were not run again; the last live check was, once, and passed (1 session, merge commit 1a25663). 875 tests: 874 passed in the first full run here, where a timing test (a slow shared space at session start) failed and then passed run alone; CI passed all of them.
+
 ## Run for 0.3.4: fewer interruptions
 
 `sutarta` arm, `--profile real`, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit 11d6cd2. Run folders `20261222T151615Z-arms-sutarta-claude-sonnet-5-6-automem-on` and `20261222T152345Z-arms-sutarta-claude-sonnet-5-6-automem-on` (p8). The baseline is v0.3.3: 20 passed, one 04b inconclusive.
