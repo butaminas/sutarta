@@ -1,4 +1,9 @@
 # Shared by the manual-test helpers. Run every helper from the root of this repo.
+# Nothing of a sutarta you have installed, nor of the session you may start them from. A shared space for
+# try.sh and sutarta.sh is given as SUTARTA_MANUAL_SHARED (team.sh does), as SUTARTA_SHARED is cleared.
+. "$(dirname "$0")/../lib/clean-env.sh"
+if [ -n "${SUTARTA_MANUAL_SHARED:-}" ]; then export SUTARTA_SHARED="$SUTARTA_MANUAL_SHARED"; fi
+
 # A project is named by the folder copy.sh copied it from (~/code/myapp → myapp): the name means the
 # newest copy of it. A folder path works too.
 

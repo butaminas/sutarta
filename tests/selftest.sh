@@ -26,6 +26,8 @@ OTHER="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-other.XXXXXX")"
 trap 'rm -rf "${BIN:?}" "${CFG:?}" "${LARGE_SRC:?}" "${OTHER:?}"' EXIT
 mkdir "$OTHER/scripts" "$OTHER/core"; : > "$OTHER/core/entry.cjs"; : > "$OTHER/calls"
 printf '#!/bin/sh\necho "$*" >> "%s"\nexit 1\n' "$OTHER/calls" > "$OTHER/scripts/sutarta"; chmod +x "$OTHER/scripts/sutarta"
+# And its Claude Code, which names itself: the plugin's background judge would run that one.
+cp "$OTHER/scripts/sutarta" "$OTHER/claude"; export CLAUDE_CODE_EXECPATH="$OTHER/claude"
 echo '{"type":"user","message":{"role":"user","content":"Nothing any scenario says."}}' > "$OTHER/transcript.jsonl"
 PATH="$OTHER/scripts:$PATH"
 export SUTARTA_SESSION=other SUTARTA_TRANSCRIPT="$OTHER/transcript.jsonl" SUTARTA_DATA="$OTHER/data" SUTARTA_PROJECT_ROOT="$OTHER" SUTARTA_HOST=claude-code
@@ -129,16 +131,24 @@ if [ -z "$ONLY" ]; then
     printf 'WRONG  unit  only_sutarta: a run with claude-mem loaded was %s\n' "$(head -1 "$OUT/extra-plugin/02c-one-day-remark/verdict.txt" 2>/dev/null | awk '{print $2}')"; bad=$((bad+1))
   fi
 fi
-# So is one where Claude Code loaded sutarta from elsewhere, such as the developer's own install.
+# So is one where Claude Code loaded sutarta from elsewhere: the developer's own install, the profile a
+# killed run left behind, or a folder it doesn't name.
 if [ -z "$ONLY" ]; then
-  PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-good.sh" FAKE_LOADED_FROM="$OTHER" \
-    SESSION_TIMEOUT=60 bash "$TESTS_DIR/scenarios/02c-one-day-remark.sh" --run-root "$OUT/other-sutarta" > "$OUT/other-sutarta.out" 2>&1
-  if head -1 "$OUT/other-sutarta/02c-one-day-remark/verdict.txt" 2>/dev/null | grep -q ERROR \
-     && grep -q 'loaded another sutarta than the one under test' "$OUT/other-sutarta/02c-one-day-remark/verdict.txt"; then
-    echo "ok     unit  under_test: a run that loaded another sutarta is an ERROR"
-  else
-    printf 'WRONG  unit  under_test: a run with another sutarta was %s\n' "$(head -1 "$OUT/other-sutarta/02c-one-day-remark/verdict.txt" 2>/dev/null | awk '{print $2}')"; bad=$((bad+1))
-  fi
+  mkdir -p "$OUT/sutarta-profiles.left/market"
+  from() { case "$1" in installed) echo "$OTHER" ;; left) echo "$OUT/sutarta-profiles.left/market" ;; nowhere) echo nowhere ;; esac; }
+  for way in installed left nowhere; do
+    PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-good.sh" FAKE_LOADED_FROM="$(from $way)" \
+      SESSION_TIMEOUT=60 bash "$TESTS_DIR/scenarios/02c-one-day-remark.sh" --run-root "$OUT/other-$way" > "$OUT/other-$way.out" 2>&1 &
+  done
+  wait
+  for way in installed left nowhere; do
+    v="$OUT/other-$way/02c-one-day-remark/verdict.txt"
+    if head -1 "$v" 2>/dev/null | grep -q ERROR && grep -qE 'loaded another sutarta than the one under test|does not say where it loaded sutarta from' "$v"; then
+      echo "ok     unit  under_test: a run that loaded another sutarta is an ERROR ($way)"
+    else
+      printf 'WRONG  unit  under_test: a run with another sutarta (%s) was %s\n' "$way" "$(head -1 "$v" 2>/dev/null | awk '{print $2}')"; bad=$((bad+1))
+    fi
+  done
 fi
 # The scope scenarios (p*): a feature not built yet stops them before any model call, as FAIL with
 # "not built yet"; for the good oracle that is shown as pending, not as a pass. P4 measures a real

@@ -429,8 +429,9 @@ only_sutarta() {
   [ -n "$extra" ] && error "$name turn $turn loaded more than the plugin under test: $extra"
   if [ "$PLUGIN" = on ] && ! printf '%s' "$init" | jq -e --arg want "$want" 'any(.plugins[]?; .name == $want)' >/dev/null; then
     error "$name turn $turn: $want was not loaded"
+  elif [ "$PLUGIN" = on ]; then
+    under_test "$name turn $turn" "$(printf '%s' "$init" | jq -r --arg want "$want" 'first(.plugins[]? | select(.name == $want) | .path) // empty')"
   fi
-  [ "$PLUGIN" = on ] && under_test "$name turn $turn" "$(printf '%s' "$init" | jq -r --arg want "$want" 'first(.plugins[]? | select(.name == $want) | .path) // empty')"
   for p in "${PROFILE_PLUGINS[@]:-}"; do
     [ -z "$p" ] || printf '%s' "$init" | jq -e --arg p "$p" 'any(.plugins[]?; .name == $p)' >/dev/null || error "$name turn $turn: $p was not loaded"
   done
@@ -438,11 +439,13 @@ only_sutarta() {
 }
 
 # under_test WHAT DIR: the plugin a session loaded from DIR is the one under test: PLUGIN_DIR itself, or
-# what was installed from it in this run's own profile (run-all.sh's copy: sutarta-profiles.*/market).
+# what was installed from it in this run's own profile (PROFILES/market, lib/profile.sh). Another run's
+# profile, or no folder at all, is not.
 under_test() {
-  local d; [ -n "$2" ] || return 0   # not loaded: said already
+  local d; [ -n "$2" ] || { error "$1 does not say where it loaded sutarta from"; return 0; }
   d="$(cd "$2" 2>/dev/null && pwd -P)" || d="$2"
-  case "$d" in "$(cd "$PLUGIN_DIR" && pwd -P)"|"$SUTARTA_TEST_HOME"/*|*/sutarta-profiles.*/market) return 0 ;; esac
+  case "$d" in "$(cd "$PLUGIN_DIR" && pwd -P)"|"$SUTARTA_TEST_HOME"/*) return 0 ;; esac
+  [ -n "${PROFILES:-}" ] && [ "$d" = "$(cd "$PROFILES" 2>/dev/null && pwd -P)/market" ] && return 0
   error "$1 loaded another sutarta than the one under test: $2"
 }
 

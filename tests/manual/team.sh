@@ -53,7 +53,7 @@ start() { # <folder> <team repos> [claude options]
   local dir=$1 repos=$2; shift 2
   # Local bare repos are git locations, so each goes in as a file:// URL (a plain path is a folder).
   local urls="" r; for r in $repos; do urls="$urls file://$r"; done
-  export SUTARTA_SHARED="${urls# }"
+  export SUTARTA_MANUAL_SHARED="${urls# }"
   exec "$here/try.sh" "$dir" "$@"
 }
 org_flag() { if [ "${1:-}" = --with-org ]; then echo "$d/team.git $d/org.git"; else echo "$d/team.git"; fi; }
