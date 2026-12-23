@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-23
+
 ### Added
 
 - [docs/adapters.md](docs/adapters.md) says how to add support for another agent CLI, and which tests it has to pass. Nothing changes in Claude Code.
@@ -197,7 +199,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.7...HEAD
+[0.3.7]: https://github.com/butaminas/sutarta/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/butaminas/sutarta/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/butaminas/sutarta/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4
