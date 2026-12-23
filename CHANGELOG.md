@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-23
+
 ### Added
 
 - More key formats are recognised, such as those of npm, PyPI, Docker, Hugging Face, SendGrid, Shopify, Google sign-in, Linear and Vault.
@@ -186,7 +188,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/butaminas/sutarta/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/butaminas/sutarta/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
