@@ -120,10 +120,3 @@ contract('SUTARTA_STOP_NUDGE=off: the turn end never sends the agent back', (hos
   }
 });
 
-contract('a command whose output says it was removed points at the line that recommends it', (host) => {
-  const root = host.project();
-  const s = host.session(root);
-  s.says('Get the frontend running.');
-  assert.match(s.did(shell('npm run dev'), 'npm run dev has been removed. Use npm run serve instead.\n').context, new RegExp(`${host.mainFile.replace('.', '\\.')} line 7 still recommends it`));
-  quiet(s.did(shell('npm run serve'), 'listening on 3000\n'));
-});

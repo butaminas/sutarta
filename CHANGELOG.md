@@ -12,6 +12,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - **A rule is no longer refused for a word such as "temporary", "until" or "every release".** Claude judges whether a rule is lasting, ends, or is for one task or moment. A task or moment rule kept without an end now says so.
 - **Sharing rules with a place you didn't name yourself now brings the approval prompt.** It names the folder, git repo or owner and who can read the rules there. Before, Claude was refused, or an English "yes" or "share" in your last message was enough to send this project's rules to a git space. A place you wrote in your own message still needs no prompt. In a headless session it is refused.
 
+### Removed
+
+- sutarta no longer reads a command's output for words such as "has been removed" to point Claude at the line that recommends it: Claude reads that output itself. An instruction that no longer matches the code is still reported when a session starts.
+
 ### Fixed
 
 - An `awk` command with an `END` part and a `$`, in a folder with "sutarta" in its path, was refused as if it could lift a block.

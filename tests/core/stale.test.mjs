@@ -4,16 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO, tmpdir, gitRepo } from '../helpers.mjs';
-import { scan, removalNotice } from '../../core/stale.js';
+import { scan } from '../../core/stale.js';
 import { instructionFiles } from '../../adapters/claude-code/files.js';
-
-test('warnings about something else are not removal notices', () => {
-  assert.equal(removalNotice('(node:4242) [DEP0040] DeprecationWarning: The punycode module is deprecated. Please use a userland alternative instead.', 'npm test'), null);
-  assert.equal(removalNotice('npm warn deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported', 'npm install'), null);
-  assert.equal(removalNotice('hint: to re-run, use --force instead of deleting the db', 'npm run db:migrate'), null);
-  assert.equal(removalNotice('  ✔ rejects formats that are no longer supported', 'npm test'), null);
-  assert.ok(removalNotice('npm run dev has been removed. Use npm run serve instead.', 'npm run dev'));
-});
 
 test('binaries, other packages and lines that already say it are not stale', () => {
   const root = tmpdir();

@@ -27,7 +27,7 @@ import { cue, statements, touches, withoutToolText, WHY, PROV, normLine, COMMIT_
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
-import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
+import { staleLines, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
@@ -1079,8 +1079,6 @@ export function afterTool(ctx, call) {
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
   // which makes a second copy in the agent's own memory a drift.
   let recorded = false, inProject = false, edited = false, masked = false, learned = false, wrote = false;
-  /** @type {string|null} */
-  let context = null;
   const c = String(call.command || '');
   if (call.kind === 'write' && call.notebook) edited = true;
   else if (call.kind === 'write' && call.file) {
@@ -1108,7 +1106,6 @@ export function afterTool(ctx, call) {
     if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; }
     else { try { if (bashWrites(c, { root: project.root, cwd: ctx.cwd }).some(codeEdit)) edited = true; } catch { /* not parsed */ } } // sed -i fixes count as edits
     const output = String(call.output || '');
-    context = removalLine(project.root, host.files.list, c, output);
     masked = !edited && maskedFailure(c, output);
   }
   let rules = null;
@@ -1138,9 +1135,8 @@ export function afterTool(ctx, call) {
   });
   for (const id of [settled, also]) { try { dropRemark(store, id); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');
-  if (judge) context = context ? `${context}\n${judge}` : judge;
   /** @type {Result} */
-  const out = context ? contextOut(context) : {};
+  const out = judge ? contextOut(judge) : {};
   if (swept) out.notice = swept;
   return Object.keys(out).length ? out : null;
 }
@@ -1148,7 +1144,7 @@ export function afterTool(ctx, call) {
 // After a tool call failed. Only shell commands count.
 /** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function toolFailed(ctx, call) {
-  const { host, store, project, sessionId: sid } = ctx;
+  const { host, store, sessionId: sid } = ctx;
   if (!sid || store.readOnly || call.kind !== 'shell') return null;
   const c = String(call.command || '');
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
@@ -1157,8 +1153,7 @@ export function toolFailed(ctx, call) {
   if (p && SPACE_SETUP.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.setup = true; });
   if (p && !OWN.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
   if (noted) setAfterFlag(host.dataRoot, sid, true);
-  const context = removalLine(project.root, host.files.list, c, String(call.error || ''));
-  return context ? contextOut(context) : null;
+  return null;
 }
 
 // Does this turn's message seem to hold a rule? The judge's verdict says; without one, precise wording does.
