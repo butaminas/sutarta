@@ -12,6 +12,8 @@ Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` com
 
 `core/` tests the host-agnostic modules, and checks that `core/` names no host (no Claude Code names, tool names, hook events or menus) and imports nothing from `adapters/`. `adapters/claude-code/` tests the Claude Code adapter end to end: `flow.mjs` feeds hook JSON to `adapters/claude-code/run.sh` and runs `scripts/sutarta`. Shared helpers are in `helpers.mjs`.
 
+`core/tracked-files.test.mjs` fails when git tracks a symlink that leaves the repo, anything under `node_modules`, or the path of a real home folder (in examples, use a made-up name from its list).
+
 `tests/node-matrix.sh` runs the same tests in Docker on Node 22.0, 22, 23, 24, 25 and 26.
 
 ## Type check

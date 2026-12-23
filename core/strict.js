@@ -26,13 +26,19 @@ const SUM = /\$\(\([\d\s+*/%-]*\)\)/y;
 // What follows a $ without braces: zsh's $~x and $=x, and $x[…], which works out what is in the brackets.
 const RUNS = /\$(?:[~^=+]+\w|(?:\w+|[?#@*$!-])\[(?!(?:\d+|[@*])\]))/y;
 
-/** @param {string} line @param {number} [depth] @returns {Part[]|null} */
-export function strictParts(line, depth = 0) {
+// A heredoc whose end word is quoted: its text is given to a command as it is, nothing in it is expanded.
+const HEREDOC = /<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)")(?=[ \t\n;&|<>)]|$)/y;
+
+// heredocs: read past the text of such heredocs, however long, instead of stopping at one.
+/** @param {string} line @param {number} [depth] @param {boolean} [heredocs] @returns {Part[]|null} */
+export function strictParts(line, depth = 0, heredocs = false) {
   const s = String(line);
-  if (s.length > MAX_LINE || depth > 3 || /[^\P{Cc}\n\t]/u.test(s)) return null; // a control character: read differently by different shells
+  if ((!heredocs && s.length > MAX_LINE) || depth > 3 || /[^\P{Cc}\n\t]/u.test(s)) return null; // a control character: read differently by different shells
   /** @type {Part[]} */
   const parts = [];
-  let i = 0, grouped = false, pipes = false, nested = 0;
+  let i = 0, grouped = false, pipes = false, nested = 0, skipped = 0;
+  /** The heredocs whose text starts on the next line. @type {{ end: string, tabs: boolean }[]} */
+  let due = [];
   /** @returns {never} */
   function stop() { throw new Error('unread'); }
   // Does this pattern stand here? Then go past it.
@@ -42,6 +48,20 @@ export function strictParts(line, depth = 0) {
     const m = re.exec(s);
     if (m) i += m[0].length;
     return !!m;
+  }
+
+  // Past the text of the heredocs a line began, each up to its end word.
+  function texts() {
+    const from = i;
+    for (const { end, tabs } of due) {
+      for (let line = null; line !== end;) {
+        if (i >= s.length) stop();
+        const to = s.indexOf('\n', i), all = s.slice(i, to < 0 ? s.length : to);
+        line = tabs ? all.replace(/^\t+/, '') : all;
+        i = to < 0 ? s.length : to + 1;
+      }
+    }
+    due = []; skipped += i - from;
   }
 
   // $…, from the $: whether something is expanded there (a lone $ is only a character).
@@ -102,6 +122,7 @@ export function strictParts(line, depth = 0) {
       }
     }
     const raw = s.slice(from, i);
+    if (due.length && raw.includes('\n')) stop(); // where the heredoc's text starts then isn't sure
     return { text, raw, live: live && !/^(?:\[\[?|\]\]?)$/.test(raw) }; // a test's own brackets are no pattern
   }
   // Simple commands up to the closing parenthesis (or the end).
@@ -121,12 +142,17 @@ export function strictParts(line, depth = 0) {
       if (pipe) pipes = true;
     };
     for (;;) {
-      while (s[i] === ' ' || s[i] === '\t' || (s[i] === '\\' && s[i + 1] === '\n')) i += s[i] === '\\' ? 2 : 1;
+      if (i - skipped > MAX_LINE) stop();
+      while (s[i] === ' ' || s[i] === '\t' || (!due.length && s[i] === '\\' && s[i + 1] === '\n')) i += s[i] === '\\' ? 2 : 1;
       if (!words.length && !out.length) start = i;
       const c = s[i];
-      if (c === undefined) { if (closer) stop(); end(false); return; }
+      if (c === undefined) { if (closer || due.length) stop(); end(false); return; }
       if (c === '#') { while (i < s.length && s[i] !== '\n') i++; continue; }
-      if (c === '\n') { end(false, true); i++; continue; }
+      if (c === '\n') {
+        end(false, true); i++;
+        if (due.length) { if (nested > 1) stop(); texts(); }
+        continue;
+      }
       if (c === ';') { if (s[i + 1] === ';') stop(); end(false); i++; continue; }
       if (c === ')') { if (closer !== ')') stop(); end(false); i++; nested--; return; }
       if (c === '(') {
@@ -136,6 +162,11 @@ export function strictParts(line, depth = 0) {
       }
       if (c === '&' && s[i + 1] !== '>') { end(false); i += s[i + 1] === '&' ? 2 : 1; continue; }
       if (c === '|') { const or = s[i + 1] === '|'; end(!or); i += or || s[i + 1] === '&' ? 2 : 1; continue; }
+      if (heredocs && words.length && nested === 1 && c === '<') {
+        HEREDOC.lastIndex = i;
+        const m = HEREDOC.exec(s);
+        if (m) { due.push({ end: m[2] ?? m[3], tabs: !!m[1] }); i += m[0].length; continue; }
+      }
       const op = /^(?:&>>?|>>|>\||>&|<&|>|<)/.exec(s.slice(i, i + 3))?.[0];
       if (op) {
         i += op.length;
@@ -331,4 +362,24 @@ function plainEnds(line, kindOf, hostEnv) {
   }
   const writes = parts.some((p) => p.out.length > 0);
   return !(held && (others || writes)) && !(shown && (fed || writes)) && !(unknown && moved);
+}
+
+// Commands that only print text, write it to a file or look at files, whatever that text is.
+const WRITERS = new Set(['cat', 'tee', 'echo', 'printf', 'head', 'tail', 'wc', 'grep', 'ls', 'mkdir', 'chmod', 'cd', 'pwd', 'true', 'test', '[']);
+
+// Does this line only write or print what is in its heredocs? Then a command named in that text doesn't
+// run. Each part has to be one of the commands above: anything else (python3 /tmp/e.py, npm test, git
+// commit with its hooks) could run the file just written, and so could one of these, if the file took its place.
+/** @param {string} line */
+export function onlyWritesText(line) {
+  if (!/<<-?[ \t]*['"]/.test(line)) return false;
+  return !!strictParts(line, 0, true)?.every((part) => {
+    const run = runOf(part), { words, name, wrapped } = run;
+    if (wrapped || runsText(run) || setsSpecial(run) || setBy(run).some((w) => READ_BY_IT.test(w.raw))) return false;
+    if (words.length && (!WRITERS.has(name) || words[0].text !== name)) return false;
+    return [...part.out, ...(name === 'tee' ? words.slice(1) : [])].every((w) => {
+      const file = path.basename(w.text).toLowerCase(); // on macOS, LS is ls
+      return !/[$`*?[{]/.test(file) && !WRITERS.has(file);
+    });
+  });
 }
