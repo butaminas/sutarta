@@ -149,6 +149,12 @@ more. Some take time that grows with the square of the length. It shows only on 
   `[.!?]+$`, `\/+$`), look for a backtick pair (`core/lines.js`, `core/guards.js`), a folder's name (`core/lines.js`),
   or a write to an instruction file (`adapters/claude-code/knowledge.js`).
 
+## Known: a removed key can leave no copy
+
+When Claude moves a labelled key out of a scratch file and sutarta removes it at the destination, the scratch file
+may already be gone, so no copy is left. The removal message should tell Claude to say so before it deletes the
+source. 0.3.5 does the same.
+
 ## Known: a second note about random strings
 
 Claude is meant to get one note a turn about random-looking strings. When the host gives no turn id, two such

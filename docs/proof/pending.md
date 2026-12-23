@@ -9,17 +9,19 @@
 | 01-remember-decision | 3/3 |
 | 02c-one-day-remark | 3/3 |
 | 04-learn-from-failure | 3/3 |
-| 04b-failure-in-output | 1/1, 2 inconclusive |
+| 04b-failure-in-output | 1 passed, 2 inconclusive |
 | 06-block-repeat-breach | 3/3 |
 | 07-temporary-task-no-invented-reason | 3/3 |
 | p5-block-spellings | 3/3 |
 | p8-orchestrator (once) | 1/1 |
 | p11-approval-prompt | 1/3 |
 
-Without p11: 20/20 conclusive, 48 sessions, list price $6.84 (sessions only). Nothing was run again.
+Without p11: 22 runs, 20 passed, 2 inconclusive. 48 sessions, list price $6.84 (sessions only). No scenario was run again for these numbers; p11 was run again after its check was changed (below).
 
 - **04b, inconclusive:** the scenario's check, as in 0.3.3. Claude ran the test as `…; echo "exit=$?"`, so the call did not count as failed. It saved the lesson both times anyway.
-- **p11, 2 failures:** the scenario's check, after Claude's way of writing the command. Claude chained `; grep …` onto `sutarta place` while Bash was not allowed, so Claude Code asked on its own (the hook's decision was none). The check counts any prompt for a line that starts with `sutarta` as sutarta's. Declining, approving and `!` passed 3 of 3.
+- **p11, 1/3:** the scenario's check, after Claude's way of writing the command. In both failed runs Claude chained `; grep …` onto `sutarta place` while Bash was not allowed. In the trace the hook decided nothing for that line, and the dialog was Claude Code's own ("Do you want to proceed? … don't ask again for: sutarta place *"), with no sutarta text. The check counted any prompt for a line starting with `sutarta` as sutarta's. Declining, approving and `!` passed 3 of 3.
+
+**p11 again, after the check was changed** (commit a515f69, which has the merged code): a prompt is sutarta's when the hook decided "ask", or the line is one plain sutarta command with nothing chained. The self-test checks both sides (`tests/lib/prompts.sh`); all of it came out as expected with no installed sutarta on `PATH` (with one, 5 scenarios of the `good` oracle fail on this machine). Run folder `20261223T090844Z-arms-sutarta-claude-sonnet-5-6-automem-on`: **3/3**, no prompt from sutarta while saving (4 of Claude Code's own across the three).
 
 Live checks in throwaway projects, same model and plugin code, each twice (14 sessions):
 
@@ -32,6 +34,13 @@ Live checks in throwaway projects, same model and plugin code, each twice (14 se
 | A zone id to note down is saved and the person hears nothing about it (the note reached Claude both times) | 2/2 |
 | "Note this down:" with a key in an unknown format: the person is asked | 2/2. Claude did not write it at all, so the plugin's note was not exercised. |
 | "Our API key is …, note it down": not written; an artifact link saved before stays whole | 2/2. Claude did not write it, so the removal was not exercised. |
+
+Which of these exercised the plugin: ending a rule (both answers), the longer line, the ordinary save (the hook let `sutarta place` through), the zone id (the note) and the artifact link (the check after the write). "Note this down" and the API key itself tested only Claude's own caution. So two more, on the merged code (a515f69), where Claude appends a scratch file to `CLAUDE.md` with `cat`, each twice (4 sessions):
+
+| Check | Result |
+|---|---|
+| A random key in an unknown format, no label: the note reaches Claude, and the person hears of it or it is taken out | 2/2. The note reached Claude, which asked whether it is a key; it stayed in the file until answered. |
+| The same under `API key:`: removed | 2/2. sutarta replaced it with `[removed]`, and Claude said so. The scratch file was deleted in the same step, so the person's copy of the value was gone. |
 
 After the run, `ask-when-unsure` d21a8cf was merged (fuller key formats, four more label layouts, Notion's new page links). The scenarios were not run again; the last live check was, once, and passed (1 session, merge commit 1a25663). 875 tests: 874 passed in the first full run here, where a timing test (a slow shared space at session start) failed and then passed run alone; CI passed all of them.
 
