@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-23
+
 ### Changed
 
 - **sutarta now stops by itself only the secrets it can be sure of, and Claude judges everything else.** Sure means a value from your `.env` files, a key in the full format its service publishes, a private key, and the password in a URL (not a placeholder, not a local address). A random string, and a value that only stands next to a word like "password" or "API key", is no longer refused or replaced with `[removed]` in your files. Claude gets one short note with the file and line: it says nothing about a harmless one, and takes a real one out or asks you. **Claude can be wrong, and then a secret stays in the file without a word to you: look at the diff before you commit.**
@@ -211,7 +213,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.7...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.8...HEAD
+[0.3.8]: https://github.com/butaminas/sutarta/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/butaminas/sutarta/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/butaminas/sutarta/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/butaminas/sutarta/compare/v0.3.4...v0.3.5
