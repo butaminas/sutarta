@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { calls } from '../../core/approval.js';
 import { writeEnvFile } from '../../core/store.js';
+import { KNOWN_HOSTS } from '../index.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
@@ -87,7 +88,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
   const data = dataRoot(env);
   return {
     name: NAME,
-    knownHosts: ['claude-code', 'codex'], // the agents sutarta has adapters for (or will): --for names one
+    knownHosts: KNOWN_HOSTS,
     dataRoot: data,
     env: coreEnv(env, transcriptPath),
     attended: attended(env),
