@@ -2,6 +2,7 @@
 // where it applies are lists and only lists; a malformed author field is dropped, the memory kept.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { sanitize, repoKey } from '../../core/team.js';
 import { localRemote } from '../../core/project.js';
 

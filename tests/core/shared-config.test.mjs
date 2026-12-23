@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
+import '../helpers.mjs';
 import { parseLocations, splitLocations, teamConfig } from '../../core/team.js';
 
 const HOME = '/home/ana';

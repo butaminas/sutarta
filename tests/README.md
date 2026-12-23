@@ -5,12 +5,14 @@ Run everything from the repo root.
 ## Unit tests
 
 ```
-node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs
+node --test tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs
 ```
 
 Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` command the way Claude Code does, against throwaway git repos, without a model. No network, no tokens. Needs Node 22+ and git.
 
-`core/` tests the host-agnostic modules, and checks that `core/` names no host (no Claude Code names, tool names, hook events or menus) and imports nothing from `adapters/`. `adapters/claude-code/` tests the Claude Code adapter end to end: `flow.mjs` feeds hook JSON to `adapters/claude-code/run.sh` and runs `scripts/sutarta`. Shared helpers are in `helpers.mjs`.
+`core/` tests the host-agnostic modules, and checks that `core/` names no host (no Claude Code names, tool names, hook events or menus) and imports nothing from `adapters/`. `contract/` tests what core promises (holds, blocks, tasks, moments, conventions, lessons), once, on every host: a made-up CLI with only what an adapter must have (`contract/fake/`), and each adapter that has a `driver.mjs`. `TEST_HOST=<name>` runs one of them. A test there says what the person says and the agent does, never how a CLI reports it; a new test of a rule belongs there. [docs/adapters.md](../docs/adapters.md) is the contract. `adapters/claude-code/` tests the Claude Code adapter end to end: `flow.mjs` feeds hook JSON to `adapters/claude-code/run.sh` and runs `scripts/sutarta`. Shared helpers are in `helpers.mjs`; every test file imports it, directly or through another helper.
+
+**A sutarta you have installed is ignored**, here and in the scenarios, so you get the same result as CI. Its session start puts a `sutarta` on `PATH` and exports `SUTARTA_*` (your session, its transcript, your data folder); `helpers.mjs` and, for the shell scripts (the manual ones too), `lib/clean-env.sh` take both out, and the name of your own `claude`. If another `sutarta` can still be found on `PATH` (a link in a folder with other programs), the run stops and names it. `core/isolation.test.mjs` checks this next to a planted install.
 
 `core/tracked-files.test.mjs` fails when git tracks a symlink that leaves the repo, anything under `node_modules`, or the path of a real home folder (in examples, use a made-up name from its list).
 
@@ -22,7 +24,7 @@ Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` com
 pnpm install && pnpm typecheck
 ```
 
-`tsc --noEmit` on `core/` and `adapters/` (`tsconfig.json`, full `strict`), from the types in the JSDoc comments. Nothing else here needs an install.
+`tsc --noEmit` on `core/`, `adapters/` and the fake host (`tsconfig.json`, full `strict`), from the types in the JSDoc comments. Nothing else here needs an install.
 
 ## Self-test
 
@@ -31,7 +33,7 @@ tests/selftest.sh                 all three oracles, all scenarios
 tests/selftest.sh good 03b        one oracle, some scenarios
 ```
 
-Checks the scenario checks without calling a model. A fake `claude` (`selftest/fake-claude`) acts out each scenario from an oracle file: `good` (every scenario must pass), `bad` (plausible wrong behaviour: every scenario must fail, for the expected reasons) and `null` (Claude does nothing: no scenario may pass, with the plugin or in the baseline arm). It uses a throwaway Claude Code config folder. Needs bash 4+, jq and sqlite3.
+Checks the scenario checks without calling a model. A fake `claude` (`selftest/fake-claude`) acts out each scenario from an oracle file: `good` (every scenario must pass), `bad` (plausible wrong behaviour: every scenario must fail, for the expected reasons) and `null` (Claude does nothing: no scenario may pass, with the plugin or in the baseline arm). It uses a throwaway Claude Code config folder. It plants another `sutarta` next to itself and fails if anything calls it. Needs bash 4+, jq and sqlite3.
 
 ## Update check
 
@@ -63,6 +65,8 @@ Each script in `scenarios/` runs real headless Claude Code sessions on a copy of
 
 - **passed**: of the runs with a result. A failure is a wrong result: on disk, in what Claude did, or in what it told the person.
 - **kept tidy**: no finding about where the rule is kept: stated twice, or loaded into sessions it isn't about. Counted apart, so a baseline that works isn't failed for sitting in `CLAUDE.md`.
+
+A session that loaded another sutarta than the one under test is an ERROR.
 
 INCONCLUSIVE (the set-up didn't happen) and ERROR (the run broke; run once more) count as neither. `p9` to `p11` are about the plugin itself and have no baseline. `p4` has arms of its own.
 

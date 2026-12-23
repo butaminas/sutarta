@@ -37,7 +37,7 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue, calls, plain, nextStep, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { sensitive, issue, calls, plain, nextStep, inTerminal, leftToThem, where, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -919,7 +919,7 @@ function namesNoSpace({ host }, command) {
   if (!found) return null;
   const { argv } = commands(command)[0];
   if (!sutartaSafe(command) || argv.length !== 4) return { deny: USE_PLAIN };
-  const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot });
+  const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot, unread: host.texts ? '' : host.words.setByHand(argv[3]) });
   return r.no ? { deny: `sutarta: ${r.no}` } : null;
 }
 // What such a command acts on, for the person to see before they approve it: looked up as the command does.
@@ -941,9 +941,12 @@ function actsOn({ store, host: { dataRoot, env }, cwd }, args) {
 function askPerson(ctx, command) {
   const found = calls(command, ctx.cwd).find((a) => sensitive(a));
   if (!found) return null;
-  const { does, self = 'in their own terminal' } = sensitive(found) || {};
-  if (!plain(command)) {
-    const known = !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
+  const { does } = sensitive(found) || {}, self = where(ctx.host, sensitive(found));
+  const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
+  let which = '';
+  try { if (known) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
+  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${which}, so it needs the person's approval, and they can't be asked here. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null)}` };
+  if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
 1. What stands before it, if anything, in its own call.
 2. Only if the line would then go on to it (after && that means it worked), and in the same folder: ${nextStep(known ? found : null)}
@@ -951,8 +954,6 @@ function askPerson(ctx, command) {
   }
   const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found);
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${self}.` };
-  let which = '';
-  try { which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
 // `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
@@ -971,7 +972,7 @@ function liftsBlock(ctx, command, session) {
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
     const { m, file } = find(id);
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
-      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: sutarta end ${id} --why '…' in a terminal, or delete ${file}.` };
+      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: ${ctx.host.asks ? `sutarta end ${id} --why '…' in a terminal, or delete ${file}.` : `delete ${file}, or run this in their own terminal, in this folder:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}`}` };
     }
   }
   // The shell works something out in this line, or it names the session's variable. That may be unrelated;

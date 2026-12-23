@@ -2,6 +2,7 @@
 // means, who it is. No model: the judges here are small shell commands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { readVerdict, sendable, question, judge } from '../../core/judge.js';
 import { judges } from '../../adapters/claude-code/judge.js';
 import { coreEnv } from '../../adapters/claude-code/host.js';

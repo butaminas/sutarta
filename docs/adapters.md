@@ -1,0 +1,84 @@
+# Adding support for another CLI
+
+sutarta keeps a project's rules (holds, blocks, tasks, "before X, do Y", conventions, lessons) and holds a coding agent to them. All of that is in `core/`, which knows no agent. An **adapter** connects one agent CLI (a **host**) to it, in both directions: it tells core what happens in a session, and it tells the CLI what core answered.
+
+**A CLI is supported when `TEST_HOST=<name> node --test tests/contract/*.test.mjs` passes.** Those tests say what core promises, once, and run on every adapter. `tests/contract/fake/` is the smallest adapter that passes: read it first; with its driver it is under 200 lines.
+
+## What you write
+
+| File | What it is |
+|---|---|
+| `adapters/<name>/host.js` | `createHost({ env, transcriptPath, envFile })`: an object that describes the CLI (below) |
+| `adapters/<name>/hook.js` | `main([event])`: reads the CLI's event, calls core, prints the answer. The CLI runs it as `node core/entry.cjs hook <name> <event>` |
+| `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
+| `tests/adapters/<name>/driver.mjs` | plays the CLI for the contract tests; the header of `tests/contract/drivers.mjs` says what it gives |
+
+Nothing in `core/` changes, and no list of names anywhere else. Set `SUTARTA_HOST=<name>` for the `sutarta` command in the agent's shell (`handOff`, below); without it the command takes the default, `claude-code`.
+
+## What the CLI must be able to do
+
+For each event, build a context with `engine.context(host, { cwd, sessionId, turnId })`, call one function of `core/session.js`, then `engine.after(ctx)`. **Use a new process per event**: core keeps what it has read in memory for one event only.
+
+`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in and keep it for the session, in a file under `dataRoot`. Without it core remembers nothing about a turn: a rule in the message isn't asked about at the end, a failed command teaches nothing, and a block the person asked to lift stays.
+
+| When | Call | Without it |
+|---|---|---|
+| a session starts, resumes, or its context is cleared or compacted | `sessionStart(ctx, { source })` | required |
+| the person sends a message | `prompt(ctx, text)` | required |
+| before a tool call | `beforeTool(ctx, call)` | required, and the CLI must be able to refuse the call |
+| after a call that worked | `afterTool(ctx, call)` | required |
+| after a shell command that failed | `toolFailed(ctx, call)` | required: see below |
+| the agent ends its turn | `turnEnd(ctx, { quiet, reply })` | required, and the CLI must be able to send the agent back to work once; `quiet: true` the second time |
+| a helper agent starts | `helperStart(ctx, { loads })` | optional: helpers aren't told the rules at their start, but their calls are still checked |
+
+`call` is a `ToolCall` (end of `core/host.js`): `read`, `write`, `shell` or `other`, with the file, the text or the command. A write should carry the file's text before and after (`edit`). Without them all the text you give counts as added, and a rule written into an instruction file isn't checked for its place, its name and date, or a duplicate; the secret checks still run.
+
+**A failed command must not be reported as one that worked.** "Run the tests before you push" would then be met by tests that failed, and no lesson would ever be offered. If the CLI doesn't say how a command ended, call neither function for it. A rule that waits for a command then stays unmet. But a block that is only watched (a rule nobody has broken yet) never becomes a firm one: it refuses the command once in each turn, and lets it run the second time.
+
+Each call returns nothing, or an object with one or more of these:
+
+| Field | What the CLI must do |
+|---|---|
+| `deny` | not run the call, and give the agent this text |
+| `context` | give the agent this text |
+| `notice` | show the person this text |
+| `block` | (turn end) keep the agent working, with this text to answer |
+| `ask`, `command` | (only with `asks`, below) put this text to the person; on a yes, run `command` in place of the original. **On anything else, don't run the call** |
+| `allow` | optional: run the call without the CLI's own permission prompt |
+
+An adapter that asks must also take the approval back out of a command (`withoutToken` in `core/approval.js`) before it reports that the command ran.
+
+## What `createHost` must give
+
+Types and details are in `core/host.js`; `pnpm typecheck` fails when a required member is missing.
+
+- `name`: the adapter's folder name. `env`: the environment, with the CLI's own settings mapped to `SUTARTA_*`.
+- `dataRoot`: the folder sutarta keeps its data in, or null when unknown. It must outlive sessions and updates. With null there is no sutarta: every call in the table above throws `the data folder is unknown`, nothing is held back, and the `sutarta` command stops with `words.noData`. Catch it at the session start and show it to the person.
+- `files`: the CLI's instruction files: which there are, what kind each is, where a project-wide line goes, where a rule for one folder goes. `kind` must say `env` for the project's `.env` files (`.env`, `.env.local`, `.env.example`): with another kind, an edit that puts a key where it belongs is refused.
+- `writeKind`, `knowledgeFiles`, `writesKnowledge`: is a write aimed at an instruction file; which files to check at the end of a turn for secrets and duplicates; which shell commands write into one.
+- `isAgentMemory`, `memoryIndex`: the CLI's own memory. If it has none: `() => false` and `''`.
+- `heard`: the words the person said this session, or `null` if the adapter can't read them. With `null`, the reason given for a rule isn't checked against what the person said.
+- `handOff`: at session start, give the agent's shell what the `sutarta` command needs: `SUTARTA_HOST`, `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`. The person's own terminal has none of these. Where core leaves a command to them, it writes it out with `SUTARTA_HOST` and `SUTARTA_DATA` in front (and `SUTARTA_SHARED`, if set), and they run it in the project's folder: `createHost` must work from that alone.
+- `words`: the CLI's names for things, used in core's messages.
+
+## What it may leave out
+
+| Member | Without it |
+|---|---|
+| `asks` | what needs the person's approval (ending a rule, the commit check, …) is refused, and the agent gets the whole command for the person to run in their own terminal. Set `true` only if the CLI can put a question to the person and run another command in place of the original |
+| `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are asked about at the turn's end |
+| `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
+| `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
+| `attended` | the session counts as attended. Set `false` where nobody is there |
+| `texts`, `lastHeard` | nothing that needs the person's own words is done from a session, also when they said them: `sutarta shared use` (a folder too), `shared cover`, sharing through a git repo, turning usage stats on. Core tells the agent what the person does instead: a setting (`words`), or a command in their own terminal |
+| `personSet`, `saveShared`, `saveStats` | the person sets the shared space and usage stats by hand; core tells them how (`words.setByHand`, `words.setStats`) |
+| `guardSetting`, `ownEnv` | an agent that changes the CLI's own sutarta settings, or its variables on a command line, isn't stopped |
+| `isSwept` | instruction files outside the project, such as the person's own, aren't checked after this session writes to them |
+| `folderRules`, `scoped` | rules for one folder reach the agent only as the CLI loads them itself, and `sutarta why` can miss some |
+| `sizeNotice` | nothing is said at the session start when the main file grows long. `sutarta place` still warns, past `files.longLines` lines |
+| `agentCommit` | a commit another agent made that undoes the agent's work counts as the person's |
+| `knownHosts` | `--for` takes only this host's name. Give `KNOWN_HOSTS` from `adapters/index.js` |
+| `pluginDir` | `sutarta hook install` refuses: it can't set up the commit check |
+| `version` | left out of `sutarta report` |
+
+No contract test is skipped for a CLI that lacks an optional part. A driver lists in `can` what its CLI has of two of them: `ask` (`asks`), and the tests then expect a question where they otherwise expect a refusal; and `allow`, that it can run a call without its own permission prompt. `tests/contract/without.test.mjs` checks each row of this table on the fake CLI, which has none of it. What an adapter adds beyond this page (reading the CLI's transcript, its settings, its output format) gets tests of its own in `tests/adapters/<name>/`.

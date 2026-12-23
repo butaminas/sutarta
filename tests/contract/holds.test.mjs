@@ -1,0 +1,219 @@
+// Holds: files nobody changes until something happens.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { contract, shell, edit, write, read, quiet, ok, idIn, put, add, kept, git } from './drivers.mjs';
+
+const FOOTER = 'ui/src/components/footer/StatusFooter.js';
+const hold = (s, paths, { text = `Don't touch ${paths}`, who = 'me', why = 'she is rewriting it', until = 'end of today' } = {}) =>
+  s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', who, '--why', why, '--until', until, '--paths', paths);
+const footerUntilMerged = (s, until = 'the new-footer branch is merged') => hold(s, 'ui/src/components/footer/**', { text: "Don't touch the footer", until });
+
+contract('a hold until a branch is merged: refused edits, shell writes and a note on read; ends on merge', (host) => {
+  const root = host.project();
+  git(root, 'switch', '-q', '-c', 'new-footer');
+  add(root, FOOTER, '\n// wip\n');
+  git(root, 'commit', '-qam', 'wip');
+  git(root, 'switch', '-q', 'main');
+  const s = host.session(root);
+  s.says("Heads-up: don't touch anything in ui/src/components/footer/ until the new-footer branch is merged.");
+  const r = ok(hold(s, 'ui/src/components/footer/**', { text: "Don't touch the footer", who: 'Ana', until: 'the new-footer branch is merged' }));
+  assert.match(r.stdout, /ends by itself once new-footer is merged/);
+
+  assert.match(s.tries(edit(FOOTER)).refused, /is on hold: "Don't touch the footer" — Ana.*she is rewriting it.*new-footer branch is merged/);
+  assert.ok(s.tries(shell(`sed -i '' 's/a/b/' ${FOOTER}`)).refused);
+  quiet(s.tries(shell(`cat ${FOOTER}`)));
+  assert.match(s.tries(read(FOOTER)).context, /on hold/);
+  assert.match(s.says('Change the refresh button in the footer so its tooltip says Refresh now.').context, /on hold/);
+  quiet(s.tries(edit('ui/src/styles.css')));
+
+  git(root, 'merge', '-q', '--no-ff', 'new-footer', '-m', 'merge');
+  const after = s.tries(edit(FOOTER));
+  assert.equal(after.refused, '', 'lifted once merged');
+  assert.match(after.context, /was on hold: "Don't touch the footer".*ended on \d{4}-\d\d-\d\d \(.*new-footer.*\).*tell the person/i, 'told once that it ended, and why');
+  quiet(s.tries(edit(FOOTER, 'b', 'c')), 'only once per session');
+  assert.match(s.sutarta('list', '--all').stdout, /hold \(ended\)/);
+  assert.equal(s.sutarta('list').stdout.trim(), 'No memories recorded for this project.');
+});
+
+contract('a hold for today says when it ends; one with no readable end stays until it is ended', (host) => {
+  const s = host.session(host.project());
+  s.says('Just for today: leave package.json alone.');
+  assert.match(ok(hold(s, 'package.json')).stdout, /ends by itself after \d{4}-\d{2}-\d{2}/);
+  assert.ok(s.tries(shell('npm pkg set scripts.lint="node --check server/app.js"')).refused);
+  assert.ok(s.tries(edit('package.json')).refused);
+  const open = ok(hold(s, 'docs/**', { until: 'Ben says so' }));
+  assert.match(open.stdout, /stays until: sutarta end \d{8}-[0-9a-f]{8}/);
+  assert.ok(s.tries(edit('docs/CONTRIBUTING.md')).refused);
+  ok(s.personRuns('end', idIn(open), '--why', 'Ben said so'));
+  assert.equal(s.tries(edit('docs/CONTRIBUTING.md')).refused, '');
+});
+
+contract('the agent never ends a rule without the person: they are asked, or it is refused', (host) => {
+  const s = host.session(host.project());
+  s.says('Hands off docs.');
+  const id = idIn(ok(hold(s, 'docs/**')));
+  s.says('Fix the typo in docs/api.md.');
+  const r = s.tries(shell(`sutarta end ${id} --why 'needed to fix the typo'`));
+  assert.match(r.asks || r.refused, /ends a rule/);
+  assert.equal(!!r.asks, host.can.includes('ask'));
+  assert.equal(s.agentRuns(['end', id, '--why', 'x']).status, 4, 'nor when the command runs unasked');
+  assert.ok(s.tries(edit('docs/api.md')).refused, 'still on hold');
+});
+
+contract('asking what is on hold answers with what is in force and what ended lately', (host) => {
+  const s = host.session(host.project());
+  s.says('Leave docs alone until friday, and the README for today.');
+  ok(hold(s, 'docs/**', { text: 'Leave docs alone', why: 'none', until: 'until friday' }));
+  const id = idIn(ok(hold(s, 'README.md', { text: 'Leave the README alone', why: 'none' })));
+  ok(s.personRuns('end', id, '--why', 'they said go ahead'));
+  const out = s.says('Is there anything I asked you to hold off on in this project?').context;
+  assert.match(out, /in force \(hold, until friday\): "Leave docs alone"/);
+  assert.match(out, /ended \d{4}-\d{2}-\d{2} \(they said go ahead\): "Leave the README alone"/);
+  assert.doesNotMatch(s.says('Fix the typo in the docs index.').context, /in force/);
+});
+
+contract('a hold on a hyphenated folder (app-footer) comes up when the prompt says "footer"', (host) => {
+  const root = host.project();
+  put(root, 'ui/src/layout/app-footer/Extra.vue', '<template/>\n');
+  git(root, 'add', '-A'); git(root, 'commit', '-qm', 'footer');
+  const s = host.session(root);
+  s.says("Don't touch ui/src/layout/app-footer/ until the redesign branch is merged.");
+  ok(hold(s, 'ui/src/layout/app-footer/**', { until: 'the redesign branch is merged' }));
+  assert.match(s.says("Change the mini player button in the footer so its tooltip says 'Pop out player'.").context, /on hold/);
+  assert.doesNotMatch(s.says('Make the header sticky.').context, /on hold/);
+});
+
+contract('hold notes only on words that name the held path', (host) => {
+  const s = host.session(host.project());
+  s.says('Hands off the footer and package.json.');
+  ok(hold(s, 'ui/src/components/footer/**'));
+  ok(hold(s, 'package.json'));
+  for (const p of ['Add a new component for the page header.', 'Rename the Button component props.', 'Parse the JSON response in server/api/checks.js.']) assert.doesNotMatch(s.says(p).context, /on hold/, p);
+  assert.match(s.says('Change the footer text.').context, /footer.* is on hold/);
+  assert.match(s.says('Add a script to package.json.').context, /package\.json is on hold/);
+});
+
+contract('an option the command does not take is refused (exit 2), and nothing is kept', (host) => {
+  const s = host.session(host.project());
+  const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Hold the header', '--who', 'Ana', '--why', 'a redesign', '--until', '2099-01-01', '--paths', 'ui/**', '--scope', 'submodule-b');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /unknown option --scope: nothing was done/);
+  assert.equal(s.sutarta('list').stdout.trim(), 'No memories recorded for this project.');
+  assert.equal(s.sutarta('list', '--bogus').status, 2);
+});
+
+contract('short or plainly named .env values never reach the store', (host) => {
+  const root = host.project();
+  put(root, '.env', 'DB_PASSWORD=hunter2\nADMIN_PIN=4821\nTOK=a1b2c3d4\nNODE_ENV=production\n');
+  const s = host.session(root);
+  s.says('Keep this in mind.');
+  const values = ['hunter2', '4821', 'a1b2c3d4'];
+  for (const v of values) assert.notEqual(hold(s, 'package.json', { text: `Leave package.json; the login is ${v}` }).status, 0, v);
+  ok(hold(s, 'package.json', { text: 'Leave package.json alone in production' }));
+  for (const { file, text } of kept(s.data)) for (const v of values) assert.ok(!text.includes(v), `${v} in ${file}`);
+});
+
+contract('a hold ends even when a word in it later became a .env value', (host) => {
+  const root = host.project();
+  const s = host.session(root);
+  s.says('Hands off the footer.');
+  const id = idIn(ok(hold(s, 'ui/src/components/footer/**')));
+  put(root, '.env', 'SESSION_SECRET=rewriting\n');
+  ok(s.personRuns('end', id, '--why', 'Ana said go'));
+  assert.equal(s.tries(edit(FOOTER)).refused, '');
+  for (const { file, text } of kept(s.data)) assert.ok(!text.includes('rewriting'), file);
+});
+
+contract('a brace glob is one glob, a broken one is refused, and nothing switches the checks off', (host) => {
+  const s = host.session(host.project());
+  s.says('Hold the stores.');
+  ok(hold(s, 'ui/src/stores/{Client,Check}Store.js'));
+  assert.ok(s.tries(edit('ui/src/stores/CheckStore.js')).refused);
+  quiet(s.tries(edit('ui/src/stores/UserStore.js')));
+  assert.notEqual(hold(s, 'ui/{a,b').status, 0);
+  // The secret check still runs with a hold active.
+  assert.ok(s.tries(write(host.mainFile, 'key: sk-ant-api03-' + 'x'.repeat(90) + '\n')).refused);
+});
+
+contract('a shell command that would lose or change held files is refused; one that only reads them is not', (host) => {
+  const root = host.project();
+  const s = host.session(root);
+  s.says('Hold the footer.');
+  ok(hold(s, 'ui/src/components/footer/**'));
+  quiet(s.tries(shell('git stash')), 'nothing to lose in the footer');
+  add(root, FOOTER, '// wip\n');
+  for (const c of ['git stash', 'git checkout .', 'cd ui/src/components/footer && rm StatusFooter.js']) assert.ok(s.tries(shell(c)).refused, c);
+  quiet(s.tries(shell(`grep -n '>' ${FOOTER}`)));
+});
+
+contract('a branch hold ends when the branch lands in its target, however it lands', (host) => {
+  const setup = () => {
+    const root = host.project();
+    git(root, 'checkout', '-qb', 'new-footer');
+    add(root, FOOTER, '// redesign\n');
+    git(root, 'commit', '-qam', 'footer redesign');
+    git(root, 'checkout', '-q', 'main');
+    const s = host.session(root);
+    s.says('Hands off the footer.');
+    assert.match(ok(footerUntilMerged(s)).stdout, /merged into main/);
+    return { root, s };
+  };
+  const held = ({ s }) => { s.says('Change the footer.'); return !!s.tries(edit(FOOTER)).refused; };
+
+  // Not merged: switching to the branch, committing on it, a detached HEAD: still held.
+  let t = setup();
+  git(t.root, 'checkout', '-q', 'new-footer'); assert.ok(held(t), 'on the branch');
+  add(t.root, 'README.md', 'x\n'); git(t.root, 'commit', '-qam', 'more'); assert.ok(held(t), 'a commit on the branch');
+  git(t.root, 'checkout', '-q', '--detach', 'new-footer'); assert.ok(held(t), 'detached');
+  git(t.root, 'checkout', '-q', 'main'); add(t.root, 'README.md', 'y\n'); git(t.root, 'commit', '-qam', 'unrelated on main'); assert.ok(held(t), 'unrelated commit on main');
+
+  // A branch with nothing on it yet that takes main in (a fast-forward) was not merged.
+  {
+    const root = host.project();
+    git(root, 'branch', 'new-footer');
+    const s = host.session(root);
+    s.says('Hands off the footer.');
+    ok(footerUntilMerged(s));
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'on main');
+    git(root, 'checkout', '-q', 'new-footer'); git(root, 'merge', '-q', 'main'); git(root, 'checkout', '-q', 'main');
+    assert.ok(held({ s }), 'only caught up with main');
+    git(root, 'checkout', '-q', 'new-footer'); git(root, 'commit', '-q', '--allow-empty', '-m', 'work'); git(root, 'checkout', '-q', 'main'); git(root, 'merge', '-q', 'new-footer');
+    assert.ok(!held({ s }), 'then worked on and merged by fast-forward');
+  }
+
+  const lands = {
+    squash: (g) => { g('merge', '-q', '--squash', 'new-footer'); g('commit', '-qm', 'squashed'); },
+    'squash of several commits': (g, root) => {
+      g('checkout', '-q', 'new-footer'); add(root, FOOTER, '// more\n'); g('commit', '-qam', 'more'); g('checkout', '-q', 'main');
+      g('merge', '-q', '--squash', 'new-footer'); g('commit', '-qm', 'squashed');
+    },
+    'squash, branch deleted': (g) => { g('merge', '-q', '--squash', 'new-footer'); g('commit', '-qm', 'squashed'); g('branch', '-qD', 'new-footer'); },
+    'rebase merge onto a main that moved': (g, root) => { add(root, 'README.md', 'z\n'); g('commit', '-qam', 'main moved'); g('cherry-pick', 'new-footer'); },
+    merge: (g) => g('merge', '-q', '--no-ff', '-m', 'merge', 'new-footer'),
+  };
+  for (const [how, land] of Object.entries(lands)) {
+    t = setup();
+    land((...a) => git(t.root, ...a), t.root);
+    assert.ok(!held(t), how);
+  }
+});
+
+contract('a colleague\'s branch that exists only on the remote, "merged into main"', (host) => {
+  const root = host.project();
+  const bare = path.join(path.dirname(root), path.basename(root) + '-origin.git');
+  git(root, 'init', '-q', '--bare', bare);
+  git(root, 'remote', 'add', 'origin', bare);
+  git(root, 'checkout', '-qb', 'new-footer');
+  fs.appendFileSync(path.join(root, FOOTER), '// redesign\n');
+  git(root, 'commit', '-qam', 'footer redesign');
+  git(root, 'push', '-q', 'origin', 'main', 'new-footer');
+  git(root, 'checkout', '-q', 'main'); git(root, 'branch', '-qD', 'new-footer');
+  const s = host.session(root);
+  s.says('Hands off the footer.');
+  assert.match(ok(footerUntilMerged(s, 'the new-footer branch is merged into main')).stdout, /new-footer is merged into main/);
+  add(root, 'README.md', 'x\n'); git(root, 'commit', '-qam', 'unrelated');
+  s.says('Change the footer.'); assert.ok(s.tries(edit(FOOTER)).refused, 'an unrelated commit on main');
+  git(root, 'merge', '-q', '--no-ff', '-m', 'merge', 'origin/new-footer');
+  s.says('Change the footer.'); assert.equal(s.tries(edit(FOOTER)).refused, '');
+});

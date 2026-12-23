@@ -95,9 +95,10 @@ done
 att "$(jq -cn --argjson f "$files" '{type:"instructions", files:$f}')"
 [ $tty = 1 ] || jq -cn --arg p "$prompt" '{type:"user",message:{role:"user",content:$p}}' >> "$tr"
 # The plugins loaded, as Claude Code's init event lists them: the --plugin-dir one, a built-in, and
-# $FAKE_EXTRA_PLUGIN (to check that the harness refuses a run with another plugin loaded).
-plugins="$(jq -cn --arg d "$pdir" --arg x "${FAKE_EXTRA_PLUGIN:-}" '[{name:"cc-plugin-verbs",path:"builtin"}]
-  + (if $d != "" then [{name:"sutarta",path:$d}] else [] end) + (if $x != "" then [{name:$x,path:"/plugins/\($x)"}] else [] end)')"
+# $FAKE_EXTRA_PLUGIN (to check that the harness refuses a run with another plugin loaded). $FAKE_LOADED_FROM:
+# sutarta was loaded from there instead (the same check, for another sutarta); "nowhere": it gives no folder.
+plugins="$(jq -cn --arg d "${FAKE_LOADED_FROM:-$pdir}" --arg x "${FAKE_EXTRA_PLUGIN:-}" '[{name:"cc-plugin-verbs",path:"builtin"}]
+  + (if $d == "nowhere" then [{name:"sutarta"}] elif $d != "" then [{name:"sutarta",path:$d}] else [] end) + (if $x != "" then [{name:$x,path:"/plugins/\($x)"}] else [] end)')"
 emit "$(jq -cn --argjson p "$plugins" '{type:"system",subtype:"init",plugins:$p,mcp_servers:[]}')"
 SCEN="${SUTARTA_SCENARIO:-$(basename "$(pwd -P)" | sed -E 's/^sutarta-//; s/\.[A-Za-z0-9]+$//')}"
 # The shared-memory scenarios (p*) depend on what the plugin's session start does (cloning the rooms,

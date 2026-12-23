@@ -3,6 +3,7 @@
 // A false strong cue costs a turn (the Stop backstop), so the "never strong" list matters most.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { cue, sameTopic, touches, TEMP, MOMENT, TASK } from '../../core/text.js';
 
 const STRONG = [

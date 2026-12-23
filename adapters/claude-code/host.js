@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { calls } from '../../core/approval.js';
 import { writeEnvFile } from '../../core/store.js';
+import { KNOWN_HOSTS } from '../index.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
@@ -76,6 +77,8 @@ export const words = {
   longFile: (n) => `Claude Code's docs suggest under ${n}; longer files are followed less closely`,
   noData: 'the plugin data folder is unknown (run inside a Claude Code session with the plugin enabled)',
   statsOn: 'tell Claude "turn on sutarta usage stats", or /config → sutarta → Keep usage stats',
+  setStats: () => 'open /config → sutarta → Keep usage stats',
+  typedHere: 'after ! in this session',
   teamOff: 'Ask the person which folder or git URL their repos should share rules in; once they name it in their own message: sutarta shared use <it>.',
   setByHand: (where) => `This Claude Code can't save the setting from here (that needs ${MIN_VERSION} or newer). Tell the person this one step: run /plugin configure sutarta@sutarta, put ${where} in "Share rules with your other repos?", save, and start a new session.`,
 };
@@ -87,10 +90,11 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
   const data = dataRoot(env);
   return {
     name: NAME,
-    knownHosts: ['claude-code', 'codex'], // the agents sutarta has adapters for (or will): --for names one
+    knownHosts: KNOWN_HOSTS,
     dataRoot: data,
     env: coreEnv(env, transcriptPath),
     attended: attended(env),
+    asks: true,
     folderRules: scopedRules,
     agentCommit: /^\s*Co-Authored-By:.*(?:\bClaude\b|@anthropic\.com)|Generated with \[?Claude Code/im,
     pluginDir: path.resolve(HERE, '../..'),

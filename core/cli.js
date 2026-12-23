@@ -27,7 +27,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
-import { nextStep, roomOf, ruleOf, sensitive, spend } from './approval.js';
+import { leftToThem, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
 import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -55,6 +55,7 @@ import { unsaidWords, unsaidRefusal } from './heard.js';
 const SHARE_WORDS = ['share', 'shari', 'yes!'];
 /** @param {Host} host */
 function askedToShare(host) {
+  if (!host.lastHeard) return !process.env.SUTARTA_SESSION; // never read here: a run of their own is the yes
   /** @type {Set<string>} */
   let heard = new Set();
   try { heard = (host.lastHeard && host.lastHeard()) || heard; } catch { /* unreadable */ }
@@ -337,7 +338,7 @@ function useSpace({ pos, opt }) {
   const extra = Object.keys(opt).length || pos.length > 2;
   if (extra) throw new Refusal(2, 'sutarta shared use: give one location, a folder or a git URL (in quotes when it has a space)');
   const inSession = !!(process.env.SUTARTA_SESSION || process.env.SUTARTA_TRANSCRIPT);
-  const r = mayUse(inSession ? (host.texts ? host.texts() : null) : [pos[1]], pos[1], opts);
+  const r = mayUse(inSession ? (host.texts ? host.texts() : null) : [pos[1]], pos[1], { ...opts, unread: inSession && !host.texts ? host.words.setByHand(String(pos[1])) : '' });
   if (r.no !== undefined) throw new Refusal(2, `sutarta shared use: ${r.no}`);
   const loc = parseLocation(r.where, opts);
   if (loc.warning !== undefined) throw new Refusal(2, `sutarta shared use: ${loc.warning}`);
@@ -384,6 +385,7 @@ function coverOwner({ pos, opt }) {
   if (!cfg) throw new Refusal(2, `sutarta shared cover: no shared space is set. First the person names one: sutarta shared use <location>.`);
   if (cfg.error !== undefined) throw new Refusal(2, `sutarta shared cover: ${cfg.error}`);
   const inSession = !!(process.env.SUTARTA_SESSION || process.env.SUTARTA_TRANSCRIPT);
+  if (inSession && !host.texts) throw new Refusal(2, `sutarta shared cover: what the person writes can't be read here, so it can't be told whether they named this owner. Nothing is covered. ${leftToThem(host, ['shared', 'cover', String(pos[1])])}`);
   if (inSession && !ownerSaid(host.texts ? host.texts() : null, c.owner)) throw new Refusal(2, `sutarta shared cover: the person hasn't named "${c.owner}" in their own messages this session, so nothing is covered: a yes to a suggestion isn't enough. Ask them which owner's repos should share rules, then run this again.`);
   const project = projectHere();
   const store = open(project, { push: 'none' });
@@ -751,7 +753,7 @@ const commands = {
       // The yes: given on this machine before, the person saved this URL in the plugin's setting
       // themselves, or their last message asks to share.
       const chose = (/** @type {Location} */ t) => { try { return ((parseLocations(host.personSet ? host.personSet() : '', { dataRoot }) || {}).locations || []).some((l) => l.id === t.id); } catch { return false; } };
-      const consent = (/** @type {Location} */ t) => (t.kind !== 'folder' && !roomYes(dataRoot, t.id) && !chose(t) && !askedToShare(host) ? `sending this project's memory to ${t.url} needs the person's own yes, and they haven't asked for it in this conversation. Ask them; run this again once they say so.` : null);
+      const consent = (/** @type {Location} */ t) => (t.kind !== 'folder' && !roomYes(dataRoot, t.id) && !chose(t) && !askedToShare(host) ? `sending this project's memory to ${t.url} needs the person's own yes, and ${host.lastHeard ? 'they haven\'t asked for it in this conversation. Ask them; run this again once they say so.' : `what they write can't be read here. ${leftToThem(host, ['shared', 'connect', ...Object.entries(opt).flatMap(([k, v]) => (v === true ? [`--${k}`] : [`--${k}`, String(v)]))])}`}` : null);
       const r = connect(dataRoot, cfg, project, { name: value('name'), join: value('join'), as: value('as'), team: value('team'), envValues: store.envValues, consent });
       if (r.error !== undefined) throw new Refusal(r.refused ? 2 : 1, `sutarta shared connect: ${r.error}`);
       const others = otherProjects(r.dir, [r.name]);
@@ -887,6 +889,7 @@ const commands = {
       out(`Taken out: ${at}. Commits are no longer checked in this checkout.`);
       return 0;
     }
+    if (!plugin) throw new Refusal(1, 'sutarta hook: the folder sutarta runs from is not known here, so the commit check can\'t be set up. Nothing was written.');
     if (s.state === 'other') throw new Refusal(2, `sutarta hook: there is a pre-commit hook already (${at}), and it was left as it is. To run the check from it too, add this line to it (ask the person first):\n  ${hookLine(plugin)}`);
     if (s.set) throw new Refusal(2, `sutarta hook: this repo keeps its hooks in a folder of its own (core.hooksPath = ${s.set}), which others may share. Nothing was written. To run the check there, add this line to its pre-commit (ask the person first):\n  ${hookLine(plugin)}`);
     installHook(root, { plugin, data: dataRoot || null });
@@ -898,11 +901,12 @@ const commands = {
     const what = pos[0];
     if (what === 'on' || what === 'off') {
       const on = what === 'on';
-      if (on && process.env.SUTARTA_SESSION && !askedForStats(host)) throw new Refusal(4, "sutarta stats on: usage stats are the person's choice, so they are turned on only when they ask in their own message. Ask them.");
-      const r = host.saveStats ? host.saveStats(on) : { unsupported: true };
+      const unread = on && process.env.SUTARTA_SESSION && !host.texts && !host.lastHeard; // whether they asked can't be told: theirs to set
+      if (on && !unread && process.env.SUTARTA_SESSION && !askedForStats(host)) throw new Refusal(4, "sutarta stats on: usage stats are the person's choice, so they are turned on only when they ask in their own message. Ask them.");
+      const r = host.saveStats && !unread ? host.saveStats(on) : { unsupported: true };
       if (!on) purgeStats(dataRoot);
       if (r.ok) { out(on ? 'Usage stats are on: from now on sutarta counts what it does here, on this machine only (sutarta stats, sutarta report).' : 'Usage stats are off, and the counts kept so far are deleted.'); return 0; }
-      if (r.unsupported) { out(`${on ? 'Not turned on' : 'The counts kept so far are deleted, but the setting isn\'t saved'} from here: ${on ? 'tell the person to' : 'to keep it off,'} open /config → sutarta → Keep usage stats.`); return on ? 1 : 0; }
+      if (r.unsupported) { out(`${on ? 'Not turned on' : 'The counts kept so far are deleted, but the setting isn\'t saved'} from here: ${on ? 'tell the person to' : 'to keep it off,'} ${host.words.setStats(on)}.`); return on ? 1 : 0; }
       throw new Refusal(1, `sutarta stats ${what}: ${r.error}.${on ? '' : ' The counts kept so far are deleted.'}`);
     }
     if (what !== undefined) throw new Refusal(2, `sutarta stats: "${what}" isn't on, off or nothing.`);
@@ -1029,7 +1033,7 @@ export async function main(argv, { host: h }) {
   }
   try {
     const asks = sensitive(argv);
-    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${asks.self || 'in their own terminal'}.`);
+    if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${where(h, asks)}.` : `They can't be asked here. ${leftToThem(h, argv)}`}`);
     const code = cmd({ pos, opt });
     if (guessCleaned.size) out(`A random-looking string was taken out of ${[...guessCleaned].join(', ')} (it shows as [removed]): a guess, it may not have been a secret, but kept rules never hold one. If the rule needs it, ask the person, or word the rule without it.`);
     if (code === 0 && CHANGES.has(name)) relist();
