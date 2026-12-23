@@ -43,6 +43,8 @@
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
  * @property {(text: string) => string} [personPart]  the person's own part of a message, '' when nobody typed any of it: only this is read as a remark
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
+ * @property {(argv: string[]) => boolean} [byPerson]  is a person running this sutarta command (its arguments) themselves (their own terminal, or typed into the
+ *                                    session's own shell prompt)? Without it: whoever runs it outside a session
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)
  * @property {(root: string) => ScopedRule[]} [folderRules]  the instruction files that hold for some paths only

@@ -94,7 +94,6 @@
  * @property {string} [placed_from]      the kept convention it was for
  * @property {boolean} [blocked]         the agent was sent back once
  * @property {boolean} [unblock]         the person asked to lift a block
- * @property {boolean} [forget]          the person asked to remove a shared space
  * @property {boolean} [asked]           sutarta said to ask the person
  * @property {boolean} [stopped]
  * @property {Failure[]} [fails]
@@ -135,9 +134,12 @@
  * @property {string} [after_cleared]
  * @property {Record<string, string[]>} [lines]  hashes of the lines written this turn, by file (reverted.js)
  * @property {boolean} [counted]       this session was counted (unused.js)
+ * @property {string[]} [approvals]    marks of the approvals not used yet (approval.js)
+ * @property {string[]} [guesses]      strings that only look random, found when a turn ended: marks (guess.js)
+ * @property {string[]} [judged]       the turns (and helper agents) that had the note about them: hashes
  */
 /** A repo a session reaches, and the path it reaches it by. @typedef {RepoFacts & { via: string }} ReachedRepo */
-/** A knowledge file as last seen: mtime, size and line hashes. @typedef {{ m: number, s: number, h: string[] }} BaselineFile */
+/** A knowledge file as last seen: mtime, size, line hashes, and the marks of its random-looking strings. @typedef {{ m: number, s: number, h: string[], g?: string[] }} BaselineFile */
 /** By a hash of the file's path; _t: when it was taken. @typedef {{ _t?: number, [hash: string]: BaselineFile|number|undefined }} Baseline */
 
 // --- projects and repos ---------------------------------------------------------------------------
@@ -202,7 +204,7 @@
 
 /** A value of a project's .env. @typedef {{ value: string, strong: boolean, firm: boolean, key?: string }} EnvEntry */
 /** What the filter looks for; a plain string is a strong value. @typedef {string | EnvEntry} EnvValue */
-/** @typedef {'env'|'shape'|'said'|'assignment'|'random'} SecretKind */
+/** 'random': it only looks random, a guess; 'link': a random string in a link that lets someone in. @typedef {'env'|'shape'|'said'|'assignment'|'link'|'random'} SecretKind */
 /** @typedef {{ start: number, end: number, kind: SecretKind }} SecretSpan */
 
 // --- shell ----------------------------------------------------------------------------------------

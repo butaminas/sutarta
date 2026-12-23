@@ -4,7 +4,7 @@
 // results into what its host reads:
 //   sessionStart(ctx, { source })   →  { context, notice }
 //   prompt(ctx, text)               →  { context }
-//   beforeTool(ctx, call)           →  { deny } | { allow } | { context }
+//   beforeTool(ctx, call)           →  { deny } | { allow } | { context } | { ask, command }
 //   afterTool(ctx, call)            →  { context }
 //   toolFailed(ctx, call)           →  { context }
 //   turnEnd(ctx, { quiet })         →  { block }
@@ -19,6 +19,7 @@ import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFl
 import { walkSession, freshWalks } from './walk.js';
 import { endsPlainly } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
+import { later, toTell, judgeLine } from './guess.js';
 import { jobFor, start, verdictOn, WAIT } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
@@ -27,8 +28,8 @@ import { provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, asksForget, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
-import { chainOf, realish, repoChain, submodules } from './repos.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
 import { pendingFor } from './pending.js';
@@ -36,7 +37,11 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
+import { sensitive, issue, calls, plain, nextStep, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { parseArgs } from './args.js';
+import { attribution } from './render.js';
 
+/** @import { Args } from './args.js' */
 /** @import { Env, Host, ToolCall } from './host.js' */
 /** @import { BadTeamConfig, Memory, Placed, Project, ReachedRepo, Rules, SessionState, TeamConfig, Turn } from './types.js' */
 /** @import { Store } from './store.js' */
@@ -51,6 +56,7 @@ import { commands } from './shell.js';
  * @property {string} dir
  * @property {string|null} sessionId
  * @property {string|null} turnId
+ * @property {string|null} helper    a helper agent's call: which one. It can't ask the person
  * @property {Project} project
  * @property {Store} store
  * @property {(p: Project, s: Store) => void} [adopt]
@@ -105,8 +111,8 @@ const turnOf = (session, turnId) => {
 // Notes due for this prompt, file or command; marked as told for the session (in its own store,
 // scratch). file: the path touched, relative to the store's repo (a note's --files are matched on it);
 // text: what a write adds (its first 4 KB count as words of the subject too).
-/** @param {Store} store @param {string} root @param {string|null} sid @param {string} subject @param {{ scratch?: Store, file?: string|null, text?: string }} [opts] */
-function dueNotes(store, root, sid, subject, { scratch = store, file = null, text = '' } = {}) {
+/** @param {Store} store @param {string} root @param {string|null} sid @param {string} subject @param {{ scratch?: Store, file?: string|null, count?: boolean, text?: string }} [opts] */
+function dueNotes(store, root, sid, subject, { scratch = store, file = null, text = '', count = true } = {}) {
   try {
     if (!subject && !file) return '';
     const have = subjectWords(`${subject || ''} ${String(text || '').slice(0, 4096)}`);
@@ -116,7 +122,7 @@ function dueNotes(store, root, sid, subject, { scratch = store, file = null, tex
     if (!notes.length) return '';
     const told = sid ? scratch.getSession(sid).notes || [] : [];
     const r = noteLines({ notes, root, subject: have, told, also: named });
-    if (r.ids.length && sid && !scratch.readOnly) scratch.updateSession(sid, (cur) => { cur.notes = [...new Set([...(cur.notes || []), ...r.ids])]; });
+    if (r.ids.length && sid && count && !scratch.readOnly) scratch.updateSession(sid, (cur) => { cur.notes = [...new Set([...(cur.notes || []), ...r.ids])]; });
     return r.text;
   } catch { return ''; }
 }
@@ -269,7 +275,7 @@ const relSubject = (root, cwd, file) => { if (!file) return ''; const abs = path
 
 // --- the sweep ---------------------------------------------------------------------------------------
 // The files it checks: the host's, with the person's own profile files this session wrote (kept in the
-// session as `wrote`). → what it removed, as a notice (never silent), or null.
+// session as `wrote`). → what it removed, as a notice (never silent) or null, and the guesses it left (guess.js).
 // fresh: walk again whatever the session kept (the turn's end: a file a route nothing named created).
 /** @param {Ctx} ctx @param {'sweep'|'baseline'} mode @param {{ fresh?: boolean }} [opts] */
 function sweep(ctx, mode, { fresh = false } = {}) {
@@ -277,9 +283,20 @@ function sweep(ctx, mode, { fresh = false } = {}) {
   /** @type {string[]} */
   let wrote = [];
   try { if (sid) wrote = store.getSession(sid).wrote || []; } catch { /* none */ }
-  const removed = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
-  const home = os.homedir();
-  return sweptNotice(removed, (f) => relPath(project.root, f) || (home && f.startsWith(home + path.sep) ? '~' + f.slice(home.length) : f));
+  const { removed, guesses } = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
+  return { notice: sweptNotice(removed, shown(ctx)), guesses };
+}
+/** The files the sweep checks, as they are now. @param {Ctx} ctx */
+const sweptFiles = ({ host, store, project, sessionId: sid }) => () => host.knowledgeFiles(project.root, { wrote: (sid && store.getSession(sid).wrote) || [] });
+/** A file as the texts name it. @param {Ctx} ctx @returns {(file: string) => string} */
+const shown = ({ project }) => (f) => { const home = os.homedir(); return relPath(project.root, f) || (home && f.startsWith(home + path.sep) ? '~' + f.slice(home.length) : f); };
+// The note for the agent about strings that only look random (guess.js), or null. found: from the sweep just made.
+/** @param {Ctx} ctx @param {import('./guess.js').Guess[]} found */
+function guessed(ctx, found) {
+  const { store, sessionId: sid, helper } = ctx, turn = helper || ctx.turnId;
+  if (!sid) return null;
+  const at = store.readOnly ? found : toTell(store, sid, found, turn ? shortHash(turn) : null, sweptFiles(ctx));
+  return at.length ? judgeLine(at, shown(ctx), !!helper || ctx.host.attended === false) : null;
 }
 // A write this call makes to a file the sweep checks (an edit, or a path its shell command names): what
 // the file holds now is the person's (the baseline), and it is swept from here on in this session (the
@@ -290,7 +307,7 @@ function noteWrites(ctx, files) {
   if (!sid || store.readOnly || !isSwept) return;
   const mine = [...new Set(files.filter((f) => f && isSwept(f, project.root)))];
   if (!mine.length) return;
-  try { syncKnowledge(store, sid, mine, 'baseline'); } catch { /* not swept */ return; }
+  try { syncKnowledge(store, sid, mine, 'baseline', { some: true }); } catch { /* not swept */ return; }
   try { store.updateSession(sid, (cur) => { cur.wrote = [...new Set([...(cur.wrote || []), ...mine])].slice(-100); }); } catch { /* not swept */ }
 }
 // The paths a shell command names, as absolute paths (~ and $HOME expanded).
@@ -302,8 +319,8 @@ function pathsIn(command, cwd) {
     .map((t) => path.resolve(cwd || '.', t));
 }
 
-/** @param {Host} host @param {{ cwd: string, dir?: string, sessionId?: string|null, turnId?: string|null }} at @returns {Ctx} */
-export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null }) {
+/** @param {Host} host @param {{ cwd: string, dir?: string, sessionId?: string|null, turnId?: string|null, helper?: string|null }} at @returns {Ctx} */
+export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null, helper = null }) {
   /** @type {Project|undefined} */
   let project;
   /** @type {Store|undefined} */
@@ -311,7 +328,7 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
   walkSession({ data: host.dataRoot, sid: sessionId, save: saveWalks });
   useStats(host.env);
   return {
-    host, cwd, dir, sessionId, turnId,
+    host, cwd, dir, sessionId, turnId, helper,
     get project() {
       if (project) return project;
       project = (host.dataRoot && readIdentity(host.dataRoot, dir)) || identify(dir);
@@ -638,6 +655,7 @@ export function prompt(ctx, text) {
   // scheduled prompt or what a tool typed still gets the rules it needs, but it starts nothing that
   // could record or count one.
   const { typed, mine } = whose(ctx, prompt);
+  if (sid) { try { dropUnused(store, sid); } catch { /* the command still checks */ } }
   let level = mine ? cue(mine) : 'none';
   const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
   /** @type {(typeof plugin)[number]|undefined} */
@@ -648,7 +666,8 @@ export function prompt(ctx, text) {
   }
   // Edits made between turns are the person's: take them as the baseline. If the last turn never
   // reached its end (interrupted), sweep what it left first.
-  let swept = null;
+  /** @type {ReturnType<typeof sweep>} */
+  let swept = { notice: null, guesses: [] };
   if (sid) {
     try {
       const t = store.getSession(sid).turn;
@@ -677,7 +696,7 @@ export function prompt(ctx, text) {
       const prev = (cur.turn && cur.turn.typed === false ? cur.last : cur.turn) || {};
       if (!mine) {
         cur.last = prev;
-        cur.turn = { p, typed: false, cue: 'none', recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, ...(typed ? { unblock: asksUnblock(prompt), forget: asksForget(prompt) } : {}) };
+        cur.turn = { p, typed: false, cue: 'none', recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, ...(typed ? { unblock: asksUnblock(prompt) } : {}) };
         return;
       }
       delete cur.last;
@@ -694,7 +713,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true, ...(prev.remark ? { also: prev.remark } : {}) } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt), forget: typed && asksForget(prompt) };
+      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true, ...(prev.remark ? { also: prev.remark } : {}) } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt) };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -737,9 +756,11 @@ export function prompt(ctx, text) {
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
+  // Strings the last turn's end found, too late to tell the agent.
+  try { const g = guessed(ctx, swept.guesses); if (g) lines.push(g); } catch { /* next time */ }
   /** @type {Result} */
   const out = lines.length ? contextOut(lines.join('\n')) : {};
-  if (swept) out.notice = swept;
+  if (swept.notice) out.notice = swept.notice;
   return Object.keys(out).length ? out : null;
 }
 
@@ -781,7 +802,7 @@ export function beforeTool(ctx, call) {
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
-    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
+    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store), root, cwd: ctx.cwd });
     if (d) return d;
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
@@ -790,7 +811,7 @@ export function beforeTool(ctx, call) {
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
     if (sutartaSafe(command) && !asksFirst(command) && !connectsGit(command, host)) {
-      return { allow: 'sutarta: recording command' };
+      return askPerson(ctx, command) || { allow: 'sutarta: recording command' };
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
@@ -808,6 +829,10 @@ export function beforeTool(ctx, call) {
     if (held) return held;
     const rule = each((a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
     if (rule) { remember(rule.keys); return rule.out; }
+    // What comes up below goes along with the question, but isn't counted as given: on a no, the agent
+    // never sees it. Better twice than not at all.
+    const ask = askPerson(ctx, command);
+    if (ask?.deny) return ask;
     noteWrites(ctx, pathsIn(command, ctx.cwd));
     /** @type {string[]} */
     const texts = [];
@@ -815,14 +840,14 @@ export function beforeTool(ctx, call) {
       try {
         const due = host.scoped.due(command, { root, cwd: ctx.cwd, told: session.scoped || [] });
         if (due.length) {
-          if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.scoped = [...new Set([...(cur.scoped || []), ...due.map((r) => r.file)])]; });
+          if (sid && !store.readOnly && !ask) store.updateSession(sid, (cur) => { cur.scoped = [...new Set([...(cur.scoped || []), ...due.map((r) => r.file)])]; });
           texts.push(host.scoped.text(due));
         }
       } catch { /* optional */ }
     }
-    for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, opts); if (n) texts.push(n); }
-    texts.push(...pendingReached(ctx, rs, session));
-    return texts.length ? contextOut(texts.join('\n')) : null;
+    for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, { ...opts, count: !ask }); if (n) texts.push(n); }
+    texts.push(...pendingReached(ctx, rs, session, !ask));
+    return texts.length ? { ...ask, ...contextOut(texts.join('\n')) } : ask;
   }
   if (call.kind !== 'write') return null;
   const own = changesSetting(ctx, call);
@@ -897,6 +922,39 @@ function namesNoSpace({ host }, command) {
   const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot });
   return r.no ? { deny: `sutarta: ${r.no}` } : null;
 }
+// What such a command acts on, for the person to see before they approve it: looked up as the command does.
+/** @param {Ctx} ctx @param {Args} args */
+function actsOn({ store, host: { dataRoot, env }, cwd }, args) {
+  const [name, , space] = args.pos;
+  if (name === 'hook') { const root = rootOf(realish(cwd)); return root ? `, in ${root}` : ''; }
+  if (name === 'shared') {
+    const r = dataRoot && roomOf(rooms(dataRoot, env), space);
+    if (!r) return '';
+    return `: ${r.name}. ${r.transport.leavesMachine ? `Only this machine's copy of ${r.url} goes; the repo stays as it is` : `Its rules move out of the folder ${r.dir}, so everyone who uses that folder loses them`}`;
+  }
+  const m = ruleOf(args, { store, dataRoot, env })?.m;
+  return m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
+}
+// A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
+// carries a token for that one command.
+/** @param {Ctx} ctx @param {string} command @returns {Result|null} */
+function askPerson(ctx, command) {
+  const found = calls(command, ctx.cwd).find((a) => sensitive(a));
+  if (!found) return null;
+  const { does, self = 'in their own terminal' } = sensitive(found) || {};
+  if (!plain(command)) {
+    const known = !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
+    return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
+1. What stands before it, if anything, in its own call.
+2. Only if the line would then go on to it (after && that means it worked), and in the same folder: ${nextStep(known ? found : null)}
+3. What comes after it, on the same terms.` };
+  }
+  const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found);
+  if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${self}.` };
+  let which = '';
+  try { which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
+  return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
+}
 // `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
 // here, before the command runs, so it holds however the command is spelled around it (an emptied
 // SUTARTA_SESSION, a subshell). Lifting a block is the person's.
@@ -937,8 +995,8 @@ function afterNeeded(ctx, rs, session) {
 }
 // A convention or decision kept for a repo this call reaches (a submodule edited or run from its
 // parent): once per session each.
-/** @param {Ctx} ctx @param {Route[]} rs @param {SessionState} session */
-function pendingReached(ctx, rs, session) {
+/** @param {Ctx} ctx @param {Route[]} rs @param {SessionState} session @param {boolean} [count] */
+function pendingReached(ctx, rs, session, count = true) {
   const { store, host, sessionId: sid } = ctx;
   /** @type {string[]} */
   const texts = [];
@@ -949,7 +1007,7 @@ function pendingReached(ctx, rs, session) {
       const due = pendingFor(r.s.store, r.s.root, host).filter((c) => !told.includes(c.meta.id)).slice(0, PENDING_SHOWN);
       if (!due.length) continue;
       texts.push(...due.map((c) => pendingThere(c, r.s.repo)));
-      if (sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.pending = [...new Set([...(cur.pending || []), ...due.map((c) => c.meta.id)])]; });
+      if (sid && count && !store.readOnly) store.updateSession(sid, (cur) => { cur.pending = [...new Set([...(cur.pending || []), ...due.map((c) => c.meta.id)])]; });
       session.pending = [...told, ...due.map((c) => c.meta.id)];
     } catch { /* optional */ }
   }
@@ -984,9 +1042,16 @@ export function afterTool(ctx, call) {
   const { host, store, project, sessionId: sid } = ctx;
   if (!sid) return null;
   // The safety net, after every change by any route: lines the agent added to a knowledge file are swept.
+  /** @type {string|null} */
   let swept = null;
-  try { swept = sweep(ctx, 'sweep'); } catch { /* best effort */ }
-  if (store.readOnly) return swept ? { notice: swept } : null;
+  /** @type {string|null} */
+  let judge = null;
+  try {
+    const s = sweep(ctx, 'sweep');
+    swept = s.notice;
+    judge = guessed(ctx, s.guesses);
+  } catch { /* best effort */ }
+  if (store.readOnly) return swept || judge ? { ...(judge ? contextOut(judge) : {}), ...(swept ? { notice: swept } : {}) } : null;
   const shell = call.kind === 'shell';
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
@@ -1051,6 +1116,7 @@ export function afterTool(ctx, call) {
   });
   for (const id of [settled, also]) { try { dropRemark(store, id); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');
+  if (judge) context = context ? `${context}\n${judge}` : judge;
   /** @type {Result} */
   const out = context ? contextOut(context) : {};
   if (swept) out.notice = swept;
@@ -1086,7 +1152,11 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   if (!sid) return null;
   /** @type {string|null} */
   let swept = null;
-  try { swept = sweep(ctx, 'sweep', { fresh: true }); } catch { /* best effort */ }
+  try {
+    const s = sweep(ctx, 'sweep', { fresh: true });
+    swept = s.notice;
+    if (!store.readOnly) later(store, sid, s.guesses); // the turn is over: no question of its own
+  } catch { /* best effort */ }
   const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
   if (store.readOnly) return said(null);
   try { settleWritten(store, sid); } catch { /* looked at next time */ }

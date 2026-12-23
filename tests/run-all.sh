@@ -3,7 +3,7 @@
 #
 #   tests/run-all.sh --arm baseline,sutarta --profile real --repeat 3
 #                                             the comparison: both arms, three times each, with pass rates
-#   tests/run-all.sh                          all scenarios, plugin on, Sonnet, 3 at a time
+#   tests/run-all.sh                          all scenarios, plugin on, claude-sonnet-5-6, 3 at a time
 #   tests/run-all.sh --plugin off             no plugin and nothing written by hand
 #   tests/run-all.sh --only 01,04b --jobs 1   a selection (ids are the part before the first -; p1-p8: shared
 #                                             memory, l1-l3: with a larger repo)
@@ -24,7 +24,7 @@ TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 JOBS=3 ONLY="" REPEAT=1 ARMS="" RESUME="" MAX_WEEK=80 BLIND=0
 PASS_ARGS=()
-PLUGIN=on; AUTO_MEMORY=on; MODEL=sonnet; PROFILE=plain; PROOF_SPACE="${PROOF_SPACE:-}"
+PLUGIN=on; AUTO_MEMORY=on; MODEL=claude-sonnet-5-6; PROFILE=plain; PROOF_SPACE="${PROOF_SPACE:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --jobs) JOBS="$2"; shift 2 ;;

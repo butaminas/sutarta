@@ -114,18 +114,13 @@ test('sutarta check: a hold that waits for a branch lets that branch work, and e
   assert.equal(machine(s, 'check').status, 0, 'merged: the hold is over for everyone');
 });
 
-test('the git hook: installed only when the person asks, stops a real commit, never when the tool is gone', () => {
+test('the git hook: installed only when the person approves it, stops a real commit, never when the tool is gone', () => {
   const root = project();
   const said = path.join(tmpdir(), 't.jsonl');
   const s = session(root, undefined, { SUTARTA_TRANSCRIPT: said });
   const h = path.join(root, '.git/hooks/pre-commit');
-  s.say('Rename the column.');
-  assert.equal(s.sutarta('hook', 'install').status, 4);
+  assert.equal(s.bare(['hook', 'install']).status, 4);
   assert.ok(!fs.existsSync(h));
-  s.say('Install the sutarta commit check in this repo, please.');
-  assert.match(ok(s.sutarta('hook', 'install')), /Installed/, 'said as "commit check"');
-  assert.equal(s.sutarta('hook', 'remove').status, 0);
-  s.say('Can you check our commits against the rules before they go in?');
   assert.match(ok(s.sutarta('hook', 'install')), /Installed/);
   s.say("Ana said: don't touch the billing folder until the audit is done.");
   id(hold(s));

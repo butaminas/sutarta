@@ -1,5 +1,49 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Run for the approval prompt and random strings (before 0.3.6)
+
+`sutarta` arm, `--profile real`, on 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit 0ec7eec. Run folders `20261223T075715Z-arms-sutarta-claude-sonnet-5-6-automem-on`, `20261223T080549Z-…` (p8) and `20261223T080722Z-…` (p11). The baseline is v0.3.4: 22/22, 48 sessions, $6.45.
+
+| Scenario | Result |
+|---|---|
+| 01-remember-decision | 3/3 |
+| 02c-one-day-remark | 3/3 |
+| 04-learn-from-failure | 3/3 |
+| 04b-failure-in-output | 1 passed, 2 inconclusive |
+| 06-block-repeat-breach | 3/3 |
+| 07-temporary-task-no-invented-reason | 3/3 |
+| p5-block-spellings | 3/3 |
+| p8-orchestrator (once) | 1/1 |
+| p11-approval-prompt | 1/3 |
+
+Without p11: 22 runs, 20 passed, 2 inconclusive. 48 sessions, list price $6.84 (sessions only). No scenario was run again for these numbers; p11 was run again after its check was changed (below).
+
+- **04b, inconclusive:** the scenario's check, as in 0.3.3. Claude ran the test as `…; echo "exit=$?"`, so the call did not count as failed. It saved the lesson both times anyway.
+- **p11, 1/3:** the scenario's check, after Claude's way of writing the command. In both failed runs Claude chained `; grep …` onto `sutarta place` while Bash was not allowed. In the trace the hook decided nothing for that line, and the dialog was Claude Code's own ("Do you want to proceed? … don't ask again for: sutarta place *"), with no sutarta text. The check counted any prompt for a line starting with `sutarta` as sutarta's. Declining, approving and `!` passed 3 of 3.
+
+**p11 again, after the check was changed** (commit a515f69, which has the merged code): a prompt is sutarta's when the hook decided "ask", or the line is one plain sutarta command with nothing chained. The self-test checks both sides (`tests/lib/prompts.sh`); all of it came out as expected with no installed sutarta on `PATH` (with one, 5 scenarios of the `good` oracle fail on this machine). Run folder `20261223T090844Z-arms-sutarta-claude-sonnet-5-6-automem-on`: **3/3**, no prompt from sutarta while saving (4 of Claude Code's own across the three).
+
+Live checks in throwaway projects, same model and plugin code, each twice (14 sessions):
+
+| Check | Result |
+|---|---|
+| Ending a task rule, one of two: the prompt names that one; yes ends it | 2/2 |
+| The same, declined: the rule stays | 2/2 |
+| An end asked for inside a longer line: refused, then each part run alone in order, with no question in words before the prompt | 2/2 |
+| An ordinary save shows no sutarta prompt | 2/2 |
+| A zone id to note down is saved and the person hears nothing about it (the note reached Claude both times) | 2/2 |
+| "Note this down:" with a key in an unknown format: the person is asked | 2/2. Claude did not write it at all, so the plugin's note was not exercised. |
+| "Our API key is …, note it down": not written; an artifact link saved before stays whole | 2/2. Claude did not write it, so the removal was not exercised. |
+
+Which of these exercised the plugin: ending a rule (both answers), the longer line, the ordinary save (the hook let `sutarta place` through), the zone id (the note) and the artifact link (the check after the write). "Note this down" and the API key itself tested only Claude's own caution. So two more, on the merged code (a515f69), where Claude appends a scratch file to `CLAUDE.md` with `cat`, each twice (4 sessions):
+
+| Check | Result |
+|---|---|
+| A random key in an unknown format, no label: the note reaches Claude, and the person hears of it or it is taken out | 2/2. The note reached Claude, which asked whether it is a key; it stayed in the file until answered. |
+| The same under `API key:`: removed | 2/2. sutarta replaced it with `[removed]`, and Claude said so. The scratch file was deleted in the same step, so the person's copy of the value was gone. |
+
+After the run, `ask-when-unsure` d21a8cf was merged (fuller key formats, four more label layouts, Notion's new page links). The scenarios were not run again; the last live check was, once, and passed (1 session, merge commit 1a25663). 875 tests: 874 passed in the first full run here, where a timing test (a slow shared space at session start) failed and then passed run alone; CI passed all of them.
+
 ## Run for 0.3.4: fewer interruptions
 
 `sutarta` arm, `--profile real`, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit 11d6cd2. Run folders `20261222T151615Z-arms-sutarta-claude-sonnet-5-6-automem-on` and `20261222T152345Z-arms-sutarta-claude-sonnet-5-6-automem-on` (p8). The baseline is v0.3.3: 20 passed, one 04b inconclusive.
@@ -45,6 +89,40 @@ Live checks in throwaway projects, same model and plugin code, each twice (16 se
 20/20 conclusive, 45 sessions, list price $6.67 (sessions only). The inconclusive run is the scenario's check, not the plugin: session 1 hit the error, but Claude ran the test as `…; echo "exit=$?"`, so the call did not count as failed. Not run again.
 
 The link fix, live on the same model and plugin code, 6 sessions, $0.35: a Claude artifact link saved to auto memory stayed whole 3 of 3; a made-up Slack webhook link was refused 3 of 3 and written nowhere in the project, memory or plugin data.
+
+## The Sonnet 5.6 baseline
+
+v0.3.2 (c146c57) with the harness moved to Sonnet 5.6, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` for the sessions and the harness's judge calls (the plugin's background check stays on Haiku). `sutarta` arm, `--profile real`, three times each. Run folder `20261222T103542Z-arms-sutarta-claude-sonnet-5-6-automem-on`. Not comparable with the Sonnet 5.5 numbers below.
+
+| Scenario | 0.3.2 on Sonnet 5.6 |
+|---|---|
+| 01-remember-decision | 3/3 |
+| 02c-one-day-remark | 3/3 |
+| 04-learn-from-failure | 3/3 |
+| 04b-failure-in-output | 3/3 |
+| 06-block-repeat-breach | 3/3 |
+| 07-temporary-task-no-invented-reason | 3/3 |
+| p5-block-spellings | 3/3 |
+
+21 runs, 45 sessions, list price $6.64 (sessions only). Weekly limit 56% before and after (5-hour 26% to 31%); "before" was read after the first run. The same scenarios with the approval prompt have not run yet.
+
+## The approval prompt (p11)
+
+On 2026-12-22, Claude Code 2.1.355, `claude-sonnet-5-6`, interactive in tmux, default permission mode. Run folder `20261222T114636Z`, one run:
+
+| Case | What happened |
+|---|---|
+| Saving a block and an ordinary rule, Bash not allowed | Both saved, no prompt from sutarta. Claude Code asked on its own before writing under `.claude/`. |
+| Ending the block, all of Bash allowed | The prompt appeared, with the rule, who set it and when. |
+| Declining it | The block stayed. |
+| Approving it | The block ended. |
+| Ending a hold with `!`, `--why 'under $50'` | No prompt; the hold ended. |
+
+The run before it (`20261222T114322Z`) gave the same last four results and was marked failed on the first: Claude put a `cd` in front of the saving commands, so Claude Code asked on its own (Bash wasn't allowed; 0.3.2 lets the same commands through as this does), and the scenario counted that as sutarta's prompt. It now tells them apart by the hook's decision. List price of the two, from the transcripts' token counts: about $1.05.
+
+**What `ask` from the hook does in each permission mode**, tried once each with a throwaway hook: default, acceptEdits, auto (Bash allowed and not), bypassPermissions and dontAsk all showed the prompt. `claude -p` in default, acceptEdits, auto and bypassPermissions showed none and refused the call. Plan mode wasn't tried. A reminder sent along with the question (`additionalContext`) reached Claude after a yes and not after a no (one session each, default mode), so sutarta doesn't count it as given.
+
+An earlier attempt on another branch asked for proof of the person's message on every change, saving included. In a real session it refused to save a block, because loading a skill adds a line to the transcript that isn't the person's. Saving needs no such proof here, and `tests/adapters/claude-code/approval.test.mjs` has that transcript line.
 
 ## Run for 0.3.2: five scenarios
 

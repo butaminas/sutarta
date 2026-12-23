@@ -31,11 +31,13 @@ You talk to Claude as usual. Claude runs sutarta for you.
 |---|---|
 | "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**. Edits to the footer are refused, in this session and the next ones. When the branch merges, the hold ends by itself. |
 | "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md`, with who said it, the date and the reason. An old line on the same subject is edited, not duplicated. |
-| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a script, or spelled differently. Only you can lift it. |
+| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a script, or spelled differently. Only you can lift it: when you ask Claude to, Claude Code shows you the command to approve first. |
 | In `backend`: "The API moves to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your **shared space** for `frontend` and `deploy`. The next session in each gets it, with who decided it and why. |
 | In passing: "Prices are kept in cents everywhere in this shop." | Before the turn ends, Claude has to **save it or skip it**, and say which. Said again after a skip, it is asked again. |
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
+
+Saving a rule never asks you anything. When Claude is about to end a rule, take one out of a shared space, remove a shared space, install or remove the commit check, or turn usage stats off, Claude Code shows you the command to approve first.
 
 Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is asked whether that is a lesson to keep.
 
@@ -129,7 +131,7 @@ Five optional settings in `/config` (search "sutarta"): the shared space, the en
 - **On your machine**, unless you set a shared space. Lasting rules go into your repo's `CLAUDE.md` or `.claude/rules/`, as normal edits you see. Holds, blocks and notes are Markdown files in the plugin's data folder (`~/.claude/plugins/data/sutarta-sutarta/`). Nothing else is written into your repo.
 - **A shared space** gets the rules meant for other repos. A folder stays on this machine; a git repo reaches whoever can read it. Nothing is sent anywhere else.
 - **One small model call per message you type.** Claude Haiku reads it in the background, through your own Claude Code login, to spot a rule said in passing. Keys, passwords and `.env` values are taken out first. About $0.0002 a message; set **Who checks your messages for rules** to `off` and only clear wordings ("from now on", "we agreed") count.
-- **Secrets are never stored.** A rule holding a key, token or password is refused, and one Claude writes into an instruction file is replaced with `[removed]`.
+- **sutarta never saves a secret in its rules.** A rule holding a key, token or password is refused, and one Claude writes into an instruction file is replaced with `[removed]`. A string that only looks random stays in the file, because it may be a harmless id: Claude judges it and asks you when it could be a key. It can misjudge one in a format sutarta doesn't know.
 - **Usage stats are off** unless you turn them on. On, sutarta counts what it did (numbers only, never sent), and `sutarta report` prints a summary you can paste. Turning them off deletes them.
 - **Cost:** about 350 tokens of context at the start of each session, plus the background check above. Each hook takes about 0.1 s.
 - **To remove it:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The lines in `CLAUDE.md` are yours and stay, and so does a shared space until you ask Claude to remove it or delete it yourself.

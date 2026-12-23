@@ -9,12 +9,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 import { serialize } from '../../core/frontmatter.js';
 import { REPO, tmpdir } from '../helpers.mjs';
 
 // The release this branch is compared with. A tag, not origin/main: after the merge, main is this code.
-export const BASELINE = 'v0.3.3';
+export const BASELINE = 'v0.3.5';
 
 const DATE = '2026-12-01T10:00:00Z';
 // No housekeeping in the background: it repacks a repo while the folder is being copied.
@@ -150,14 +149,6 @@ function changes(before, after) {
 }
 
 const uuid = (seed) => { const h = crypto.createHash('sha256').update(seed).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
-const needsPersonOf = new Map();
-async function guardOf(plugin) {
-  if (!needsPersonOf.has(plugin)) {
-    const file = path.join(plugin, 'core/args.js');
-    needsPersonOf.set(plugin, fs.existsSync(file) ? await import(pathToFileURL(file).href) : null);
-  }
-  return needsPersonOf.get(plugin);
-}
 
 // One run of the steps: the sessions it opens, and which version of the plugin each call goes to.
 export class Run {
@@ -234,18 +225,16 @@ export class Run {
 
   // `sutarta …` as the agent runs it: through the guard on the call, then the command itself.
   async sutarta(s, args) {
-    const guard = await guardOf(this.plugin);
     const quote = (a) => "'" + a.replaceAll("'", "'\\''") + "'";
     const command = ['sutarta', args[0], ...args.slice(1).map(quote)].join(' ');
     const before = this.pre(s, 'Bash', { command });
     const lines = observe(before);
     if (before?.hookSpecificOutput?.permissionDecision === 'deny') return lines;
     const token = /^SUTARTA_TOKEN=(\S+) /.exec(before?.hookSpecificOutput?.updatedInput?.command)?.[1];
-    const person = guard ? guard.needsPerson(args[0], args[1]) : false;
     const r = spawnSync(path.join(this.plugin, 'scripts/sutarta'), args, {
       cwd: s.root,
       encoding: 'utf8',
-      env: { ...this.env(s), SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: s.root, SUTARTA_SESSION: s.sid, SUTARTA_TRANSCRIPT: s.transcript, ...(person ? { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: s.sid, SUTARTA_TOKEN: token || '' } : {}) },
+      env: { ...this.env(s), PATH: path.join(this.plugin, 'scripts') + path.delimiter + process.env.PATH, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: s.root, SUTARTA_SESSION: s.sid, SUTARTA_TRANSCRIPT: s.transcript, CLAUDECODE: '1', ...(token ? { SUTARTA_TOKEN: token } : {}) },
     });
     lines.push(`status: ${r.status}`);
     for (const [name, text] of [['out', r.stdout], ['err', r.stderr]]) for (const l of String(text).split('\n')) if (l.trim()) lines.push(`${name}: ${l}`);
@@ -289,6 +278,8 @@ function normalizer(world, plugins, known, setup) {
     // A store's folder is a hash of where it is, which is this run's own.
     .replace(/\b(projects|shared)\/[0-9a-f]{12,16}\b/g, '$1/<store>')
     .replace(/SUTARTA_TOKEN=[^\s'"]+/g, 'SUTARTA_TOKEN=<token>')
+    // A removed space is moved to a folder with a random ending.
+    .replace(/(\/removed\/[^\s]*?-<today>)-[0-9a-z]+/g, '$1-<id>')
     // Each side prints its own version.
     .replace(/(sutarta report \()\d+\.\d+\.\d+(?=\))/g, '$1<version>')
     // Hook times are this machine's, different in every run.

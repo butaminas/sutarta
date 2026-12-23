@@ -1,8 +1,9 @@
-// Ending or moving a rule in a longer command: refused only when what the end or move acts on can't be
-// read. Run through the real hook, with a block and an ordinary rule recorded.
+// Ending or moving a rule in a longer command: one that can be read is to be run on its own, so that the
+// person is asked about it alone; one that can't be read could lift a block, and waits for the person's
+// words. Run through the real hook, with a block and an ordinary rule recorded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { project, session, denied, reasonOf } from './flow.mjs';
+import { project, session, denied, reasonOf, aloneIn } from './flow.mjs';
 
 const root = project();
 const s = session(root);
@@ -16,26 +17,43 @@ s.prompt('Tidy up the old rules.');
 const run = (command) => s.pre('Bash', { command });
 const NONE = '20261201-00000000';
 
-test('a $ that has nothing to do with the end or move is no reason to refuse it', () => {
+test('an end or move that can be read, in a longer line: the next step is that command alone, and then the person is asked', () => {
+  const end = `sutarta end ${RULE} --why done`;
+  for (const [command, alone] of [
+    [`M=~/some/folder; ls "$M"; sutarta end ${RULE} --why 'the export is fast now'`, `sutarta end ${RULE} --why 'the export is fast now'`],
+    [`M=~/some/folder && cp "$M/a.txt" /tmp/b.txt && sutarta end ${RULE} --why "done"`, end],
+    [`M=~/some/folder\nmkdir -p "$M"\nsutarta end ${RULE} --why done\necho "ended: $?"`, end],
+    [`sutarta end ${RULE} --why done; echo $?`, end],
+    [`sutarta end ${RULE} --why done > /dev/null 2>&1; echo "exit $?"`, end],
+    [`sutarta end ${RULE} --why='costs $5 a run, says \`x\`'; echo $?`, null],
+    [`(sutarta end ${RULE} --why done); echo $?`, end],
+    [`if sutarta end ${RULE} --why done; then echo "ok $M"; fi`, end],
+    [`sutarta end ${RULE} --why done | tail -1; echo "\${PIPESTATUS[0]}"`, end],
+    [`for f in a b; do echo "$f"; done; sutarta end ${RULE} --why done # $x is not used`, end],
+    [`sutarta move ${RULE} --to me; echo $?`, `sutarta move ${RULE} --to me`],
+    [`LC_ALL=C sutarta end ${RULE} --why done; echo $?`, end],
+    [`bash ./build.sh "$M"; sutarta end ${RULE} --why done`, end],
+    [`npm test; echo $?; sutarta end ${RULE} --why done`, end],
+  ]) {
+    const why = reasonOf(run(command));
+    assert.match(why, /^sutarta: nothing in this call ran\. .* needs the person's approval, and runs on its own\. Split the line, in its order:\n1\. /, command);
+    // A $ in its text: the agent writes the command out, since it isn't known here.
+    if (!alone) { assert.match(why, /each text written out in single quotes/, command); continue; }
+    assert.equal(aloneIn(why), alone, command);
+    assert.equal(run(alone).hookSpecificOutput.permissionDecision, 'ask', alone);
+  }
+});
+
+test('a line that only mentions an end is no reason to refuse it', () => {
   const refused = [
-    `M=~/some/folder; ls "$M"; sutarta end ${RULE} --why 'the export is fast now'`,
-    `M=~/some/folder && cp "$M/a.txt" /tmp/b.txt && sutarta end ${RULE} --why "done"`,
-    `M=~/some/folder\nmkdir -p "$M"\nsutarta end ${RULE} --why done\necho "ended: $?"`,
-    `sutarta end ${RULE} --why done; echo $?`,
-    `sutarta end ${RULE} --why done > /dev/null 2>&1; echo "exit $?"`,
-    `sutarta end ${RULE} --why='costs $5 a run, says \`x\`'; echo $?`,
-    `(sutarta end ${RULE} --why done); echo $?`,
-    `if sutarta end ${RULE} --why done; then echo "ok $M"; fi`,
+    // Run inside $(…) or a backtick: the command itself refuses, with the same next step.
     `echo "$(sutarta end ${RULE} --why done)"`,
     `R=$(sutarta end ${RULE} --why done); echo "$R"`,
     `R=\`sutarta end ${RULE} --why done\`; echo "$R"`,
-    `sutarta end ${RULE} --why done | tail -1; echo "\${PIPESTATUS[0]}"`,
-    `for f in a b; do echo "$f"; done; sutarta end ${RULE} --why done # $x is not used`,
-    `sutarta move ${RULE} --to me; echo $?`,
-    `LC_ALL=C sutarta end ${RULE} --why done; echo $?`,
-    `bash ./build.sh "$M"; sutarta end ${RULE} --why done`,
-    `npm test; echo $?; sutarta end ${RULE} --why done`,
     // Nothing here ends or moves a rule.
+    `sutarta list # example: sutarta list; sutarta end ${RULE} --why done`,
+    `npm test # don't run this: x; sutarta end ${RULE} --why done`,
+    `npm test;# then sutarta list; sutarta end ${RULE} --why done\nls`,
     'grep -n "end" ~/code/sutarta/core/session.js; echo $?',
     'grep -n lift ~/code/sutarta/core/session.js | grep end; echo $?',
     'grep -rn "the end" ~/code/sutarta/docs | head -5; echo "$?"',
@@ -94,7 +112,3 @@ test('a block written out is named in the refusal, wherever it stands in the lin
   }
 });
 
-test('ending an ordinary rule in a longer line still goes to the person\'s own permission prompt', () => {
-  const out = run(`sutarta end ${RULE} --why done; echo $?`);
-  assert.notEqual(out?.hookSpecificOutput?.permissionDecision, 'allow');
-});

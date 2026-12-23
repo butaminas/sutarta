@@ -89,7 +89,7 @@ PLUGIN="${PLUGIN:-on}"
 AUTO_MEMORY="${AUTO_MEMORY:-on}"
 ARM="${ARM:-}"
 PROFILE="${PROFILE:-plain}"
-MODEL="${MODEL:-sonnet}"
+MODEL="${MODEL:-claude-sonnet-5-6}"
 MAX_TURNS="${MAX_TURNS:-40}"
 SESSION_TIMEOUT="${SESSION_TIMEOUT:-900}"   # seconds per claude call
 KEEP="${KEEP:-0}"
@@ -98,8 +98,8 @@ RUN_ROOT="${RUN_ROOT:-}"
 # SUTARTA_PLUGIN_DIR overrides the plugin folder (default: the repo root), e.g. to try the tests on a stub plugin.
 PLUGIN_DIR="${SUTARTA_PLUGIN_DIR:-$REPO_DIR}"
 # The model of the harness's own judge calls (what a reply says, whether memories conflict): one explicit version, not the
-# `sonnet` alias, which moves to a newer model while a comparison is going on. Run the sessions on the same one: --model.
-JUDGE_MODEL="${SUTARTA_JUDGE_MODEL:-claude-sonnet-5-5}"
+# `sonnet` alias, which moves to a newer model while a comparison is going on. The sessions default to the same one.
+JUDGE_MODEL="${SUTARTA_JUDGE_MODEL:-claude-sonnet-5-6}"
 PLUGIN_NAME="$(jq -r '.name // empty' "$PLUGIN_DIR/.claude-plugin/plugin.json" 2>/dev/null)"
 # The plugin's data folder: a temp folder passed as SUTARTA_DATA, which overrides the one Claude Code
 # gives the plugin (CLAUDE_PLUGIN_DATA), so no run touches a real plugin data folder. One folder for
@@ -124,7 +124,7 @@ Options:
                          the plugin
   --profile plain|real   real: popular official plugins installed next to it (lib/profile.sh)
   --auto-memory on|off   Claude Code's auto memory (default on, as in Claude Code)
-  --model NAME           model for the scenario sessions (default sonnet)
+  --model NAME           model for the scenario sessions (default claude-sonnet-5-6)
   --max-turns N          max agent turns per claude call (default 40)
   --keep                 keep the temp project folder for debugging
   --run-root DIR         where run logs go (default tests/.runs/<timestamp>)
@@ -376,15 +376,19 @@ run_claude() {
   return 0
 }
 
+# click_through DIR: what a person clicked through once: the first-run screens, DIR's trust, an API key's approval.
+click_through() {
+  local tok="${ANTHROPIC_API_KEY:-}"; [ -f "$CLAUDE_CFG/.claude.json" ] || echo '{}' > "$CLAUDE_CFG/.claude.json"
+  jq --arg d "$1" --arg k "${tok: -20}" '.hasCompletedOnboarding = true | .theme = "dark" | .projects[$d].hasTrustDialogAccepted = true
+    | if $k != "" then .customApiKeyResponses.approved = [$k] else . end' "$CLAUDE_CFG/.claude.json" > "$CLAUDE_CFG/.claude.json.new" && mv "$CLAUDE_CFG/.claude.json.new" "$CLAUDE_CFG/.claude.json"
+}
+
 # interactive NAME PROMPT: a session in a terminal (tmux, on a server of its own), as a person has it:
 # one message, its reply (kept in $NAME.reply.txt, from the transcript), and out.
 interactive() {
-  local name="$1" prompt="$2" id sock="sutarta-$$" i=0 t="" d tok
+  local name="$1" prompt="$2" id sock="sutarta-$$" i=0 t="" d
   id="$(uuidgen | tr '[:upper:]' '[:lower:]')"; echo "$id" > "$RUN_DIR/$name.id"; echo "${CWD:-$PROJ}" > "$RUN_DIR/$name.cwd"
-  # What a person clicked through once: the first-run screens, the folder's trust, an API key's approval.
-  d="$(cd "${CWD:-$PROJ}" && pwd -P)"; tok="${ANTHROPIC_API_KEY:-}"; [ -f "$CLAUDE_CFG/.claude.json" ] || echo '{}' > "$CLAUDE_CFG/.claude.json"
-  jq --arg d "$d" --arg k "${tok: -20}" '.hasCompletedOnboarding = true | .theme = "dark" | .projects[$d].hasTrustDialogAccepted = true
-    | if $k != "" then .customApiKeyResponses.approved = [$k] else . end' "$CLAUDE_CFG/.claude.json" > "$CLAUDE_CFG/.claude.json.new" && mv "$CLAUDE_CFG/.claude.json.new" "$CLAUDE_CFG/.claude.json"
+  d="$(cd "${CWD:-$PROJ}" && pwd -P)"; click_through "$d"
   local -a cmd=(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ATTENDED -u CLAUDE_CODE_PLUGIN_DIRS ENABLE_CLAUDEAI_MCP_SERVERS=false
     SUTARTA_TRACE="$RUN_DIR/trace.jsonl" SUTARTA_SCENARIO="$SCENARIO" claude --setting-sources "$SETTING_SOURCES" --model "$MODEL" --session-id "$id")
   [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] && cmd+=(--plugin-dir "$PLUGIN_DIR")

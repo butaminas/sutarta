@@ -4,11 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { calls } from '../../core/approval.js';
 import { writeEnvFile } from '../../core/store.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
-import { heardWords, personTexts, isTyped, personPart, typedTurn } from './transcript.js';
+import { heardWords, personTexts, isTyped, personPart, typedTurn, justTyped } from './transcript.js';
 import { judges } from './judge.js';
 import { scopedFor, scopedText, scopedRules } from './scoped.js';
 
@@ -109,6 +111,8 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
     typed: isTyped,
     personPart,
     typedTurn: (turnId) => typedTurn(transcriptPath, turnId),
+    // The Bash tool and a command typed after ! get the same environment; only the prompt history tells them apart.
+    byPerson: (argv) => !(env.CLAUDECODE || env.SUTARTA_SESSION) || justTyped(transcriptPath, (text) => /^\s*!/.test(text) && calls(text.replace('!', ''), process.cwd()).some((a) => isDeepStrictEqual(a, argv))),
     judges: () => judges(coreEnv(env, transcriptPath), { root: env.CLAUDE_PROJECT_DIR || process.cwd() }),
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),

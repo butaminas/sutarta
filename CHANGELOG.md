@@ -4,6 +4,21 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- More key formats are recognised, such as those of npm, PyPI, Docker, Hugging Face, SendGrid, Shopify, Google sign-in, Linear and Vault.
+
+### Changed
+
+- Before Claude ends a rule, takes one out of a shared space or drops one agreed for this repo, removes a shared space, installs or removes the commit check, or turns usage stats off, Claude Code asks you to approve the command, also where Bash is allowed. The prompt names what it acts on. Saving a rule never asks, and neither do your own terminal and `!` (written out in full, without variables).
+- Those commands now run on their own. In a longer command, nothing in it runs: Claude is told to split the line, in its own order, and you approve just that one. (Inside `$(…)`, only that one is refused; the rest runs.) 0.3.4 let an end or a move out of a shared space run together with other things; moving a rule into a shared space still does.
+- In a headless session (`claude -p`) nobody can answer, so those commands don't run there. Run them in your own terminal (removing a shared space: in an interactive session).
+- A string that only looks random is now Claude's to judge. In your instruction files, skills and Claude's memory it is no longer replaced with `[removed]` or refused: it stays, and Claude decides from where it came from. It says nothing about an id, a hash or a public value, and asks you in one sentence if it is, or could be, a key (where nobody can answer, it names the file and line). **Claude can misjudge a key in a format sutarta doesn't know, and then it stays in the file without a question.** Values from `.env`, known key formats, private keys, and anything marked by a word like "API key" or "password" on its line, label, table or a heading above it are still removed at once. sutarta doesn't remember your answer. Rules sutarta keeps itself still never hold a random string.
+
+### Fixed
+
+- Notion's new page links (`https://app.notion.com/p/…`) are no longer taken for secrets.
+
 ## [0.3.5] - 2026-12-22
 
 ### Fixed

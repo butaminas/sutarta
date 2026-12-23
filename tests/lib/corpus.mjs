@@ -431,6 +431,80 @@ export const SCENARIOS = [
     ],
   },
   {
+    name: 'the commands that take a protection away',
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      await remember(run, 'shop', 'hold', 'The docs folder waits', ['--until', 'Ana says so', '--paths', 'docs/**']);
+      await remember(run, 'shop', 'block', 'No force push', ['--run', 'git push --force', '--start', 'strict']);
+      await keep(run, 'web', ['place', '--kind', 'convention', '--text', 'Errors are JSON', '--who', 'me', '--why', 'none', '--repos', 'shop'], 'In shop errors are JSON.');
+    },
+    steps: (w) => {
+      const docs = idOf(w, 'docs folder'), push = idOf(w, 'force push'), errors = idOf(w, 'Errors are JSON');
+      return [
+        start('shop'),
+        prompt('shop', 'Turn the usage stats off, put the commit hook in and take it out, the docs hold is over, and no JSON errors here.'),
+        sutarta('shop', ['stats', 'off']),
+        sutarta('shop', ['hook', 'status']),
+        sutarta('shop', ['hook', 'install']),
+        sutarta('shop', ['hook', 'remove']),
+        sutarta('shop', ['end', push, '--why', 'not asked for'], ' (the block, not asked for)'),
+        sutarta('shop', ['end', docs, '--why', 'the docs hold is over'], ' (the hold)'),
+        prompt('shop', 'Remove the block on force pushes. Then remove the team shared space.'),
+        sutarta('shop', ['end', push, '--why', 'they asked'], ' (the block)'),
+        sutarta('shop', ['place', '--from', errors, '--decline', 'no JSON errors here']),
+        sutarta('shop', ['shared', 'show']),
+        sutarta('shop', ['shared', 'remove', 'team']),
+        sutarta('shop', ['list', '--all']),
+      ];
+    },
+  },
+  {
+    name: 'rules about the commands that ask',
+    async setup(w, run) {
+      w.repo('shop', { '.claude/rules/docs.md': '---\npaths: ["docs/**"]\n---\n- Docs are in plain English.\n', 'docs/header.md': 'x\n' });
+      await remember(run, 'shop', 'moment', 'Tests before the hook', ['--before', 'sutarta hook install', '--run', 'npm test']);
+      await remember(run, 'shop', 'hold', 'The screens wait', ['--until', 'Ana says so', '--paths', 'ui/**']);
+    },
+    steps: (w) => [
+      prompt('shop', 'Install the commit hook. The hold on the screens is over.'),
+      must(sutarta('shop', ['hook', 'install'], ' (held back)'), /Tests before the hook/),
+      must(sutarta('shop', ['hook', 'install'], ' (held back again)'), /Tests before the hook/),
+      sutarta('shop', ['hook', 'install']),
+      must(sutarta('shop', ['end', idOf(w, 'screens wait'), '--why', 'docs/header.md approved']), /plain English/),
+      bash('shop', 'wc -l docs/header.md'),
+    ],
+  },
+  {
+    name: 'redirects and substitutions in commands',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off' }),
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'task', 'A publish gets a changelog line', ['--task', 'publish a version', '--trigger', 'npm publish']);
+      await remember(run, 'shop', 'moment', 'Regenerate before a deploy', ['--before', 'git push', '--run', 'node gen.js > prod.json']);
+      await remember(run, 'shop', 'moment', 'Tests before the production file', ['--before', 'node gen.js > prod.json', '--run', 'npm test']);
+    },
+    steps: () => [
+      prompt('shop', 'build it'),
+      fails('shop', 'make "$(cat old-target)"'),
+      bash('shop', 'make "$(cat new-target)"'),
+      must(stop('shop', 'worked with another target'), /a lesson/),
+      prompt('shop', 'send it out'),
+      must(bash('shop', 'npm publish > publish.log'), /changelog line/),
+      bash('shop', 'node gen.js > preview.json'),
+      bash('shop', 'node gen.js > prod.json'),
+      bash('shop', 'git push'),
+      bash('shop', "printf '# %s' 'sutarta end x' | sh"),
+      bash('shop', "git commit -m 'Document sutarta end'"),
+      bash('shop', "cat <<'EOF'\nsutarta stats off\nEOF"),
+      bash('shop', "cat > notes.txt <<'EOF'\nsutarta hook remove\nEOF"),
+      bash('shop', 'node tools/cli.js stats off'),
+      bash('shop', "cat <<EOF\nsutarta stats off\nEOF"),
+      bash('shop', 'cat > setup.md <<EOF\nGenerated $(date)\nsutarta hook install\nEOF'),
+    ],
+  },
+  {
     name: 'a reason that only starts or ends like a complaint',
     async setup(w) { w.repo('shop'); },
     steps: () => [
@@ -596,15 +670,15 @@ export const SCENARIOS = [
     async setup(w) { w.repo('shop'); },
     steps: () => [
       prompt('shop', TIMER),
-      must(stop('shop', 'a timer note'), /save or skip/, /^$/),
+      must(stop('shop', 'a timer note'), /^$/),
       prompt('shop', TIMER.replace('#12', '#13')),
-      must(stop('shop', 'the next timer note'), /save or skip/, /^$/),
+      must(stop('shop', 'the next timer note'), /^$/),
       sutarta('shop', ['list']),
       sutarta('shop', ['report']),
     ],
   },
   {
-    name: 'a remark 0.3.3 saw skipped, said again after the update',
+    name: 'a remark skipped before the update, said again after it',
     nudge: true,
     async setup(w, run) {
       w.repo('shop');
@@ -613,19 +687,18 @@ export const SCENARIOS = [
     },
     steps: () => [
       prompt('shop', RULE_AGAIN),
-      must(stop('shop', 'said again'), /said this before/, /save or skip\. Part of the last message/),
+      must(stop('shop', 'said again'), /save or skip\. Part of the last message/),
     ],
   },
   {
-    name: 'a timer note 0.3.3 kept as a draft',
+    name: 'a timer note before an update',
     nudge: true,
     async setup(w) { w.repo('shop'); },
     steps: () => [
       prompt('shop', TIMER),
       UPGRADE,
       prompt('shop', 'Add a tooltip to the header.'),
-      // Its line breaks are lost, so it can't be told apart from a note with a line of the person's.
-      must(stop('shop', 'the next turn'), /neither saved nor skipped/),
+      must(stop('shop', 'the next turn'), /^$/),
     ],
   },
   {
@@ -651,6 +724,40 @@ export const SCENARIOS = [
       sutarta('shop', ['remember', '--kind', 'hold', '--text', `Follow ${PAGES.document}`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']),
       must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Post to https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RANDOM}`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
       sutarta('shop', ['list']),
+    ],
+  },
+  {
+    name: 'strings that only look random, beside certain ones',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off', CLAUDE_CODE_SESSION_ATTENDED: '1' }),
+    async setup(w) { w.repo('shop'); dotEnv(w, 'shop', SHOP_ENV); },
+    steps: () => [
+      prompt('shop', 'Note the board and the build.'),
+      edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with a random string'),
+      edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with it again'),
+      swept('two more', `${HEX} and ${RANDOM.toLowerCase()}`),
+      must(edit('shop', 'CLAUDE.md', `# shop\n\n- api_key: ${RANDOM}\n`, ' with one under a secret name'), /^permissionDecision: deny$/),
+      must(edit('shop', 'CLAUDE.md', `# shop\n\n- The deploy key is ${SECRET}\n`, ' with a .env value'), /^permissionDecision: deny$/),
+      swept('one in words', `the token is ${RANDOM}`),
+      swept('a header', `Authorization: Bearer ${RANDOM}`),
+      swept('a guess beside a .env value', `${HEX}${HEX.slice(0, 8)} and ${SECRET}`),
+      stop('shop', 'asked already'),
+      prompt('shop', 'No, none of those is a secret.'),
+      swept('one of them again', HEX),
+      stop('shop', 'nothing new'),
+      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
+    ],
+  },
+  {
+    name: 'a string that only looks random, with nobody there',
+    nudge: true,
+    env: () => ({ SUTARTA_JUDGE: 'off', CLAUDE_CODE_SESSION_ATTENDED: '0' }),
+    async setup(w) { w.repo('shop'); },
+    steps: () => [
+      prompt('shop', 'Note the board.'),
+      swept('a random string', RANDOM),
+      swept('a known key', `ghp_${RANDOM}`),
+      stop('shop', 'reported already'),
     ],
   },
   {

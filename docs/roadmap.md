@@ -95,6 +95,21 @@ The code is at commit 36b045a. Each comes back only with its findings as cases i
   hold in one shared space not yet accepted suppressed a note with the same id in another; a shared
   space's name was stored unredacted.
 
+## Approval prompts: not covered yet
+
+The prompt covers the `sutarta` commands in `core/approval.js`. Two other ways to take a protection away
+don't ask:
+
+- **Deleting sutarta's files directly** with `find`, a glob or a script. The check on the data folder and
+  shared spaces reads the paths a command names, not what it reaches.
+- **Disabling or uninstalling the plugin** (`claude plugin disable`, `claude plugin uninstall`). Uninstalling
+  deletes the data folder too.
+
+One command is refused although it runs nothing: a shell that only checks syntax, given text that names one
+of these commands. The check goes by the shell's name, not by its options.
+
+A command of this kind that is commented out inside `bash -c '…'` is refused as well, although it wouldn't run.
+
 ## Known: a skip reason can go when the list is full
 
 With a full list of remembered remarks, repeating a skipped one can drop its old reason.
@@ -133,3 +148,32 @@ more. Some take time that grows with the square of the length. It shows only on 
 - 0.2 to 0.5 seconds for 20,000 repeats of one character or pair: patterns that trim the end of a text (`\s+$`,
   `[.!?]+$`, `\/+$`), look for a backtick pair (`core/lines.js`, `core/guards.js`), a folder's name (`core/lines.js`),
   or a write to an instruction file (`adapters/claude-code/knowledge.js`).
+
+## Known: a removed key can leave no copy
+
+When Claude moves a labelled key out of a scratch file and sutarta removes it at the destination, the scratch file
+may already be gone, so no copy is left. The removal message should tell Claude to say so before it deletes the
+source. 0.3.5 does the same.
+
+## Known: a second note about random strings
+
+Claude is meant to get one note a turn about random-looking strings. When the host gives no turn id, two such
+strings in one turn can bring two notes.
+
+## Known: secrets whose label is not read
+A random string that a label calls a secret is removed at once. In these the label is there but isn't read, so the
+string stays and Claude is told to judge it:
+
+- **A list of names and values where the value comes first:** `- value: …` with `name: API_TOKEN` on the line below it.
+- **A Kubernetes secret:** the values under `data:` in a file with `kind: Secret`.
+- **A heading that comes later:** the string is written first and a heading such as "API keys" is put above it in a
+  later edit. Only added lines are checked.
+- **`curl -u admin:…`:** a password after a user's name in an option that doesn't say it is one.
+- **"PAT …":** the short name for a personal access token.
+- **`user/pass: bob …`:** a user's name between the label and the password, when the label's word is an ordinary one.
+- **`DB_PASS …`:** a name ending in such a word, with no sign between it and the value.
+- **`_auth` options:** an option whose name starts with an underscore.
+- **A session cookie** in the header of a `curl` command.
+- **A heading "Auth":** ordinary words count in a label, not in a heading.
+- **A list introduced without a colon:** "Our API keys" on the line above a list.
+- **Long tables:** a column's name isn't found for a row more than 200 lines below it.

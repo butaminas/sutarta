@@ -254,6 +254,7 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   execFileSync('git', ['add', '-A'], { cwd: clone });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'unpushed'], { cwd: clone });
   a.prompt('Please remove the team shared space.');
+  assert.match(reasonOf(a.pre('Bash', { command: 'sutarta shared remove team' })), /removes a shared space: team\. Only this machine's copy of \S+ goes; the repo stays as it is\. It runs only if/);
   const kept = a.sutarta('shared', 'remove', 'team');
   assert.equal(kept.status, 4);
   assert.match(kept.stderr, /never reached .* Removing it now loses them/);
@@ -344,7 +345,7 @@ test('rooms: a yes given per project before it was per shared space counts once,
   later(data);
 });
 
-test('rooms: shared show says what each room holds; shared remove needs the person\'s own words', () => {
+test('rooms: shared show says what each room holds; shared remove needs the person\'s approval', () => {
   const w = workspace();
   const data = tmpdir();
   const m = session(w.main, data, w.env);
@@ -352,12 +353,20 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   const show = ok(m.sutarta('shared', 'show'));
   assert.match(show, /^shared: .* \(a folder on this machine\)\n  repos: main, submodule-a, submodule-b, backend\n  memories: 0 in force, 0 ended/m);
   assert.match(show, /^restricted: [\s\S]*memories: 1 in force/m);
-  m.prompt('What is in there?');
-  const no = m.sutarta('shared', 'remove', 'restricted');
-  assert.equal(no.status, 4);
-  assert.match(no.stderr, /only the person can remove a shared space/);
+  assert.equal(m.bare(['shared', 'remove', 'restricted']).status, 4);
   assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
-  assert.ok(!m.pre('Bash', { command: 'sutarta shared remove restricted' })?.hookSpecificOutput?.permissionDecision, 'never approved by itself');
+  const asked = m.pre('Bash', { command: 'sutarta shared remove restricted' });
+  assert.equal(asked?.hookSpecificOutput?.permissionDecision, 'ask', 'never approved by itself');
+  assert.ok(reasonOf(asked).includes(`removes a shared space: restricted. Its rules move out of the folder ${w.restricted}, so everyone who uses that folder loses them. It runs only if`), reasonOf(asked));
+  const own = m.bare(['shared', 'remove', 'restricted'], { SUTARTA_SESSION: '', CLAUDECODE: '' });
+  assert.equal(own.status, 4, 'from a terminal: refused, as in 0.3.2');
+  assert.match(own.stderr, /only the person can remove a shared space/);
+  assert.equal(fs.existsSync(path.join(w.restricted, 'repos.json')), true);
+  // Typed after ! in the session it is the person's: it gets as far as looking the name up.
+  const transcript = m.base.transcript_path;
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  fs.writeFileSync(path.join(path.dirname(transcript), '../../history.jsonl'), JSON.stringify({ display: '!sutarta shared remove nope', timestamp: Date.now(), sessionId: m.base.session_id }) + '\n');
+  assert.match(m.bare(['shared', 'remove', 'nope'], { SUTARTA_TRANSCRIPT: transcript }).stderr, /give one of: .*restricted/);
   m.prompt('Please remove the restricted shared space, we are done with it.');
   // A move that fails is said as one, and nothing else is removed.
   fs.writeFileSync(path.join(data, 'removed'), 'a file in the way');
@@ -377,11 +386,6 @@ test('rooms: shared show says what each room holds; shared remove needs the pers
   assert.match(moved, /^restricted-\d{4}-\d\d-\d\d-/);
   assert.equal(fs.readdirSync(path.join(data, 'removed', moved, 'memories')).filter((f) => f.endsWith('.md')).length, 1);
   assert.ok(fs.existsSync(path.join(data, 'removed', moved, 'repos.json')));
-  // "don't forget to update the shared space" is not a request to remove one.
-  m.prompt("Don't forget to update the shared space when you are done.");
-  assert.equal(m.sutarta('shared', 'remove', 'shared').status, 4);
-  m.prompt('Remember to wipe nothing; never delete the shared space.');
-  assert.equal(m.sutarta('shared', 'remove', 'shared').status, 4);
 });
 
 test('rooms: the start context stays small in a two-room workspace with rules in force', () => {
@@ -391,10 +395,51 @@ test('rooms: the start context stays small in a two-room workspace with rules in
   ok(hold(m, '--repos', 'submodule-a,submodule-b,submodule-c', '--paths', 'src/billing/**'));
   // Three pending conventions, two of them long: one short line each, cut to 160 characters.
   ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member instead of user, in code and in text', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
+  const guess = m.sutarta('place', '--kind', 'convention', '--text', 'Use board aB3dE5fG7hJ9kL2mN4pQ6rS8', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a');
+  assert.equal(guess.status, 3, 'a line for other repos never holds a random-looking string');
   ok(m.sutarta('place', '--kind', 'convention', '--text', `Money amounts are integers in cents everywhere, ${'in the API, in the database and in every test fixture, '.repeat(4)}`, '--who', 'Bo', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   ok(m.sutarta('place', '--kind', 'decision', '--text', `Dates go over the wire as ISO 8601 strings in UTC, ${'never as local time or epoch numbers, '.repeat(4)}`, '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   for (const cwd of [w.main, w.a, w.c, w.orchestrator]) {
     const start = ctxOf(session(cwd, data, w.env).first);
     assert.ok(start.length <= 1200, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
+  }
+});
+
+test('the question names what the command will act on, when two things share an id', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const m = session(w.main, data, w.env);
+  ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-c'));
+  const kept = roomFiles(w.restricted)[0].file.replace(/\.md$/, '');
+  const c = session(w.c, data, w.env);
+  c.prompt('x');
+  const own = ok(c.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/**')).match(/\d{8}-[0-9a-f]{8}/)[0];
+  const asks = (...args) => reasonOf(c.pre('Bash', { command: `sutarta ${args.join(' ')} --why x`.replace(/(--decline .*) --why x/, '$1') }));
+  // The hold gets the convention's id.
+  const local = path.join(/^store: (.*)$/m.exec(ok(c.sutarta('status')))[1], 'memories', `${kept}.md`);
+  fs.mkdirSync(path.dirname(local), { recursive: true });
+  fs.writeFileSync(local, roomFiles(w.restricted).find((f) => f.file === `${own}.md`).text.replaceAll(own, kept));
+  assert.match(asks('place', '--from', kept, '--decline', "'wrong here'"), /convention "Use the term member/);
+  assert.match(asks('end', kept), /hold "Leave docs alone"/);
+  fs.rmSync(local);
+  // In a shared space only: `end` finds it, `move` looks among this project's own.
+  assert.match(asks('end', kept), /Use the term member/);
+  assert.doesNotMatch(asks('move', kept, '--to', 'me'), /Use the term member/);
+});
+
+test('a note and a pending convention go along with the question, and are not counted as given', () => {
+  const w = workspace();
+  const data = tmpdir();
+  const a = session(w.a, data, w.env);
+  a.prompt('x');
+  ok(a.sutarta('remember', '--kind', 'note', '--text', 'Invoices are in cents', '--who', 'Ana', '--why', 'none', '--about', 'invoice', '--repos', 'main'));
+  const m = session(w.main, data, w.env);
+  m.prompt('x');
+  ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-c'));
+  const end = "sutarta end 20261201-aaaaaaaa --why packages/submodule-c/src/invoice.js";
+  for (const c of [end, end, 'wc -l packages/submodule-c/src/invoice.js']) {
+    const text = ctxOf(m.pre('Bash', { command: c }));
+    assert.match(text, /Invoices are in cents/, c);
+    assert.match(text, /submodule-c has a convention from main/, c);
   }
 });

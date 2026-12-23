@@ -5,6 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { REPO, PLUGIN, tmpdir } from '../../helpers.mjs';
+import { sensitive } from '../../../core/approval.js';
+
+// As in a session: the plugin's scripts folder is on PATH for what Claude runs.
+const onSessionPath = (plugin) => path.join(plugin, 'scripts') + path.delimiter + process.env.PATH;
 
 export function project() {
   const d = tmpdir();
@@ -41,23 +45,35 @@ export function session(root, data = tmpdir(), extra = {}) {
     first, // what the first SessionStart (made here) returned
     start() { return hook('SessionStart', { ...base, source: 'startup' }, env); },
     stop(active = false, reply = undefined) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}) }, env); },
+    // A sutarta call of Claude's. One that waits for the person goes through the hook first, and they approve it.
     sutarta(...args) {
+      if (!sensitive(args)) return this.bare(args);
+      const o = this.pre('Bash', { command: commandOf(args) })?.hookSpecificOutput;
+      if (o?.permissionDecision === 'deny') return { status: 4, stdout: '', stderr: o.permissionDecisionReason };
+      return this.bare(args, { SUTARTA_TOKEN: tokenOf(o) });
+    },
+    // The command alone: what runs when the hook didn't see it.
+    bare(args, more = {}) {
       // Sharing needs the person's yes in their last message: given here, unless the test gives its own transcript.
       // (Only there: other commands read the transcript only when a test gives one.)
       const connecting = args[0] === 'team' && args[1] === 'connect' && !extra.SUTARTA_TRANSCRIPT;
       if (connecting) say('Yes, share it with the team.');
-      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}) } });
+      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: onSessionPath(PLUGIN), ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, CLAUDECODE: '1', ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}), ...more } });
       return r;
     },
   };
 }
 
+export const commandOf = (args) => ['sutarta', ...args.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`))].join(' ');
+export const tokenOf = (o) => /^SUTARTA_TOKEN=(\S+) /.exec(o?.updatedInput?.command || '')?.[1];
 export const denied = (o) => o?.hookSpecificOutput?.permissionDecision === 'deny';
 export const write = (root, rel, content) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), content); };
 export const ctxOf = (o) => o?.hookSpecificOutput?.additionalContext || '';
 // The end-of-turn question: Stop's non-error feedback (additionalContext), never a decision "block".
 export const nudgeOf = (o) => (o && o.decision === undefined && o.hookSpecificOutput?.hookEventName === 'Stop' ? o.hookSpecificOutput.additionalContext || '' : '');
 export const asked = (o) => nudgeOf(o) !== '';
+// The command a refusal says to run on its own: a line of it.
+export const aloneIn = (text) => text.split('\n').find((l) => /^sutarta /.test(l) && !/^sutarta [a-z ]+: /.test(l));
 export const reasonOf = (o) => o?.hookSpecificOutput?.permissionDecisionReason || '';
 export const git = (root, ...a) => execFileSync('git', a, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid' } }).toString();
 

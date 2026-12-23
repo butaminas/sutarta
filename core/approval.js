@@ -1,0 +1,165 @@
+// @ts-check
+// The sutarta commands that take a protection away or change how the repo works. When the agent is about
+// to run one, the host asks the person (session.js), and the command runs only with the single-use token
+// that came with their approval. Every other command, saving included, needs none of this.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from './args.js';
+import { realish } from './repos.js';
+import { findInRooms } from './route.js';
+import { commands } from './shell.js';
+import { sutartaSafe } from './guards.js';
+import { ID_RE, shortHash } from './store.js';
+
+/** @import { Args } from './args.js' */
+/** @import { Env } from './host.js' */
+/** @import { ReadableRoom } from './route.js' */
+/** @import { Store } from './store.js' */
+/** does: as the person reads it in the prompt; why: the reason it is on the list; self: where the person can run it without being asked, if not their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, self?: string }} Sensitive */
+
+/** @type {Sensitive[]} */
+export const SENSITIVE = [
+  // Every kind, a hold too: one whose end sutarta can check ends by itself, with no command. What is left
+  // for `end` is a condition only a person can vouch for.
+  { is: ({ pos }) => pos[0] === 'end', does: 'ends a rule', why: 'nothing holds the agent to it afterwards' },
+  { is: ({ pos, opt }) => pos[0] === 'move' && opt.to === 'me', does: 'takes a rule out of the shared space', why: 'it ends for everyone else who reads that space' },
+  { is: ({ pos, opt }) => pos[0] === 'place' && opt.decline !== undefined, does: 'drops a rule agreed for this repo', why: 'this repo is no longer told about it' },
+  { is: ({ pos }) => pos[0] === 'shared' && pos[1] === 'remove', does: 'removes a shared space', why: 'all the rules kept there stop applying here, and in a folder for everyone who uses it', self: 'after ! in this session' },
+  { is: ({ pos }) => pos[0] === 'hook' && pos[1] === 'install', does: 'installs a git hook that checks each commit', why: 'it changes how git works in this checkout, for the person too' },
+  { is: ({ pos }) => pos[0] === 'hook' && pos[1] === 'remove', does: 'removes the git hook that checks each commit', why: 'commits that break a hold or a block go through again' },
+  { is: ({ pos }) => pos[0] === 'stats' && pos[1] === 'off', does: 'turns usage stats off and deletes the counts kept so far', why: 'the counts can\'t be brought back' },
+];
+
+/** The entry a command falls under, or undefined. @param {string[]} argv */
+export function sensitive(argv) {
+  const args = parseArgs(argv);
+  if (args.opt.help !== undefined || args.pos.includes('-h')) return undefined; // prints the help
+  return SENSITIVE.find((x) => x.is(args));
+}
+
+// The rule `end`, `move` or `place --from` acts on, and the shared space it was found in (null: this
+// project's own). The command and the question about it both ask here, so they can't mean two things.
+/** @param {Args} args the command's name first @param {{ store: Store, dataRoot: string|null, env: Env }} at */
+export function ruleOf({ pos: [name, first], opt }, { store, dataRoot, env }) {
+  const id = String(name === 'place' ? opt.from : first);
+  if (!/^(?:end|move|place)$/.test(name) || !ID_RE.test(id)) return null;
+  const own = name === 'place' ? null : store.read(id); // what is kept for this repo to place is in a space
+  if (own) return { m: own, room: null };
+  return name === 'move' ? null : findInRooms(dataRoot, env, id);
+}
+
+/** The shared space `shared remove`, `show` or `accept` names, by name, address or folder; null when it isn't exactly one. @param {ReadableRoom[]} all @param {string|undefined} want */
+export function roomOf(all, want) {
+  const r = all.filter((x) => x.name === want || x.url === want || x.dir === want);
+  return r.length === 1 ? r[0] : null;
+}
+
+/** The arguments of each sutarta command a line runs: by name, or its own file, also through a shell or Node. @param {string} command @param {string} cwd */
+export function calls(command, cwd) {
+  if (!/sutarta|\bentry\.cjs\b/.test(command)) return [];
+  return commands(asQuoted(unredirected(uncommented(unprinted(command))))).flatMap(({ argv }) => {
+    if (argv[0] === 'sutarta') return [argv.slice(1)];
+    const i = argv.findIndex((w) => /(?:^|\/)(?:sutarta|entry\.cjs)$/.test(w));
+    if (i < 0 || (i > 0 && !/^(?:(?:ba|z|da|k)?sh|node)$/.test(path.basename(argv[0]))) || !isOurs(path.resolve(cwd, argv[i]))) return [];
+    return [argv.slice(argv[i].endsWith('entry.cjs') ? i + 2 : i + 1)];
+  });
+}
+// A file of sutarta's (this copy or another), not another project's of the same name.
+/** @param {string} file */
+function isOurs(file) {
+  try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fs.realpathSync(file)), '../package.json'), 'utf8')).name === 'sutarta'; } catch { return false; }
+}
+// What is quoted in a line: an escaped character, "…" or '…'.
+const QUOTED = /\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/.source;
+/** Is it written plainly, so that what is read here is what runs? ($ and a backtick are text inside single quotes.) @param {string} command */
+export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED, 'g'), (q) => (q[0] === "'" ? q.replace(/[$`]/g, '_') : q)));
+/** What the agent does next, when the command can't be asked about as it stands: run it alone, written out. argv: null when it can't be read. @param {string[]|null} argv */
+export function nextStep(argv) {
+  const words = ['sutarta', ...(argv || [])].map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`)).join(' ');
+  const [what, command] = argv && plain(words) ? ['only this', `:\n${words}`] : ['only the sutarta command, on one line, with the id and each text written out in single quotes', '.'];
+  return `run ${what}, as a call of its own. The person then gets a prompt to approve it, so don't ask them first${command}`;
+}
+// Without its comments: from a # that starts a word to the end of the line.
+const COMMENT = new RegExp(`(${QUOTED})|(?<=^|[\\s;&|()])#[^\\n]*`, 'g');
+/** @param {string} command */
+const uncommented = (command) => command.replace(COMMENT, (_, quoted) => quoted ?? '');
+// Without its redirects (> file, 2>&1, < file): they are the shell's, not the command's arguments.
+const REDIRECT = new RegExp(`(${QUOTED})|(?:(?<=\\s)\\d+|&)?(?:>>?\\|?|(?<!<)<>?(?!<))(?:&[\\d-]+|&?[ \\t]*(?:${QUOTED}|[^\\s;&|<>()"'\\\\])+)`, 'g');
+/** @param {string} command */
+const unredirected = (command) => command.replace(REDIRECT, (_, quoted) => quoted ?? ' ');
+// Inside "…" a backslash is itself, unless what follows is $, `, ", \ or a new line; shell.js drops it.
+/** @param {string} command */
+const asQuoted = (command) => command.replace(new RegExp(QUOTED, 'g'), (q) => (q.length > 2 && q[0] === '"' ? q.replace(/\\([^])/g, (m, c) => (/[$`"\\\n]/.test(c) ? m : `\\${m}`)) : q));
+// What runs in a text that isn't quoted: the inside of each $(…) and `…`.
+/** @param {string} text */
+function substituted(text) {
+  const out = [], quoted = new RegExp(QUOTED, 'y');
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') { i++; continue; }
+    const tick = text[i] === '`', from = i + (tick ? 1 : 2);
+    if (!tick && !text.startsWith('$(', i)) continue;
+    let depth = 1;
+    for (i = from; i < text.length; i++) {
+      quoted.lastIndex = i;
+      if (tick ? text[i] === '\\' : quoted.test(text)) { i = tick ? i + 1 : quoted.lastIndex - 1; continue; }
+      if (tick ? text[i] === '`' : (depth += text[i] === '(' ? 1 : text[i] === ')' ? -1 : 0) === 0) break;
+    }
+    out.push(text.slice(from, i));
+  }
+  return out;
+}
+// Without the text of heredocs that is only printed or written. What a shell gets, it runs, and so
+// it does with $(…) and `…` in one whose end word isn't quoted.
+/** @param {string} command */
+function unprinted(command) {
+  const lines = command.split('\n'), bare = lines.map((l) => l.replace(/^\t+/, ''));
+  const last = new Map(bare.map((l, i) => [l, i]));
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    const [, quote, end] = /^.*(?<!<)<<-?[ \t]*(['"]?)([^'"]+?)\1(?=[\s;&|<>)]|$)/.exec(lines[i]) || [];
+    if (end === undefined || (last.get(end) ?? -1) <= i) continue;
+    const stop = bare.indexOf(end, i + 1), body = lines.slice(i + 1, stop);
+    const shell = commands(lines[i]).some((c) => /^(?:(?:ba|z|da|k)?sh|eval|source|\.|ssh)$/.test(path.basename(c.argv[0])));
+    out.push(...(shell ? body : quote ? [] : substituted(body.join('\n'))));
+    i = stop;
+  }
+  return out.join('\n');
+}
+
+// What is kept of a token: a hash tied to the command and the folder it was given for, in short groups
+// that the store's secret filter lets through.
+/** @param {string} token @param {string} cwd @param {string[]} argv */
+const mark = (token, cwd, argv) => shortHash(JSON.stringify([token, realish(cwd), argv]), 32).replace(/(.{8})(?=.)/g, '$1.');
+
+/** The command with its token, as it runs. @param {string} token @param {string} command */
+export const withToken = (token, command) => `SUTARTA_TOKEN=${token} ${command.trim()}`;
+/** The command as it was asked about. @param {string} command */
+export const withoutToken = (command) => command.replace(/^SUTARTA_TOKEN=[0-9a-f]{32} (?=\s*sutarta\s)/, '');
+
+/** A token for one run of this command, or null. @param {Store} store @param {string|null} sid @param {string} cwd @param {string[]} argv */
+export function issue(store, sid, cwd, argv) {
+  if (!sid || store.readOnly) return null;
+  const token = crypto.randomBytes(16).toString('hex');
+  store.updateSession(sid, (cur) => { cur.approvals = [...(cur.approvals || []), mark(token, cwd, argv)].slice(-20); });
+  return token;
+}
+
+/** The person's next message: an approval not used by then was declined. @param {Store} store @param {string} sid */
+export function dropUnused(store, sid) {
+  if (!store.readOnly && store.getSession(sid).approvals?.length) store.updateSession(sid, (cur) => { cur.approvals = []; });
+}
+
+/** Was this run approved? Its token is used up. @param {Store} store @param {string} sid @param {string} cwd @param {string[]} argv @param {string} token */
+export function spend(store, sid, cwd, argv, token) {
+  const want = mark(token, cwd, argv);
+  if (!(store.getSession(sid).approvals || []).includes(want)) return false;
+  let ok = false;
+  store.updateSession(sid, (cur) => { // under the store's lock: two runs at once can't both have it
+    const had = cur.approvals || [];
+    ok = had.includes(want);
+    cur.approvals = had.filter((x) => x !== want);
+  });
+  return ok;
+}

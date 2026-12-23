@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { normaliseRemote } from './project.js';
 import { shortHash, writeChecked, dirLock, messageOf } from './store.js';
-import { findSecrets, redact } from './secrets.js';
+import { findSecrets, redact, onlyGuess } from './secrets.js';
 import { credentialed } from './transports/git.js';
 import { transportFor } from './transports/index.js';
 import { nearMisses, firstCommit } from './repos.js';
@@ -549,7 +549,7 @@ export function setAbout(room, key, text, envValues = []) {
   if (!line) return { error: "give the line: sutarta shared about '<what this repo is, from its README or package description>'", refused: true };
   if (line.length > ABOUT_MAX) return { error: `that is ${line.length} characters; keep it to ${ABOUT_MAX} or fewer, one line.`, refused: true };
   if (unhidden(line) !== line) return { error: 'that line has hidden characters or an HTML comment; write it as plain text.', refused: true };
-  if (findSecrets(line).length || redact(line, { envValues }).text !== line) return { error: 'that line looks like it holds a secret, so it is not saved and not repeated. Describe the repo without it.', refused: true };
+  if (findSecrets(line).length || redact(line, { envValues }).text !== line) return { error: onlyGuess(line, envValues) ? 'that line holds a random-looking string: a guess, it may not be a secret, but a shared line never holds one. Describe the repo without it.' : 'that line looks like it holds a secret, so it is not saved and not repeated. Describe the repo without it.', refused: true };
   /** @returns {{ name: string, changed: boolean } | { error: string, refused: boolean }} */
   const write = () => {
     const m = repoMatch(room.dir, key);
