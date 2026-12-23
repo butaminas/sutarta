@@ -23,7 +23,7 @@ import { later, toTell, judgeLine, markOf } from './guess.js';
 import { jobFor, start, verdictOn, WAIT } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
-import { cue, statements, touches, withoutToolText, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
+import { cue, statements, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
@@ -75,7 +75,6 @@ const P = 'sutarta: ';
 const SETUP_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|composer\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|\.env(?:\.[\w.-]+)?|\.envrc)$|(?:^|\/)(?:node_modules|vendor|dist|build|\.venv|venv|target|data|tmp|\.cache)(?:\/|$)/;
 const codeEdit = (/** @type {string} */ p) => p !== '.' && !p.startsWith(':') && !SETUP_FILE.test(p);
 const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing.`;
-const touchLine = (/** @type {{ file: string, line: number }} */ f, /** @type {Host['words']} */ w) => `${P}part of this message is on the same topic as a line recorded earlier (${f.file}, line ${f.line}). If it changes that line, replace the line in place with the ${w.remember}; don't add a second one. If it says the same, change nothing.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
 // The end of a turn with a likely candidate: the agent is sent back once, to decide. It judges; the
 // hook only makes sure that the question is asked. parts: what there is to decide on.
@@ -672,13 +671,6 @@ export function prompt(ctx, text) {
   const { typed, mine } = whose(ctx, prompt);
   if (sid) { try { dropUnused(store, sid); } catch { /* the command still checks */ } }
   let level = mine ? cue(mine) : 'none';
-  const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
-  /** @type {(typeof plugin)[number]|undefined} */
-  let touched;
-  for (const sentence of mine ? statements(mine) : []) {
-    touched = plugin.find((l) => touches(sentence, l.text));
-    if (touched) break;
-  }
   // Edits made between turns are the person's: take them as the baseline. If the last turn never
   // reached its end (interrupted), sweep what it left first.
   /** @type {ReturnType<typeof sweep>} */
@@ -732,7 +724,6 @@ export function prompt(ctx, text) {
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
-    if (mine && REPEAT.test(mine)) bump(store, 'repeats');
     const u = /** @type {{ text: string, id: string|null }|null} */ (undecided); if (u) { try {
       const id = keepRemark(store, { text: u.text, id: u.id, sid });
       if (joined && id) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.also = id; });
@@ -761,8 +752,7 @@ export function prompt(ctx, text) {
   if (notes) lines.push(notes);
   if (CANT.test(prompt)) lines.push(WHY_PATH);
   if (COMMIT_ASK.test(prompt)) lines.push(COMMIT_CHECK);
-  if (touched) lines.push(touchLine(touched, host.words));
-  else if (level !== 'none') lines.push(CUE_LINE(host.words));
+  if (level !== 'none') lines.push(CUE_LINE(host.words));
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: CERTAIN }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);

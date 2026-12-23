@@ -9,7 +9,7 @@ import path from 'node:path';
 import { certainAt, findSecrets, CERTAIN } from './secrets.js';
 import { shortHash } from './store.js';
 import { sameTopic, normLine as norm, PROV } from './text.js';
-import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
+import { rel as relPath, addedLines, rawAdded, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { words } from './shell.js';
 
 const P = 'sutarta: ';
@@ -112,38 +112,11 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
     return { out: null };
   }
 
-  // A whole file being written (an /init, a rewrite) is not a rule being recorded: no wrong-home checks.
+  // A whole file being written (an /init, a rewrite) is not a rule being recorded: only secrets are checked.
   if (added.length > MAX_RULE_LINES) return { out: null };
 
-  // The wrong-home checks, each asked once; whatever trips is said in one refusal, not one per retry.
-  /** @type {{ why: string, keys: string[] }[]} */
-  const found = [];
-  const ask = (/** @type {string} */ check, /** @type {string} */ why) => {
-    const keys = [`t:${p}:${check}:${shortHash(label, 8)}`, ...added.map((l) => `x:${check}:${shortHash(norm(l))}`)];
-    if (!keys.some((k) => refused.includes(k))) found.push({ why, keys });
-  };
-
-  // A line `sutarta place` printed for this file in this turn already passed the wrong-home checks.
+  // A line `sutarta place` printed for this file in this turn.
   const placed = turn.placed_line && added.some((l) => shortHash(norm(l)) === turn.placed_line);
-
-  if (!placed) {
-    if (kind === 'always') {
-      // 4. One folder.
-      for (const l of added) {
-        if (/`[^`]*\s[^`]*`/.test(l)) continue; // a line about a command stays project-wide
-        const dir = folderOf(root, l, host.files.ownDirs);
-        if (!dir) continue;
-        const target = host.files.folderFile(root, `${dir}/**`).file;
-        ask('folder', `It is about one folder (${dir}/), and ${label} is loaded into every session. Put it in ${target} ${host.words.scopedTo(`${dir}/**`)} so it loads only when files there are read; sutarta place --where ${dir} prints the exact file.`);
-        break;
-      }
-    }
-  }
-
-  // 5. Provenance: a recorded rule carries who, the date and the reason.
-  if (turn.cue && turn.cue !== 'none' && added.some((l) => /^[-*]\s/.test(l) && !/\b\d{4}-\d{2}-\d{2}\b/.test(l))) {
-    ask('prov', 'It has no name and date. A recorded rule carries who said it, the absolute date and the reason, so a later session can answer "why"; sutarta place prints the exact line (it turns "yesterday" into a date).');
-  }
 
   // 6. Near-duplicate: two versions of one rule. Only lines the edit leaves in the file count: the one it
   // replaces is gone. Line numbers are the file's as it is on disk.
@@ -158,14 +131,7 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
   // A line sutarta place printed may sit next to a hand-written line on the same topic: place keeps a
   // person's line as it is and adds the new one after it, rather than put a name and date on it.
   const twin = (() => { for (const l of added) for (const o of others) if (sameTopic(l, o.text) && !(placed && !PROV.test(o.text))) return o; return null; })();
-  if (twin) ask('dup', `It would leave two versions of one rule: ${twin.file}, line ${twin.line}, and the new line. Replace that line instead (${host.words.editLine}), or delete it in the same turn.`);
-
-  if (!found.length) return { out: null };
-  const body = found.length === 1 ? found[0].why : found.map((f) => `- ${f.why}`).join('\n');
-  return {
-    out: deny(`${P}nothing was written to ${label} yet. ${found.length === 1 ? '' : 'Before this goes in:\n'}${body}\nIf it is right as it is, make the same edit again and it will go through.`),
-    keys: found.flatMap((f) => f.keys),
-  };
+  return (twin && once('dup', `${P}nothing was written to ${label} yet. It would leave two versions of one rule: ${twin.file}, line ${twin.line}, and the new line. Replace that line instead (${host.words.editLine}), or delete it in the same turn.\nIf it is right as it is, make the same edit again and it will go through.`)) || { out: null };
 }
 
 const STORE_WRITE = /(?:>>?|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\btouch\b|\bmkdir\b|\bln\b|\bchmod\b|\btruncate\b|\bdd\b|\binstall\b|\brsync\b|\bunlink\b|\bgit\s+(?:-C\s+\S+\s+)?(?:rm|mv|checkout|restore|reset|clean|commit|push)\b)/;

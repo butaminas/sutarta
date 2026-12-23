@@ -15,6 +15,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Removed
 
 - sutarta no longer reads a command's output for words such as "has been removed" to point Claude at the line that recommends it: Claude reads that output itself. An instruction that no longer matches the code is still reported when a session starts.
+- A line Claude writes into an instruction file is no longer held back once because it names a folder or has no name and date, your message is no longer compared by its words with the lines recorded earlier, and a note's topics are no longer refused as too common. Claude judges these. A second version of a rule is still held back once.
+- Usage stats no longer count messages such as "I told you".
 
 ### Fixed
 

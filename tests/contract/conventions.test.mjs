@@ -73,7 +73,7 @@ contract('place gives the exact line and file; written there, it is a rule with 
   assert.doesNotMatch(folder, new RegExp(`(?:^|\\s)${host.mainFile.replace('.', '\\.')}`));
 });
 
-contract('guards on an instruction file: secrets, wrong home (once), no name or date, duplicates, the data folder', (host) => {
+contract('guards on an instruction file: secrets, duplicates, the data folder', (host) => {
   const root = host.project();
   const s = host.session(root);
   s.says('From now on, always run the linter.');
@@ -83,14 +83,8 @@ contract('guards on an instruction file: secrets, wrong home (once), no name or 
   const sec = adds(host, `The staging token is ${made}`);
   assert.ok(s.tries(sec).refused);
   assert.ok(s.tries(sec).refused, 'still refused the second time');
-  // A rule about one folder, in the file for every session: once.
-  const folder = adds(host, 'Validate query parameters in server/api/ before using them — Dev One, 2026-12-05');
-  assert.match(s.tries(folder).refused, /about one folder \(server\/api\/\)/);
-  quiet(s.tries(folder), 'the same edit again goes through');
-  // No name and date: once.
-  const bare = adds(host, 'Prefer early returns over nested ifs');
-  assert.match(s.tries(bare).refused, /no name and date/);
-  quiet(s.tries(bare));
+  // Its folder, its name and date: Claude judges those.
+  quiet(s.tries(adds(host, 'Validate query parameters in server/api/ before using them')));
   // Near-duplicate: once, and a replace passes.
   const old = '- Commit messages are Conventional Commits without a scope — Dev One, 2026-12-05', now = 'Commit messages are Conventional Commits with a scope like fix(api) — Ana, 2026-12-05';
   add(root, host.mainFile, `${old}\n`);

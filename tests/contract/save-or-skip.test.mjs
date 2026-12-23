@@ -252,11 +252,3 @@ contract('a message that holds a secret is not sent to the check, and no secret 
   assert.match(sent(), /squash merges/);
   for (const text of [sent(), ...kept(s.data).map((k) => k.text)]) assert.doesNotMatch(text, /IOSFODNN7|wJalrXUtnFEMI|aB3dE5fG7hJ9/);
 }, judged);
-
-contract('the line written after "yes, save it" is still checked for who said it and when', (host) => {
-  const root = host.project(), s = host.session(root);
-  skipped(s, 'Always lint');
-  s.says('Yes, save it.');
-  assert.match(s.tries(edit(host.mainFile, '## Conventions\n', '## Conventions\n- Run the linter on each change\n')).refused, /no name and date/);
-  assert.ok(!get(root, host.mainFile).includes('Run the linter on each change'));
-});

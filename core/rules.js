@@ -508,11 +508,7 @@ export function taskWords(text) {
   return String(text).toLowerCase().replace(/[`'’]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !WORD_STOP.has(w) && !/^\d+$/.test(w)).map(stem);
 }
 
-// A team note's topics (--about 'auth, login, user session'): the phrases that bring it up. A phrase
-// of only everyday words ("user", "server", "test") would come up in every session: left out.
-const BROAD = new Set(['user', 'users', 'server', 'servers', 'test', 'tests', 'testing', 'app', 'api', 'data', 'code', 'file', 'files', 'page', 'pages', 'config', 'change', 'fix', 'update', 'feature', 'project', 'repo', 'service', 'frontend', 'backend', 'front', 'back', 'end', 'ui', 'side', 'web', 'memory', 'process', 'processes', 'performance', 'cache', 'database', 'db', 'queue', 'job', 'jobs', 'error', 'errors', 'log', 'logs', 'request', 'requests', 'response', 'model', 'models', 'component', 'components', 'environment', 'env']);
-/** @type {Set<string>|null} */
-let broadStems = null;
+// A team note's topics (--about 'auth, login, user session'): the phrases that bring it up.
 /** @type {Map<string, string[]>} */
 const topicCache = new Map();
 /** @param {string|undefined} about @returns {string[]} */
@@ -520,8 +516,7 @@ export function noteTopics(about) {
   const key = String(about || '');
   const hit = topicCache.get(key);
   if (hit) return hit;
-  const broad = broadStems || (broadStems = new Set([...BROAD].flatMap((w) => taskWords(w))));
-  const out = key.split(',').map((p) => p.trim()).filter((p) => p && taskWords(p).some((w) => !broad.has(w)));
+  const out = key.split(',').map((p) => p.trim()).filter((p) => taskWords(p).length);
   if (topicCache.size < 5000) topicCache.set(key, out);
   return out;
 }

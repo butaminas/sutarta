@@ -45,7 +45,6 @@ const words = {
   editOnce: 'one edit',
   editLine: 'one edit of the old line',
   create: 'as a new file',
-  scopedTo: (glob) => `for ${glob}`,
   longFile: (n) => `keep it under ${n} lines`,
   noData: 'the data folder is unknown',
   teamOff: 'Ask the person which folder or git URL to share rules in.',

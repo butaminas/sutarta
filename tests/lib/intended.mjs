@@ -145,6 +145,21 @@ export const INTENDED = [
     ],
   },
   {
+    scenario: "the end of a turn", step: "shop: sutarta report",
+    reason: "A line, a message or a note is not judged by its words any more, and the count of \"I told you\" messages is gone from the stats.",
+    gone: [
+      "out: | repeats (you said you had said it before) | 1 |",
+      "out: | repeats (you said you had said it before) | 1 |",
+    ],
+  },
+  {
+    scenario: "what counts as saved after the question", step: "shop: sutarta stats",
+    reason: "A line, a message or a note is not judged by its words any more, and the count of \"I told you\" messages is gone from the stats.",
+    gone: [
+      "out:   repeats (you said you had said it before) 0",
+    ],
+  },
+  {
     scenario: "a rule ended, then a command that works another way", step: "shop: prompt \"The header hold is done, lift it.\"",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     gone: [
@@ -214,6 +229,20 @@ export const INTENDED = [
     ],
   },
   {
+    scenario: "a rule corrected in place, and a near-copy of one", step: "shop: prompt \"Dates are in UTC, also in the exports.\"",
+    reason: "A line, a message or a note is not judged by its words any more, and the count of \"I told you\" messages is gone from the stats.",
+    gone: [
+      "additionalContext: sutarta: part of this message is on the same topic as a line recorded earlier (CLAUDE.md, line 6). If it changes that line, replace the line in place with the sutarta:remember skill; don't add a second one. If it says the same, change nothing.",
+    ],
+  },
+  {
+    scenario: "a rule corrected in place, and a near-copy of one", step: "shop: prompt \"Commit messages get a scope now.\"",
+    reason: "A line, a message or a note is not judged by its words any more, and the count of \"I told you\" messages is gone from the stats.",
+    gone: [
+      "additionalContext: sutarta: part of this message is on the same topic as a line recorded earlier (CLAUDE.md, line 5). If it changes that line, replace the line in place with the sutarta:remember skill; don't add a second one. If it says the same, change nothing.",
+    ],
+  },
+  {
     scenario: "a block, and messages that seem to ask for it to be lifted", step: "shop: prompt \"Remove the block on force pushes.\"",
     reason: "No wording decides whether a block may be lifted: the plain command brings the approval prompt, every other form is refused and says so.",
     gone: [
@@ -274,6 +303,14 @@ export const INTENDED = [
     ],
   },
   {
+    scenario: "a placed line left unwritten, then skipped", step: "shop: sutarta report",
+    reason: "A line, a message or a note is not judged by its words any more, and the count of \"I told you\" messages is gone from the stats.",
+    gone: [
+      "out: | repeats (you said you had said it before) | 0 |",
+      "out: | repeats (you said you had said it before) | 0 |",
+    ],
+  },
+  {
     scenario: "a rule ended in answer to the question", step: "shop: prompt \"From now on the header is free to change.\"",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     gone: [
@@ -281,10 +318,26 @@ export const INTENDED = [
     ],
   },
   {
+    scenario: "a rule ended in answer to the question", step: "shop: sutarta report",
+    reason: "A line, a message or a note is not judged by its words any more, and the count of \"I told you\" messages is gone from the stats.",
+    gone: [
+      "out: | repeats (you said you had said it before) | 0 |",
+      "out: | repeats (you said you had said it before) | 0 |",
+    ],
+  },
+  {
     scenario: "a .env in another worktree, and one that is a link", step: "shop: prompt \"The ledger screens are free, end that hold.\"",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     gone: [
       "additionalContext: sutarta: src/ledger/** is on hold: \"Leave the ledger screens to Marlowe\" — you, today (<today>). It ends when: end of 2027-06-01. Leave it unchanged and tell the person why. If they lift the hold, run: sutarta end <kept1> --why '<what they said>'.",
+    ],
+  },
+  {
+    scenario: "a message a tool typed", step: "shop: sutarta report",
+    reason: "A line, a message or a note is not judged by its words any more, and the count of \"I told you\" messages is gone from the stats.",
+    gone: [
+      "out: | repeats (you said you had said it before) | 0 |",
+      "out: | repeats (you said you had said it before) | 0 |",
     ],
   },
   {

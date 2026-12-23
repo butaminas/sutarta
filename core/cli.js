@@ -615,7 +615,7 @@ const commands = {
     }
     if (kind === 'note') {
       const topics = noteTopics(about);
-      if (!topics.length) throw new Refusal(2, `sutarta remember: --about '${about}' has only everyday words (user, server, test, page…), so it would come up in every session. Name the topics as specifically as someone working on them would: --about 'login, logout, user session' or 'horizon, queue workers'.`);
+      if (!topics.length) throw new Refusal(2, `sutarta remember: --about '${about}' names no topic a file or a command could hold. Name them as someone working on them would: --about 'login, logout, user session' or 'horizon, queue workers'.`);
       meta.about = topics.join(', ');
       if (opt.audience === 'me') throw new Refusal(2, 'sutarta remember: a note is for the other repos; for yourself, record nothing or a decision in this project (sutarta place).');
       ends = ` It comes up, for ${host.words.agent}, in ${plan ? 'those repos' : 'every repo the shared space lists'} when the work touches: ${meta.about}${meta.files ? ` or the files ${meta.files.join(', ')}` : ''}.`;

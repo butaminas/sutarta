@@ -183,12 +183,12 @@ test('without a data folder every event throws, and the command says so', () => 
   assert.equal(r.stderr.trim(), 'sutarta: the data folder is unknown');
 });
 
-test("without a write's text before and after: no check of a rule's place, date or duplicates; the secret checks stay", () => {
+test("without a write's text before and after: no check for a second version of a rule; the secret checks stay", () => {
   const rule = (s, text) => s.tries(edit(fake.mainFile, '\n', `\n- ${text}\n`));
-  const FOLDER = 'Validate query parameters in server/api/ before using them';
-  assert.match(rule(start().s, FOLDER).refused, /about one folder/);
+  const TWIN = 'Tests sit next to the code as *.test.js files using node:test';
+  assert.match(rule(start().s, TWIN).refused, /two versions of one rule/);
   const { s } = start({ noBefore: true });
-  quiet(rule(s, FOLDER));
+  quiet(rule(s, TWIN));
   assert.ok(rule(s, `The key is sk-ant-api03-${'aB3dE5fG7h'.repeat(9)}x_1AA`).refused);
 });
 

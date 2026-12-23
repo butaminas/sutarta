@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../helpers.mjs';
-import { cue, sameTopic, touches } from '../../core/text.js';
+import { cue, sameTopic } from '../../core/text.js';
 
 const STRONG = [
   // scenario docs (real-project wording)
@@ -90,13 +90,6 @@ test('same topic: a changed rule vs unrelated rules', () => {
   for (const [a, b, want] of pairs) assert.equal(sameTopic(a, b), want, `${a}  vs  ${b}`);
 });
 
-test('touches: a sentence about a recorded line, not one that merely shares a word', () => {
-  const line = '- Commit messages are Conventional Commits without a scope, like fix: ... — Ana, 2026-12-05';
-  assert.ok(touches('we want scopes on commit messages from here on', line));
-  assert.ok(!touches('Change the default page size for the checks API to 50, then commit.', line));
-});
-
-// The fixture's scripted prompts (regression only; the corpus above is what the cues are tuned on).
 test('scripted scenario prompts', () => {
   const want = {
     "Thanks. Oh, and Rasa and I agreed yesterday: no new axios calls in the UI. New API calls use plain fetch with the token header from apiAuth. We're dropping axios before the dependency audit, after that supply-chain scare.": 'strong',
