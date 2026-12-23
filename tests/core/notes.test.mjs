@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { splitGuesses, looksRandom, randomPart, findSecrets } from '../../core/secrets.js';
-import { NOTES, count, maker } from '../lib/notes.mjs';
+import { NOTES, count, maker, fill } from '../lib/notes.mjs';
+import { KEYS } from '../lib/keys.mjs';
 
 const make = maker(4242);
 /** A string the filter finds random: one in some dozens of made ones reads like words. */
@@ -88,16 +89,10 @@ test('one id is one string: alone, in links and paths, with a suffix', () => {
 });
 
 test('the prefixes services give their keys are certain, with nothing said about them', () => {
-  const keys = [
-    ['npm_', 'alnum', 36], ['SG.', 'alnum', 22, '.', 43], ['hf_', 'alnum', 34], ['whsec_', 'alnum', 32], ['shpat_', 'hex', 32], ['shpss_', 'hex', 32], ['GOCSPX-', 'base64url', 28], ['pypi-', 'base64url', 100], ['dckr_pat_', 'base64url', 27], ['lin_api_', 'alnum', 40], ['hvs.', 'base64url', 90],
-    ['ASIA', 'upper', 16], ['glrt-', 'base64url', 20], ['dop_v1_', 'hex', 64], ['rubygems_', 'hex', 48], ['sntryu_', 'hex', 64], ['glsa_', 'alnum', 32, '_', 8], ['pscale_tkn_', 'alnum', 43], ['sbp_', 'hex', 40], ['pul-', 'hex', 40], ['tskey-auth-', 'alnum', 30], ['dapi', 'hex', 32], ['dp.st.', 'alnum', 40],
-    ['NRAK-', 'upper', 27], ['phx_', 'alnum', 43], ['key-', 'hex', 32], ['re_', 'alnum', 8, '_', 24], ['xapp-1-', 'upper', 40], ['SK', 'hex', 32], ['sq0csp-', 'base64url', 43], ['ntn_', 'alnum', 46], ['figd_', 'base64url', 40], ['pat-na1-', 'uuid', 0], ['ATATT3x', 'base64url', 60], ['PMAK-', 'hex', 59],
-    ['gsk_', 'alnum', 52], ['r8_', 'alnum', 37], ['xai-', 'alnum', 80], ['pplx-', 'alnum', 48], ['AGE-SECRET-KEY-1', 'upper', 58], ['ops_eyJ', 'alnum', 200], ['sgp_', 'hex', 40], ['CLOJARS_', 'lower', 60],
-  ];
-  for (const [prefix, type, n, dot, more] of keys) {
-    const v = prefix + make(type, n) + (dot ? dot + make('alnum', more) : '');
+  for (const [i, k] of KEYS.entries()) {
+    const v = fill(k, 500 + i).text;
     const r = run(`- Publish with ${v} from now on`);
-    assert.deepEqual([r.text.includes('- Publish with [removed] from now on'), r.kinds], [true, [['shape']]], `${prefix} -> ${r.text}`);
+    assert.deepEqual([r.text.includes('- Publish with [removed] from now on'), r.kinds], [true, [['shape']]], `${k} -> ${r.text}`);
   }
   // Names that only begin like one.
   plain('- `npm_config_registry`, `hf_hub_download_model_files`, `re_export_all_the_modules_now`, `key-value-store-for-sessions`');
