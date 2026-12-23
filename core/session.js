@@ -13,18 +13,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { findSecrets } from './secrets.js';
+import { CERTAIN, findSecrets, splitGuesses } from './secrets.js';
 import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { endsPlainly, onlyWritesText } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
-import { later, toTell, judgeLine } from './guess.js';
+import { later, toTell, judgeLine, markOf } from './guess.js';
 import { jobFor, start, verdictOn, WAIT } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
 import { cue, statements, touches, withoutToolText, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
-import { provenanceLines, rel as relPath } from './lines.js';
+import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
@@ -94,7 +94,7 @@ const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not a
 const WHY_PATH = `${P}for a question about a file or folder (why it can't be changed, which rules it has), run sutarta why <path>: it gives every rule there, with who, when and why. Answer from that.`;
 // The person asks for a check before commits: the one sutarta has is named, since nothing else says so.
 const COMMIT_CHECK = `${P}for a check before commits: sutarta hook install puts sutarta's pre-commit hook in this checkout. It stops a commit whose staged files break a hold or a block, with the rule, who and why; sutarta hook status says whether it is there, sutarta check runs it by hand. Install it only because the person asked.`;
-const SECRET_LINE = `${P}this message holds what looks like a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
+const SECRET_LINE = `${P}this message holds a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
 const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 // An answer with nothing of its own: it agrees, or asks to save ("yes, save it", "save it anyway").
 const ONLY_AGREES = /^(?:[^\p{L}\p{N}]|\b(?:yes|yep|yeah|ok|okay|sure|go ahead|sounds good|do|please|save|record|remember|keep|add|note|down|it|that|this|one|as|a|the|rule|for me|too|anyway|then|just|now|thanks|thank you)\b)+$/iu;
@@ -298,6 +298,20 @@ function guessed(ctx, found) {
   const at = store.readOnly ? found : toTell(store, sid, found, turn ? shortHash(turn) : null, sweptFiles(ctx));
   return at.length ? judgeLine(at, shown(ctx), !!helper || ctx.host.attended === false) : null;
 }
+// A file the sweep doesn't check (code, a page of docs, settings): what may be a secret among the lines this call adds
+// (adds) is told from the call itself. In code only a value under a secret's name: other random strings are common there.
+/** @param {Ctx} ctx @param {string} file @param {string} text what the file holds with them @param {(line: string) => boolean} adds @returns {import('./guess.js').Guess[]} */
+function unswept({ host, store, project }, file, text, adds) {
+  const kind = host.writeKind(file, project.root, text);
+  if (kind === 'env' || kind === 'outside' || (kind !== 'other' && (!host.isSwept || host.isSwept(file, project.root)))) return [];
+  const code = kind === 'other' && !/\.(?:mdx?|txt|rst|adoc)$/i.test(file);
+  return splitGuesses(text, { envValues: store.guardValues, skip: (l) => !adds(l) }).guesses.filter((g) => !code || g.kind === 'assignment').map((g) => ({ file, line: g.line, h: markOf(store, g.value) }));
+}
+/** The same for the files a shell command names, once it ran. @param {Ctx} ctx @param {string} command */
+const shellAdded = (ctx, command) => bashWrites(command, { root: ctx.project.root, cwd: ctx.cwd }).flatMap((r) => {
+  const file = path.resolve(ctx.project.root, r);
+  try { return fs.statSync(file).isFile() && fs.statSync(file).size < 512 * 1024 ? unswept(ctx, file, fs.readFileSync(file, 'utf8'), (l) => command.includes(l.trim())) : []; } catch { return []; }
+});
 // A write this call makes to a file the sweep checks (an edit, or a path its shell command names): what
 // the file holds now is the person's (the baseline), and it is swept from here on in this session (the
 // person's own profile only then; a new file in the project although the walk is kept for the session).
@@ -754,7 +768,7 @@ export function prompt(ctx, text) {
   if (touched) lines.push(touchLine(touched, host.words));
   else if (level !== 'none') lines.push(CUE_LINE(host.words));
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
-  if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length) lines.push(SECRET_LINE);
+  if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: CERTAIN }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
   // Strings the last turn's end found, too late to tell the agent.
   try { const g = guessed(ctx, swept.guesses); if (g) lines.push(g); } catch { /* next time */ }
@@ -802,7 +816,7 @@ export function beforeTool(ctx, call) {
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
-    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store), root, cwd: ctx.cwd });
+    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
     if (d) return d;
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
@@ -871,11 +885,16 @@ export function beforeTool(ctx, call) {
   remember(res.keys);
   if (res.out) return res.out;
   noteWrites(ctx, [path.resolve(ctx.cwd || project.root, file)]);
+  /** @type {string|null} */
+  let told = null;
   try {
     const abs = path.resolve(ctx.cwd || project.root, file);
-    if (host.writeKind(abs, project.root, call.edit ? call.edit.after : null) === 'other') noteWritten(store, sid, relPath(project.root, abs), call);
+    const { edit } = call, added = edit ? new Set(rawAdded(edit.before, edit.after)) : null;
+    if (host.writeKind(abs, project.root, edit ? edit.after : null) === 'other') noteWritten(store, sid, relPath(project.root, abs), call);
+    const may = unswept(ctx, abs, edit ? edit.after : String(call.text || ''), (l) => !added || added.has(l));
+    if (may.length) told = guessed(ctx, may);
   } catch { /* not asked about later */ }
-  const texts = [];
+  const texts = told ? [told] : [];
   for (const r of rs) {
     try {
       const e = endedHoldNote({ store: r.s.store, root: r.s.root, cwd: r.cwd, file: r.file, told: session.endedTold || [] });
@@ -1051,7 +1070,7 @@ export function afterTool(ctx, call) {
   try {
     const s = sweep(ctx, 'sweep');
     swept = s.notice;
-    judge = guessed(ctx, s.guesses);
+    judge = guessed(ctx, [...s.guesses, ...(call.kind === 'shell' ? shellAdded(ctx, String(call.command || '')) : [])]);
   } catch { /* best effort */ }
   if (store.readOnly) return swept || judge ? { ...(judge ? contextOut(judge) : {}), ...(swept ? { notice: swept } : {}) } : null;
   const shell = call.kind === 'shell';

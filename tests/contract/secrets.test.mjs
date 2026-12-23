@@ -1,6 +1,6 @@
-// Secrets in the project's instruction files. What is certain (a .env value, a known shape, a value given
-// as a secret) is refused before the write and taken out after it. A string that only looks random is a
-// guess: it stays, and the agent is told once, by file and line, to judge it.
+// Secrets in the project's files. What is certain (a .env value, a key in its full published shape, the password in a
+// URL) is refused before the write and taken out after it. Everything else that may be one, a value under a secret's
+// name too, stays: the agent is told once, by file and line, to judge it.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -10,34 +10,45 @@ import { contract, shell, edit, write, quiet, ok, idIn, put, add, get, kept } fr
 const RAND = 'aB3dE5fG7hJ9kL2mN4pQ6rS8', OTHER = 'zY8xW6vU4tS2rQ9pN7mL5kJ3', HEX = '8c1f4e7a2b9d4063a5e8c7f19b2d6e40';
 const GHP = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
 const KEY = 'base64:q3J5cHRvZ3JhcGhpY2tleTEyMzQ1Njc4OTBhYmNkZWY=';
+const LINK = 'https://claude.ai/artifact/Kq7Zr2TnXw9PbLm4Vd6Hs3?sk=x-Rt5bNwQeYhJcUkTs7gLz#a1b2c3d4-5e6f';
 const SHA = '3f9a1c7e5b2d8f04a6c1e9b7d3f5a2c8e0b4d6f1';
-const NOTE = /[Dd]ecide(?: for each)? from where it came from/;
+const NOTE = /may be (?:a secret was|secrets were) written in /;
 const ran = shell('node notes.mjs'); // a command that says nothing of the files it writes
 const lineOf = (root, file, text) => get(root, file).split('\n').findIndex((l) => l.includes(text)) + 1;
 const told = (said, why) => { assert.match(said.context, NOTE, why); assert.equal(said.notice, '', 'the person is told nothing'); };
-const untold = (said, why) => assert.doesNotMatch(said.context + said.notice + said.sentBack, /random-looking/, why);
+const untold = (said, why) => assert.doesNotMatch(said.context + said.notice + said.sentBack, /may be (?:a secret|secrets)/, why);
 // The agent adds a line to a file, by a route that names neither.
 const adds = (s, file, line, helper) => { fs.mkdirSync(path.dirname(path.join(s.root, file)), { recursive: true }); add(s.root, file, `${line}\n`); return s.did(ran, '', helper); };
 const whole = (s, file, text) => write(file, `${fs.existsSync(path.join(s.root, file)) ? get(s.root, file) : ''}${text}\n`);
 
-contract('a string that only looks random stays in the file, and the agent alone is told where to look', (host) => {
+contract('what may be a secret stays in the file, and the agent alone is told where to look', (host) => {
   const root = host.project(), s = host.session(root), f = host.mainFile;
   s.says('Note the board.');
   const call = whole(s, f, `- The board is ${RAND}`);
-  let first = s.tries(call);
-  if (!host.can.includes('sweep')) { assert.match(first.refused, /If it is not a secret .* make the same edit again/); first = s.tries(call); }
-  assert.equal(first.refused, '');
+  assert.equal(s.tries(call).refused, '');
   add(root, f, `- The board is ${RAND}\n`);
   const after = s.did(call);
   told(after);
   assert.ok(get(root, f).includes(RAND));
   assert.ok(after.context.includes(`${f} (line ${lineOf(root, f, RAND)})`), after.context);
   for (let i = 0; i + 6 <= RAND.length; i++) assert.ok(!JSON.stringify(after).includes(RAND.slice(i, i + 6)), 'no part of it is shown');
-  assert.match(after.context, /carry on and say nothing about it/);
-  assert.match(after.context, /ask the person in one plain sentence when you finish/);
+  assert.match(after.context, /If you know it is harmless .*, say nothing about it/);
+  assert.match(after.context, /take it out, or ask the person in one sentence when you finish, naming the file and line, never the value/);
   quiet(s.ends(), 'and not sent back for it');
-  // The same from a shell command that writes it there: refused where nothing would look at it afterwards.
-  assert.equal(!!s.tries(shell(`echo '- board ${OTHER}' >> ${f}`)).refused, !host.can.includes('sweep'));
+  // The same from a shell command that writes it there.
+  quiet(s.tries(shell(`echo '- board ${OTHER}' >> ${f}`)));
+});
+
+contract('a value only its name, a sentence or a link calls a secret: never refused, never changed, and told', (host) => {
+  for (const text of [`- api_key: ${RAND}`, `- **API key:** ${RAND}`, `- The deploy password is ${RAND}`, `- https://app.example.com/invite/${RAND}`, `- Authorization: Bearer ${RAND}`, `| Service | API key |\n|---|---|\n| Maps | ${RAND} |`, `- ${LINK}`]) {
+    const root = host.project(), s = host.session(root), f = host.mainFile;
+    s.says('Note this.');
+    quiet(s.tries(whole(s, f, text)), text);
+    quiet(s.tries(shell(`cat >> ${f} <<'EOF'\n${text}\nEOF`)), text);
+    const said = adds(s, f, text);
+    assert.ok(get(root, f).endsWith(`${text}\n`), text);
+    told(said, text);
+  }
 });
 
 contract('what is certain is refused every time, and taken out when it gets there anyway, also next to a guess', (host) => {
@@ -45,15 +56,17 @@ contract('what is certain is refused every time, and taken out when it gets ther
   put(root, '.env', `APP_KEY=${KEY}\n`);
   const s = host.session(root);
   s.says('x');
-  const certain = { 'a .env value': [`- key ${KEY}`, 'q3J5cHRvZ3JhcGhp'], 'a known shape': [`## Staging ${GHP}`, GHP], 'a value under a secret name': [`- api_key: ${RAND}`, RAND], 'one the page around it names': [`- **API key:** ${RAND}`, RAND], 'one said in words': [`- The deploy password is ${RAND}`, RAND], 'a link that lets someone in': [`- https://app.example.com/invite/${RAND}`, RAND] };
+  const certain = { 'a .env value': [`- key ${KEY}`, 'q3J5cHRvZ3JhcGhp'], 'a known shape': [`## Staging ${GHP}`, GHP], 'the password in a URL': ['- https://dev:s3cretPass9@git.example.com/shop.git', 's3cretPass9'] };
+  const kind = { 'a .env value': 'the value of APP_KEY from .env', 'a known shape': 'a known key format', 'the password in a URL': 'the password in a URL' };
   for (const [what, [text]] of Object.entries(certain)) {
     const call = whole(s, f, text);
-    assert.match(s.tries(call).refused, /holds what looks like a secret/, what);
-    // When only what stands around it tells, a host that doesn't say what is swept lets it by the second time: the sweep has it.
-    if (host.can.includes('sweep') || /\.env|shape|under a secret name/.test(what)) assert.ok(s.tries(call).refused, `${what}, again`);
-    assert.match(s.tries(shell(`cat >> ${f} <<'EOF'\n${text}\nEOF`)).refused, /would write what looks like a secret/, what);
+    const line = get(root, f).split('\n').length, gone = certain[what][1];
+    for (const again of ['', ', again']) assert.ok(s.tries(call).refused.includes(`it would put a secret in it (line ${line}, ${kind[what]})`), what + again);
+    const { refused } = s.tries(shell(`cat >> ${f} <<'EOF'\n${text}\nEOF`));
+    assert.ok(refused.includes(`(line 2, ${kind[what]} of the command)`), refused);
+    assert.ok(![refused, s.tries(call).refused].some((r) => r.includes(gone)), 'never the value');
   }
-  assert.match(s.tries(write(`ui/${GHP}/${f}`, '# Notes\n')).refused, /the file's name holds what looks like a secret/);
+  assert.match(s.tries(write(`ui/${GHP}/${f}`, '# Notes\n')).refused, /the file's name holds a secret/);
   const mine = get(root, f);
   for (const [what, [text, gone]] of Object.entries(certain)) {
     const said = adds(s, f, text);
@@ -64,11 +77,11 @@ contract('what is certain is refused every time, and taken out when it gets ther
   }
   const both = adds(s, f, `- board ${OTHER} uses ${GHP}`);
   assert.ok(get(root, f).includes(`- board ${OTHER} uses [removed]`));
-  assert.match(both.notice, /What matched: a known key or password format/);
+  assert.match(both.notice, /What matched: a known key format/);
   assert.match(both.context, NOTE);
 });
 
-contract('code: a key is refused every time, a value under a secret name once; ordinary names from .env are usable', (host) => {
+contract('code: a key is refused every time, a value under a secret name is told of; ordinary names from .env are usable', (host) => {
   const root = host.project();
   put(root, '.env', `DB_PASSWORD=postgres\nS3_BUCKET=acme-prod-uploads-2024\nDATABASE_NAME=my_app_production_2\nAPP_KEY=${KEY}\n`);
   const s = host.session(root);
@@ -79,10 +92,17 @@ contract('code: a key is refused every time, a value under a secret name once; o
   quiet(s.tries(write('server/hash.js', `export const fixture = '${SHA}';\n`)), 'a hash in code');
   quiet(s.tries(edit(host.mainFile, '# ', '- Write migrations for postgres only.\n# ')));
   ok(s.sutarta('place', '--kind', 'convention', '--text', 'Write migrations for postgres only', '--who', 'me', '--why', 'production runs postgres', '--where', 'all'));
-  for (const [call, firm] of [[write('server/key.js', `export const key = '${KEY.slice(7)}';\n`), true], [write('README.md', `Token: ${GHP}\n`), true], [write('scripts/try.sh', `STAGING_TOKEN=pulse_stg_${HEX}\n`), false]]) {
-    assert.ok(s.tries(call).refused, call.file);
-    assert.equal(!!s.tries(call).refused, firm, `${call.file} again`);
-  }
+  for (const call of [write('server/key.js', `export const key = '${KEY.slice(7)}';\n`), write('README.md', `Token: ${GHP}\n`)]) for (const again of ['', ' again']) assert.ok(s.tries(call).refused, call.file + again);
+  quiet(s.tries(write('server/ids.js', `export const board = '${RAND}';\n`)), 'other random strings are common in code');
+  const said = s.tries(write('scripts/try.sh', `set -e\nSTAGING_TOKEN=pulse_stg_${HEX}\n`));
+  assert.equal(said.refused, '');
+  told(said);
+  assert.match(said.context, /scripts\/try\.sh \(line 2\)/);
+  s.ends();
+  // A page of docs, also when a shell command writes it.
+  s.says('Note the password in the docs.');
+  put(root, 'docs/x.md', `# X\n\nThe staging password is ${OTHER}.\n`);
+  assert.match(s.did(shell(`printf '# X\n\nThe staging password is ${OTHER}.\n' > docs/x.md`)).context, /docs\/x\.md \(line 3\)/);
 });
 
 contract('several strings make one note for every file, one note a turn, and each string is told once', (host) => {
@@ -94,10 +114,10 @@ contract('several strings make one note for every file, one note a turn, and eac
   add(root, f, `- one ${RAND}\n- two ${OTHER} and ${HEX}\n`);
   const all = adds(s, ui, `- three ${RAND.toLowerCase()}7`);
   told(all);
-  assert.equal(all.context.match(/random-looking strings were added/g).length, 1);
+  assert.equal(all.context.match(/values that may be secrets were written/g).length, 1);
   assert.ok(all.context.includes(`${f} (lines ${lineOf(root, f, RAND)}, ${lineOf(root, f, OTHER)})`), all.context);
   assert.ok(all.context.includes(`${ui} (line 2)`), all.context);
-  assert.match(all.context, /The same goes for any other such string you write in this turn/);
+  assert.match(all.context, /The same goes for anything else like it you write in this turn/);
   untold(beside.did(ran), 'nor in another session at work here');
   untold(adds(s, f, `- four ${OTHER.toLowerCase()}9`), 'covered by the note of this turn');
   const back = s.ends();
@@ -230,29 +250,35 @@ contract('a helper has a note of its own, once, also after the main conversation
   untold(adds(s, f, `- five ${OTHER.toLowerCase()}9`), 'the main one was told in this turn');
 }, { needs: 'helpers' });
 
-contract('kept rules never hold even a guess; a line for the project\'s own file may', (host) => {
+contract('a rule to keep: a secret is refused, what may be one is asked about once, and a link stays whole', (host) => {
   const s = host.session(host.project());
   const hold = (text) => s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'ui/**');
   const place = (text, where = 'all') => s.sutarta('place', '--kind', 'convention', '--text', text, '--who', 'me', '--why', 'none', '--where', where);
   const guess = hold(`Leave board ${RAND} alone`);
   assert.equal(guess.status, 3);
-  assert.match(guess.stderr, /only a random-looking string/);
+  assert.match(guess.stderr, /nothing was saved yet: part of the text may be a secret \(in --text, the 24 characters after "Leave board"\)\. If you know it is harmless .*, run the same command again and it goes through/);
+  assert.doesNotMatch(guess.stderr, /others will read it/);
   assert.ok(!guess.stderr.includes(RAND));
-  for (const run of [hold, place]) for (const text of [`Leave ${GHP} alone`, `The deploy password is ${RAND}`]) {
-    const sure = run(text);
-    assert.equal(sure.status, 3, text);
-    assert.doesNotMatch(sure.stderr, /random-looking/, text);
+  ok(hold(`Leave board ${RAND} alone`));
+  for (const run of [hold, place]) for (const again of ['', ', again']) {
+    const sure = run(`Leave ${GHP} alone`);
+    assert.equal(sure.status, 3, again);
+    assert.match(sure.stderr, /the text holds a secret \(--text: a known key format\)/);
+    assert.ok(!sure.stderr.includes(GHP));
   }
+  assert.equal(place(`The plan is at ${LINK}`).status, 3, 'a link too');
+  assert.ok(ok(place(`The plan is at ${LINK}`)).stdout.includes(LINK));
+  ok(hold(`Follow ${LINK}`));
+  assert.ok(kept(s.data).some((k) => k.text.includes(`Follow ${LINK}\n`)), 'kept whole');
   assert.equal(place('No axios', `ui/*${GHP}*`).status, 3, 'nor in the name of a folder');
   assert.ok(ok(place(`Leave board ${RAND} alone`)).stdout.includes(RAND));
-  // One that got into a kept rule is taken out when the rule changes, and that is said; a page link stays.
-  const link = `https://www.notion.so/Choosing-a-primary-key-${HEX}`;
+  // A key that got into a kept rule is taken out when the rule changes; a link and a board stay.
   const id = idIn(ok(hold('Leave the board alone')));
   const { file } = kept(s.data).find((k) => k.file.endsWith(`${id}.md`));
-  put('/', file, get('/', file).replace('the board', `board ${RAND}, see ${link},`)); // by hand
-  assert.match(ok(s.personRuns('end', id, '--why', 'launched')).stdout, /random-looking string was taken out/);
-  assert.ok(!get('/', file).includes(RAND) && get('/', file).includes(link));
-  for (const k of kept(s.data)) assert.ok(!k.text.includes(RAND) && !k.text.includes(GHP), k.file);
+  put('/', file, get('/', file).replace('the board', `board ${RAND}, see ${LINK}, ${GHP}`)); // by hand
+  ok(s.personRuns('end', id, '--why', 'launched'));
+  assert.ok(!get('/', file).includes(GHP) && get('/', file).includes(LINK) && get('/', file).includes(RAND));
+  for (const k of kept(s.data)) assert.ok(!k.text.includes(GHP), k.file);
 });
 
 contract('one write that trips several checks is refused once, with every reason; a whole file is checked for secrets only', (host) => {

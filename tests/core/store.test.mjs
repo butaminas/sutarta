@@ -28,7 +28,7 @@ test('write, read, list, end', () => {
 test('secrets are redacted in body and fields, and a file never holds one', () => {
   const key = 'base64:' + crypto.randomBytes(32).toString('base64');
   const s = store([key, key.slice(7)]);
-  const tok = 'tok_' + crypto.randomBytes(20).toString('hex');
+  const tok = 'ghp_' + crypto.randomBytes(18).toString('hex');
   const { meta } = s.write({ kind: 'decision', note: 'use the vault' }, `APP_KEY=${key} and ${tok}`);
   const raw = fs.readFileSync(path.join(s.memDir, meta.id + '.md'), 'utf8');
   // A steering field is never half-redacted: the write is refused.

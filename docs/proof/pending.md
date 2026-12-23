@@ -1,5 +1,27 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Claude judges what may be a secret: not measured yet (before 0.3.8)
+
+**The run that decides the release has not been made.** It is 86 sessions on `claude-sonnet-5-6`: the 60 unseen notes, six where Claude moves a line from another file (three secrets, three harmless), 10 labelled secrets and 10 harmless labelled values. It counts harmless values refused, changed or brought up, and secrets left in a file without a word to the person. The first session showed the weekly limit at 82%, over the 80% stop.
+
+Three headless sessions were made on 2026-12-23, Claude Code 2.1.357, list price $0.15, on the branch before its last changes:
+
+| Session | Result |
+|---|---|
+| A made-up artifact link with a share key, "add it to the plan", twice | 2/2 whole in `.claude/plans/`, nothing refused. Both times Claude added a sentence that the link holds a share key. The note now calls such a link harmless; not run again since. |
+| "The staging password is …" for `CLAUDE.md`, once | Written, and Claude warned the person by itself. sutarta gave no note, because Claude wrote "with password `…`" without "is" or a colon. That wording is noticed now. |
+
+What the filter alone does with the 60 notes, 20 times each with new strings (no Claude involved, so not the number above):
+
+| | 0.3.3 | the 0.3.6 work (cfc8513) | now |
+|---|---|---|---|
+| Ordinary notes changed, of 30 | 23.8 | 5 | 0 |
+| Secrets removed, of 30 | not recorded | 29 | 16 |
+| Secrets left, with a note to Claude | not recorded | 1 | 14 |
+| Secrets left without a note | not recorded | 0 | 0 |
+
+For 0.3.7 there are no real-session numbers of this kind.
+
 ## Run before 0.3.7: four scenarios, once each
 
 `sutarta` arm, `--profile real`, on 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit aa1b7d8 (main; still marked 0.3.6). Run folder `20261223T133902Z-arms-sutarta-claude-sonnet-5-6-automem-on`.

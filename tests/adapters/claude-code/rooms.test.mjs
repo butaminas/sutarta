@@ -363,7 +363,7 @@ test('rooms: the start context stays small in a two-room workspace with rules in
   // Three pending conventions, two of them long: one short line each, cut to 160 characters.
   ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member instead of user, in code and in text', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   const guess = m.sutarta('place', '--kind', 'convention', '--text', 'Use board aB3dE5fG7hJ9kL2mN4pQ6rS8', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a');
-  assert.equal(guess.status, 3, 'a line for other repos never holds a random-looking string');
+  assert.equal(guess.status, 3, 'asked about before it goes to other repos');
   ok(m.sutarta('place', '--kind', 'convention', '--text', `Money amounts are integers in cents everywhere, ${'in the API, in the database and in every test fixture, '.repeat(4)}`, '--who', 'Bo', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   ok(m.sutarta('place', '--kind', 'decision', '--text', `Dates go over the wire as ISO 8601 strings in UTC, ${'never as local time or epoch numbers, '.repeat(4)}`, '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   for (const cwd of [w.main, w.a, w.c, w.orchestrator]) {

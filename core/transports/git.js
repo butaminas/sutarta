@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dirLock, writeChecked, moveDir, removeDir, removeFile, messageOf, codeOf } from '../store.js';
 import { parse } from '../frontmatter.js';
-import { findSecrets } from '../secrets.js';
+import { CERTAIN, findSecrets } from '../secrets.js';
 
 /** @import { EnvValue, Meta } from '../types.js' */
 /** @import { SyncResult, Transport } from './index.js' */
@@ -214,7 +214,7 @@ export function commit(dir, message, { envValues = [], wait = true } = {}) {
     let refused = 0;
     for (const f of names) {
       const added = run(dir, ['diff', '--cached', '--no-color', '-U0', '--', f]).out.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
-      if (findSecrets(added, { envValues }).length) { run(dir, ['reset', '-q', '--', f]); refused++; }
+      if (findSecrets(added, { envValues, kinds: CERTAIN }).length) { run(dir, ['reset', '-q', '--', f]); refused++; }
     }
     if (refused === names.length) return { error: 'refused: a staged line looks like a secret' };
     const c = run(dir, ['commit', '--quiet', '-m', message], { env: identity(dir) });

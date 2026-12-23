@@ -77,7 +77,7 @@ contract('guards on an instruction file: secrets, wrong home (once), no name or 
   const root = host.project();
   const s = host.session(root);
   s.says('From now on, always run the linter.');
-  const made = 'ghp_' + 'Z'.repeat(6) + crypto.randomBytes(12).toString('hex');
+  const made = 'ghp_' + 'Zq'.repeat(6) + crypto.randomBytes(12).toString('hex');
 
   // Secret: firm.
   const sec = adds(host, `The staging token is ${made}`);
@@ -121,7 +121,7 @@ contract('a .env value never lands in code; a shell write of a secret into the i
 contract('a secret that reached the instruction file unseen is taken out again, and the person is told', (host) => {
   const root = host.project();
   const s = host.session(root);
-  const made = 'ghp_' + 'Q'.repeat(6) + crypto.randomBytes(12).toString('hex');
+  const made = 'ghp_' + 'Qz'.repeat(6) + crypto.randomBytes(12).toString('hex');
   s.says('Run the setup script.');
   add(root, host.mainFile, `- The deploy token is ${made}\n`);
   assert.match(s.did(shell('node scripts/build-ui.mjs')).notice, /took|removed|taken/i);

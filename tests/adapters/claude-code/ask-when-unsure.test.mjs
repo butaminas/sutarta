@@ -1,4 +1,4 @@
-// The note about a string that only looks random (tests/contract/secrets.test.mjs) where Claude Code comes in: its
+// The note about what may be a secret (tests/contract/secrets.test.mjs) where Claude Code comes in: its
 // rule files and auto memory, its settings, turns nobody typed, and runs without a person.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,8 +14,8 @@ const read = (f) => fs.readFileSync(f, 'utf8');
 const md = (root) => path.join(root, 'CLAUDE.md');
 const add = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, `${text}\n`); };
 const lineOf = (file, text) => read(file).split('\n').findIndex((l) => l.includes(text)) + 1;
-const NOTE = /[Dd]ecide(?: for each)? from where it came from/;
-const quiet = (o, why) => { assert.doesNotMatch(ctxOf(o), /random-looking/, why); assert.doesNotMatch(o?.systemMessage || '', /random-looking/, why); };
+const NOTE = /may be (?:a secret was|secrets were) written in /;
+const quiet = (o, why) => { assert.doesNotMatch(ctxOf(o), /may be (?:a secret|secrets)/, why); assert.doesNotMatch(o?.systemMessage || '', /may be (?:a secret|secrets)/, why); };
 // What Claude Code does for an Edit: the before-hook, the edit, the after-hook.
 const edit = (s, file, text) => {
   const input = { file_path: file, content: (fs.existsSync(file) ? read(file) : '') + text + '\n' };
@@ -32,7 +32,7 @@ test('several strings make one note, and it covers every file', () => {
   add(rule, `- three ${RAND.toLowerCase()}7`);
   add(mem, `- four ${OTHER.toLowerCase()}9`);
   const out = ctxOf(s.post('Bash', { command: 'node notes.mjs' }));
-  assert.equal(out.match(/random-looking strings were added/g).length, 1);
+  assert.equal(out.match(/values that may be secrets were written/g).length, 1);
   assert.ok(out.includes(`CLAUDE.md (lines ${lineOf(f, RAND)}, ${lineOf(f, OTHER)})`), out);
   assert.match(out, /\.claude\/rules\/ids\.md \(line 1\)/);
   assert.match(out, /notes\.md \(line 1\)/);
@@ -67,11 +67,17 @@ test('without a person: a key is named in the final message, the file is left, a
   assert.equal(s.stop(), null, 'never sent back');
 });
 
-test('settings and scripts under .claude/ are not checked afterwards, so Claude would not be told: refused, a write once', () => {
+test('settings and scripts under .claude/ are not swept: told of from the call itself, and never refused', () => {
   const root = project(), s = session(root);
   s.prompt('x');
   const settings = { file_path: path.join(root, '.claude/settings.json'), content: `{"env":{"BOARD":"${OTHER}"}}\n` };
-  assert.ok(denied(s.pre('Write', settings)));
-  assert.equal(denied(s.pre('Write', settings)), false, 'once');
-  assert.ok(denied(s.pre('Bash', { command: `echo '${OTHER}' > .claude/hooks/x.sh` })));
+  const first = s.pre('Write', settings);
+  assert.equal(denied(first), false);
+  assert.match(ctxOf(first), /written in \.claude\/settings\.json \(line 1\)/);
+  s.stop();
+  s.prompt('y');
+  const command = `echo 'KEY=${RAND}' > .claude/hooks/x.sh`;
+  assert.equal(denied(s.pre('Bash', { command })), false);
+  add(path.join(root, '.claude/hooks/x.sh'), `KEY=${RAND}`);
+  assert.match(ctxOf(s.post('Bash', { command })), /written in \.claude\/hooks\/x\.sh \(line 1\)/);
 });

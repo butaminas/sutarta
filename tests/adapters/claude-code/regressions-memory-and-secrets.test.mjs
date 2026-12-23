@@ -99,7 +99,7 @@ test('paths that used to skip the check: a parent CLAUDE.md, the config folder, 
   const cfg = path.dirname(path.dirname(path.dirname(s.base.transcript_path)));
   const targets = [path.join(root, '..', 'CLAUDE.md'), path.join(cfg, 'agents', 'a.md'), path.join(cfg, 'commands', 'c.md')];
   if (process.platform === 'darwin' || process.platform === 'win32') targets.push(path.join(root, 'claude.md'));
-  for (const t of targets) assert.match(reasonOf(s.pre('Write', { file_path: t, content: `key: ${KEY}\n` })), /new text holds/, t);
+  for (const t of targets) assert.match(reasonOf(s.pre('Write', { file_path: t, content: `key: ${KEY}\n` })), /it would put a secret in it \(line 1, the value of APP_KEY from \.env\)/, t);
   const link = path.join(path.dirname(root), path.basename(root) + '-link');
   fs.symlinkSync(root, link);
   assert.ok(denied(s.pre('Edit', { file_path: path.join(link, 'CLAUDE.md'), old_string: '# Pulse', new_string: `# Pulse\n- key ${KEY}` })));
@@ -126,15 +126,14 @@ test('tokens in ordinary project files and anywhere under .claude/', () => {
   assert.ok(denied(s.pre('Write', { file_path: path.join(root, 'README.md'), content: `Token: ${GHP}\n` })), 'a known shape is firm');
   assert.ok(denied(s.pre('Write', { file_path: path.join(root, 'README.md'), content: `Token: ${GHP}\n` })));
   // In the shared settings, refused; settings.local.json is the file meant for a person's keys.
-  const bearer = { file_path: path.join(root, '.claude/settings.json'), content: `{"permissions":{"allow":["Bash(curl -H 'Authorization: Bearer ${RAND}')"]}}\n` };
+  const bearer = { file_path: path.join(root, '.claude/settings.json'), content: `{"permissions":{"allow":["Bash(curl -H 'Authorization: Bearer ${GHP}')"]}}\n` };
   assert.ok(denied(s.pre('Write', bearer)));
   assert.ok(denied(s.pre('Write', bearer)), 'firm');
   assert.equal(denied(s.pre('Write', { ...bearer, file_path: path.join(root, '.claude/settings.local.json') })), false);
   const agentMem = { file_path: path.join(root, '.claude/agent-memory/reviewer/MEMORY.md'), content: `staging: ${RAND}\n` };
   assert.equal(denied(s.pre('Write', agentMem)), false, 'random only: Claude judges it after the write');
-  assert.ok(denied(s.pre('Write', { ...agentMem, content: `staging token: ${RAND}\n` })));
+  assert.equal(denied(s.pre('Write', { ...agentMem, content: `staging token: ${RAND}\n` })), false, 'also under a secret name');
   const script = { file_path: path.join(root, 'scripts/try-staging.sh'), content: `STAGING_TOKEN=${RAND}\ncurl -H "x-token: $STAGING_TOKEN" https://staging.invalid\n` };
-  assert.ok(denied(s.pre('Write', script)), 'a credential under a secret name: asked once');
   assert.equal(denied(s.pre('Write', script)), false);
   assert.equal(s.pre('Write', { file_path: path.join(root, 'server/hash.js'), content: `export const fixture = '${SHA}';\n` }), null, 'a hash in code passes');
 });
@@ -143,8 +142,8 @@ test('a secret in a knowledge file name or in sutarta place --where is refused',
   const root = withEnv(project());
   const s = session(root);
   s.prompt('x');
-  assert.ok(denied(s.pre('Write', { file_path: path.join(root, `.claude/rules/ui-${RAND}.md`), content: '- rule\n' })));
-  const r = s.sutarta('place', '--kind', 'decision', '--text', 'No axios', '--who', 'me', '--why', 'none', '--where', `ui/*${RAND}*`);
+  assert.ok(denied(s.pre('Write', { file_path: path.join(root, `.claude/rules/ui-${GHP}.md`), content: '- rule\n' })));
+  const r = s.sutarta('place', '--kind', 'decision', '--text', 'No axios', '--who', 'me', '--why', 'none', '--where', `ui/*${GHP}*`);
   assert.equal(r.status, 3, r.stdout + r.stderr);
 });
 
