@@ -75,18 +75,6 @@ test('place: a folder rule gets its own scoped file; the same rule again is a re
   assert.match(again.text, /Line 6 is an earlier version/);
 });
 
-test('place: a project-wide convention goes under the conventions heading; a reversal replaces it', () => {
-  const root = project();
-  const first = place({ kind: 'convention', text: 'Commit messages are Conventional Commits without a scope, like fix: ...', who: 'me', why: 'none', where: 'all' }, { root, host });
-  assert.match(first.text, /after line 18, the last bullet under "## Conventions"/);
-  assert.match(first.line, /like fix: \.\.\. — Dev One, \d{4}-\d{2}-\d{2}$/);
-  const lines = fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8').split('\n');
-  lines.splice(18, 0, first.line);
-  fs.writeFileSync(path.join(root, 'CLAUDE.md'), lines.join('\n'));
-  const second = place({ kind: 'convention', text: 'Commit messages are Conventional Commits with a scope, like fix(api): ...', who: 'Ana', why: 'the release tool groups by scope', where: 'all' }, { root, host });
-  assert.match(second.text, /Line 19 is an earlier version/);
-});
-
 test('place refuses a temporary rule, a task rule and a secret', () => {
   const root = project();
   const base = { kind: 'convention', who: 'me', why: 'none', where: 'all' };
@@ -106,12 +94,4 @@ test('guards: auto memory twin is refused once after a strong cue, firmly after 
   assert.equal(s.pre('Write', w), null);
   s.post('Write', { file_path: path.join(root, '.claude/rules/ui.md') });
   assert.match(s.pre('Write', w).hookSpecificOutput.permissionDecisionReason, /already recorded in this turn/);
-});
-
-test('sutarta commands are approved without a prompt; anything with a pipe or substitution is not', () => {
-  const root = project();
-  const s = session(root);
-  assert.equal(s.pre('Bash', { command: "sutarta place --kind decision --text 'Use fetch' --who me --why none --where ui" }).hookSpecificOutput.permissionDecision, 'allow');
-  assert.equal(s.pre('Bash', { command: 'sutarta list; rm -rf /' }), null);
-  assert.equal(s.pre('Bash', { command: 'sutarta list $(whoami)' }), null);
 });

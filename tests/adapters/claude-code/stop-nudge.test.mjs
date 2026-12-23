@@ -1,5 +1,6 @@
-// The end-of-turn question: shown as feedback ("Stop hook says: …"), never as an error, short, once
-// per turn; and never about sutarta's own commands.
+// How the end-of-turn question reaches Claude Code: shown as feedback ("Stop hook says: …"), never as an
+// error, also in a headless run, and turned off by the plugin's option. What it asks about, and when, is in
+// tests/contract/save-or-skip.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { project, session, nudgeOf } from './flow.mjs';
@@ -20,46 +21,9 @@ test('the question is Stop feedback (additionalContext), not a block: short, and
   assert.equal(s.stop(), null, 'asked once per turn');
 });
 
-test('a turn with only sutarta commands, failing and working, never asks', () => {
-  const s = session(project());
-  s.prompt('Check what is kept.');
-  for (const [cmd, ok] of [['sutarta list > /tmp/kept.txt', false], ['sutarta list --all > /tmp/kept.txt', true], ['sutarta shared status', false], ['sutarta why ui/footer.html', true], ['sutarta stats', true]]) {
-    if (ok) s.post('Bash', { command: cmd }); else s.fail(cmd, 'Exit code 2');
-  }
-  assert.equal(s.stop(), null);
-});
-
-// --- the question stays short ------------------------------------------------------------------------
-
-const everyAsk = () => {
-  // Each kind of question the end of a turn can put: a rule, a failure then a fix, an earlier draft.
-  const out = [];
-  const a = session(project());
-  a.prompt('From now on every release gets a tag. Rename the column.');
-  out.push(['a rule', nudgeOf(a.stop())]);
-  const b = session(project());
-  b.prompt('Run the tests.');
-  b.fail('npm test', 'Exit code 1');
-  b.post('Bash', { command: 'npm run build && npm test' });
-  out.push(['a lesson', nudgeOf(b.stop())]);
-  const c = session(project(), undefined, { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_CODE_SESSION_ATTENDED: '' });
-  c.prompt('From now on every release gets a tag.');
-  out.push(['a headless run', nudgeOf(c.stop())]);
-  return out;
-};
-
-test('the question never asks the agent to repeat or restate its answer', () => {
-  for (const [what, text] of everyAsk()) {
-    assert.notEqual(text, '', what);
-    assert.doesNotMatch(text, /answer again|then give|restate|re-?send|say it again/i, what);
-    assert.match(text, /don't repeat your answer/i, what);
-  }
-});
-
-test('the question asks for one short line at most', () => {
-  for (const [what, text] of everyAsk()) {
-    assert.match(text, /one short line/i, what);
-    assert.ok(text.split('\n').length <= 3, `${what}: ${text.split('\n').length} lines`);
-    assert.ok(text.length < 420, `${what}: ${text.length} characters`);
-  }
+test('a headless run is asked the same; the option turns the question off', () => {
+  const root = project();
+  const ends = (env) => { const s = session(root, undefined, env); s.prompt('We always squash.'); return s.stop(); };
+  assert.match(nudgeOf(ends({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_CODE_SESSION_ATTENDED: '' })), /save or skip.*\n.*Don't repeat your answer\.$/);
+  assert.equal(ends({ CLAUDE_PLUGIN_OPTION_STOP_NUDGE: 'false' }), null);
 });

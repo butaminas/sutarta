@@ -1,7 +1,8 @@
 // @ts-check
 // A made-up agent CLI with only what an adapter must provide (docs/adapters.md): every required member
 // of core/host.js, and no optional one. The type check fails when it lacks one, drivers.test.mjs when it
-// has one too many. It reads AGENTS.md, one per folder. It can refuse a call, and can't ask the person.
+// has one too many. It reads AGENTS.md, one per folder. It can refuse a call, and can't ask the person
+// unless a test says so (run.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 

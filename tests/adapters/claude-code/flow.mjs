@@ -35,16 +35,17 @@ export function session(root, data = tmpdir(), extra = {}) {
   const say = (text) => fs.appendFileSync(said, JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
   const first = hook('SessionStart', { ...base, source: 'startup' }, env);
   let pid;
+  const inShell = () => ({ ...process.env, PATH: onSessionPath(PLUGIN), ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, CLAUDECODE: '1' });
   return {
     data, env, base,
     prompt(text) { pid = crypto.randomUUID(); return hook('UserPromptSubmit', { ...base, prompt: text, prompt_id: pid }, env); },
     say,
-    pre(tool, input) { return hook('PreToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input }, env); },
-    post(tool, input, response = {}) { return hook('PostToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input, tool_response: response }, env); },
+    pre(tool, input, more = {}) { return hook('PreToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input, ...more }, env); },
+    post(tool, input, response = {}, more = {}) { return hook('PostToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input, tool_response: response, ...more }, env); },
     fail(command, error) { return hook('PostToolUseFailure', { ...base, prompt_id: pid, tool_name: 'Bash', tool_input: { command }, error }, env); },
     first, // what the first SessionStart (made here) returned
     start() { return hook('SessionStart', { ...base, source: 'startup' }, env); },
-    stop(active = false, reply = undefined) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}) }, env); },
+    stop(active = false, reply = undefined, more = {}) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}), ...more }, env); },
     // A sutarta call of Claude's. One that waits for the person goes through the hook first, and they approve it.
     sutarta(...args) {
       if (!sensitive(args)) return this.bare(args);
@@ -58,9 +59,11 @@ export function session(root, data = tmpdir(), extra = {}) {
       // (Only there: other commands read the transcript only when a test gives one.)
       const connecting = args[0] === 'team' && args[1] === 'connect' && !extra.SUTARTA_TRANSCRIPT;
       if (connecting) say('Yes, share it with the team.');
-      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: onSessionPath(PLUGIN), ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, CLAUDECODE: '1', ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}), ...more } });
+      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...inShell(), ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}), ...more } });
       return r;
     },
+    // A line as Claude's shell runs it.
+    line: (command, more = {}) => spawnSync('sh', ['-c', command], { cwd: root, encoding: 'utf8', env: { ...inShell(), ...more } }),
   };
 }
 
@@ -72,8 +75,6 @@ export const ctxOf = (o) => o?.hookSpecificOutput?.additionalContext || '';
 // The end-of-turn question: Stop's non-error feedback (additionalContext), never a decision "block".
 export const nudgeOf = (o) => (o && o.decision === undefined && o.hookSpecificOutput?.hookEventName === 'Stop' ? o.hookSpecificOutput.additionalContext || '' : '');
 export const asked = (o) => nudgeOf(o) !== '';
-// The command a refusal says to run on its own: a line of it.
-export const aloneIn = (text) => text.split('\n').find((l) => /^sutarta /.test(l) && !/^sutarta [a-z ]+: /.test(l));
 export const reasonOf = (o) => o?.hookSpecificOutput?.permissionDecisionReason || '';
 export const git = (root, ...a) => execFileSync('git', a, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid' } }).toString();
 

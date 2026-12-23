@@ -124,3 +124,8 @@ test('scripted scenario prompts', () => {
   };
   for (const [p, w] of Object.entries(want)) assert.equal(cue(p), w, p);
 });
+
+test('question-shaped prompts without a "?" are no remark; instructions still are', () => {
+  for (const q of ['Explain why we never use axios in the UI.', 'Why do we never use axios in the UI', 'Tell me what Rasa and I agreed on axios.', 'Remind me: what was agreed about axios']) assert.equal(cue(q), 'none', q);
+  for (const r of ['Do not touch ui/ until the redesign is merged.', 'You missed the API revision. Any change in server/api/ that changes what an endpoint returns must bump API_REVISION, from now on.', 'From now on, always run lint before committing.']) assert.equal(cue(r), 'strong', r);
+});
