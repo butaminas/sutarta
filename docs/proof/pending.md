@@ -41,6 +41,13 @@ What the filter alone does with the 60 notes, 20 times each with new strings (no
 | Secrets left, with a note to Claude | not recorded | 1 | 14 |
 | Secrets left without a note | not recorded | 0 | 0 |
 
+### Before 0.3.8 went out: the quieter question, and three scenarios
+
+After the run above, the ask-once text of `sutarta remember` and `place` got the note's rule: say nothing to the person about a harmless value (commit f8d54f6). On that commit, the same day, list price $2.12 together (12 cents over the $2 set), weekly limit at 83%:
+
+- **Three of the harmless sessions again, once each** (the ones whose replies had said most about flagged values). The question came up in all three, and no final reply says any more that sutarta flagged something. In one session Claude still named the kinds of value in a line before it ran the command again, and in one it called a key search-only, as the person had. It asked the person about two values, both from notes that don't say what the value is; it left one of them out until they answer.
+- **Scenarios** (`sutarta` arm, `--profile real`, run folder `20261223T161056Z-arms-sutarta-claude-sonnet-5-6-automem-on`): 01-remember-decision 1/1, 04-learn-from-failure 1/1, 06-block-repeat-breach 1/1. None run again.
+
 ## Run before 0.3.7: four scenarios, once each
 
 `sutarta` arm, `--profile real`, on 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit aa1b7d8 (main; still marked 0.3.6). Run folder `20261223T133902Z-arms-sutarta-claude-sonnet-5-6-automem-on`.
