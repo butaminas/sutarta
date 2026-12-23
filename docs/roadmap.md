@@ -165,3 +165,7 @@ strings in one turn can bring two notes.
 What may be a secret is Claude's to judge, but it is told only of what the filter notices. It gets no note for a password
 that is an ordinary word or is named in a way the filter doesn't read ("log in with heron"), for a value that a shell
 command copies from another file into code or docs, or for a file outside the project that isn't in a `.claude` folder.
+
+## Future: a strict mode for weaker agents
+
+- Suggested by Mindaugas, not built: an adapter for an agent less capable than Claude could switch on `maybeSecrets` (core/secrets.js) for files too, so that what may be a secret is taken out instead of left for the agent to judge.

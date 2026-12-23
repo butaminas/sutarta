@@ -1,5 +1,9 @@
 # sutarta
 
+## Writing code
+
+- **"We should not try to replace AI capabilities, we should try to expand them":** before adding a list or a pattern that judges meaning, ask whether the agent can judge it; code decides only what it can know exactly. The models are already good at this and get better: sutarta won't detect a secret better than the model itself. — Mindaugas, 2026-12-23
+
 ## Releasing
 
 - **Bump only when what users run changes:** `core/`, `adapters/` (hooks, the skill), `scripts/` (not `scripts/release*`), `.claude-plugin/plugin.json` or `marketplace.json`. Patch for fixes, minor for features. Docs, README, tests and CI: no bump. Never 1.0.0 unless Mindaugas says so (`--owner-approved`).
