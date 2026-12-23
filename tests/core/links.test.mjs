@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { findSecrets, redact, redactDeep, envSecrets } from '../../core/secrets.js';
+import { KEY_FORMATS, findSecrets, redact, redactDeep, envSecrets, splitGuesses } from '../../core/secrets.js';
 import { Store, sweepLines } from '../../core/store.js';
 import { sweptNotice } from '../../core/sweep.js';
 import { REPO, tmpdir } from '../helpers.mjs';
@@ -104,6 +104,42 @@ for (const [name, rows] of [...Object.entries(CLEANED), ['inside or around a kno
     }
   });
 }
+
+// In the person's own files: what lets someone in is taken out; a long path on an unknown site is asked about.
+for (const [name, rows] of Object.entries(CLEANED)) {
+  test(`in a file: ${name}`, () => {
+    for (const [link, gone] of rows) for (const text of [`- ${link}`, `[x](${link}), then more`]) {
+      const r = splitGuesses(text);
+      if (name === 'an unknown host') assert.ok(!r.removed && r.guesses.length === 1 && r.text === text, `${text} -> ${r.text}`);
+      else assert.ok(r.removed && !r.text.includes(gone) && !r.guesses.length, `${text} -> ${r.text}`);
+    }
+  });
+}
+
+test('a random string is a guess only when nothing around it says more', () => {
+  const sure = (text, opts) => { const r = splitGuesses(text, opts); return r.removed > 0 && !r.guesses.length && !r.text.includes(RAND); };
+  for (const t of [`SESSION_COOKIE=${RAND}`, `"webhook-signature": "${RAND}"`, `salt: ${RAND}`, `The password for staging is ${RAND}`, `token: |\n${RAND}`, `deploy_key: >-\n  ${RAND}`, `api_key:\n    ${RAND}`, `x=1; ghp_${RAND}`, `Bearer ${RAND}`]) assert.ok(sure(t), t);
+  for (const t of [`Board ${RAND}`, `The board is ${RAND}`, `\`${RAND}\``, `Build ${RAND} is broken`, `id: ${RAND}`, `The board id is ${RAND}`]) assert.deepEqual(splitGuesses(t).guesses, [{ line: 1, value: RAND }], t);
+  assert.ok(sure(`Board ${RAND}`, { envValues: [{ value: RAND, strong: true }] }));
+  // A link with a token in it is taken out as before, its id too: nothing to ask.
+  const page = splitGuesses(`https://claude.ai/artifact/${UUID}?token=${RAND}`);
+  assert.deepEqual([page.text, page.guesses], ['https://claude.[removed]?[removed]', []]);
+});
+
+// A title may end like the prefix of a key (primary-key-<id>): the id after it is still a page's.
+test('no key format starts inside a title', () => {
+  const prefixes = [...new Set([...KEY_FORMATS.flatMap((re) => re.source.replace(/^(?:\\b|\(\?<!.*?\))+/, '').match(/^[A-Za-z][\w-]*/)?.[0] ?? []), 'pat-na1-', 'glrt-', 'shpat_', 'figd_', 're_abcdef12_'])];
+  assert.ok(prefixes.length > 40, String(prefixes));
+  const long = [HEX, SHA, UUID, KEY, DOC, HEX + HEX];
+  for (const p of prefixes) for (const id of long) for (const link of [
+    `https://www.notion.so/Choosing-a-primary-${p}${id}`, `https://acme.notion.site/acme/a-${p}${id}?pvs=4`, `https://claude.ai/artifact/my-${p}${id}`, `https://github.com/acme/my-${p}${id}`, `https://docs.example.com/a_${p}${id}/edit`,
+  ]) assert.deepEqual(findSecrets(link, { kinds: ['shape'] }), [], link);
+  // Every link of the table, with such a title where it has one.
+  for (const links of Object.values(KEPT)) for (const l of links) for (const p of prefixes) {
+    for (const t of [l, l.replace('Launch-plan-', `Launch-${p}`), l.replace(/\/Checkout\b/, `/Check-${p}out`)]) assert.deepEqual(findSecrets(t, { kinds: ['shape'] }), [], t);
+  }
+  for (const t of [`https://www.notion.so/Choosing-a-primary-key-${HEX}`, `https://www.notion.so/acme/key-${HEX}`, `https://www.notion.so/acme/favicon-ico-${HEX}`, `https://www.notion.so/acme/ico-${HEX}`]) assert.equal(redact(t).text, t);
+});
 
 // Titles as people write them: dates, numbers, versions, mixed case.
 const TITLES = ['Checkout-202612221530', 'Checkout-2026-12-22', '20261222-Checkout', 'Q4-Review-20261222-1530', 'iOS-App-v2', 'SHOP-1234567890', 'Launch-Plan-2026', 'ReleaseNotes2026Q4Final', '1234567890123', 'checkout_v12_FINAL_20261222', 'Untitled', 'A-b-C-1-2-3', 'Plan%20202612221530'];
@@ -226,21 +262,24 @@ test('an .env value is removed inside an ordinary link too', () => {
 test('the sweep leaves the link in the file, and says what kind of match it removed', () => {
   const dir = tmpdir(), file = path.join(dir, 'note.md');
   const page = `- Reminder: https://claude.ai/artifact/${UUID}`;
-  fs.writeFileSync(file, `${page}\n- key ghp_${'aB3dE5fG7hJ9kL2mN4pQ6rS8'}\n- code ${RAND}\n- API_KEY=abc12345 and ${RAND}\n- pw is s3cretval\n`);
+  fs.writeFileSync(file, `${page}\n- key ghp_${'aB3dE5fG7hJ9kL2mN4pQ6rS8'}\n- code ${RAND}\n- board ${RAND} by ghp_${'aB3dE5fG7hJ9kL2mN4pQ6rS8'}\n- pw is s3cretval\n`);
   const r = sweepLines(file, [{ value: 's3cretval', strong: false }]);
   assert.equal(fs.readFileSync(file, 'utf8').split('\n')[0], page);
-  assert.deepEqual(r.lines, [2, 3, 4, 5]);
-  assert.deepEqual(r.kinds, [['shape'], ['random'], ['assignment', 'random'], ['env']]);
+  assert.deepEqual(r.lines, [2, 4, 5]);
+  assert.deepEqual(r.kinds, [['shape'], ['shape'], ['env']]);
+  // What only looks random stays, also on a line something was taken out of.
+  assert.deepEqual(r.guesses, [{ line: 3, value: RAND }, { line: 4, value: RAND }]);
+  assert.equal(fs.readFileSync(file, 'utf8').split('\n')[3], `- board ${RAND} by [removed]`);
 });
 
 test('the notice names the kind of match, never the value', () => {
-  const one = sweptNotice([{ file: 'CLAUDE.md', lines: [3], kinds: [['random']] }]);
-  assert.match(one, /in CLAUDE\.md \(line 3\): .*What matched: only a random-looking string \(a guess: it may not be a secret\)\./);
+  const one = sweptNotice([{ file: 'CLAUDE.md', lines: [3], kinds: [['link']] }]);
+  assert.match(one, /in CLAUDE\.md \(line 3\): .*What matched: a link that lets someone in \(a webhook, an invite, a signed file\)\./);
   const sure = sweptNotice([{ file: 'CLAUDE.md', lines: [3, 4], kinds: [['env'], ['env']] }]);
   assert.match(sure, /\(lines 3, 4\): .*What matched: a value from \.env\./);
   assert.doesNotMatch(sure, /guess/);
-  const mixed = sweptNotice([{ file: 'a.md', lines: [3, 7], kinds: [['env'], ['shape']] }, { file: 'b.md', lines: [1], kinds: [['assignment', 'random']] }]);
-  assert.match(mixed, /What matched: a\.md line 3, a value from \.env; a\.md line 7, a known key or password format; b\.md line 1, a value given under a name like token or password and a random-looking string \(a guess/);
+  const mixed = sweptNotice([{ file: 'a.md', lines: [3, 7], kinds: [['env'], ['shape']] }, { file: 'b.md', lines: [1], kinds: [['assignment', 'said']] }]);
+  assert.match(mixed, /What matched: a\.md line 3, a value from \.env; a\.md line 7, a known key or password format; b\.md line 1, a value given under a name like token or password and a value given as a password or key\./);
 });
 
 test('a match found two ways is named by the surer one', () => {
@@ -254,4 +293,18 @@ test('a long text without a link costs no more than its length', () => {
   findSecrets('a'.repeat(300000), { kinds: ['random'] });
   findSecrets('https://github.com/' + 'a-'.repeat(150000), { kinds: ['random'] });
   assert.ok(Date.now() - from < 2000);
+});
+
+test('of two links that touch, only the one that lets someone in is sure to hold a secret', () => {
+  const door = [`https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RAND}`, `https://hook.eu1.make.com/${RAND}xyz12345`, `https://discord.com/api/webhooks/123456789012345678/${RAND}${RAND}x1`];
+  const other = `https://x.example.com/r/${CODE}`;
+  const kinds = (text) => findSecrets(text).map((f) => f.kind);
+  for (const d of door) for (const sep of ['|', ')', ',', ']', '),[b](', ';']) {
+    assert.deepEqual(kinds(`|${d}${sep}${other}|`), ['link', 'random'], `${d}${sep}${other}`);
+    assert.deepEqual(kinds(`|${other}${sep}${d}|`), ['random', 'link'], `${other}${sep}${d}`);
+    assert.deepEqual(kinds(`|https://www.notion.so/Plan-${HEX}${sep}${d}|`), ['link'], d);
+  }
+  // In a query: with the link around it, and on its own.
+  for (const d of door) assert.deepEqual(kinds(`https://x.example.com/r?next=${d}`), ['link'], d);
+  assert.deepEqual(kinds(`https://x.example.com/reset?next=${other}`), ['link']);
 });

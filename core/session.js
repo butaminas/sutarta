@@ -19,6 +19,7 @@ import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFl
 import { walkSession, freshWalks } from './walk.js';
 import { endsPlainly } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
+import { later, toTell, judgeLine } from './guess.js';
 import { jobFor, start, verdictOn, WAIT } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
@@ -55,6 +56,7 @@ import { attribution } from './render.js';
  * @property {string} dir
  * @property {string|null} sessionId
  * @property {string|null} turnId
+ * @property {string|null} helper    a helper agent's call: which one. It can't ask the person
  * @property {Project} project
  * @property {Store} store
  * @property {(p: Project, s: Store) => void} [adopt]
@@ -273,7 +275,7 @@ const relSubject = (root, cwd, file) => { if (!file) return ''; const abs = path
 
 // --- the sweep ---------------------------------------------------------------------------------------
 // The files it checks: the host's, with the person's own profile files this session wrote (kept in the
-// session as `wrote`). → what it removed, as a notice (never silent), or null.
+// session as `wrote`). → what it removed, as a notice (never silent) or null, and the guesses it left (guess.js).
 // fresh: walk again whatever the session kept (the turn's end: a file a route nothing named created).
 /** @param {Ctx} ctx @param {'sweep'|'baseline'} mode @param {{ fresh?: boolean }} [opts] */
 function sweep(ctx, mode, { fresh = false } = {}) {
@@ -281,9 +283,20 @@ function sweep(ctx, mode, { fresh = false } = {}) {
   /** @type {string[]} */
   let wrote = [];
   try { if (sid) wrote = store.getSession(sid).wrote || []; } catch { /* none */ }
-  const removed = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
-  const home = os.homedir();
-  return sweptNotice(removed, (f) => relPath(project.root, f) || (home && f.startsWith(home + path.sep) ? '~' + f.slice(home.length) : f));
+  const { removed, guesses } = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
+  return { notice: sweptNotice(removed, shown(ctx)), guesses };
+}
+/** The files the sweep checks, as they are now. @param {Ctx} ctx */
+const sweptFiles = ({ host, store, project, sessionId: sid }) => () => host.knowledgeFiles(project.root, { wrote: (sid && store.getSession(sid).wrote) || [] });
+/** A file as the texts name it. @param {Ctx} ctx @returns {(file: string) => string} */
+const shown = ({ project }) => (f) => { const home = os.homedir(); return relPath(project.root, f) || (home && f.startsWith(home + path.sep) ? '~' + f.slice(home.length) : f); };
+// The note for the agent about strings that only look random (guess.js), or null. found: from the sweep just made.
+/** @param {Ctx} ctx @param {import('./guess.js').Guess[]} found */
+function guessed(ctx, found) {
+  const { store, sessionId: sid, helper } = ctx, turn = helper || ctx.turnId;
+  if (!sid) return null;
+  const at = store.readOnly ? found : toTell(store, sid, found, turn ? shortHash(turn) : null, sweptFiles(ctx));
+  return at.length ? judgeLine(at, shown(ctx), !!helper || ctx.host.attended === false) : null;
 }
 // A write this call makes to a file the sweep checks (an edit, or a path its shell command names): what
 // the file holds now is the person's (the baseline), and it is swept from here on in this session (the
@@ -294,7 +307,7 @@ function noteWrites(ctx, files) {
   if (!sid || store.readOnly || !isSwept) return;
   const mine = [...new Set(files.filter((f) => f && isSwept(f, project.root)))];
   if (!mine.length) return;
-  try { syncKnowledge(store, sid, mine, 'baseline'); } catch { /* not swept */ return; }
+  try { syncKnowledge(store, sid, mine, 'baseline', { some: true }); } catch { /* not swept */ return; }
   try { store.updateSession(sid, (cur) => { cur.wrote = [...new Set([...(cur.wrote || []), ...mine])].slice(-100); }); } catch { /* not swept */ }
 }
 // The paths a shell command names, as absolute paths (~ and $HOME expanded).
@@ -306,8 +319,8 @@ function pathsIn(command, cwd) {
     .map((t) => path.resolve(cwd || '.', t));
 }
 
-/** @param {Host} host @param {{ cwd: string, dir?: string, sessionId?: string|null, turnId?: string|null }} at @returns {Ctx} */
-export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null }) {
+/** @param {Host} host @param {{ cwd: string, dir?: string, sessionId?: string|null, turnId?: string|null, helper?: string|null }} at @returns {Ctx} */
+export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null, helper = null }) {
   /** @type {Project|undefined} */
   let project;
   /** @type {Store|undefined} */
@@ -315,7 +328,7 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null 
   walkSession({ data: host.dataRoot, sid: sessionId, save: saveWalks });
   useStats(host.env);
   return {
-    host, cwd, dir, sessionId, turnId,
+    host, cwd, dir, sessionId, turnId, helper,
     get project() {
       if (project) return project;
       project = (host.dataRoot && readIdentity(host.dataRoot, dir)) || identify(dir);
@@ -653,7 +666,8 @@ export function prompt(ctx, text) {
   }
   // Edits made between turns are the person's: take them as the baseline. If the last turn never
   // reached its end (interrupted), sweep what it left first.
-  let swept = null;
+  /** @type {ReturnType<typeof sweep>} */
+  let swept = { notice: null, guesses: [] };
   if (sid) {
     try {
       const t = store.getSession(sid).turn;
@@ -742,9 +756,11 @@ export function prompt(ctx, text) {
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
+  // Strings the last turn's end found, too late to tell the agent.
+  try { const g = guessed(ctx, swept.guesses); if (g) lines.push(g); } catch { /* next time */ }
   /** @type {Result} */
   const out = lines.length ? contextOut(lines.join('\n')) : {};
-  if (swept) out.notice = swept;
+  if (swept.notice) out.notice = swept.notice;
   return Object.keys(out).length ? out : null;
 }
 
@@ -786,7 +802,7 @@ export function beforeTool(ctx, call) {
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
-    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
+    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store), root, cwd: ctx.cwd });
     if (d) return d;
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
@@ -1026,9 +1042,16 @@ export function afterTool(ctx, call) {
   const { host, store, project, sessionId: sid } = ctx;
   if (!sid) return null;
   // The safety net, after every change by any route: lines the agent added to a knowledge file are swept.
+  /** @type {string|null} */
   let swept = null;
-  try { swept = sweep(ctx, 'sweep'); } catch { /* best effort */ }
-  if (store.readOnly) return swept ? { notice: swept } : null;
+  /** @type {string|null} */
+  let judge = null;
+  try {
+    const s = sweep(ctx, 'sweep');
+    swept = s.notice;
+    judge = guessed(ctx, s.guesses);
+  } catch { /* best effort */ }
+  if (store.readOnly) return swept || judge ? { ...(judge ? contextOut(judge) : {}), ...(swept ? { notice: swept } : {}) } : null;
   const shell = call.kind === 'shell';
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
@@ -1093,6 +1116,7 @@ export function afterTool(ctx, call) {
   });
   for (const id of [settled, also]) { try { dropRemark(store, id); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');
+  if (judge) context = context ? `${context}\n${judge}` : judge;
   /** @type {Result} */
   const out = context ? contextOut(context) : {};
   if (swept) out.notice = swept;
@@ -1128,7 +1152,11 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
   if (!sid) return null;
   /** @type {string|null} */
   let swept = null;
-  try { swept = sweep(ctx, 'sweep', { fresh: true }); } catch { /* best effort */ }
+  try {
+    const s = sweep(ctx, 'sweep', { fresh: true });
+    swept = s.notice;
+    if (!store.readOnly) later(store, sid, s.guesses); // the turn is over: no question of its own
+  } catch { /* best effort */ }
   const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
   if (store.readOnly) return said(null);
   try { settleWritten(store, sid); } catch { /* looked at next time */ }

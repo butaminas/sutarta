@@ -146,3 +146,14 @@ more. Some take time that grows with the square of the length. It shows only on 
 - 0.2 to 0.5 seconds for 20,000 repeats of one character or pair: patterns that trim the end of a text (`\s+$`,
   `[.!?]+$`, `\/+$`), look for a backtick pair (`core/lines.js`, `core/guards.js`), a folder's name (`core/lines.js`),
   or a write to an instruction file (`adapters/claude-code/knowledge.js`).
+
+## Known: secrets whose label is not read
+A random string that a label calls a secret is removed at once. In these the label is there but isn't read, so the
+string stays and Claude is told to judge it:
+
+- **A list of names and values where the value comes first:** `- value: …` with `name: API_TOKEN` on the line below it.
+- **A Kubernetes secret:** the values under `data:` in a file with `kind: Secret`.
+- **A heading that comes later:** the string is written first and a heading such as "API keys" is put above it in a
+  later edit. Only added lines are checked.
+- **`curl -u admin:…`:** a password after a user's name in an option that doesn't say it is one.
+- **"PAT …":** the short name for a personal access token.

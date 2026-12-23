@@ -35,6 +35,7 @@ import { noteTime } from '../../core/stats.js';
  * @property {string} [last_assistant_message]  Stop
  * @property {{ prompt?: string }[]} [session_crons]  Stop: what this session scheduled (a /loop too)
  * @property {string} [agent_type]         SubagentStart
+ * @property {string} [agent_id]           a tool call made by a subagent
  */
 /** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow'|'ask', permissionDecisionReason?: string, updatedInput?: ToolInput } }} HookOutput */
 
@@ -51,7 +52,7 @@ export function context(input, env = process.env) {
   const cwd = input.cwd || env.CLAUDE_PROJECT_DIR || process.cwd();
   const dir = env.CLAUDE_PROJECT_DIR || cwd;
   const host = createHost({ env, transcriptPath: input.transcript_path || null, envFile: env.CLAUDE_ENV_FILE || null });
-  return engine.context(host, { cwd, dir, sessionId: input.session_id || null, turnId: input.prompt_id || null });
+  return engine.context(host, { cwd, dir, sessionId: input.session_id || null, turnId: input.prompt_id || null, helper: input.agent_id || null });
 }
 
 // The engine's results as hook output.

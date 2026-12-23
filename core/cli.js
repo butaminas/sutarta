@@ -6,12 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
+import { openStore, readIdentity, SecretError, guessCleaned, shortHash, ID_RE, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
 import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
-import { findSecrets, envNamesIn } from './secrets.js';
+import { findSecrets, envNamesIn, onlyGuess, cantKeep } from './secrets.js';
 import { PROV, rulePart, normLine } from './text.js';
 import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
@@ -478,7 +478,7 @@ const commands = {
     const decided = whoSaid('place', who, project.root).split(/, | and /);
     const when = resolveWhen(opt.when ?? 'today');
     if (!when) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
-    if (findSecrets([text, who, why].join('\n'), { envValues: store.envValues }).length) throw new Refusal(3, "sutarta place: the text holds what looks like a secret. Memories never hold a secret: run it again with the value left out, and tell the person it isn't kept.");
+    if (findSecrets([text, who, why].join('\n'), { envValues: store.envValues }).length) throw new Refusal(3, onlyGuess([text, who, why].join('\n'), store.envValues) ? cantKeep('sutarta place', '', true) : "sutarta place: the text holds what looks like a secret. Memories never hold a secret: run it again with the value left out, and tell the person it isn't kept.");
     const plan = planFor('place', project, store, spec, opt);
     const myName = (/** @type {PlanPart} */ p) => namesHere(project, p.room);
     let here = false;
@@ -550,7 +550,7 @@ const commands = {
     const fields = [text, who, why, until, paths, task, also, before, run, trigger, writtenIn, about, opt.files].filter((x) => typeof x === 'string');
     if (findSecrets(fields.join('\n'), { envValues: store.envValues }).length) {
       const names = envNamesIn(fields.join('\n'), store.envValues);
-      throw new Refusal(3, `sutarta remember: the text holds what looks like a secret (${names.length ? `the value of ${names.join(', ')} from .env` : 'a password, key or token'}). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. \"the staging DB password\"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.`);
+      throw new Refusal(3, cantKeep('sutarta remember', names.length ? `the value of ${names.join(', ')} from .env` : 'a password, key or token', onlyGuess(fields.join('\n'), store.envValues)));
     }
     const me = whoami(project.root);
     /** @type {MetaDraft} */
@@ -670,7 +670,7 @@ const commands = {
     if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
-    if (findSecrets(why, { envValues: store.envValues }).length) throw new Refusal(3, 'sutarta end: the reason holds what looks like a secret. Run it again without the value.');
+    if (findSecrets(why, { envValues: store.envValues }).length) throw new Refusal(3, onlyGuess(why, store.envValues) ? 'sutarta end: the reason holds a random-looking string: a guess, it may not be a secret, but memories never hold one. Run it again with the string left out.' : 'sutarta end: the reason holds what looks like a secret. Run it again without the value.');
     const who = textOf('end', opt, 'who');
     const by = who ? whoSaid('end', who, project.root) : whoami(project.root);
     /** @param {ReadableRoom} room @param {string} mid @returns {{ error: string } | { note: string, error?: undefined }} */
@@ -1031,11 +1031,12 @@ export async function main(argv, { host: h }) {
     const asks = sensitive(argv);
     if (asks && !approved(argv)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${asks.self || 'in their own terminal'}.`);
     const code = cmd({ pos, opt });
+    if (guessCleaned.size) out(`A random-looking string was taken out of ${[...guessCleaned].join(', ')} (it shows as [removed]): a guess, it may not have been a secret, but kept rules never hold one. If the rule needs it, ask the person, or word the rule without it.`);
     if (code === 0 && CHANGES.has(name)) relist();
     return code;
   } catch (e) {
     if (e instanceof Refusal) { err(e.message); return e.code; }
-    if (e instanceof SecretError) { err(`sutarta ${name}: the text holds what looks like a secret (a password, key, token or .env value). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. \"the staging DB password\"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.`); return 3; }
+    if (e instanceof SecretError) { err(cantKeep(`sutarta ${name}`, 'a password, key, token or .env value', e.guess)); return 3; }
     throw e;
   }
 }
