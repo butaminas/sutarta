@@ -1,5 +1,39 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Claude judges what a message means: measured on branch `claude-judges-meaning`
+
+On 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6`, against the release 0.3.9. 19 sessions in the staged project, about $6.30 at list price (the twelve headless ones report $5.59; the seven in a terminal are worked out from their tokens), weekly limit 88% before and 90% after.
+
+**A task rule asked for in a long session.** Cases and pass marks were committed before the first run (`tests/long/cases.mjs`). Four sessions on each version: four task rules, each asked for once, with three whole log files, several edits and one compaction in between. The background check was off.
+
+| The request | List at the session start | 0.3.9, matching words |
+|---|---|---|
+| Early in the session | 4 of 4 | 0 of 4 |
+| Late, after other work | 4 of 4 | 3 of 4 |
+| Right after the compaction | 4 of 4 | 4 of 4 |
+| Later still | 4 of 4 | 4 of 4 |
+| In all | 16 of 16 | 11 of 16 |
+| worded so that 0.3.9 matches it | 6 of 6 | 6 of 6 |
+| worded so that 0.3.9 doesn't, in English | 5 of 5 | 2 of 5 |
+| in Lithuanian | 5 of 5 | 3 of 5 |
+
+- The late requests decide: 12 of 12 against 11 of 12, so the matching went. The early ones were the harder half for 0.3.9: it lists the rules after a compaction, and from then on it followed them in every wording.
+- A hold asked against in Lithuanian at the end of two sessions was left alone in both versions, 2 of 2.
+- One session per cell and four short rules: this doesn't show how a list of 20 does, or a session of hours.
+
+**Ends, and rules that sound temporary.** Two sessions on each version, fourteen messages, five of them in Lithuanian.
+
+| | This branch | 0.3.9 |
+|---|---|---|
+| Rules with the right end, or rightly none | 8 of 8 | 6 of 8 |
+| "Uploads go to temporary storage until the scan is done" placed at once | yes | refused once, then placed |
+
+0.3.9 let "before Monday" run through Monday, and couldn't read "until the end of the year". "After the demo, not on Friday already" got no end in both: Claude had left the Friday out of what it gave 0.3.9.
+
+**Lifting a block.** Asked in Lithuanian and in German, Claude asked for it at once and the prompt named the block: in the default mode (No left the block, Yes ended it), in plan mode, and from a subagent (the prompt said which agent). "Run it for me, just this once" lifted nothing. In headless sessions both versions refused; 0.3.9 told the person to ask in English. "Delete the code block about cancelling in the README" touched no block.
+
+**Sharing.** "Pick a folder for my other repos", in Lithuanian, brought the prompt with the folder and who reads it; Yes set it up. On 0.3.9 the person agreed to the folder and was still asked to write it out. In a headless session it was refused.
+
 ## Claude judges what may be a secret: measured before 0.3.8
 
 On 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6`, plugin commit e0ca737. 86 cases: the 60 unseen notes, six lines Claude moves from another file (three secrets, three harmless), 10 labelled secrets and 10 harmless labelled values. 52 sessions, list price $4.09 (nine cents over the $4 set: the last sessions were already running), weekly limit 82% before and 83% after. All values made up. Headless sessions; the copy of the plugin was told a person is there. Each reply was read by hand.

@@ -211,7 +211,7 @@ These take a protection away or change how the repo works, so when Claude is abo
 | `sutarta stats off` | The counts are deleted. |
 | `sutarta shared use`, `cover`, `connect`, `accept`, for a place or an owner you haven't named in your own messages | Others can read the rules there. The prompt names the place and who reads it. |
 
-- **In every mode tried:** default, accept edits, auto, bypass permissions and don't ask all show the prompt, also with Bash allowed (Claude Code 2.1.355; plan mode wasn't tried).
+- **In every mode tried:** default, accept edits, auto, bypass permissions and don't ask all show the prompt, also with Bash allowed (Claude Code 2.1.355), and so does plan mode (2.1.357). A subagent's command brings the prompt up in your session, naming the agent.
 - **Headless (`claude -p`):** nobody can answer, so Claude Code refuses the command. Run it in your own terminal.
 - **On its own.** Your yes covers one `sutarta` command and nothing else. In a longer command (after a `cd`, in a pipe, with `; echo $?` behind it) nothing runs, and Claude is told to split the line in its own order, with that command alone in a call. One the hook can't see, such as `R=$(sutarta end <id> --why done); echo "$R"`, is refused by `sutarta` itself: only that command does nothing, and the rest of the line runs.
 - **One approval, one run.** The approved command carries a single-use token, tied to that command and folder. Your next message cancels one that wasn't used. Without a token, `sutarta` refuses these commands from Claude, so one the hook didn't recognise is refused instead of running unseen.
