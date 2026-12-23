@@ -151,11 +151,13 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
     ask('prov', 'It has no name and date. A recorded rule carries who said it, the absolute date and the reason, so a later session can answer "why"; sutarta place prints the exact line (it turns "yesterday" into a date).');
   }
 
-  // 6. Near-duplicate: two versions of one rule. Line numbers are the file's as it is on disk.
+  // 6. Near-duplicate: two versions of one rule. Only lines the edit leaves in the file count: the one it
+  // replaces is gone. Line numbers are the file's as it is on disk.
   const addedSet = new Set(added);
+  const left = new Set(edit.after.split('\n').map((l) => l.trim()));
   const others = [
     ...stripFrontmatterWithOffset(edit.before).lines
-      .filter(({ line }) => line.trim() && !/^\s*#/.test(line) && !addedSet.has(line.trim()))
+      .filter(({ line }) => line.trim() && !/^\s*#/.test(line) && !addedSet.has(line.trim()) && left.has(line.trim()))
       .map(({ n, line }) => ({ file: label, line: n, text: line })),
     ...otherLines(root, host.files, label),
   ];

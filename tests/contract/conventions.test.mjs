@@ -163,3 +163,28 @@ contract('session start reports instructions that no longer match the code', (ho
   put(root, host.mainFile, get(root, host.mainFile).replace('Start the dev server with `npm run dev`.', 'Start the server with `npm run serve`.'));
   quiet(s.starts(), 'instructions that are fine: nothing');
 });
+
+contract('a rule corrected in place goes through at the first try, by hand or as sutarta place gave it; a near-copy next to it does not', (host) => {
+  const old = '- Commit messages are Conventional Commits without a scope — Ana, 2026-12-05', now = '- Commit messages are Conventional Commits with a scope — Ana, 2026-12-06';
+  // A session of its own each time: what was refused once goes through after.
+  const begin = () => {
+    const root = host.project();
+    add(root, host.mainFile, `\n${old}\n`);
+    const s = host.session(root);
+    s.says('Commit messages get a scope now.');
+    return s;
+  };
+  quiet(begin().tries(edit(host.mainFile, old, now)), 'by hand');
+
+  const s = begin();
+  const { stdout } = ok(place(s, 'Commit messages are Conventional Commits with a scope'));
+  const [, from] = /^old: (.+)$/m.exec(stdout), [, to] = /^new: (.+)$/m.exec(stdout);
+  assert.equal(from, old);
+  quiet(s.tries(edit(host.mainFile, from, to)), 'as sutarta place gave it');
+
+  assert.match(begin().tries(edit(host.mainFile, old, `${old}\n${now}`)).refused, /two versions of one rule/, 'next to the old line');
+  // The old line stands twice and one is replaced: the other is still there.
+  const twice = begin();
+  add(twice.root, host.mainFile, `\n${old}\n`);
+  assert.match(twice.tries(edit(host.mainFile, old, now)).refused, /two versions of one rule/, 'one of two');
+});

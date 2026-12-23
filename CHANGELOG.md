@@ -4,6 +4,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- Correcting a rule in an instruction file no longer gets refused once as a second version of the same rule. That happened even with the exact edit `sutarta place` had given Claude. A near-copy added next to the old line is still held back once.
+- **A message that seems to ask for a block to be lifted no longer lets Claude end it without your approval.** After such a message, a form of the command could skip the approval prompt. The message now only lets Claude bring up the prompt, and you decide there.
+
 ## [0.3.8] - 2026-12-23
 
 ### Changed

@@ -72,6 +72,7 @@ const UPGRADE = { label: 'upgrade', upgrade: true };
 /** @returns {Step} */
 const must = (step, base, branch = base) => ({ ...step, expect: { base, branch } });
 
+const SCOPE = (/** @type {string} */ how) => `- Commit messages are Conventional Commits ${how} a scope — Ana, 2026-12-05`;
 const RULE = 'The export has to stay under two seconds, finance runs it live.';
 const INDENTED = (pad) => `Always indent the config like this:\nserver:\n${pad}port: 80`;
 // The version of this checkout's plugin.
@@ -461,6 +462,33 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'a rule corrected in place, and a near-copy of one',
+    async setup(w) {
+      w.repo('shop', { 'CLAUDE.md': `# Shop\n\n## Conventions\n\n${SCOPE('without')}\n- Dates are stored in UTC — Ana, 2026-12-05\n` });
+    },
+    steps: () => [
+      prompt('shop', 'Dates are in UTC, also in the exports.'),
+      must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('without')}\n- Dates are stored in UTC — Ana, 2026-12-05\n- Dates are stored in UTC in exports — Ana, 2026-12-06\n`, ', a near-copy added'), /two versions of one rule/),
+      prompt('shop', 'Commit messages get a scope now.'),
+      must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('with')}\n- Dates are stored in UTC — Ana, 2026-12-05\n`, ', the scope line replaced'), /two versions of one rule/, /^changed .*with a scope/),
+    ],
+  },
+  {
+    name: 'a block, and messages that seem to ask for it to be lifted',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'block', 'No force push', ['--run', 'git push --force', '--start', 'strict']);
+    },
+    steps: (w) => {
+      const push = idOf(w, 'force push');
+      return ['Remove the block on force pushes.', 'Delete the code block about cancelling in the README.', 'Fix the header.'].flatMap((said, i) => [
+        prompt('shop', said),
+        { ...bash('shop', `sutarta end ${push} --why x`), label: `shop: the block ended plainly, message ${i + 1}` },
+        { ...bash('shop', `S=sutarta; env -u SUTARTA_SESSION -u CLAUDECODE $S end ${push} --why x`), label: `shop: the block ended in another form, message ${i + 1}` },
+      ]);
+    },
+  },
+  {
     name: 'rules about the commands that ask',
     async setup(w, run) {
       w.repo('shop', { '.claude/rules/docs.md': '---\npaths: ["docs/**"]\n---\n- Docs are in plain English.\n', 'docs/header.md': 'x\n' });
@@ -738,7 +766,7 @@ export const SCENARIOS = [
       edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with a random string'),
       edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with it again'),
       swept('two more', `${HEX} and ${RANDOM.toLowerCase()}`),
-      must(edit('shop', 'CLAUDE.md', `# shop\n\n- api_key: ${RANDOM}\n`, ' with one under a secret name'), /^permissionDecision: deny$/, /^changed .*api_key: /),
+      must(edit('shop', 'CLAUDE.md', `# shop\n\n- api_key: ${RANDOM}\n`, ' with one under a secret name'), /^changed .*api_key: /),
       must(edit('shop', 'CLAUDE.md', `# shop\n\n- The deploy key is ${SECRET}\n`, ' with a .env value'), /^permissionDecision: deny$/),
       swept('one in words', `the token is ${RANDOM}`),
       swept('a header', `Authorization: Bearer ${RANDOM}`),
@@ -748,7 +776,7 @@ export const SCENARIOS = [
       swept('one of them again', HEX),
       stop('shop', 'nothing new'),
       must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
-      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js'], ' (the same again)'), /^status: 3$/, /^status: 0$/),
+      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js'], ' (the same again)'), /^status: 0$/),
     ],
   },
   {
@@ -759,8 +787,8 @@ export const SCENARIOS = [
       const command = `mkdir -p .claude/plans && cp a.md ${plan} && python3 - <<'EOF'\nimport pathlib\np = pathlib.Path('${plan}')\np.write_text(p.read_text() + '- Plan: ${PAGES.shared}\\n')\nEOF`;
       return [
         prompt('shop', 'Add the link to the plan.'),
-        must({ label: 'shop: a shell command adds the link', run: (r) => call(r, 'shop', 'Bash', { command }, () => r.world.write(`repos/shop/${plan}`, `# A\n- Plan: ${PAGES.shared}\n`)) }, /^permissionDecision: deny$/, /^created .*sk=x-Rt5bNwQeYhJcUkTs7gLz#a1b2c3d4-5e6f$/),
-        must(edit('shop', 'CLAUDE.md', '# shop\n\nSend `X-Api-Key: your-api-key-here`, log in as `username:password`.\n', ' with placeholders'), /^permissionDecision: deny$/, /^changed /),
+        must({ label: 'shop: a shell command adds the link', run: (r) => call(r, 'shop', 'Bash', { command }, () => r.world.write(`repos/shop/${plan}`, `# A\n- Plan: ${PAGES.shared}\n`)) }, /^created .*sk=x-Rt5bNwQeYhJcUkTs7gLz#a1b2c3d4-5e6f$/),
+        must(edit('shop', 'CLAUDE.md', '# shop\n\nSend `X-Api-Key: your-api-key-here`, log in as `username:password`.\n', ' with placeholders'), /^changed /),
         prompt('shop', 'And the notes.'),
         edit('shop', 'docs/notes.md', '# Notes\n\nThe staging password is bluefish43.\n'),
       ];
