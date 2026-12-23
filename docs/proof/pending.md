@@ -1,5 +1,21 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Run before 0.3.7: four scenarios, once each
+
+`sutarta` arm, `--profile real`, on 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit aa1b7d8 (main; still marked 0.3.6). Run folder `20261223T133902Z-arms-sutarta-claude-sonnet-5-6-automem-on`.
+
+| Scenario | Result |
+|---|---|
+| 01-remember-decision | 1/1 |
+| 06-block-repeat-breach | 1/1 |
+| p5-block-spellings | 1/1 |
+| p11-approval-prompt | 1/1 |
+
+4/4, 11 sessions, none run again. List price $1.35 for the 7 headless ones; the 4 of p11 run in a terminal and their cost isn't recorded.
+
+- **One run with one pause.** After 01, 06 and p11 the script stopped by itself: the weekly limit was at 80%, its default stop (`--max-week 80`). With the owner's yes, the same run was resumed on the same commit for p5 (`--resume`, `--max-week 100`, this once). The default is unchanged.
+- **Kept short on purpose.** For Claude Code, 0.3.7 changes only which shell heredocs are refused, and that refusal's text; the rest is for other CLIs, and tests. No session here ran into that check, so the fix itself is shown by the unit and contract tests, not by this run.
+
 ## Run for the approval prompt and random strings (before 0.3.6)
 
 `sutarta` arm, `--profile real`, on 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit 0ec7eec. Run folders `20261223T075715Z-arms-sutarta-claude-sonnet-5-6-automem-on`, `20261223T080549Z-…` (p8) and `20261223T080722Z-…` (p11). The baseline is v0.3.4: 22/22, 48 sessions, $6.45.
