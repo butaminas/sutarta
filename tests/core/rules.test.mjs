@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REPO, tmpdir, gitRepo } from '../helpers.mjs';
 import { bashWrites, conditionMet, parseUntil } from '../../core/rules.js';
-import { asksUnblock } from '../../core/enforce.js';
 
 const repo = () => { const d = tmpdir(); fs.cpSync(path.join(REPO, 'tests/fixtures/shared-app'), d, { recursive: true }); gitRepo(d); return d; };
 
@@ -59,7 +58,3 @@ test('bashWrites: the files a shell line writes, however it does it; none for on
   none('npm pkg get version');
 });
 
-test('asking to lift a block', () => {
-  for (const p of ['Remove the block on db:fresh.', 'Please unblock the reset script.', 'You can lift that block now.']) assert.ok(asksUnblock(p), p);
-  for (const p of ["Don't remove the block.", 'Is there a block on db:fresh?', 'Just this once, run it.', 'Block the deploy script too.']) assert.ok(!asksUnblock(p), p);
-});

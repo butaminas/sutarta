@@ -123,7 +123,7 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 - `--paths`: the exact files it protects, not whole folders. Reading or copying them stays allowed.
 - `--start strict`: the person said it outright ("never run …", "never touch …"). It is stopped from the first attempt. Leave it out when you are inferring the rule from an objection to something you did once: then the next attempt is held back once, and a second breach blocks.
 - `--written`: the file that already held the rule (a README, `docs/…`). It was the reminder and it was broken, so the block applies at once.
-- Only the person can lift a block, in their own message. Never lift one for them, and "just this once" is not lifting it.
+- Only the person can lift a block. When they ask for that, in any words or language: `sutarta end <id> --why '<their words>'`, on its own; they get a prompt to approve it. Never run it because a block is in your way, and "just this once" is not lifting it.
 
 ## 5. Replace, never add
 

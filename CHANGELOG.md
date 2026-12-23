@@ -4,6 +4,14 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **You can ask for a block to be lifted in any language and any words.** Claude judges whether you asked, and the prompt with the block's text decides: without your yes it stays. In a headless session, where nobody can answer, Claude is still refused.
+
+### Fixed
+
+- An `awk` command with an `END` part and a `$`, in a folder with "sutarta" in its path, was refused as if it could lift a block.
+
 ## [0.3.9] - 2026-12-23
 
 ### Fixed

@@ -28,7 +28,7 @@ import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
@@ -710,7 +710,7 @@ export function prompt(ctx, text) {
       const prev = (cur.turn && cur.turn.typed === false ? cur.last : cur.turn) || {};
       if (!mine) {
         cur.last = prev;
-        cur.turn = { p, typed: false, cue: 'none', recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, ...(typed ? { unblock: asksUnblock(prompt) } : {}) };
+        cur.turn = { p, typed: false, cue: 'none', recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
         return;
       }
       delete cur.last;
@@ -727,7 +727,7 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true, ...(prev.remark ? { also: prev.remark } : {}) } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt) };
+      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true, ...(prev.remark ? { also: prev.remark } : {}) } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
@@ -746,7 +746,6 @@ export function prompt(ctx, text) {
   if (rules) {
     const r = promptLines({ rules, root: project.root, prompt, store });
     lines.push(...r.lines);
-    if (typed && rules.block.length && asksUnblock(prompt)) lines.push(UNBLOCK_LINE);
     if (r.told.length && sid && !store.readOnly) {
       try { store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; }); } catch { /* optional */ }
     }
@@ -820,7 +819,7 @@ export function beforeTool(ctx, call) {
     if (d) return d;
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
-    const lift = liftsBlock(ctx, command, session);
+    const lift = liftsBlock(ctx, command);
     if (lift) return lift;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
@@ -975,15 +974,14 @@ function askPerson(ctx, command) {
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${self}.` };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
-// `sutarta end|move <id>` on an active block: refused here, before the command runs, so it holds however the
-// command is spelled around it (an emptied SUTARTA_SESSION, a subshell). Lifting a block is the person's. A
-// message that seems to ask for it only opens the way to the question (askPerson): for the command written
-// plainly, or a line in which that question finds it.
-/** @param {Ctx} ctx @param {string} command @param {SessionState} session @returns {Result|null} */
-function liftsBlock(ctx, command, session) {
-  if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command)) return null;
-  const asked = !!turnOf(session, ctx.turnId).unblock;
-  if (asked && (plain(command) || calls(command, ctx.cwd).some((a) => sensitive(a)))) return null;
+// `sutarta end|move <id>` on an active block: only the person lifts it, through the question askPerson puts.
+// Every other form is refused here, before the command runs, so it holds however the command is spelled
+// around it (an emptied SUTARTA_SESSION, a subshell), and so is every form where no person can be asked.
+/** @param {Ctx} ctx @param {string} command @returns {Result|null} */
+function liftsBlock(ctx, command) {
+  if (!command.split('\n').some((l) => /\b(?:end|move)\b/.test(l.slice(l.search(/\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i))))) return null;
+  const asks = ctx.host.asks && ctx.host.attended !== false, found = calls(command, ctx.cwd);
+  if (plain(command) && found.length && (asks || !found.some((a) => sensitive(a)))) return null; // askPerson asks, or it lifts nothing (move --to shared)
   if (onlyWritesText(command)) return null;
   const find = (/** @type {string} */ id) => {
     let m = null, file = null;
@@ -994,16 +992,16 @@ function liftsBlock(ctx, command, session) {
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
     const { m, file } = find(id);
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
-      if (asked && ctx.host.asks) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. Run the sutarta command as a call of its own, on one line, with the id and each text written out in single quotes: the person then gets a prompt to approve lifting it.` };
-      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: ${ctx.host.asks ? `sutarta end ${id} --why '…' in a terminal, or delete ${file}.` : `delete ${file}, or run this in their own terminal, in this folder:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}`}` };
+      if (asks) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. Only the person can lift it, and running something just this once is not lifting it. If they asked for it to be lifted, ${nextStep(['end', id, '--why', '<their words>'])}` };
+      return { deny: `sutarta: ${id} is a block; only the person can lift it, and they can't be asked here. Tell them what it stops and why. They can delete ${file}, or run this in their own terminal, in this folder:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}` };
     }
   }
   // The shell works something out in this line, or it names the session's variable. That may be unrelated;
   // when the id, another argument, the environment or the program of an end or move can't be read
-  // (core/strict.js), it waits for the person's words.
+  // (core/strict.js), it has to be written out.
   const kindOf = (/** @type {string} */ id) => { const { m } = find(id); return m ? (m.meta.status === 'active' ? m.meta.kind : '') : null; };
   if (/[$`]|SUTARTA_SESSION/.test(command) && !endsPlainly(command, kindOf, ctx.host.ownEnv)) {
-    return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly." + (/(?<!<)<<-?[ \t]*['"\\\w]/.test(command) && />|\btee\b/.test(command) ? ` If this is only text for a file, create the file ${ctx.host.words.create}, not in a shell command, and run what uses it in a call of its own.` : '') };
+    return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that. Write the id out (sutarta list shows them) and run it plainly: they are asked then." + (/(?<!<)<<-?[ \t]*['"\\\w]/.test(command) && />|\btee\b/.test(command) ? ` If this is only text for a file, create the file ${ctx.host.words.create}, not in a shell command, and run what uses it in a call of its own.` : '') };
   }
   return null;
 }

@@ -130,7 +130,7 @@ test('a block stays: nothing that could lift one gets by', () => {
 
 test('a block written out is named in the refusal, wherever it stands in the line', () => {
   for (const c of [`M=~/x; ls "$M"; sutarta end ${BLOCK} --why x`, `sutarta end ${RULE} --why x; echo $?; sutarta end ${BLOCK} --why x`, `echo "$(sutarta end ${BLOCK})"`, `B=${BLOCK}; sutarta end "$B" --why x`]) {
-    assert.match(run(c).deny, new RegExp(`${BLOCK} is a block; only the person can lift it`), c);
+    assert.match(run(c).deny, new RegExp(`${BLOCK} is a block.*[Oo]nly the person can lift it`), c);
   }
 });
 

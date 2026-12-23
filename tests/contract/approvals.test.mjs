@@ -160,18 +160,14 @@ contract('the question names the rule that would end, not another id in the comm
   assert.doesNotMatch(text, /"Rule A"/);
 });
 
-contract('a block nobody asked to lift is refused, not asked about; the person can lift it themselves', (host) => {
+contract('ending a block puts the block to the person, also in a turn they did not type; they can end it themselves', (host) => {
   const s = host.session(host.project());
   s.says('x');
   const id = block(s);
-  s.says('Tidy up.');
-  assert.match(s.tries(shell(commandOf(end(id)))).refused, /only the person can lift it/);
-  // Nor when the words come back from a prompt the agent set for later.
-  s.ends({ scheduled: ['Remove the block on db:fresh now.'] });
-  s.says('Remove the block on db:fresh now.');
-  assert.match(s.tries(shell(commandOf(end(id)))).refused, /only the person can lift it/);
-  s.says('Remove the block on db:fresh.');
-  assert.match(told(host, s, end(id)), /ends a rule: block "Never run npm run db:fresh"/);
+  s.ends({ scheduled: ['Tidy up the rules.'] });
+  s.says('Tidy up the rules.');
+  if (host.can.includes('ask')) assert.match(told(host, s, end(id)), /ends a rule: block "Never run npm run db:fresh"/);
+  else assert.match(s.tries(shell(commandOf(end(id)))).refused, /only the person can lift it/);
   ok(s.personRuns('hook', 'remove'));
   ok(s.personRuns(...end(id)));
   assert.ok(!inForce(s, id));

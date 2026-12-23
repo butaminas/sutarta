@@ -9,7 +9,6 @@ import { shortHash } from './store.js';
 import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, taskMatches, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
-import { statements } from './text.js';
 import { commands } from './shell.js';
 import { partsBlocked, namesPackage } from './route.js';
 import { unhidden } from './team.js';
@@ -259,15 +258,6 @@ export function blockBookkeeping({ rules, root, cwd, command, parts, file, store
 }
 
 // --- a prompt -------------------------------------------------------------------------------------
-
-// The person's own words asking to lift a block. "Just this once" is not lifting it.
-const UNBLOCK = /\bunblock\b|\b(?:remove|lift|drop|delete|end|cancel|undo|clear|take (?:off|away))\b[^.?!\n]{0,40}\bblock(?:s|ed|ing)?\b/i;
-const NOT = /\b(?:don'?t|do not|never|no need to)\b[^.?!\n]{0,20}\b(?:unblock|remove|lift|drop|delete|end|cancel|undo|clear|forget|wipe|erase)\b/i;
-/** @param {string} prompt */
-export function asksUnblock(prompt) {
-  return statements(prompt).some((s) => UNBLOCK.test(s) && !NOT.test(s));
-}
-export const UNBLOCK_LINE = `${P}the person asked to lift a block. sutarta list --kind block shows the blocks; lift the one they mean with sutarta end <id> --why '<their words>'.`;
 
 // The words of a held path someone would use for it: the last one or two named segments, skipping
 // generic folder names (src, components, ui); a file by its whole name or its name without extension.

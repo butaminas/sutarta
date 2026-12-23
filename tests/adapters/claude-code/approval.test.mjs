@@ -173,3 +173,16 @@ test('a skill loaded in the turn (a line in the transcript nobody typed): saving
   assert.equal(o.permissionDecision, 'ask');
   ok(s.bare(['end', id, '--why', 'dropped'], { ...env, SUTARTA_TOKEN: tokenOf(o) }));
 });
+
+test('a block: a helper\'s call is put to the person too; in a headless session it is refused, whatever the message says', () => {
+  const s = session(project());
+  s.prompt('x');
+  const block = idOf(s.sutarta(...BLOCK)), end = ['end', block, '--why', 'dropped'];
+  assert.equal(s.pre('Bash', { command: commandOf(end) }, { agent_id: 'a1', agent_type: 'general-purpose' }).hookSpecificOutput.permissionDecision, 'ask');
+  const h = session(project(), undefined, { CLAUDE_CODE_SESSION_ATTENDED: '0' });
+  h.prompt('Remove the block on db:fresh.');
+  const kept = idOf(h.sutarta(...BLOCK));
+  const o = ask(h, ['end', kept, '--why', 'dropped']);
+  assert.equal(o.permissionDecision, 'deny');
+  assert.match(o.permissionDecisionReason, /only the person can lift it, and they can't be asked here.*own terminal/s);
+});

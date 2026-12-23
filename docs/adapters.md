@@ -19,7 +19,7 @@ Nothing in `core/` changes, and no list of names anywhere else. Set `SUTARTA_HOS
 
 For each event, build a context with `engine.context(host, { cwd, sessionId, turnId, helper })` (`helper`: the id of the helper agent that makes the call, if it isn't the main one), call one function of `core/session.js`, then `engine.after(ctx)`. **Use a new process per event**: core keeps what it has read in memory for one event only.
 
-`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in and keep it for the session, in a file under `dataRoot`. Without it core remembers nothing about a turn: a rule in the message isn't asked about at the end, a failed command teaches nothing, and a block the person asked to lift stays.
+`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in and keep it for the session, in a file under `dataRoot`. Without it core remembers nothing about a turn: a rule in the message isn't asked about at the end, and a failed command teaches nothing.
 
 | When | Call | Without it |
 |---|---|---|
