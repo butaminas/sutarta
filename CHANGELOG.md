@@ -7,6 +7,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - **You can ask for a block to be lifted in any language and any words.** Claude judges whether you asked, and the prompt with the block's text decides: without your yes it stays. In a headless session, where nobody can answer, Claude is still refused.
+- **A rule ends on the day or branch Claude gives, and sutarta checks only that it is a real one.** You can say when in any language. "After the demo, not on Friday" used to end on Friday; now it stays until you end it. Rules you already have keep the end they had.
 
 ### Fixed
 

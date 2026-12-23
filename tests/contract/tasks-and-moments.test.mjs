@@ -51,9 +51,9 @@ contract('a task rule "just for today" needs an end, gets one, shows it, and end
   const bare = task(s, text, 'commit');
   assert.equal(bare.status, 2);
   assert.match(bare.stderr + bare.stdout, /reads as temporary \("for today"\)\. Add --until/);
-  const r = ok(task(s, text, 'commit', '--until', 'end of today'));
+  const r = ok(task(s, text, 'commit', '--until', 'end of today', '--ends', localDate(new Date())));
   const today = localDate(new Date()), id = idIn(r);
-  assert.match(r.stdout, new RegExp(`ends by itself after ${today}`));
+  assert.match(r.stdout, new RegExp(`ends by itself after \\w+day ${today}`));
   assert.match(s.sutarta('list').stdout, new RegExp(`for: commit; until: end of today \\(ends by itself after ${today}\\)`));
   // The day is over (its last day moved back): the next session ends it, as it would a hold.
   const { file, text: was } = kept(s.data).find((f) => f.file.endsWith(`${id}.md`));

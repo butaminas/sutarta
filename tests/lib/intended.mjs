@@ -118,6 +118,16 @@ export const INTENDED = [
     ],
   },
   {
+    scenario: "strings that only look random, beside certain ones", step: "shop: sutarta remember --kind hold --text Leave board aB3dE5fG7hJ9kL2mN4pQ6rS8 alone --who me --why none --until the launch --paths src/app.js (the same again)",
+    reason: "A date or a branch ends a rule only when Claude gives it as one; the words are kept as they were said.",
+    gone: [
+      "out: Recorded hold <new1> (you, today (<today>)). I can't tell when \"the launch\" is over, so it stays until: sutarta end <new1> --why '…'. It is kept by the plugin and comes up by itself; don't also write it to CLAUDE.md, a rule file or auto memory.",
+    ],
+    new: [
+      "out: Recorded hold <new1> (you, today (<today>)). No day or branch ends it by itself, so it stays until: sutarta end <new1> --why '…'. It is kept by the plugin and comes up by itself; don't also write it to CLAUDE.md, a rule file or auto memory.",
+    ],
+  },
+  {
     scenario: "an end or a move in a longer command", step: "shop: the id from a variable",
     reason: "No wording decides whether a block may be lifted: the plain command brings the approval prompt, every other form is refused and says so.",
     gone: [

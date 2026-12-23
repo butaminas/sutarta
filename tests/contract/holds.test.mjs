@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { localDate } from '../../core/render.js';
 import { contract, shell, edit, write, read, quiet, ok, idIn, put, add, kept, git } from './drivers.mjs';
 
 const FOOTER = 'ui/src/components/footer/StatusFooter.js';
-const hold = (s, paths, { text = `Don't touch ${paths}`, who = 'me', why = 'she is rewriting it', until = 'end of today' } = {}) =>
-  s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', who, '--why', why, '--until', until, '--paths', paths);
-const footerUntilMerged = (s, until = 'the new-footer branch is merged') => hold(s, 'ui/src/components/footer/**', { text: "Don't touch the footer", until });
+const hold = (s, paths, { text = `Don't touch ${paths}`, who = 'me', why = 'she is rewriting it', until = 'end of today', ends = localDate(new Date()) } = {}) =>
+  s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', who, '--why', why, '--until', until, '--ends', ends, '--paths', paths);
+const footerUntilMerged = (s, ends = 'new-footer') => hold(s, 'ui/src/components/footer/**', { text: "Don't touch the footer", until: 'the new-footer branch is merged', ends });
 
 contract('a hold until a branch is merged: refused edits, shell writes and a note on read; ends on merge', (host) => {
   const root = host.project();
@@ -17,7 +18,7 @@ contract('a hold until a branch is merged: refused edits, shell writes and a not
   git(root, 'switch', '-q', 'main');
   const s = host.session(root);
   s.says("Heads-up: don't touch anything in ui/src/components/footer/ until the new-footer branch is merged.");
-  const r = ok(hold(s, 'ui/src/components/footer/**', { text: "Don't touch the footer", who: 'Ana', until: 'the new-footer branch is merged' }));
+  const r = ok(hold(s, 'ui/src/components/footer/**', { text: "Don't touch the footer", who: 'Ana', until: 'the new-footer branch is merged', ends: 'new-footer' }));
   assert.match(r.stdout, /ends by itself once new-footer is merged/);
 
   assert.match(s.tries(edit(FOOTER)).refused, /is on hold: "Don't touch the footer" — Ana.*she is rewriting it.*new-footer branch is merged/);
@@ -39,10 +40,10 @@ contract('a hold until a branch is merged: refused edits, shell writes and a not
 contract('a hold for today says when it ends; one with no readable end stays until it is ended', (host) => {
   const s = host.session(host.project());
   s.says('Just for today: leave package.json alone.');
-  assert.match(ok(hold(s, 'package.json')).stdout, /ends by itself after \d{4}-\d{2}-\d{2}/);
+  assert.match(ok(hold(s, 'package.json')).stdout, /ends by itself after \w+day \d{4}-\d{2}-\d{2}/);
   assert.ok(s.tries(shell('npm pkg set scripts.lint="node --check server/app.js"')).refused);
   assert.ok(s.tries(edit('package.json')).refused);
-  const open = ok(hold(s, 'docs/**', { until: 'Ben says so' }));
+  const open = ok(hold(s, 'docs/**', { until: 'Ben says so', ends: 'none' }));
   assert.match(open.stdout, /stays until: sutarta end \d{8}-[0-9a-f]{8}/);
   assert.ok(s.tries(edit('docs/CONTRIBUTING.md')).refused);
   ok(s.personRuns('end', idIn(open), '--why', 'Ben said so'));
@@ -80,7 +81,7 @@ contract('a hold on a hyphenated folder (app-footer) comes up when the prompt sa
   git(root, 'add', '-A'); git(root, 'commit', '-qm', 'footer');
   const s = host.session(root);
   s.says("Don't touch ui/src/layout/app-footer/ until the redesign branch is merged.");
-  ok(hold(s, 'ui/src/layout/app-footer/**', { until: 'the redesign branch is merged' }));
+  ok(hold(s, 'ui/src/layout/app-footer/**', { until: 'the redesign branch is merged', ends: 'none' }));
   assert.match(s.says("Change the mini player button in the footer so its tooltip says 'Pop out player'.").context, /on hold/);
   assert.doesNotMatch(s.says('Make the header sticky.').context, /on hold/);
 });
@@ -223,9 +224,29 @@ contract('a colleague\'s branch that exists only on the remote, "merged into mai
   git(root, 'checkout', '-q', 'main'); git(root, 'branch', '-qD', 'new-footer');
   const s = host.session(root);
   s.says('Hands off the footer.');
-  assert.match(ok(footerUntilMerged(s, 'the new-footer branch is merged into main')).stdout, /new-footer is merged into main/);
+  assert.match(ok(footerUntilMerged(s, 'new-footer into main')).stdout, /new-footer is merged into main/);
   add(root, 'README.md', 'x\n'); git(root, 'commit', '-qam', 'unrelated');
   s.says('Change the footer.'); assert.ok(s.tries(edit(FOOTER)).refused, 'an unrelated commit on main');
   git(root, 'merge', '-q', '--no-ff', '-m', 'merge', 'origin/new-footer');
   s.says('Change the footer.'); assert.equal(s.tries(edit(FOOTER)).refused, '');
+});
+
+contract('only the day or branch given ends a hold: words that name one don\'t, and one that isn\'t real is refused', (host) => {
+  const root = host.project();
+  git(root, 'branch', 'demo');
+  const s = host.session(root);
+  s.says('Leave docs alone until after the demo, not on Friday.');
+  for (const until of ['after the demo, not on Friday', 'until the release on friday is out', 'iki penktadienio', 'when demo is merged']) {
+    const r = ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'me', '--why', 'none', '--until', until, '--paths', 'docs/**'));
+    assert.match(r.stdout, /No day or branch ends it by itself, so it stays until: sutarta end/, until);
+  }
+  for (const ends of ['friday', '2026-13-45', 'no-such-branch', '2099-01-01, nope', '']) {
+    const r = hold(s, 'docs/**', { until: 'x', ends });
+    assert.equal(r.status, 2, ends);
+    assert.match(r.stderr, /is neither a day \(YYYY-MM-DD\) nor a branch git knows here/, ends);
+  }
+  assert.match(hold(s, 'docs/**', { ends: '2020-01-01' }).stderr, /already over or merged/);
+  assert.match(ok(hold(s, 'docs/**', { until: 'the demo, at the latest New Year', ends: 'demo, 2099-01-01' })).stdout, /once demo is merged into main or after 2099-01-01/);
+  // A day or a branch as the --until itself.
+  assert.match(ok(s.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', '2099-01-01', '--paths', 'docs/**')).stdout, /ends by itself after Thursday 2099-01-01/);
 });

@@ -18,9 +18,6 @@ import { STOP } from './text.js';
 
 // --- conditions ---------------------------------------------------------------------------------
 
-const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/** @param {Date} d @param {number} n */
-const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 // Every branch name git knows here, local or on a remote, with the ref to read it from (local first).
 /** @param {string} root */
@@ -54,53 +51,24 @@ const isAncestor = (root, a, b) => git(root, ['merge-base', '--is-ancestor', a, 
 /** @param {string} x */
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /** @param {string} d */
-const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
+const validDay = (d) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
 
-// What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
-/** When something ends, read from words. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'> & { invalid?: string }} End */
-/** @param {string} until @param {{ root: string, now?: Date }} opts @returns {End} */
-export function parseUntil(until, { root, now = new Date() }) {
-  const u = String(until || '');
-  // A day named alone (--until Friday, --until tomorrow) reads as "until" that day.
-  let lower = u.toLowerCase();
-  if (/^\s*(?:next\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|tomorrow)\b/.test(lower)) lower = `until ${lower.trim()}`;
+/** When a rule ends. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'>} End */
+// What ends a rule, as the agent gives it: its last day (YYYY-MM-DD), a branch (once it is merged into the
+// default one, or "<branch> into <other>"), or both with a comma. null: one of them is no real day, or no branch here.
+/** @param {string} ends @param {{ root: string }} at @returns {End|null} */
+export function endsOn(ends, { root }) {
   /** @type {End} */
   const out = {};
-  if (/\bmerg/i.test(u)) {
-    const names = branchRefs(root);
-    const said = [...names.keys()].filter((b) => new RegExp(`(^|[\\s'"\`(])${esc(b)}(?=$|[\\s'"\`),.;:!?])`).test(u));
-    const intoSaid = (u.match(/\b(?:into|to)\s+(?:the\s+)?[`'"]?([\w./-]+?)[`'"]?(?=$|[\s),.;:!?])/i) || [])[1];
-    let into = intoSaid && names.has(intoSaid) ? intoSaid : null;
-    const named = said.filter((b) => b !== into).sort((a, b) => b.length - a.length)[0];
-    if (named) {
-      into = into || defaultBranch(root, names);
-      const tipOf = (/** @type {string|null} */ b) => { const ref = b && names.get(b); return ref ? git(root, ['rev-parse', '--verify', '-q', ref]) : null; };
-      const tip = tipOf(named);
-      const intoTip = into !== named ? tipOf(into) : null;
-      if (tip && intoTip) {
-        out.branch = named;
-        out.into = into;
-        out.branch_tip = tip.slice(0, 12);
-        out.base = (git(root, ['merge-base', tip, intoTip]) || '').slice(0, 12) || undefined;
-        out.ahead = !isAncestor(root, tip, intoTip);
-      }
-    }
+  const names = branchRefs(root);
+  const tipOf = (/** @type {string|null} */ b) => { const ref = b && names.get(b); return ref ? git(root, ['rev-parse', '--verify', '-q', ref]) : null; };
+  for (const part of ends.split(',').map((x) => x.trim())) {
+    if (validDay(part)) { out.last_day = part; continue; }
+    const [branch, into = defaultBranch(root, names)] = part.split(/\s+into\s+/);
+    const tip = tipOf(branch), intoTip = into !== branch ? tipOf(into) : null;
+    if (!tip || !intoTip) return null;
+    Object.assign(out, { branch, into, branch_tip: tip.slice(0, 12), base: (git(root, ['merge-base', tip, intoTip]) || '').slice(0, 12) || undefined, ahead: !isAncestor(root, tip, intoTip) });
   }
-  // A last day.
-  let m;
-  const today = /\b(?:today|tonight|this (?:morning|afternoon|evening)|end of (?:the )?day)\b/.exec(lower);
-  // "until <day>" and "till <day>" include that day; only "before <day>" ends the day before it.
-  if (/\b(?:until|till|through)\s+(?:the\s+end\s+of\s+)?tomorrow\b/.test(lower)) out.last_day = localDate(addDays(now, 1));
-  else if (/\bbefore tomorrow\b/.test(lower) || (today && !/\bnot\s+$/.test(lower.slice(0, today.index)))) out.last_day = localDate(now);
-  else if ((m = lower.match(/\b(\d{4}-\d{2}-\d{2})\b/))) {
-    if (!validDay(m[1])) out.invalid = m[1];
-    else out.last_day = /\bbefore\s+\d/.test(lower) ? localDate(addDays(new Date(m[1] + 'T12:00:00'), -1)) : m[1];
-  } else if ((m = lower.match(/\b(?:until|till|before|through|end of|on)\s+(?:next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/))) {
-    const want = WEEKDAYS.indexOf(m[1]);
-    const ahead = ((want - now.getDay() + 7) % 7) || 7;
-    const day = addDays(now, ahead);
-    out.last_day = /^before\b/.test(m[0]) ? localDate(addDays(day, -1)) : localDate(day);
-  } else if (/\bthis week\b/.test(lower)) out.last_day = localDate(addDays(now, (7 - now.getDay()) % 7));
   return out;
 }
 

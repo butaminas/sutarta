@@ -103,7 +103,7 @@ test('rooms: a hold for other repos says where its paths match no file, and when
   fs.writeFileSync(path.join(w.main, 'header.txt'), 'x\n');
   git('add', 'header.txt'); git('commit', '-qm', 'header');
   git('checkout', '-q', '-');
-  const away = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the billing code', '--who', 'Ana', '--why', 'none', '--until', 'header-work is merged', '--paths', 'src/billing/**', '--repos', 'submodule-b'));
+  const away = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the billing code', '--who', 'Ana', '--why', 'none', '--until', 'header-work is merged', '--ends', 'header-work', '--paths', 'src/billing/**', '--repos', 'submodule-b'));
   assert.match(away, /header-work is a branch of this repo, which is not one of the repos it applies in, so they can't see when it is merged: it stays until: sutarta end \S+ --why/);
   assert.doesNotMatch(away, /ends by itself once/);
 });

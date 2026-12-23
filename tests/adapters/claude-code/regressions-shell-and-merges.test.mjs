@@ -50,7 +50,7 @@ test('the merge check is cached between hooks', () => {
   git(root, 'checkout', '-qb', 'feature-pay'); fs.appendFileSync(path.join(root, 'README.md'), 'x\n'); git(root, 'commit', '-qam', 'x'); git(root, 'checkout', '-q', 'main');
   const s = session(root);
   s.prompt('Hold.');
-  assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer', '--who', 'me', '--why', 'y', '--until', 'feature-pay is merged', '--paths', 'ui/src/components/footer/**').status, 0);
+  assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer', '--who', 'me', '--why', 'y', '--until', 'feature-pay is merged', '--ends', 'feature-pay', '--paths', 'ui/src/components/footer/**').status, 0);
   s.prompt('Again.');
   const f = fs.readdirSync(path.join(s.data, 'projects')).map((k) => path.join(s.data, 'projects', k, 'state/branches.json')).find((x) => fs.existsSync(x));
   const c = JSON.parse(fs.readFileSync(f, 'utf8'));

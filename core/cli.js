@@ -14,7 +14,7 @@ import { provenanceLines } from './lines.js';
 import { certainAt, maybeSecrets } from './secrets.js';
 import { asked, markOf } from './guess.js';
 import { PROV, rulePart, normLine } from './text.js';
-import { parseUntil, conditionMet, taskWords, noteTopics } from './rules.js';
+import { endsOn, conditionMet, taskWords, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocation, parseLocations, mayUse, quoted, coverPattern, ownerSaid, cover, setAbout, ABOUT_MAX } from './team.js';
@@ -82,9 +82,9 @@ const HELP = (/** @type {string} */ title) => `${title}
       a lesson learned from a failure: --failed '<the command that failed>' instead of --who
       Where a lasting rule goes and the exact line to write. Writes nothing itself.
   sutarta remember --kind hold|task|moment|block|note --text '…' --who '…' [--when '…'] --why '…'
-      hold:   --until '<what ends it>' --paths '<glob>[,<glob>]'
-      task:   --task '<the kind of task, in the words people use>' [--trigger '<command>[,<command>]'] [--until '<when it ends>']
-      moment: --before '<command>' --run '<the command that must run first>' [--until '<when it ends>']
+      hold:   --until '<what ends it>' --ends '<YYYY-MM-DD|branch|none>' --paths '<glob>[,<glob>]'
+      task:   --task '<the kind of task, in the words people use>' [--trigger '<command>[,<command>]'] [--until '…' --ends '…']
+      moment: --before '<command>' --run '<the command that must run first>' [--until '…' --ends '…']
       block:  --run '<commands that break the rule, comma-separated>' and/or --paths '<files it protects>' [--written '<file that already says so>'] [--start strict: said outright, stopped from the first time]
       note:   --about '<topics, comma-separated>' [--files '<globs>']  a fact the other repos must account for
       other repos (with a shared space): --repos this|all|<names> [--room <name>]; one agent only: --for <host>
@@ -194,7 +194,7 @@ const err = (/** @type {string} */ s) => process.stderr.write(s.endsWith('\n') ?
 const isKept = (kind) => typeof kind === 'string' && Object.hasOwn(KEPT, kind);
 /** @type {Record<KeptKind, { need: string[], msg: string }>} */
 const KEPT = {
-  hold: { need: ['until', 'paths'], msg: "sutarta remember: a hold needs --until '<what ends it: a branch merged, a date, a file that appears>' and --paths '<what it covers>'" },
+  hold: { need: ['until', 'paths'], msg: "sutarta remember: a hold needs --until '<what ends it, in their words>' --ends '<its last day as YYYY-MM-DD, or the branch whose merge ends it; none when it is neither>' and --paths '<what it covers>'" },
   task: { need: ['task'], msg: 'sutarta remember: a task rule needs --task \'<the kind of task it is for, e.g. "cutting a version">\'' },
   moment: { need: ['before', 'run'], msg: 'sutarta remember: a moment rule needs --before \'<the command it comes before, e.g. "git commit">\' and --run \'<the command that must run first>\'' },
   note: { need: ['about'], msg: "sutarta remember: a note needs --about '<the topics that bring it up in the other repos, comma-separated, in the words someone working there would use: login, logout, user session>'" },
@@ -552,6 +552,7 @@ const commands = {
     if (!who || typeof who !== 'string') throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
     if (unsaidWords(why, () => host.heard()).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
+    if (opt.until === undefined && opt.ends !== undefined) opt.until = opt.ends;
     if (KEPT[kind].need.some((k) => !opt[k] || opt[k] === true)) throw new Refusal(2, KEPT[kind].msg);
     // A task or moment rule said for a while ("just for today") ends like a hold does.
     if ((kind === 'task' || kind === 'moment') && (!opt.until || opt.until === true)) {
@@ -561,7 +562,7 @@ const commands = {
     if (kind === 'block' && typeof opt.run !== 'string' && typeof opt.paths !== 'string') throw new Refusal(2, KEPT.block.msg);
     // From here every option is its text, or wasn't given.
     const value = (/** @type {string} */ k) => textOf('remember', opt, k);
-    const until = value('until'), run = value('run'), paths = value('paths'), trigger = value('trigger'), also = value('also'), writtenIn = value('written'), start = value('start');
+    const until = value('until'), givenEnd = value('ends'), run = value('run'), paths = value('paths'), trigger = value('trigger'), also = value('also'), writtenIn = value('written'), start = value('start');
     const task = value('task') || '', before = value('before') || '', about = value('about') || '';
     if (start !== undefined && (kind !== 'block' || !/^(?:strict|watch)$/.test(start))) throw new Refusal(2, `sutarta remember: --start is for a block, and is strict (stopped from the first time: the person said never, outright) or watch (held back once, then stopped).`);
     const bad = paths !== undefined ? splitGlobs(paths).find((g) => !validGlob(g.replace(/^[a-z0-9._-]{1,40}:/, ''))) : null;
@@ -578,7 +579,7 @@ const commands = {
     const forHosts = forOption('remember', opt);
     const said = resolveWhen(opt.when ?? 'today');
     if (!said) throw new Refusal(2, `sutarta remember: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
-    checkSecrets(store, 'sutarta remember', ['text', 'who', 'why', 'until', 'paths', 'task', 'also', 'before', 'run', 'trigger', 'written', 'about', 'files'].map((k) => [`--${k}`, opt[k]]), !!spec || (!!store.team && (store.team.inFolder || (store.team.accepted && opt.audience !== 'me'))));
+    checkSecrets(store, 'sutarta remember', ['text', 'who', 'why', 'until', 'ends', 'paths', 'task', 'also', 'before', 'run', 'trigger', 'written', 'about', 'files'].map((k) => [`--${k}`, opt[k]]), !!spec || (!!store.team && (store.team.inFolder || (store.team.accepted && opt.audience !== 'me'))));
     const me = whoami(project.root);
     /** @type {MetaDraft} */
     const meta = { kind, decided_by: whoSaid('remember', who, project.root).split(/, | and /), said_at: said, recorded_by: me, why: /^none$/i.test(why) ? null : why };
@@ -609,25 +610,26 @@ const commands = {
     let endRoot = project.root;
     if ((kind === 'hold' || kind === 'task' || kind === 'moment') && until !== undefined) {
       meta.until = until;
-      let parsed = parseUntil(until, { root: project.root });
+      // An --until that is itself a day or a branch needs no --ends.
+      let end = /^none$/i.test(givenEnd || '') ? {} : endsOn(givenEnd ?? until, { root: project.root });
       // A branch of another repo in scope: its end is checked there (ends_in).
-      if (plan && !parsed.branch && /\bmerg/i.test(until)) {
+      if (plan && !end) {
         for (const n of nearbyNamed(project)) {
           if (!names.includes('*') && !names.includes(n.name)) continue;
-          const p = parseUntil(until, { root: n.root });
-          if (p.branch) { parsed = p; endsIn = n.name; endRoot = n.root; break; }
+          end = endsOn(givenEnd ?? until, { root: n.root });
+          if (end) { endsIn = n.name; endRoot = n.root; break; }
         }
       }
-      if (parsed.invalid) throw new Refusal(2, `sutarta remember: ${parsed.invalid} is not a date. Write it as YYYY-MM-DD.`);
-      Object.assign(meta, parsed);
+      if (!end && givenEnd !== undefined) throw new Refusal(2, `sutarta remember: --ends '${givenEnd}' is neither a day (YYYY-MM-DD) nor a branch git knows here. Give one that is, or none: the rule then stays until the person ends it.`);
+      Object.assign(meta, end);
       ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${meta.last_day ? ` or after ${meta.last_day}` : ''}.`
-        : meta.last_day ? ` It ends by itself after ${meta.last_day}.`
-        : ` I can't tell when "${until}" is over, so it stays until: sutarta end <id> --why '…'.`;
+        : meta.last_day ? ` It ends by itself after ${new Date(meta.last_day + 'T12:00:00').toLocaleDateString('en', { weekday: 'long' })} ${meta.last_day}.`
+        : ` No day or branch ends it by itself, so it stays until: sutarta end <id> --why '…'.`;
       // The branch is in this repo, but no repo in scope is this one: nothing there can see the merge.
       if (plan && meta.branch && !endsIn && !plan.parts.some((p) => p.home !== null && (p.names.includes('*') ? Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home)))) {
         ends = ` ${meta.branch} is a branch of this repo, which is not one of the repos it applies in, so they can't see when it is merged${meta.last_day ? `: it ends by itself after ${meta.last_day}, or` : ':'} it stays until: sutarta end <id> --why '…'.`;
       }
-      if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${until}" is already the case, so the ${kind} rule would end at once. Check the condition (a branch name as git knows it, a day still to come).`);
+      if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${givenEnd ?? until}" is already over or merged, so the ${kind} rule would end at once. Give a day still to come, or a branch not merged yet.`);
     }
     if (kind === 'task') {
       if (!taskWords(task).length) throw new Refusal(2, `sutarta remember: --task '${task}' has no word I can match a request against. Name the task as people ask for it, e.g. --task 'cut a release' --also 'ship, publish a version'.`);
@@ -1014,7 +1016,7 @@ const commands = {
 const FLAGS = {
   help: [], status: [], stats: ['all', 'since'], report: ['since', 'names'],
   place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'as-is', 'repos', 'room', 'from', 'decline'],
-  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'also', 'audience', 'repos', 'room', 'files', 'for'],
+  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'ends', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'also', 'audience', 'repos', 'room', 'files', 'for'],
   end: ['who', 'why'],
   move: ['to', 'why'],
   team: ['team', 'as', 'join', 'name'],
