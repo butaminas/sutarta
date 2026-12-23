@@ -975,12 +975,15 @@ function askPerson(ctx, command) {
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${self}.` };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
-// `sutarta end|move <id>` on an active block, in a turn whose message didn't ask to lift one: refused
-// here, before the command runs, so it holds however the command is spelled around it (an emptied
-// SUTARTA_SESSION, a subshell). Lifting a block is the person's.
+// `sutarta end|move <id>` on an active block: refused here, before the command runs, so it holds however the
+// command is spelled around it (an emptied SUTARTA_SESSION, a subshell). Lifting a block is the person's. A
+// message that seems to ask for it only opens the way to the question (askPerson): for the command written
+// plainly, or a line in which that question finds it.
 /** @param {Ctx} ctx @param {string} command @param {SessionState} session @returns {Result|null} */
 function liftsBlock(ctx, command, session) {
-  if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command) || turnOf(session, ctx.turnId).unblock) return null;
+  if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command)) return null;
+  const asked = !!turnOf(session, ctx.turnId).unblock;
+  if (asked && (plain(command) || calls(command, ctx.cwd).some((a) => sensitive(a)))) return null;
   if (onlyWritesText(command)) return null;
   const find = (/** @type {string} */ id) => {
     let m = null, file = null;
@@ -991,6 +994,7 @@ function liftsBlock(ctx, command, session) {
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
     const { m, file } = find(id);
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
+      if (asked && ctx.host.asks) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. Run the sutarta command as a call of its own, on one line, with the id and each text written out in single quotes: the person then gets a prompt to approve lifting it.` };
       return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: ${ctx.host.asks ? `sutarta end ${id} --why '…' in a terminal, or delete ${file}.` : `delete ${file}, or run this in their own terminal, in this folder:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}`}` };
     }
   }

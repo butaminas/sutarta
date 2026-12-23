@@ -101,3 +101,29 @@ contract('a block: an end or move whose id is worked out, or that touches SUTART
   s.says('Please remove the block on wiping the database.');
   for (const c of tricks) assert.match(s.tries(shell(c)).refused, host.can.includes('ask') ? /runs on its own\. Split the line, in its order:/ : /they can't be asked here\. Nothing in this call ran; any other part of it goes in a call of its own/, c);
 });
+
+contract('a message that seems to ask for a block to be lifted opens the way to the person\'s approval, never past it', (host) => {
+  const asks = host.can.includes('ask');
+  for (const [said, opens] of [['Remove the block on the reset script.', true], ['Delete the code block about cancelling in the README.', true], ['Fix the header.', false]]) {
+    const s = host.session(host.project());
+    s.says('x');
+    const id = idIn(ok(block(s, ...WRITTEN)));
+    s.says(said);
+    const plain = s.tries(shell(`sutarta end ${id} --why x`));
+    if (!opens) assert.match(plain.refused, /only the person can lift it/, said);
+    else if (asks) assert.match(plain.asks, /ends a rule: block/, said);
+    else assert.match(plain.refused, /they can't be asked here/, said);
+    const other = s.tries(shell(`S=sutarta; env -u SUTARTA_SESSION -u CLAUDECODE $S end ${id} --why x`));
+    assert.equal(other.asks, '', said);
+    assert.match(other.refused, opens && asks ? /is a block, and nothing in this call ran\. Run the sutarta command as a call of its own/ : /only the person can lift it/, said);
+    assert.ok(s.tries(FRESH).refused, 'still in force');
+  }
+});
+
+contract('sharing a block in a turn that seems to ask for one to be lifted is no lifting: it goes through', (host) => {
+  const s = host.session(host.project());
+  s.says('x');
+  const id = idIn(ok(block(s, ...WRITTEN)));
+  s.says('Remove the block on the reset script.');
+  assert.equal(s.tries(shell(`sutarta move ${id} --to shared`)).refused, '');
+});

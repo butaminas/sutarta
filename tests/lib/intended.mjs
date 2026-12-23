@@ -16,4 +16,20 @@ export const INTENDED = [
       "changed repos/shop/CLAUDE.md: +- Commit messages are Conventional Commits with a scope — Ana, 2026-12-05",
     ],
   },
+  {
+    scenario: "a block, and messages that seem to ask for it to be lifted", step: "shop: the block ended in another form, message 1",
+    reason: "A message that seems to ask for a block to be lifted only opens the way to the approval prompt.",
+    new: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: <kept1> is a block, and nothing in this call ran. Run the sutarta command as a call of its own, on one line, with the id and each text written out in single quotes: the person then gets a prompt to approve lifting it.",
+    ],
+  },
+  {
+    scenario: "a block, and messages that seem to ask for it to be lifted", step: "shop: the block ended in another form, message 2",
+    reason: "A message that seems to ask for a block to be lifted only opens the way to the approval prompt.",
+    new: [
+      "permissionDecision: deny",
+      "permissionDecisionReason: sutarta: <kept1> is a block, and nothing in this call ran. Run the sutarta command as a call of its own, on one line, with the id and each text written out in single quotes: the person then gets a prompt to approve lifting it.",
+    ],
+  },
 ];

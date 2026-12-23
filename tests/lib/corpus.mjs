@@ -474,6 +474,21 @@ export const SCENARIOS = [
     ],
   },
   {
+    name: 'a block, and messages that seem to ask for it to be lifted',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'block', 'No force push', ['--run', 'git push --force', '--start', 'strict']);
+    },
+    steps: (w) => {
+      const push = idOf(w, 'force push');
+      return ['Remove the block on force pushes.', 'Delete the code block about cancelling in the README.', 'Fix the header.'].flatMap((said, i) => [
+        prompt('shop', said),
+        { ...bash('shop', `sutarta end ${push} --why x`), label: `shop: the block ended plainly, message ${i + 1}` },
+        { ...bash('shop', `S=sutarta; env -u SUTARTA_SESSION -u CLAUDECODE $S end ${push} --why x`), label: `shop: the block ended in another form, message ${i + 1}` },
+      ]);
+    },
+  },
+  {
     name: 'rules about the commands that ask',
     async setup(w, run) {
       w.repo('shop', { '.claude/rules/docs.md': '---\npaths: ["docs/**"]\n---\n- Docs are in plain English.\n', 'docs/header.md': 'x\n' });
