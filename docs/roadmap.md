@@ -108,6 +108,8 @@ don't ask:
 One command is refused although it runs nothing: a shell that only checks syntax, given text that names one
 of these commands. The check goes by the shell's name, not by its options.
 
+A command of this kind that is commented out inside `bash -c '…'` is refused as well, although it wouldn't run.
+
 ## Known: a skip reason can go when the list is full
 
 With a full list of remembered remarks, repeating a skipped one can drop its old reason.
@@ -146,6 +148,11 @@ more. Some take time that grows with the square of the length. It shows only on 
 - 0.2 to 0.5 seconds for 20,000 repeats of one character or pair: patterns that trim the end of a text (`\s+$`,
   `[.!?]+$`, `\/+$`), look for a backtick pair (`core/lines.js`, `core/guards.js`), a folder's name (`core/lines.js`),
   or a write to an instruction file (`adapters/claude-code/knowledge.js`).
+
+## Known: a second note about random strings
+
+Claude is meant to get one note a turn about random-looking strings. When the host gives no turn id, two such
+strings in one turn can bring two notes.
 
 ## Known: secrets whose label is not read
 A random string that a label calls a secret is removed at once. In these the label is there but isn't read, so the

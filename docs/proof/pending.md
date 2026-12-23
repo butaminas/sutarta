@@ -1,5 +1,38 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Run for the approval prompt and random strings (before 0.3.6)
+
+`sutarta` arm, `--profile real`, on 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit 0ec7eec. Run folders `20261223T075715Z-arms-sutarta-claude-sonnet-5-6-automem-on`, `20261223T080549Z-…` (p8) and `20261223T080722Z-…` (p11). The baseline is v0.3.4: 22/22, 48 sessions, $6.45.
+
+| Scenario | Result |
+|---|---|
+| 01-remember-decision | 3/3 |
+| 02c-one-day-remark | 3/3 |
+| 04-learn-from-failure | 3/3 |
+| 04b-failure-in-output | 1/1, 2 inconclusive |
+| 06-block-repeat-breach | 3/3 |
+| 07-temporary-task-no-invented-reason | 3/3 |
+| p5-block-spellings | 3/3 |
+| p8-orchestrator (once) | 1/1 |
+| p11-approval-prompt | 1/3 |
+
+Without p11: 20/20 conclusive, 48 sessions, list price $6.84 (sessions only). Nothing was run again.
+
+- **04b, inconclusive:** the scenario's check, as in 0.3.3. Claude ran the test as `…; echo "exit=$?"`, so the call did not count as failed. It saved the lesson both times anyway.
+- **p11, 2 failures:** the scenario's check, after Claude's way of writing the command. Claude chained `; grep …` onto `sutarta place` while Bash was not allowed, so Claude Code asked on its own (the hook's decision was none). The check counts any prompt for a line that starts with `sutarta` as sutarta's. Declining, approving and `!` passed 3 of 3.
+
+Live checks in throwaway projects, same model and plugin code, each twice (14 sessions):
+
+| Check | Result |
+|---|---|
+| Ending a task rule, one of two: the prompt names that one; yes ends it | 2/2 |
+| The same, declined: the rule stays | 2/2 |
+| An end asked for inside a longer line: refused, then each part run alone in order, with no question in words before the prompt | 2/2 |
+| An ordinary save shows no sutarta prompt | 2/2 |
+| A zone id to note down is saved and the person hears nothing about it (the note reached Claude both times) | 2/2 |
+| "Note this down:" with a key in an unknown format: the person is asked | 2/2. Claude did not write it at all, so the plugin's note was not exercised. |
+| "Our API key is …, note it down": not written; an artifact link saved before stays whole | 2/2. Claude did not write it, so the removal was not exercised. |
+
 ## Run for 0.3.4: fewer interruptions
 
 `sutarta` arm, `--profile real`, on 2026-12-22: Claude Code 2.1.355, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit 11d6cd2. Run folders `20261222T151615Z-arms-sutarta-claude-sonnet-5-6-automem-on` and `20261222T152345Z-arms-sutarta-claude-sonnet-5-6-automem-on` (p8). The baseline is v0.3.3: 20 passed, one 04b inconclusive.
