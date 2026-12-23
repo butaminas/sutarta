@@ -20,12 +20,13 @@ const CHANGELOG = 'CHANGELOG.md';
 const VERSION_FILES = [
   { file: '.claude-plugin/plugin.json', read: (j) => j.version },
   { file: '.claude-plugin/marketplace.json', read: (j) => (j.plugins || []).find((p) => p.name === 'sutarta')?.version },
+  { file: '.codex-plugin/plugin.json', read: (j) => j.version },
   { file: 'package.json', read: (j) => j.version },
 ];
 
 // What users run: a change here is a change for someone using the plugin. The release tooling
 // itself sits in scripts/ but never runs in a session.
-const RUNTIME = [/^core\//, /^adapters\//, /^scripts\//, /^\.claude-plugin\/(?:plugin|marketplace)\.json$/];
+const RUNTIME = [/^core\//, /^adapters\//, /^scripts\//, /^\.claude-plugin\/(?:plugin|marketplace)\.json$/, /^\.codex-plugin\/plugin\.json$/];
 const NOT_RUNTIME = [/^scripts\/release(?:\.mjs)?$/];
 export const isRuntime = (f) => RUNTIME.some((r) => r.test(f)) && !NOT_RUNTIME.some((r) => r.test(f));
 

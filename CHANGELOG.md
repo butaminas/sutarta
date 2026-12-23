@@ -11,6 +11,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - In an agent CLI other than Claude Code, sutarta no longer promises an approval prompt that CLI can't show: it gives the whole command for your own terminal. It names that CLI's own settings instead of Claude Code's, and `sutarta hook install` says so when it can't set up the commit check. Nothing changes in Claude Code.
+- Installed in Codex, sutarta now does nothing and says that Codex isn't supported yet. Until now Codex loaded the hooks and the skill made for Claude Code.
 
 ## [0.3.6] - 2026-12-23
 

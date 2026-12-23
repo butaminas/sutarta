@@ -261,6 +261,7 @@ adapters/
     skills/remember/     the skill
 scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cjs cli
 .claude-plugin/          plugin.json and the marketplace entry
+.codex-plugin/           plugin.json for Codex: no hooks, so sutarta does nothing there yet
 ```
 
 **The host interface** (`core/host.js`) is a plain object the adapter builds and passes to core:

@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 // The plugin lives at the repo root; these are the folders it ships.
 export const PLUGIN = REPO;
-export const PLUGIN_PARTS = ['.claude-plugin', 'adapters', 'core', 'scripts', 'package.json'];
+export const PLUGIN_PARTS = ['.claude-plugin', '.codex-plugin', 'adapters', 'core', 'scripts', 'package.json'];
 // The plugin's code: core (host-agnostic) and the adapters.
 export const CORE = path.join(PLUGIN, 'core');
 export const CODE = [CORE, path.join(PLUGIN, 'adapters')];

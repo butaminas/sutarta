@@ -2,11 +2,11 @@
 
 ## Releasing
 
-- **Bump only when what users run changes:** `core/`, `adapters/` (hooks, the skill), `scripts/` (not `scripts/release*`), `.claude-plugin/plugin.json` or `marketplace.json`. Patch for fixes, minor for features. Docs, README, tests and CI: no bump. Never 1.0.0 unless Mindaugas says so (`--owner-approved`).
+- **Bump only when what users run changes:** `core/`, `adapters/` (hooks, the skill), `scripts/` (not `scripts/release*`), `.claude-plugin/plugin.json` or `marketplace.json`, `.codex-plugin/plugin.json`. Patch for fixes, minor for features. Docs, README, tests and CI: no bump. Never 1.0.0 unless Mindaugas says so (`--owner-approved`).
 - **Add a line under `## [Unreleased]` in CHANGELOG.md with every user-facing change**, in the same commit: what changed for someone using the plugin, under `### Added`, `### Changed` or `### Fixed`. No internal noise. CI fails a runtime change without one.
 - **Before a release:** README reviewed and updated for user-visible changes.
 - **Release only with `scripts/release patch|minor|major`** (try `--dry-run` first). It bumps the version in every file, moves Unreleased under the version, commits, tags `vX.Y.Z`, pushes and creates the GitHub Release. It refuses a dirty tree, an empty Unreleased, or CI that isn't green on HEAD. Never edit a version by hand.
-- The version lives in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` and `package.json`; CI checks they match, and that a tag matches them.
+- The version lives in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json` and `package.json`; CI checks they match, and that a tag matches them.
 - Main has a ruleset: PRs required, admins bypass. Mindaugas pushes directly; others send PRs.
 - **Never uninstall to test an update:** uninstalling deletes the data folder (holds, blocks, notes). Update instead:
   ```

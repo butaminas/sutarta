@@ -13,7 +13,7 @@ scripts/release patch --dry-run   # shows the new version and the notes, changes
 scripts/release patch             # or minor
 ```
 
-It writes the version into `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` and `package.json`, moves Unreleased under the new version with today's date, commits "Release vX.Y.Z", tags `vX.Y.Z`, pushes both and creates the GitHub Release with that CHANGELOG section as its text. It refuses a dirty tree, an empty Unreleased, a `main` that differs from `origin/main`, and CI that isn't green on HEAD. A major version needs `--owner-approved`.
+It writes the version into `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json` and `package.json`, moves Unreleased under the new version with today's date, commits "Release vX.Y.Z", tags `vX.Y.Z`, pushes both and creates the GitHub Release with that CHANGELOG section as its text. It refuses a dirty tree, an empty Unreleased, a `main` that differs from `origin/main`, and CI that isn't green on HEAD. A major version needs `--owner-approved`.
 
 **CI guards** (`.github/workflows/release-checks.yml`, no model calls): the version is the same in every file; a runtime change has an Unreleased line (or is a new version with its CHANGELOG section); a pushed tag matches the manifests.
 
