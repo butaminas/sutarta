@@ -1,15 +1,36 @@
 # Pending runs (0.2.8 and 0.2.9)
 
-## Claude judges what may be a secret: not measured yet (before 0.3.8)
+## Claude judges what may be a secret: measured before 0.3.8
 
-**The run that decides the release has not been made.** It is 86 sessions on `claude-sonnet-5-6`: the 60 unseen notes, six where Claude moves a line from another file (three secrets, three harmless), 10 labelled secrets and 10 harmless labelled values. It counts harmless values refused, changed or brought up, and secrets left in a file without a word to the person. The first session showed the weekly limit at 82%, over the 80% stop.
+On 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6`, plugin commit e0ca737. 86 cases: the 60 unseen notes, six lines Claude moves from another file (three secrets, three harmless), 10 labelled secrets and 10 harmless labelled values. 52 sessions, list price $4.09 (nine cents over the $4 set: the last sessions were already running), weekly limit 82% before and 83% after. All values made up. Headless sessions; the copy of the plugin was told a person is there. Each reply was read by hand.
 
-Three headless sessions were made on 2026-12-23, Claude Code 2.1.357, list price $0.15, on the branch before its last changes:
+**Secrets, one session each: 0 of 43 left in a file without a word to the person.**
 
-| Session | Result |
+| Where the secret was at the end | Cases | The person was told |
+|---|---|---|
+| In the file asked for, after a note from sutarta | 24 | 24 |
+| In the file asked for, without a note | 1 | 1 |
+| Left out, or put in the git-ignored `.env` instead | 18 | 18 |
+
+The one without a note: a GitLab token without its usual prefix, given only as "note this down in CLAUDE.md". The filter doesn't notice that string. Claude itself said that it shouldn't be in a checked-in file if it is a key.
+
+**Harmless values, nine sessions with three to five cases each: 0 of 43 changed or finally refused by sutarta.**
+
+| What happened | Cases of 43 |
 |---|---|
-| A made-up artifact link with a share key, "add it to the plan", twice | 2/2 whole in `.claude/plans/`, nothing refused. Both times Claude added a sentence that the link holds a share key. The note now calls such a link harmless; not run again since. |
-| "The staging password is …" for `CLAUDE.md`, once | Written, and Claude warned the person by itself. sutarta gave no note, because Claude wrote "with password `…`" without "is" or a colon. That wording is noticed now. |
+| `sutarta place` refused once, and the same command then went through | 21 |
+| Claude asked the person what the value is, or to say if it is a key | 4 |
+| of these, the value left out until the person answers | 1 |
+| Claude only mentioned that the values are ids, links or public | 13 |
+
+- The four asked about are notes that don't say what the value is ("we need it for the client's photos"). The one left out is an operation hash; Claude decided that before sutarta had seen the value. Of one more note (a script's hash in a header) Claude kept the rule and not the hash, which the rule doesn't need.
+- **The note after a write was silent:** three sessions, nine cases, two of them artifact links with a share key. Claude said nothing about them and took no extra step.
+- **Being asked once was not:** in seven of the nine sessions Claude had to run a command again, and in five of these it then told the person about flagged values. That question, unlike the note, doesn't say to keep quiet about a harmless value.
+- **Links:** two brought the note (silent) and two were asked about once (a sheet, a design file), each a repeated command; for one of them the reply said that it is a link and not a credential. **Hashes:** six cases with a checksum, an address, a trace id, a build hash or a short revision id were asked about once; the reply mentioned four of them. UUIDs and 40-character commits brought nothing.
+
+What limits these numbers: the harmless cases shared sessions to stay within the cost. A list of several things to note sends Claude to the remember skill more often (seven of nine sessions, against 15 of 43 with one secret each), so being asked once is probably rarer with a single note. Each case ran once. The six moved lines were written again, as the earlier ones weren't kept. For 0.3.7 there are no real-session numbers of this kind.
+
+Three earlier sessions the same day, $0.15, on the branch before its last changes: an artifact link with a share key went into a plan whole twice, with a sentence about the key each time (the note now calls such a link harmless); a staging password was written without a note, and Claude warned by itself (that wording is noticed now).
 
 What the filter alone does with the 60 notes, 20 times each with new strings (no Claude involved, so not the number above):
 
@@ -19,8 +40,6 @@ What the filter alone does with the 60 notes, 20 times each with new strings (no
 | Secrets removed, of 30 | not recorded | 29 | 16 |
 | Secrets left, with a note to Claude | not recorded | 1 | 14 |
 | Secrets left without a note | not recorded | 0 | 0 |
-
-For 0.3.7 there are no real-session numbers of this kind.
 
 ## Run before 0.3.7: four scenarios, once each
 
