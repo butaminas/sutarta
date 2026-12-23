@@ -9,6 +9,8 @@ import { KEY_FORMATS, findSecrets, redact, redactDeep, envSecrets, splitGuesses 
 import { Store, sweepLines } from '../../core/store.js';
 import { sweptNotice } from '../../core/sweep.js';
 import { REPO, tmpdir } from '../helpers.mjs';
+import { KEYS, PREFIXES } from '../lib/keys.mjs';
+import { fill } from '../lib/notes.mjs';
 
 const UUID = '3f2a9c14-7b6e-4d21-9a53-c08e71d4b6f2';
 const SHA = '4e1b7c90d2a35f68b1c4e7092d6a8f3b5c7e1d04';
@@ -38,6 +40,7 @@ const KEPT = {
   Notion: [
     `https://www.notion.so/acme/Launch-plan-${HEX}`, `https://www.notion.so/${HEX}`, `https://www.notion.so/acme/${HEX}?v=${HEX}`, `https://www.notion.so/acme/Launch-plan-2026-${HEX}?pvs=4`,
     `https://www.notion.so/acme/Launch-plan-${HEX}#${HEX}`, `https://acme.notion.site/Launch-plan-${HEX}`,
+    `https://app.notion.com/p/${HEX}`, `https://app.notion.com/p/Launch-plan-${HEX}`, `https://app.notion.com/p/acme/${HEX}?v=${HEX}`, `https://app.notion.com/p/acme/Launch-plan-${HEX}#${HEX}`,
   ],
   Google: [
     `https://docs.google.com/document/d/${DOC}/edit`, `https://docs.google.com/document/d/${DOC}/edit?tab=t.0#heading=h.a1b2c3d4e5f6`, `https://docs.google.com/document/u/0/d/${DOC}/edit?usp=sharing`,
@@ -66,7 +69,7 @@ const CLEANED = {
   ],
   'reset and invite links': [
     [`https://app.example.com/reset-password/${RAND}`, RAND], [`https://app.example.com/reset?token=${RAND}`, RAND], ['https://app.example.com/reset?token=abc123def456', 'abc123def456'],
-    [`https://app.example.com/invite/${SHA}`, SHA], [`https://join.slack.com/t/acme/shared_invite/zt-2ab3cd4ef-${RAND}`, RAND], [`https://www.notion.so/invite/${SHA}`, SHA], [`https://www.notion.so/invite/${HEX}`, HEX],
+    [`https://app.example.com/invite/${SHA}`, SHA], [`https://join.slack.com/t/acme/shared_invite/zt-2ab3cd4ef-${RAND}`, RAND], [`https://www.notion.so/invite/${SHA}`, SHA], [`https://www.notion.so/invite/${HEX}`, HEX], [`https://app.notion.com/p/invite/${HEX}`, HEX], [`https://app.notion.com/invite/${HEX}`, HEX],
     [`https://calendar.google.com/calendar/ical/dev%40example.com/private-${HEX}/basic.ics`, HEX],
   ],
   'passwords in the address': [['https://dev:s3cretPass9@git.example.com/acme/shop.git', 's3cretPass9'], [`https://dev:s3cretPass9@github.com/acme/shop/commit/${SHA}`, 's3cretPass9'], [`https://x-token:${RAND}@gitlab.com/acme/shop.git`, RAND]],
@@ -126,19 +129,48 @@ test('a random string is a guess only when nothing around it says more', () => {
   assert.deepEqual([page.text, page.guesses], ['https://claude.[removed]?[removed]', []]);
 });
 
-// A title may end like the prefix of a key (primary-key-<id>): the id after it is still a page's.
-test('no key format starts inside a title', () => {
-  const prefixes = [...new Set([...KEY_FORMATS.flatMap((re) => re.source.replace(/^(?:\\b|\(\?<!.*?\))+/, '').match(/^[A-Za-z][\w-]*/)?.[0] ?? []), 'pat-na1-', 'glrt-', 'shpat_', 'figd_', 're_abcdef12_'])];
-  assert.ok(prefixes.length > 40, String(prefixes));
-  const long = [HEX, SHA, UUID, KEY, DOC, HEX + HEX];
-  for (const p of prefixes) for (const id of long) for (const link of [
-    `https://www.notion.so/Choosing-a-primary-${p}${id}`, `https://acme.notion.site/acme/a-${p}${id}?pvs=4`, `https://claude.ai/artifact/my-${p}${id}`, `https://github.com/acme/my-${p}${id}`, `https://docs.example.com/a_${p}${id}/edit`,
-  ]) assert.deepEqual(findSecrets(link, { kinds: ['shape'] }), [], link);
-  // Every link of the table, with such a title where it has one.
-  for (const links of Object.values(KEPT)) for (const l of links) for (const p of prefixes) {
-    for (const t of [l, l.replace('Launch-plan-', `Launch-${p}`), l.replace(/\/Checkout\b/, `/Check-${p}out`)]) assert.deepEqual(findSecrets(t, { kinds: ['shape'] }), [], t);
+// The filter as 0.3.5 had it, before the formats of keys were added.
+async function before035() {
+  const dir = tmpdir();
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+  for (const f of ['secrets.js', 'walk.js', 'links.js']) fs.writeFileSync(path.join(dir, f), execFileSync('git', ['show', `v0.3.5:core/${f}`], { cwd: REPO }));
+  return import(pathToFileURL(path.join(dir, 'secrets.js')).href);
+}
+
+test('no link 0.3.5 kept is cleaned, whatever key its title begins or ends like', async () => {
+  const old = await before035();
+  const title = /Launch-plan-2026|Launch-plan|Launch\+plan|Checkout|checkout-redesign|fix-the-footer-on-small-screens|(?<=\/)(?:acme|shop)(?=\/)/g;
+  let kept = 0;
+  for (const l of Object.values(KEPT).flat()) for (const m of ['', ...l.matchAll(title)]) for (const p of PREFIXES) {
+    const put = (t) => (m ? l.slice(0, m.index) + t + l.slice(m.index + m[0].length) : l);
+    // pypi-<id>, pypi-plan-<id>, my-pypi-<id>.
+    for (const t of [put(p.replace(/[-_.~]$/, '')), put(`${p}plan`), put(`my-${p.replace(/[-_.~]$/, '')}`)]) {
+      if (old.redact(t).text !== t) continue;
+      kept++;
+      assert.equal(redact(t).text, t);
+      const r = splitGuesses(`- ${t}`);
+      assert.deepEqual([r.removed, r.guesses], [0, []], t);
+    }
   }
-  for (const t of [`https://www.notion.so/Choosing-a-primary-key-${HEX}`, `https://www.notion.so/acme/key-${HEX}`, `https://www.notion.so/acme/favicon-ico-${HEX}`, `https://www.notion.so/acme/ico-${HEX}`]) assert.equal(redact(t).text, t);
+  assert.ok(kept > 5000, String(kept));
+  for (const p of ['pypi', 'key', 'ico', 'my-key', 'primary-key', 'glrt', 'favicon-ico', 'tskey-auth-rotation']) for (const t of [`https://www.notion.so/${p}-${HEX}`, `https://www.notion.so/acme/${p}-${HEX}?pvs=4`, `https://acme.notion.site/${p}-${HEX}#${HEX}`]) assert.equal(redact(t).text, t);
+});
+
+test('a key in a page\'s place is still a key, and a name that only begins like one is none', () => {
+  const all = KEYS.map((k, i) => fill(k, 100 + i).text);
+  for (const re of KEY_FORMATS) assert.ok(all.some((k) => k.match(re)?.[0] === k), `a key for ${re}`);
+  for (const k of all) {
+    for (const t of [k, `Publish with ${k}, then stop.`, `KEY="${k}"`]) assert.deepEqual(findSecrets(t, { kinds: ['shape'] }).map((f) => t.slice(f.start, f.end)), [k], t);
+    // In a link a key that happens to spell a word is found by its randomness instead. 32 digits after a title are the page's id.
+    for (const t of [`https://x.example.com/${k}`, ...(/^(?:key|ico)-/.test(k) ? [] : [`https://www.notion.so/acme/${k}`])]) assert.ok(!redact(t).text.includes(k), t);
+  }
+  // Even where a document's id stands.
+  const doc = `https://docs.google.com/document/d/${all.find((k) => /^npm_/.test(k))}/edit`;
+  assert.deepEqual(findSecrets(doc).map((f) => f.kind), ['shape']);
+  for (const p of PREFIXES) for (const id of [HEX, UUID, 'and-some-words-for-a-long-title', 'config_registry_url_of_the_shop']) {
+    if (id === HEX && /^(?:key-|ico-|SK|dapi|shp.*_|dckr_oat_|pscale_oauth_|NRII-|sq0atp-|sk_prod_|whsec_)$/.test(p) || id === UUID && /^(?:pat-..1-|pscale_oauth_|sq0atp-)$/.test(p) || /^xoxe/.test(p)) continue; // the real shape; xox… is 0.3.5's
+    assert.deepEqual(findSecrets(`${p}${id}`, { kinds: ['shape'] }), [], p + id);
+  }
 });
 
 // Titles as people write them: dates, numbers, versions, mixed case.

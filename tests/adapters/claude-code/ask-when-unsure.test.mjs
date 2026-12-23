@@ -346,7 +346,7 @@ test('a subagent is told once, however many calls it makes; another one has its 
 });
 
 test('ending a rule leaves an ordinary link in it alone', () => {
-  const root = project(), s = session(root), link = `https://www.notion.so/Choosing-a-primary-key-${HEX}`;
+  const root = project(), s = session(root), link = `https://www.notion.so/Choosing-a-primary-key-${HEX} and https://www.notion.so/pypi-${HEX}`;
   const r = s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the schema alone, see the page', '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'db/**');
   assert.equal(r.status, 0, r.stderr);
   const dir = path.join(s.data, 'projects'), file = fs.readdirSync(dir, { recursive: true }).map((p) => path.join(dir, p)).find((p) => /memories\/[^/]+\.md$/.test(p));

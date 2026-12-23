@@ -74,28 +74,34 @@ const SHAPES = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bbase64:[A-Za-z0-9+/]{16,}={0,2}/g,
 ];
-// The prefixes services give their keys, as the lists of gitleaks and trufflehog have them. A key starts at
-// a token's beginning: primary-key-<id> in a link is a page's title and id.
+// The keys services give out, each in its full shape (prefix, characters, length), as the published rules of gitleaks
+// and trufflehog have them. Those have none for whsec_, GOCSPX- and lin_oauth_: the lengths there are of keys as seen,
+// and one of another length still looks random. A prefix alone says little: pypi-<id> may be a page's title and id.
+// A key stands alone: it starts and ends where a word does.
 export const KEY_FORMATS = [
   // Packages, registries, builds.
-  /\bnpm_[A-Za-z0-9]{30,}/g, /\bpypi-[A-Za-z0-9_-]{30,}/g, /\brubygems_[a-f0-9]{40,}/g, /\bdckr_[a-z]{2,5}_[A-Za-z0-9_-]{20,}/g, /\bCLOJARS_[A-Za-z0-9]{50,}/g, /\bpnu_[A-Za-z0-9]{30,}/g,
-  /\bgl(?:dt|rt|cbt|ptt|ft|soat|imt|agent|oas|ffct)-[A-Za-z0-9_-]{16,}/g, /\bCCIPAT_[A-Za-z0-9]{22}_[A-Fa-f0-9]{40}/g, /\bsgp_[A-Za-z0-9_]{30,}/g, /\bAKCp[A-Za-z0-9]{50,}/g,
+  /npm_[A-Za-z0-9]{36}/, /pypi-AgE(?:IcHlwaS5vcmc|NdGVzdC5weXBpLm9yZw)[\w-]{50,}/, /rubygems_[a-f0-9]{48}/, /dckr_pat_([\w-]{27})/, /dckr_oat_([\w-]{32})/, /CLOJARS_[A-Za-z0-9]{60}/, /pnu_[A-Za-z0-9]{36}/,
+  /gl(?:dt|rt|ft|soat|ffct)-([\w-]{20})/, /gl(?:rt|pat)-(?:t\d_)?([\w-]{27,300})\.[0-9a-z]{9}/, /glcbt-[0-9a-zA-Z]{1,5}_([\w-]{20})/, /glptt-[0-9a-f]{40}/, /glimt-([\w-]{25})/, /glagent-([\w-]{50})/, /gloas-([\w-]{64})/,
+  /CCIPAT_[A-Za-z0-9]{22}_[A-Fa-f0-9]{40}/, /sgp_(?:(?:[A-Fa-f0-9]{16}|local)_)?[A-Fa-f0-9]{40}/, /AKCp[A-Za-z0-9]{69}/,
   // Hosting, databases, infrastructure.
-  /\bhv[sb]\.[A-Za-z0-9_-]{20,}/g, /\bdo[opr]_v1_[a-f0-9]{60,}/g, /\bHRKU-[A-Za-z0-9_-]{30,}/g, /\bfm[12][ar]?_[A-Za-z0-9+/]{40,}={0,3}/g, /\bfo1_[\w-]{40,}/g,
-  /\bpscale_(?:tkn|pw|oauth)_[\w.=-]{30,}/g, /\bsbp_[a-z0-9]{40}/g, /\bpul-[a-f0-9]{40}\b/g, /\btskey-[a-z]+-[A-Za-z0-9-]{16,}/g, /\bdapi[a-f0-9]{32}\b/g, /\bdp\.(?:pt|st|ct|sa|scim|audit)\.[A-Za-z0-9._-]{24,}/g,
-  /\b[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_=-]{50,}/g, /\bops_eyJ[A-Za-z0-9+/=_-]{40,}/g, /\bAGE-SECRET-KEY-1[A-Z0-9]{50,}/g, /\bsha256~[\w-]{43}/g, /\bABSK[A-Za-z0-9+/]{60,}={0,2}/g,
+  /hvs\.([A-Za-z0-9]{24}|[\w-]{90,120})/, /hvb\.([\w-]{138,300})/, /do[opr]_v1_[a-f0-9]{64}/, /HRKU-AA([\w-]{58})/, /fm(?:1[ar]|2)_[A-Za-z0-9+/]{100,}={0,3}/, /fo1_([\w-]{43})/,
+  /pscale_(?:tkn|pw)_(\w{43})/, /pscale_oauth_([\w.=-]{32,64})/, /sbp_[a-z0-9]{40}/, /pul-[a-f0-9]{40}/, /tskey-[a-z]+-(\w{8,}-\w{20,})/, /dapi[a-f0-9]{32}(?:-\d)?/, /dp\.(?:pt|st(?:\.[a-z0-9_-]{2,35})?|ct|sa|scim|audit)\.[A-Za-z0-9]{40,44}/,
+  /[A-Za-z0-9]{14}\.atlasv1\.([\w=-]{60,70})/, /ops_eyJ[A-Za-z0-9+/]{250,}={0,3}/, /AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}/, /sha256~([\w-]{43})/, /ABSK[A-Za-z0-9+/]{109,269}={0,2}/,
   // Monitoring.
-  /\bgl(?:sa|c)_[A-Za-z0-9+/_]{32,}={0,3}/g, /\bsntry[su]_[A-Za-z0-9+/=_]{40,}/g, /\bNR(?:AK|JS|II)-[A-Za-z0-9_-]{18,}/g, /\bphx_[A-Za-z0-9_]{40,}/g,
+  /glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}/, /glc_eyJ[A-Za-z0-9+/]{60,400}={0,3}/, /sntryu_[a-f0-9]{64}/, /sntrys_eyJ[A-Za-z0-9+/]{60,450}={0,2}_[A-Za-z0-9+/]{43}/, /NRAK-[A-Z0-9]{27}/, /NRJS-[a-f0-9]{19}/, /NRII-([\w-]{25,32})/, /phx_(\w{43,48})/,
   // Mail, chat, shops, payments.
-  /\bSG\.[\w-]{16,32}\.[\w-]{16,64}/g, /\b(?<!\/)key-[a-f0-9]{32}\b/g, /\b[a-f0-9]{32}-us\d{1,2}\b/g, /\bre_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{16,}/g, /\bxkeysib-[a-f0-9]{40,}[A-Za-z0-9-]*/g, /\bxapp-\d-[A-Za-z0-9-]{20,}/g, /\bxoxe(?:\.xox[bp])?-\d-[A-Za-z0-9-]{20,}/g,
-  /\b\d{8,10}:AA[\w-]{32,33}/g, /\b[MNO][A-Za-z\d_-]{23,25}\.[\w-]{6}\.[\w-]{27,}/g, /\bSK[0-9a-f]{32}\b/g, /\bshp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}/g, /\bshippo_(?:live|test)_[a-f0-9]{40}/g, /\b(?:sk|rk)_prod_[A-Za-z0-9]{10,}/g, /\bwhsec_[A-Za-z0-9+/]{20,}={0,2}/g,
-  /\bsq0(?:atp|csp)-[\w-]{20,}/g, /\bEAAA[\w-]{50,}/g, /\bEZ[AT]K[A-Za-z0-9]{50,}/g, /\bFLWSECK(?:_TEST)?-[A-Za-z0-9-]{12,}/g, /\bduffel_(?:live|test)_[\w=-]{40,}/g, /\bEAA[A-Z][A-Za-z0-9]{80,}/g,
+  /SG\.([\w-]{20,24}\.[\w-]{39,50})/, /key-[a-f0-9]{32}/, /[a-f0-9]{32}-us\d{1,2}/, /re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}/, /xkeysib-[a-f0-9]{64}-[A-Za-z0-9]{16}/, /xapp-\d-[A-Z0-9]{8,}-\d{8,}-[a-z0-9]{32,}/, /xoxe(?:\.xox[bp]-\d-[A-Za-z0-9]{163,166}|-\d-[A-Za-z0-9]{146})/,
+  /\d{8,10}:AA[\w-]{33}/, /[MNO][\w-]{23,25}\.[\w-]{6}\.[\w-]{27,38}/, /SK[0-9a-fA-F]{32}/, /shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}/, /shippo_(?:live|test)_[a-fA-F0-9]{40}/, /(?:sk|rk)_prod_[A-Za-z0-9]{10,99}/, /whsec_(?![a-z]*\/)[A-Za-z0-9+/]{32,}={0,2}/,
+  /sq0atp-([\w-]{22,60})/, /sq0csp-([\w-]{40,50})/, /EAAA([\w-]{60})/, /EZ[AT]K[A-Za-z0-9]{54}/, /FLWSECK(?:_TEST)?-[a-z0-9]{32}-X/, /duffel_(?:live|test)_([\w=-]{43})/, /EAA[A-Z][A-Za-z0-9]{100,}/,
   // Work tools, sign-in.
-  /\blin_(?:api|oauth)_[A-Za-z0-9]{30,}/g, /\bntn_[A-Za-z0-9]{40,}/g, /\bfig[doru]{1,2}_[A-Za-z0-9_-]{30,}/g, /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}\b/g, /\bpat-(?:na|eu|ap)\d-[a-f0-9-]{36}/g, /\bATATT3[A-Za-z0-9_=-]{28,}/g, /\bPMAK-[A-Za-z0-9-]{50,}/g, /\brdme_[a-z0-9]{60,}/g, /\b(?<!\/)ico-[A-Za-z0-9]{32}\b/g,
-  /\bGOCSPX-[A-Za-z0-9_-]{20,}/g, /\b[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,34}/g, /\btfp_[A-Za-z0-9_]{40,}/g,
+  /lin_api_[A-Za-z0-9]{40}/, /lin_oauth_[A-Za-z0-9]{64}/, /ntn_\d{11}[A-Za-z0-9]{35}/, /fig(?:d|[our]h?)_([\w-]{40})/, /pat[A-Za-z0-9]{14}\.[a-f0-9]{64}/, /pat-(?:na|eu|ap)\d-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/, /ATATT3([\w=-]{186})/, /PMAK-[a-f0-9]{24}-[a-f0-9]{34}/, /rdme_[a-z0-9]{70}/, /ico-[A-Za-z0-9]{32}/,
+  /GOCSPX-([\w-]{28})/, /[\w~.]{3}\dQ~[\w~.-]{31,34}/, /tfp_([\w.=-]{40,59})/,
   // Models.
-  /\bhf_[A-Za-z0-9]{30,}/g, /\bapi_org_[A-Za-z]{34}/g, /\bgsk_[A-Za-z0-9]{40,}/g, /\br8_[A-Za-z0-9]{35,}/g, /\bxai-[A-Za-z0-9_-]{60,}/g, /\bpplx-[A-Za-z0-9]{40,}/g,
-].map((re) => new RegExp(`(?<![\\w-])${re.source}`, 'g'));
+  /(?:hf|api_org)_[A-Za-z0-9]{34}/, /gsk_[A-Za-z0-9]{52}/, /r8_([\w-]{37})/, /xai-(\w{80})/, /pplx-[A-Za-z0-9]{48}/,
+].map((re) => new RegExp(`(?<![\\w-])(?:${re.source})(?![\\w-])`, 'g'));
+// Group 1 is the random part where it may hold - or _, as a title does. With two plain words in it, in a link
+// with one, it is a title (random text spells one now and then).
+const TITLED = /(?:^|[-_.])[A-Z]?[a-z]{3,}(?=[-_.]|$)/g;
 // Groups: 1 = the part kept, 2 = the secret.
 const KEEP_PREFIX = [
   /([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]+:)([^\s@/]{3,})(?=@)/gi,                  // a password inside a URL, before the @
@@ -416,6 +422,8 @@ export function randomPart(value) {
   const whole = parts.filter((p, i) => i % 2 === 0 && p.length >= 20 && looksRandom(p));
   if (whole.length === 1) return whole[0];
   const extra = (/** @type {string} */ p) => p.length <= 4 || wordLike(p) || /^\d+$/.test(p);
+  const id = /(?<![0-9a-f])[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![0-9a-f])/i.exec(v);
+  if (id && v.replace(id[0], '').split(/[-_+=]+/).every(extra)) return id[0]; // a UUID with a name around it
   while (parts.length > 2 && extra(parts[0]) && parts.slice(2).join('').length >= 16) parts.splice(0, 2);
   while (parts.length > 2 && extra(parts[parts.length - 1]) && parts.slice(0, -2).join('').length >= 16) parts.splice(-2);
   return parts.join('');
@@ -458,7 +466,17 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
     }
   }
   if (envOnly) return mergeSpans(spans);
-  if (on('shape')) for (const re of [...SHAPES, ...KEY_FORMATS]) for (const m of s.matchAll(re)) spans.push([m.index, m.index + m[0].length, 'shape']);
+  let open = '';
+  if (on('shape')) {
+    for (const re of SHAPES) for (const m of s.matchAll(re)) spans.push([m.index, m.index + m[0].length, 'shape']);
+    for (const re of KEY_FORMATS) for (const m of s.matchAll(re)) {
+      // Partly a page's title and partly its id (key-<id>): the page. A key put in the id's place is a key.
+      const [a, b] = [m.index, m.index + m[0].length], rest = (open ||= withoutPageIds(s)).slice(a, b);
+      if (rest !== m[0] && rest.trim()) continue;
+      const said = m[1]?.match(TITLED)?.length || 0;
+      if (!said || (said === 1 && !/:\/\/\S*$/.test(s.slice(Math.max(0, a - 300), a)))) spans.push([a, b, 'shape']);
+    }
+  }
   if (on('said')) saidSecrets(s, spans);
   KEEP_PREFIX.forEach((re, n) => {
     const kind = n === 2 ? 'assignment' : 'shape'; // a URL password or an Authorization header is a shape
@@ -476,7 +494,7 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
     }
   });
   if (on('random')) {
-    const open = withoutPageIds(s);
+    open ||= withoutPageIds(s);
     // Leaving a page's id out may only make less of a link random: what is left of it (a title with a date)
     // counts only where the whole did.
     const whole = open === s ? null : randomTokens(s);
