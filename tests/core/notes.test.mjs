@@ -2,8 +2,12 @@
 // rest stays and is left to the agent to judge. Every string is made here, so none that a scanner knows stands in the repo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { splitGuesses, looksRandom, randomPart, findSecrets } from '../../core/secrets.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { REPO, tmpdir } from '../helpers.mjs';
+import { KEY_FORMATS, splitGuesses, looksRandom, randomPart, findSecrets } from '../../core/secrets.js';
 import { NOTES, count, maker, fill } from '../lib/notes.mjs';
 import { KEYS } from '../lib/keys.mjs';
 
@@ -67,10 +71,57 @@ test('headings above the nearest one, the line above a table and a one-line fenc
   for (const t of [`## API keys\n\nIn the vault.\n\n## Boards\n\n- Maps: ${v}`, `### API keys\n\nIn the vault.\n\n## Boards\n\n### Staging\n\n- Maps: ${v}`, `The API keys are in the vault.\n\nBoards:\n\n${table}`]) asks(t);
 });
 
+// Layouts whose label is in a pair of words, an option before quotes, a comment or section of a code block, or an
+// underlined heading. v: a value; s: one with a slash.
+const v36 = rand('alnum', 36), slashed = `${rand('alnum', 24)}/${make('alnum', 12)}`;
+const LAYOUTS = [
+  `- Staging user/password: bob / ${v36}`, `- **user/password:** bob / ${v36}`, `| Site | Login/Password |\n|---|---|\n| box | ${v36} |`, `## Keys/Tokens\n\n- Maps: ${v36}`,
+  `mysql --pass "${slashed}"`, `shopctl --auth "${slashed}"`, `shopctl --auth='${slashed}'`, `shopctl --pass "${v36}"`,
+  `\`\`\`sh\n# API keys\nMAPS=1\nMAIL=${v36}\n\`\`\``, `\`\`\`sh\n# API keys\n# (rotated in May)\nMAPS=1\n\nMAIL=${v36}\n\`\`\``, `\`\`\`toml\n[secrets]\nmaps = "${v36}"\n\`\`\``, `\`\`\`toml\n[secrets]\nregion = "eu"\n# for the map\nmaps = "${v36}"\n\`\`\``,
+  `\`\`\`sh\nshopctl \\\n  --token \\\n  ${v36}\n\`\`\``, `API keys\n--------\n\n- Maps: ${v36}`, `Secrets\n=======\n\n- Maps: ${v36}`, `Secrets\n=======\n\n### Staging\n\n- Maps: ${v36}`, `API keys\n--------\n\n| a | b |\n|---|---|\n| x | ${v36} |`,
+];
+test('a label counts in a pair, before quotes, from a comment or section of a code block, and as an underlined heading', () => {
+  for (const t of LAYOUTS) gone(t, t.includes(slashed) ? slashed : v36);
+  for (const t of [
+    `See a/b/password/${v36}`, `\`\`\`sh\n# API keys\nMAPS=1\n# Boards\nMAIN=${v36}\n\`\`\``, `\`\`\`toml\n[secrets]\nmaps = "x"\n[boards]\nmain = "${v36}"\n\`\`\``, `\`\`\`toml\n# API keys\n[boards]\nmain = "${v36}"\n\`\`\``,
+    `API keys\n--------\n\nIn the vault.\n\nBoards\n------\n\n- Main: ${v36}`, `\`\`\`sh\nshopctl \\\n  --token-file x \\\n  --board ${v36}\n\`\`\``,
+  ]) asks(t);
+  // The description of a rules file stands above a line like that too, and is no heading.
+  const r = splitGuesses(`---\ndescription: How tokens are kept\n---\n\n- Board ${v36}\n`);
+  assert.deepEqual([r.removed, r.guesses.length], [0, 1]);
+});
+
+test('a line with very many spaces above a string costs no time', () => {
+  for (const long of [' '.repeat(100000), `x${' '.repeat(100000)}x`, `# x${' '.repeat(100000)}x`, `**x${' '.repeat(100000)}x`, `- x${' #'.repeat(50000)}x`, `|${' -'.repeat(50000)}x`, '`'.repeat(100000), `${'>'.repeat(100000)}x`]) for (const t of [`${long}\n${v36}`, `${long}\n\n- Board ${v36}`, `${long}\n\`\`\`\n${v36}\n\`\`\``, `${long}|\n|---|\n| ${v36} |`]) {
+    const from = performance.now();
+    splitGuesses(t);
+    assert.ok(performance.now() - from < 2000, `${JSON.stringify(long.slice(0, 8))}: ${Math.round(performance.now() - from)} ms`);
+  }
+});
+
+test('whatever is taken out here, 0.3.5 took out too', async () => {
+  const dir = tmpdir();
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+  for (const f of ['secrets.js', 'walk.js', 'links.js']) fs.writeFileSync(path.join(dir, f), execFileSync('git', ['show', `v0.3.5:core/${f}`], { cwd: REPO }));
+  const old = await import(pathToFileURL(path.join(dir, 'secrets.js')).href);
+  const labels = ['password', 'API key', 'user/password', 'Auth', 'token', 'Board', 'the auth service', 'tests pass', 'Private board', 'signature'];
+  const values = () => ['alnum', 'hex', 'lower', 'base64', 'base64url'].flatMap((k) => [20, 32, 44].map((n) => make(k, n))).concat(make('uuid'), 'fix-the-footer-on-small-screens', 'ReleaseNotes2026', 'a/b/c.md', '2026-12-23', '12345', 'required');
+  const texts = [...LAYOUTS, ...[1, 2, 3].flatMap((k) => NOTES.map((n, i) => fill(n.text, 7000 * k + i).text))];
+  for (const l of labels) for (const x of values()) texts.push(`- ${l}: ${x}`, `- ${l} ${x}`, `run --${l.replace(/\W/g, '-')} "${x}"`, `## ${l}\n\n- a: ${x}`, `${l}\n---\n\n${x}`, `| a | ${l} |\n|---|---|\n| b | ${x} |`, `\`\`\`\n# ${l}\nA=1\nB=${x}\n\`\`\``, `https://www.notion.so/acme/${l.replace(/\W/g, '-')}-${x}`);
+  // A whole key in a format added since goes whole: 0.3.5 left the part that didn't look random.
+  for (const t of texts.filter((x) => !KEY_FORMATS.some((re) => x.match(re)))) {
+    const now = splitGuesses(t).text.split('\n');
+    // What 0.3.5 left of a line is all still there.
+    t.split('\n').forEach((line, i) => { for (const part of old.redact(line).text.split('[removed]')) assert.ok(now[i].includes(part), `${JSON.stringify(t)}\n  now: ${now[i]}\n  0.3.5: ${old.redact(line).text}`); });
+  }
+  assert.ok(texts.length > 1500, String(texts.length));
+});
+
 test('without a secret word the string stays, and the agent is told, whatever it seems to be; a UUID needs no judging', () => {
   const sha = rand('hex', 40), id = rand('alnum', 24), hex = rand('hex', 32), uuid = make('uuid');
   for (const t of [id, `Maps: ${id}`, `The board id is ${id}`, `Since ${sha}`, `| Build ID |\n|---|\n| ${id} |`, `BUILD_ID=${id}`, `https://ci.example.com/builds/${id}`, `public/media/${hex}.png`]) asks(t);
   for (const t of [uuid, `web-${uuid}-prod`, `Fixed in commit ${sha}`]) plain(t);
+  for (let i = 0; i < 200; i++) plain(`web-${make('uuid')}-prod`);
   asks(`https://x.example.com/s/${uuid}`); // in a link it may be what opens it
   for (const t of [`build token: ${id}`, `the key (id 4) is ${id}`, `## API keys\n\n- web: ${id}`, `web-${uuid}-token`]) gone(t, t.includes(id) ? id : uuid);
   // A link or a path that says "token" is a place, not a word about the string.

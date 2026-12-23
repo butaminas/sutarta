@@ -144,3 +144,10 @@ string stays and Claude is told to judge it:
   later edit. Only added lines are checked.
 - **`curl -u admin:…`:** a password after a user's name in an option that doesn't say it is one.
 - **"PAT …":** the short name for a personal access token.
+- **`user/pass: bob …`:** a user's name between the label and the password, when the label's word is an ordinary one.
+- **`DB_PASS …`:** a name ending in such a word, with no sign between it and the value.
+- **`_auth` options:** an option whose name starts with an underscore.
+- **A session cookie** in the header of a `curl` command.
+- **A heading "Auth":** ordinary words count in a label, not in a heading.
+- **A list introduced without a colon:** "Our API keys" on the line above a list.
+- **Long tables:** a column's name isn't found for a row more than 200 lines below it.

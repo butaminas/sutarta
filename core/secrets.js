@@ -422,6 +422,8 @@ export function randomPart(value) {
   const whole = parts.filter((p, i) => i % 2 === 0 && p.length >= 20 && looksRandom(p));
   if (whole.length === 1) return whole[0];
   const extra = (/** @type {string} */ p) => p.length <= 4 || wordLike(p) || /^\d+$/.test(p);
+  const id = /(?<![0-9a-f])[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![0-9a-f])/i.exec(v);
+  if (id && v.replace(id[0], '').split(/[-_+=]+/).every(extra)) return id[0]; // a UUID with a name around it
   while (parts.length > 2 && extra(parts[0]) && parts.slice(2).join('').length >= 16) parts.splice(0, 2);
   while (parts.length > 2 && extra(parts[parts.length - 1]) && parts.slice(0, -2).join('').length >= 16) parts.splice(-2);
   return parts.join('');

@@ -40,6 +40,7 @@ const KEPT = {
   Notion: [
     `https://www.notion.so/acme/Launch-plan-${HEX}`, `https://www.notion.so/${HEX}`, `https://www.notion.so/acme/${HEX}?v=${HEX}`, `https://www.notion.so/acme/Launch-plan-2026-${HEX}?pvs=4`,
     `https://www.notion.so/acme/Launch-plan-${HEX}#${HEX}`, `https://acme.notion.site/Launch-plan-${HEX}`,
+    `https://app.notion.com/p/${HEX}`, `https://app.notion.com/p/Launch-plan-${HEX}`, `https://app.notion.com/p/acme/${HEX}?v=${HEX}`, `https://app.notion.com/p/acme/Launch-plan-${HEX}#${HEX}`,
   ],
   Google: [
     `https://docs.google.com/document/d/${DOC}/edit`, `https://docs.google.com/document/d/${DOC}/edit?tab=t.0#heading=h.a1b2c3d4e5f6`, `https://docs.google.com/document/u/0/d/${DOC}/edit?usp=sharing`,
@@ -68,7 +69,7 @@ const CLEANED = {
   ],
   'reset and invite links': [
     [`https://app.example.com/reset-password/${RAND}`, RAND], [`https://app.example.com/reset?token=${RAND}`, RAND], ['https://app.example.com/reset?token=abc123def456', 'abc123def456'],
-    [`https://app.example.com/invite/${SHA}`, SHA], [`https://join.slack.com/t/acme/shared_invite/zt-2ab3cd4ef-${RAND}`, RAND], [`https://www.notion.so/invite/${SHA}`, SHA], [`https://www.notion.so/invite/${HEX}`, HEX],
+    [`https://app.example.com/invite/${SHA}`, SHA], [`https://join.slack.com/t/acme/shared_invite/zt-2ab3cd4ef-${RAND}`, RAND], [`https://www.notion.so/invite/${SHA}`, SHA], [`https://www.notion.so/invite/${HEX}`, HEX], [`https://app.notion.com/p/invite/${HEX}`, HEX], [`https://app.notion.com/invite/${HEX}`, HEX],
     [`https://calendar.google.com/calendar/ical/dev%40example.com/private-${HEX}/basic.ics`, HEX],
   ],
   'passwords in the address': [['https://dev:s3cretPass9@git.example.com/acme/shop.git', 's3cretPass9'], [`https://dev:s3cretPass9@github.com/acme/shop/commit/${SHA}`, 's3cretPass9'], [`https://x-token:${RAND}@gitlab.com/acme/shop.git`, RAND]],

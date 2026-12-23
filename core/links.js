@@ -26,7 +26,7 @@ const PAGES = [
   { page: at('https://github\\.com/[\\w.-]+/[\\w.-]+/(?:pull|issues)/', '\\d+'), also: more('#', 'diff-[0-9a-f]{64}(?:[LR]\\d+(?:-[LR]\\d+)?)?|(?:issuecomment|pullrequestreview)-\\d+') },
   { page: at('https://gist\\.github\\.com/[\\w-]+/', HEX32) },
   { page: at('https://gitlab\\.com/(?:[\\w.-]+/)+-/(?:commits?|blob|tree|blame|raw|compare)/', `${SHA}(?:\\.{2,3}${SHA})?`) },
-  { page: at('https://(?:www\\.notion\\.so|notion\\.so|[\\w-]+\\.notion\\.site)/(?!invite/|signed/|team/|[^?#]*[0-9a-f]{32}[^?#]+[0-9a-f]{32})(?:[\\w-]+/)?(?:[\\w%.-]*-)?', HEX32), also: more('[?&][vp]=|#', HEX32) },
+  { page: at('https://(?:www\\.notion\\.so|notion\\.so|[\\w-]+\\.notion\\.site|app\\.notion\\.com/p)/(?!invite/|signed/|team/|[^?#]*[0-9a-f]{32}[^?#]+[0-9a-f]{32})(?:[\\w-]+/)?(?:[\\w%.-]*-)?', HEX32), also: more('[?&][vp]=|#', HEX32) },
   // A document's id starts with 0 or 1; a form's public address with 1FAIpQL.
   { page: at('https://docs\\.google\\.com/(?:document|spreadsheets|presentation|forms)/(?:u/\\d/)?d/(?:e/(?=1FAIpQL))?', '[01][\\w-]{24,70}') },
   { page: at('https://drive\\.google\\.com/(?:file/d|drive/(?:u/\\d/)?folders)/', '[01][\\w-]{16,60}') },
