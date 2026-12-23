@@ -234,7 +234,7 @@ export class Run {
     const r = spawnSync(path.join(this.plugin, 'scripts/sutarta'), args, {
       cwd: s.root,
       encoding: 'utf8',
-      env: { ...this.env(s), SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: s.root, SUTARTA_SESSION: s.sid, SUTARTA_TRANSCRIPT: s.transcript, CLAUDECODE: '1', ...(token ? { SUTARTA_TOKEN: token } : {}) },
+      env: { ...this.env(s), PATH: path.join(this.plugin, 'scripts') + path.delimiter + process.env.PATH, SUTARTA_DATA: s.data, SUTARTA_PROJECT_ROOT: s.root, SUTARTA_SESSION: s.sid, SUTARTA_TRANSCRIPT: s.transcript, CLAUDECODE: '1', ...(token ? { SUTARTA_TOKEN: token } : {}) },
     });
     lines.push(`status: ${r.status}`);
     for (const [name, text] of [['out', r.stdout], ['err', r.stderr]]) for (const l of String(text).split('\n')) if (l.trim()) lines.push(`${name}: ${l}`);

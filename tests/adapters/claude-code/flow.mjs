@@ -7,6 +7,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { REPO, PLUGIN, tmpdir } from '../../helpers.mjs';
 import { sensitive } from '../../../core/approval.js';
 
+// As in a session: the plugin's scripts folder is on PATH for what Claude runs.
+const onSessionPath = (plugin) => path.join(plugin, 'scripts') + path.delimiter + process.env.PATH;
+
 export function project() {
   const d = tmpdir();
   fs.cpSync(path.join(REPO, 'tests/fixtures/shared-app'), d, { recursive: true });
@@ -55,7 +58,7 @@ export function session(root, data = tmpdir(), extra = {}) {
       // (Only there: other commands read the transcript only when a test gives one.)
       const connecting = args[0] === 'team' && args[1] === 'connect' && !extra.SUTARTA_TRANSCRIPT;
       if (connecting) say('Yes, share it with the team.');
-      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, CLAUDECODE: '1', ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}), ...more } });
+      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: onSessionPath(PLUGIN), ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, CLAUDECODE: '1', ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}), ...more } });
       return r;
     },
   };
