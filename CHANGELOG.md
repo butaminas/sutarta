@@ -11,6 +11,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - In an agent CLI other than Claude Code, sutarta no longer promises an approval prompt that CLI can't show: it gives the whole command for your own terminal. It names that CLI's own settings instead of Claude Code's, and `sutarta hook install` says so when it can't set up the commit check. Nothing changes in Claude Code.
+- Claude can write a file whose text mentions `sutarta end` or `sutarta move` next to a `$` with a shell heredoc (`cat > notes.md <<'EOF'`). It was refused as if it could lift a block, though nothing in it ran. It is still refused when the same command goes on to do more than look at the file (`python3`, `bash`, `npm test`, `git commit`), because that could run it, and when the end word has no quotes. The refusal now says what to do instead: create the file with Write.
 
 ## [0.3.6] - 2026-12-23
 
