@@ -78,7 +78,7 @@ Every scenario makes a throwaway home and Claude Code profile and removes it aft
 
 ## Manual scripts
 
-Helpers for trying the plugin by hand on a real project, in `manual/`. The sessions they start keep their data in `$TMPDIR/sutarta-manual/data/<config folder name>`, passed as `SUTARTA_DATA`; the helpers never read or change a real plugin data folder.
+Helpers for trying the plugin by hand on a real project, in `manual/`. The sessions they start keep their data in `$TMPDIR/sutarta-manual/data/<config folder name>`, passed as `SUTARTA_DATA`; the helpers never read or change a real plugin data folder. (`manual/codex.mjs` is something else: the [Codex experiments](../docs/design/codex-adapter.md#experiments), which use a Codex plan.)
 
 - `copy.sh <git project>`: a throwaway copy under `$TMPDIR`; the other helpers then know it by its folder name.
 - `try.sh <name>`: start Claude in the copy with only this repo's plugin loaded (your own settings, plugins and auto memory left out).

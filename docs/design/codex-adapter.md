@@ -119,7 +119,7 @@ Then start `codex`. It shows "Hooks need review"; choose "[Trust all and continu
 - **After an update:** approval covers [the contents of the whole plugin folder][trust], so any changed file needs a new one. From the source, until then a tool hook approved earlier fails instead of being skipped; with `onFailure: "block"` that means commands are refused, not let through.
 - **`codex exec` can't ask.** Hooks that were never approved [are left out][skip] without a question. Approve once in the terminal app first. `--dangerously-bypass-hook-trust` is for tests.
 
-**Ship `.codex-plugin/plugin.json` soon, whatever happens to the rest.** Codex also reads [`.claude-plugin/marketplace.json`][market] and [`.claude-plugin/plugin.json`][manifest]. So the two commands above already install something today: the *Claude Code* adapter, run by Codex. Going by the source, it would put rules in `CLAUDE.md`, which Codex doesn't read, and its `ask` would let the command run. A `.codex-plugin/plugin.json` is read first and prevents that. Until there is an adapter, it can carry no hooks and a description that says Codex isn't supported yet.
+**Ship `.codex-plugin/plugin.json` soon, whatever happens to the rest.** Codex also reads [`.claude-plugin/marketplace.json`][market] and [`.claude-plugin/plugin.json`][manifest]. So the two commands above already install something today: the *Claude Code* adapter, run by Codex. Going by the source, it would put rules in `CLAUDE.md`, which Codex doesn't read, and its `ask` would let the command run. A `.codex-plugin/plugin.json` is read first and prevents that. It is on this branch, without hooks, as a commit of its own; going by the source, not tried in Codex.
 
 ## AGENTS.md next to CLAUDE.md
 
@@ -158,13 +158,22 @@ Only a real session can answer these. Use a scratch repo and a separate `CODEX_H
 
 **Use of the plan.** 18 messages: 16 on Luna, 2 on the usual model. [Plus][d-price] gives an estimated 350 to 3,000 Luna messages per 5 hours, and 18 to 150 on GPT-6.3 Astra. So roughly 1 to 5% of one 5-hour window for the Luna part, and 1 to 11% for the other two. These are estimates from OpenAI's ranges, not measurements; a weekly limit may also apply, and OpenAI gives no number for it. Check `/status` after experiment 1 and stop if it moved more than expected.
 
+**1, 5 and 7 are one script**, [`tests/manual/codex.mjs`](../../tests/manual/codex.mjs): 6 messages, never more than 8. Log in once, then start it from the root of this repo:
+
+```
+mkdir -p ~/sutarta-codex-lab/home && CODEX_HOME=~/sutarta-codex-lab/home codex login
+node tests/manual/codex.mjs
+```
+
+It works in `~/sutarta-codex-lab`, apart from your own Codex folder and settings, and never opens the login file. Before each message it asks Codex how much of the 5-hour window is left, and stops under half, or when Codex doesn't show it. `--plan` says what it would do, `--report` shows the results again. Everything the hooks got, and the transcripts, stay in `runs/` in that folder, for the adapter's test driver. Delete the folder when done: it holds a login.
+
 Do 1 first. If the exit code isn't there in time, the rest of the design stands, but "before X, do Y" and lessons from failed commands need the command rewrite instead.
 
 ## Recommendation
 
 Build it, in this order:
 
-1. `.codex-plugin/plugin.json` without hooks, so nobody runs the Claude Code adapter in Codex by accident.
+1. `.codex-plugin/plugin.json` without hooks, so nobody runs the Claude Code adapter in Codex by accident. Done on this branch.
 2. Experiments 1, 5 and 7. They carry the three things the design leans on.
 3. Core: another agent's rule can still be [found by its ID][find]. The fix is on `core-host-isolation`, seven commits that aren't in this branch and conflict with it. Take it in before a second host exists.
 4. The adapter and its driver, until the contract tests pass. The driver has to play the transcript as well, so check it against the captures from the experiments: a driver that imitates Codex wrongly would pass too.
