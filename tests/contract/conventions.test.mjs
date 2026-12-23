@@ -26,12 +26,17 @@ contract('a remark meant to last is asked about once at the turn\'s end; recordi
   quiet(s.says('Why did you do the request that way?'), 'no recorded lines yet');
 });
 
-contract('"yes, go ahead" carries an unrecorded remark', (host) => {
-  const s = host.session(host.project());
-  s.says('We agreed to stop using axios in the UI.');
-  s.ends(); s.ends({ again: true });
-  s.says('Yes, go ahead with what you proposed.');
-  assert.ok(s.ends().sentBack);
+contract('a yes, with or without words of its own, carries an unrecorded remark, once', (host) => {
+  for (const yes of ['Yes, go ahead with what you proposed.', 'Yes, go ahead.', 'Yes, save it.']) {
+    const s = host.session(host.project());
+    s.says('We agreed to stop using axios in the UI.');
+    s.ends(); s.ends({ again: true });
+    s.says(yes);
+    assert.ok(s.ends().sentBack, yes);
+    s.ends({ again: true });
+    s.says('Yes.');
+    quiet(s.ends(), `${yes} and one more yes`);
+  }
 });
 
 contract('sutarta place and remember mark the turn', (host) => {

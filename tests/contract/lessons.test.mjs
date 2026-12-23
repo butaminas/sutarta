@@ -18,6 +18,11 @@ contract('failed, then worked when run differently with no code change: a lesson
   s.did(edit('server/api/checks.js'));
   s.did(shell(T));
   quiet(s.ends());
+  s.says('And once more.');
+  s.failed(T, 'Exit code 1\nAssertionError');
+  s.did(edit('server/api/checks.js'));
+  s.did(shell(`npm run build:ui && ${T}`));
+  quiet(s.ends(), 'also when another step ran after the edit');
 
   // Recorded already: nothing to ask.
   s.says('Run just the health test.');
