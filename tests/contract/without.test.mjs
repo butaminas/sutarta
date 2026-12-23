@@ -116,7 +116,7 @@ const ROWS = {
   },
   isSwept() {
     const { s } = start();
-    const file = path.join(tmpdir(), fake.mainFile), text = `- The key is sk-ant-api03-${'x'.repeat(90)}\n`;
+    const file = path.join(tmpdir(), fake.mainFile), text = `- The key is sk-ant-api03-${'aB3dE5fG7h'.repeat(9)}x_1AA\n`;
     quiet(s.tries(write(file, text)));
     fs.writeFileSync(file, text);
     quiet(s.did(write(file, text)));
@@ -189,7 +189,7 @@ test("without a write's text before and after: no check of a rule's place, date 
   assert.match(rule(start().s, FOLDER).refused, /about one folder/);
   const { s } = start({ noBefore: true });
   quiet(rule(s, FOLDER));
-  assert.ok(rule(s, `The key is sk-ant-api03-${'x'.repeat(90)}`).refused);
+  assert.ok(rule(s, `The key is sk-ant-api03-${'aB3dE5fG7h'.repeat(9)}x_1AA`).refused);
 });
 
 test('without word of how a command ended, a watched block refuses once in each turn, and never for good', () => {

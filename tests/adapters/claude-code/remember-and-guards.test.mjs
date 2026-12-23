@@ -75,13 +75,12 @@ test('place: a folder rule gets its own scoped file; the same rule again is a re
   assert.match(again.text, /Line 6 is an earlier version/);
 });
 
-test('place refuses a temporary rule, a task rule and a secret', () => {
+test('place refuses a temporary rule and a task rule', () => {
   const root = project();
   const base = { kind: 'convention', who: 'me', why: 'none', where: 'all' };
   assert.throws(() => place({ ...base, text: "Don't touch the footer until the redesign is merged" }, { root, host }), (e) => e.code === 4);
   assert.throws(() => place({ ...base, text: 'For every release, create an annotated tag' }, { root, host }), (e) => e.code === 4);
   assert.ok(place({ ...base, text: 'For every release, create an annotated tag', 'as-is': true }, { root, host }));
-  assert.throws(() => place({ ...base, text: 'Use the token ghp_' + 'a'.repeat(10) + '1234567890ABCDEFGHIJ' }, { root, host }), (e) => e.code === 3);
 });
 
 test('guards: auto memory twin is refused once after a strong cue, firmly after recording', () => {

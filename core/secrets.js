@@ -1,28 +1,25 @@
 // @ts-check
-// The secret filter. Nothing the plugin keeps may hold a secret (an .env value, a key, a token), so
-// every write goes through redact() first, and the write guards use findSecrets() on what the agent is
-// about to write into instruction files.
+// The secret filter. Code acts by itself only on what it can know, and the agent judges the rest:
 //
-// Three kinds of evidence:
-//   1. Values from the project's .env files. A *strong* value (random-looking, base64:, or long and
-//      mixed) is matched whole, without a `base64:` prefix, and by any 12-character window (a slice
-//      still leaks), everywhere. A *weak* one (a short value under a secret-sounding name, such as
-//      DB_PASSWORD=postgres) is matched whole, as a word, in knowledge only: the store, instruction
-//      files, skills and the agent's own memory. In ordinary code a word like `postgres` is not a leak.
-//   2. Known shapes: provider key prefixes, JWTs, PEM private keys, credentials in URLs, bearer
-//      tokens, `NAME_TOKEN=value` assignments.
-//   3. Long random-looking tokens (high entropy, letters mixed with digits), except the id of a page or
-//      document in an ordinary link to it (core/links.js). With nothing else to say for it, such a match
-//      is a guess ('random'): the store never keeps one, but in the person's own files it stays and the agent
-//      judges it (guess.js), unless what stands around it calls it a secret (around.js). In a
-//      link that lets someone in, or after a name that says secret, it is no guess.
-// Ordinary values such as DB_PATH=data/app.sqlite or PORT=3000 are not secrets and stay usable.
+//   certain  (CERTAIN) taken out or refused in every file and every kept rule:
+//            'env'    a value from the project's .env files. A *strong* value (random-looking, base64:, or long and
+//                     mixed) is matched whole, without a `base64:` prefix, and by any 12-character window (a slice
+//                     still leaks), everywhere. A *weak* one (a short value under a secret-sounding name, such as
+//                     DB_PASSWORD=postgres) is matched whole, as a word, in knowledge only: the store, instruction
+//                     files, skills and the agent's own memory. In ordinary code a word like `postgres` is not a leak.
+//            'shape'  a key in the full shape its service publishes, or a private key block
+//            'url'    the password in a URL, unless it is a placeholder or the address a local one
+//   maybe    (maybeSecrets) never taken out: in the person's own files the agent is told where it is, once (guess.js);
+//            before one goes into a kept rule, it is asked once (cli.js):
+//            'assignment', 'said'   a value given under a name like token or password, or in words
+//            'random' a long random-looking string
+//
+// What no agent sees before it is kept or sent (remarks kept by sutarta itself, session records, logs, the text for the
+// background check) loses all of them: findSecrets and redact without `kinds`.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { walkTree, walkScope, cachedList } from './walk.js';
-import { withoutPageIds, opensAt } from './links.js';
-import { calledSecret } from './around.js';
 
 /** @import { EnvEntry, EnvValue, SecretKind, SecretSpan } from './types.js' */
 /** @typedef {[start: number, end: number, kind: SecretKind]} Span */
@@ -52,33 +49,19 @@ export function secretName(name) {
   const last = (words[words.length - 1] || '').toLowerCase();
   return LAST_WORDS.has(last) && !(words.length === 1 && last === 'key');
 }
-// Does a word of a text say that a string near it is secret? The same words, whole, or a long one at the end of a
-// longer word: authtoken, not monkey. Some are ordinary words too ("tests pass", "the auth service"): those only in a label.
-const LONG = WORDS.split('|').filter((w) => w.length > 4).join('|');
-const IN_TEXT = new RegExp(`^(?!(?:TOK|PIN|OTP)$)(?:(?:API|AUTH|ACCESS)?KEY|${WORDS}|\\w*(?:${LONG}|PASSCODE)|CREDS|BEARER)S?$`, 'i');
-const ORDINARY = /^(?:auth(?:orization|entication)?|pass|private|cookie|salt|signature|cert)s?$/i;
-/** @param {string} word @param {boolean} label */
-export const secretWord = (word, label) => (ORDINARY.test(word) ? label : IN_TEXT.test(word));
 const TOKEN_CHARS = /[A-Za-z0-9_\-+/=]/;
 
-const SHAPES = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g,
-  /\bsk-[A-Za-z0-9_-]{16,}/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-  /\bglpat-[A-Za-z0-9_-]{16,}/g,
-  /\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
-  /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{30,}/g,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
-  /\bbase64:[A-Za-z0-9+/]{16,}={0,2}/g,
-];
 // The keys services give out, each in its full shape (prefix, characters, length), as the published rules of gitleaks
-// and trufflehog have them. Those have none for whsec_, GOCSPX- and lin_oauth_: the lengths there are of keys as seen,
-// and one of another length still looks random. A prefix alone says little: pypi-<id> may be a page's title and id.
+// and trufflehog have them. Those have none for whsec_, GOCSPX- and lin_oauth_: the lengths there are of keys as seen.
+// Left out: a shape those rules only trust next to the service's name (key-<32 hex> is also a page's title and id).
 // A key stands alone: it starts and ends where a word does.
 export const KEY_FORMATS = [
+  // Code hosts, clouds, chat, models, payments.
+  /gh[pousr]_[A-Za-z0-9]{36,}/, /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}/, /glpat-([\w-]{20})/, /(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}/, /AIza[\w-]{35}/, /xox[abposr]-(?:\d+-)+[A-Za-z0-9-]{10,}/,
+  /sk-ant-[a-z]+\d\d-[\w-]{93}AA/, /sk-(?:proj|svcacct|admin)-([\w-]{40,})/, /sk-(?:or-v1-)?(?=[A-Za-z]*\d)[A-Za-z0-9]{32,}/, /(?:sk|rk)_(?:live|test|prod)_[A-Za-z0-9]{24,99}/,
+  /eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}/, /base64:(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{22}==)/,
+  // A webhook's address is its key.
+  /hooks\.slack\.com\/services\/T\w{8,}\/B\w{8,}\/\w{24}/, /discord(?:app)?\.com\/api\/webhooks\/\d{17,20}\/[\w-]{60,}/,
   // Packages, registries, builds.
   /npm_[A-Za-z0-9]{36}/, /pypi-AgE(?:IcHlwaS5vcmc|NdGVzdC5weXBpLm9yZw)[\w-]{50,}/, /rubygems_[a-f0-9]{48}/, /dckr_pat_([\w-]{27})/, /dckr_oat_([\w-]{32})/, /CLOJARS_[A-Za-z0-9]{60}/, /pnu_[A-Za-z0-9]{36}/,
   /gl(?:dt|rt|ft|soat|ffct)-([\w-]{20})/, /gl(?:rt|pat)-(?:t\d_)?([\w-]{27,300})\.[0-9a-z]{9}/, /glcbt-[0-9a-zA-Z]{1,5}_([\w-]{20})/, /glptt-[0-9a-f]{40}/, /glimt-([\w-]{25})/, /glagent-([\w-]{50})/, /gloas-([\w-]{64})/,
@@ -90,24 +73,29 @@ export const KEY_FORMATS = [
   // Monitoring.
   /glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}/, /glc_eyJ[A-Za-z0-9+/]{60,400}={0,3}/, /sntryu_[a-f0-9]{64}/, /sntrys_eyJ[A-Za-z0-9+/]{60,450}={0,2}_[A-Za-z0-9+/]{43}/, /NRAK-[A-Z0-9]{27}/, /NRJS-[a-f0-9]{19}/, /NRII-([\w-]{25,32})/, /phx_(\w{43,48})/,
   // Mail, chat, shops, payments.
-  /SG\.([\w-]{20,24}\.[\w-]{39,50})/, /key-[a-f0-9]{32}/, /[a-f0-9]{32}-us\d{1,2}/, /re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}/, /xkeysib-[a-f0-9]{64}-[A-Za-z0-9]{16}/, /xapp-\d-[A-Z0-9]{8,}-\d{8,}-[a-z0-9]{32,}/, /xoxe(?:\.xox[bp]-\d-[A-Za-z0-9]{163,166}|-\d-[A-Za-z0-9]{146})/,
-  /\d{8,10}:AA[\w-]{33}/, /[MNO][\w-]{23,25}\.[\w-]{6}\.[\w-]{27,38}/, /SK[0-9a-fA-F]{32}/, /shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}/, /shippo_(?:live|test)_[a-fA-F0-9]{40}/, /(?:sk|rk)_prod_[A-Za-z0-9]{10,99}/, /whsec_(?![a-z]*\/)[A-Za-z0-9+/]{32,}={0,2}/,
+  /SG\.([\w-]{20,24}\.[\w-]{39,50})/, /re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}/, /xkeysib-[a-f0-9]{64}-[A-Za-z0-9]{16}/, /xapp-\d-[A-Z0-9]{8,}-\d{8,}-[a-z0-9]{32,}/, /xoxe(?:\.xox[bp]-\d-[A-Za-z0-9]{163,166}|-\d-[A-Za-z0-9]{146})/,
+  /\d{8,10}:AA[\w-]{33}/, /[MNO][\w-]{23,25}\.[\w-]{6}\.[\w-]{27,38}/, /SK[0-9a-fA-F]{32}/, /shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}/, /shippo_(?:live|test)_[a-fA-F0-9]{40}/, /whsec_(?![a-z]*\/)[A-Za-z0-9+/]{32,}={0,2}/,
   /sq0atp-([\w-]{22,60})/, /sq0csp-([\w-]{40,50})/, /EAAA([\w-]{60})/, /EZ[AT]K[A-Za-z0-9]{54}/, /FLWSECK(?:_TEST)?-[a-z0-9]{32}-X/, /duffel_(?:live|test)_([\w=-]{43})/, /EAA[A-Z][A-Za-z0-9]{100,}/,
   // Work tools, sign-in.
-  /lin_api_[A-Za-z0-9]{40}/, /lin_oauth_[A-Za-z0-9]{64}/, /ntn_\d{11}[A-Za-z0-9]{35}/, /fig(?:d|[our]h?)_([\w-]{40})/, /pat[A-Za-z0-9]{14}\.[a-f0-9]{64}/, /pat-(?:na|eu|ap)\d-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/, /ATATT3([\w=-]{186})/, /PMAK-[a-f0-9]{24}-[a-f0-9]{34}/, /rdme_[a-z0-9]{70}/, /ico-[A-Za-z0-9]{32}/,
+  /lin_api_[A-Za-z0-9]{40}/, /lin_oauth_[A-Za-z0-9]{64}/, /ntn_\d{11}[A-Za-z0-9]{35}/, /fig(?:d|[our]h?)_([\w-]{40})/, /pat[A-Za-z0-9]{14}\.[a-f0-9]{64}/, /pat-(?:na|eu|ap)\d-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/, /ATATT3([\w=-]{186})/, /PMAK-[a-f0-9]{24}-[a-f0-9]{34}/, /rdme_[a-z0-9]{70}/,
   /GOCSPX-([\w-]{28})/, /[\w~.]{3}\dQ~[\w~.-]{31,34}/, /tfp_([\w.=-]{40,59})/,
   // Models.
   /(?:hf|api_org)_[A-Za-z0-9]{34}/, /gsk_[A-Za-z0-9]{52}/, /r8_([\w-]{37})/, /xai-(\w{80})/, /pplx-[A-Za-z0-9]{48}/,
-].map((re) => new RegExp(`(?<![\\w-])(?:${re.source})(?![\\w-])`, 'g'));
-// Group 1 is the random part where it may hold - or _, as a title does. With two plain words in it, in a link
-// with one, it is a title (random text spells one now and then).
+].map((re) => new RegExp(`(?<!\\w)(?:${re.source})(?![\\w-])`, 'g'));
+// Group 1 is the random part where it may hold - or _, as a title does: with two plain words in it, it is one.
 const TITLED = /(?:^|[-_.])[A-Z]?[a-z]{3,}(?=[-_.]|$)/g;
-// Groups: 1 = the part kept, 2 = the secret.
-const KEEP_PREFIX = [
-  /([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]+:)([^\s@/]{3,})(?=@)/gi,                  // a password inside a URL, before the @
-  /(\b(?:Bearer|Basic|Token)\s+)((?=[A-Za-z0-9._~+/=-]*[0-9])[A-Za-z0-9._~+/=-]{12,}|[A-Za-z0-9._~+/=-]{20,})/g, // Authorization headers
-  /(\b([A-Za-z][A-Za-z0-9_.-]*)["']?\s*[:=]\s*["']?)([^\s"'`,;]{8,})/g,  // name = value, when the name says secret
-];
+const FILLER = /(.)\1{7}/; // xxxxxxxx
+const PEM = '-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----';
+// A block to its end, or, cut off, as far as its lines go. Its first line alone is only the name of one.
+const KEY_BLOCKS = [new RegExp(`${PEM}(?=(?:(?!-----)[\\s\\S]){0,400}?[A-Za-z0-9+/]{16})(?:(?!-----)[\\s\\S])*-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----`, 'g'), new RegExp(`${PEM}(?:(?:\\\\[nr]|[\\s>"'+#])*[A-Za-z0-9+/=]{16,})+`, 'g')];
+// A password in a URL, before the @, and the host after it.
+const URL_PASSWORD = /([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]*:)([^\s@/]{3,})@(\[[^\]\s]*\]|[^\s/:?#"'`<>()|,\]]*)/gi;
+const LOCAL = /^(?:[^.]*|127\.[\d.]+|0\.0\.0\.0|.*\.(?:localhost|local|test|internal))$/i; // localhost, a container's name
+const PLACEHOLDER = /^(?:[<[{$%*].*|(.)\1+|(?:your|my|the)[-_ ]?.*|.*(?:password|passwd|change[-_]?me|example|placeholder)|pass|pwd|token|user|key)$/i;
+// Looks like a key, whatever its length; a token in a header; `name = value`. Group 1: the part kept.
+const LIKE_KEY = /()((?<![\w-])(?:(?:sk|pk|rk)_(?:live|test)_|sk-|gh[pousr]_|github_pat_|glpat-|xox[abposr]-|AIza|AKIA|base64:)[\w+/=-]{10,})/g;
+const BEARER = /(\b(?:Bearer|Basic|Token)\s+)((?=[A-Za-z0-9._~+/=-]*[0-9])[A-Za-z0-9._~+/=-]{12,}|[A-Za-z0-9._~+/=-]{20,})/g;
+const ASSIGNMENT = /(\b([A-Za-z][A-Za-z0-9_.-]*)["']?\s*[:=]\s*["']?)([^\s"'`,;]{8,})/g; // when the name says secret
 
 /** @param {string} s */
 export function entropy(s) {
@@ -178,7 +166,9 @@ const STOCK = new Set(['postgres', 'postgresql', 'mysql', 'mariadb', 'mongodb', 
 // A secret given in words: "the staging DB password is bluefish43", "PIN: 4821", "the API key for
 // prod is `abc…`". The value must look like one (a digit, mixed case, or quoted), so "the password is
 // required" or "the token is in the vault" are not secrets.
-const SAID = /\b(pass(?:word|wd|phrase|code)?|pwd|pin|token|secret|(?:api|access|secret|private|licen[cs]e|deploy)[ _-]?key|credentials?|otp)\b((?:\s+(?:for|of|on|to|in|at)\s+(?:the\s+)?[\w.-]+(?:\s+[\w.-]+)?)?\s*(?:is|was|are|=|:|reads|equals|-)\s*(?:now\s+|still\s+|just\s+|always\s+)?)(["'`]?)([^\s"'`,;()]{3,})\3/gi;
+const SAID = /\b(pass(?:word|wd|phrase|code)?|pwd?|pin|token|secret|(?:api|access|secret|private|licen[cs]e|deploy)[ _-]?key|credentials?|otp)\b((?:\s+(?:for|of|on|to|in|at)\s+(?:the\s+)?[\w.-]+(?:\s+[\w.-]+)?)?\s*(?:is|was|are|=|:|reads|equals|-)\s*(?:now\s+|still\s+|just\s+|always\s+)?)(["'`]?)([^\s"'`,;()]{3,})\3/gi;
+// The same with no word between: "log in with password `heron-42`". It must mix letters with digits or signs.
+const SAID_NEXT = /\b(?:pass(?:word|wd|phrase|code)|pwd?|token|secret|(?:api|access|secret|private|deploy)[ _-]?key)\s+(["'`]?)(?=[^\s"'`,;()]*[A-Za-z])(?=[^\s"'`,;()]*[\d!@#$%^&*])([^\s"'`,;()]{6,})\1/gi;
 const NOT_VALUE = /^(?:the|a|an|in|on|at|of|for|to|not|no|set|unset|empty|missing|wrong|expired|invalid|valid|required|optional|stored|kept|saved|needed|there|here|same|different|correct|changed|rotated|secret|private|public|ok|fine)$/i;
 /** @param {string} s @param {Span[]} spans */
 function saidSecrets(s, spans) {
@@ -193,6 +183,10 @@ function saidSecrets(s, spans) {
     if (/^pin$/i.test(m[1]) && !/^\d{4,}$/.test(v) && !quoted) continue;
     const at = s.indexOf(v, m.index + m[1].length);
     spans.push([at, at + v.length, 'said']);
+  }
+  for (const m of s.matchAll(SAID_NEXT)) {
+    const v = m[2].replace(/[.!?:]+$/, ''), at = m.index + m[0].length - m[2].length - m[1].length;
+    if (v.length >= 6 && !/^(?:\$|<|\{)|[(/=]/.test(v)) spans.push([at, at + v.length, 'said']);
   }
 }
 
@@ -395,44 +389,21 @@ const isTokenChar = (ch) => ch !== undefined && /[A-Za-z0-9_]/.test(ch);
 /** @param {string} s @param {number} i */
 const flagGlued = (s, i) => i >= 2 && s[i - 2] === '-' && /[A-Za-z]/.test(s[i - 1]) && !isTokenChar(s[i - 3]) && s[i - 3] !== '-';
 
-// Where a text's random-looking tokens are. from: the text before page ids were blanked out in it.
-/** @param {string} text @param {string} [from] @returns {[number, number][]} */
-function randomTokens(text, from = text) {
+// Where a text's random-looking tokens are.
+/** @param {string} text @returns {[number, number][]} */
+function randomTokens(text) {
   /** @type {[number, number][]} */
   const out = [];
   for (const m of text.matchAll(/[A-Za-z0-9_\-+/=]{20,}/g)) {
-    // What follows a page's id is the rest of a link, not an absolute path; words and numbers there are a title.
-    const rest = m.index > 0 && text[m.index - 1] !== from[m.index - 1];
-    if (rest && m[0].split(/[-_/.+=]+/).every((x) => /^\d*$/.test(x) || wordLike(x))) continue;
-    if (!looksRandom(rest ? `x${m[0]}` : m[0])) continue;
-    if (/(?:\bsha(?:1|224|256|384|512)[:-]|\bcommit\s+|\brev(?:ision)?\s+)$/i.test(from.slice(Math.max(0, m.index - 12), m.index))) continue; // a digest or a commit
+    if (!looksRandom(m[0]) || /(?:\bsha(?:1|224|256|384|512)[:-]|\bcommit\s+|\brev(?:ision)?\s+)$/i.test(text.slice(Math.max(0, m.index - 12), m.index))) continue; // a digest or a commit
     out.push([m.index, m.index + m[0].length]);
   }
   return out;
 }
 
-// The random part of a string that was found, without what it is part of: a name before it, folders around it, a
-// suffix. So one id is one id, alone, in a path or as shop-<id>-prod.
-/** @param {string} value */
-export function randomPart(value) {
-  let v = String(value).replace(/^[A-Za-z_][\w-]*=(?=.{16})/, '').replace(/^[/=+_-]+|[/=+_-]+$/g, '');
-  const folders = v.split('/'), longest = (/** @type {string[]} */ l) => l.sort((a, b) => b.length - a.length)[0];
-  v = longest(folders.filter(looksRandom)) || (folders.some((p) => p.length > 2 && wordLike(p)) && longest(folders.filter((p) => p.length >= 16 && !wordLike(p)))) || v;
-  const parts = v.split(/([-_+=]+)/);
-  const whole = parts.filter((p, i) => i % 2 === 0 && p.length >= 20 && looksRandom(p));
-  if (whole.length === 1) return whole[0];
-  const extra = (/** @type {string} */ p) => p.length <= 4 || wordLike(p) || /^\d+$/.test(p);
-  const id = /(?<![0-9a-f])[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![0-9a-f])/i.exec(v);
-  if (id && v.replace(id[0], '').split(/[-_+=]+/).every(extra)) return id[0]; // a UUID with a name around it
-  while (parts.length > 2 && extra(parts[0]) && parts.slice(2).join('').length >= 16) parts.splice(0, 2);
-  while (parts.length > 2 && extra(parts[parts.length - 1]) && parts.slice(0, -2).join('').length >= 16) parts.splice(-2);
-  return parts.join('');
-}
-
 // Returns [{start, end, kind}] sorted, merged. envValues: strings (strong) or {value, strong}.
 // scope 'knowledge' (default) also matches weak .env values; scope 'code' doesn't.
-// kinds: which detectors run ('env', 'shape', 'assignment', 'said', 'random'). What the last one finds is
-// 'random' (a guess) unless what stands around it says more: 'link' or 'assignment'.
+// kinds: which detectors run ('env', 'shape', 'url', 'assignment', 'said', 'random'); all of them unless given.
 /** @param {string} text @param {FindOptions} [opts] @returns {SecretSpan[]} */
 export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly = false, kinds = null } = {}) {
   const on = (/** @type {SecretKind} */ k) => !kinds || kinds.includes(k);
@@ -466,61 +437,63 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
     }
   }
   if (envOnly) return mergeSpans(spans);
-  let open = '';
   if (on('shape')) {
-    for (const re of SHAPES) for (const m of s.matchAll(re)) spans.push([m.index, m.index + m[0].length, 'shape']);
-    for (const re of KEY_FORMATS) for (const m of s.matchAll(re)) {
-      // Partly a page's title and partly its id (key-<id>): the page. A key put in the id's place is a key.
-      const [a, b] = [m.index, m.index + m[0].length], rest = (open ||= withoutPageIds(s)).slice(a, b);
-      if (rest !== m[0] && rest.trim()) continue;
-      const said = m[1]?.match(TITLED)?.length || 0;
-      if (!said || (said === 1 && !/:\/\/\S*$/.test(s.slice(Math.max(0, a - 300), a)))) spans.push([a, b, 'shape']);
-    }
+    for (const re of KEY_BLOCKS) for (const m of s.matchAll(re)) spans.push([m.index, m.index + m[0].length, 'shape']);
+    for (const re of KEY_FORMATS) for (const m of s.matchAll(re)) if ((m[1]?.match(TITLED)?.length || 0) < 2 && !FILLER.test(m[0])) spans.push([m.index, m.index + m[0].length, 'shape']);
+  }
+  for (const m of on('url') || on('assignment') ? s.matchAll(URL_PASSWORD) : []) {
+    const kind = LOCAL.test(m[3]) || PLACEHOLDER.test(m[2]) || STOCK.has(m[2].toLowerCase()) ? 'assignment' : 'url', at = m.index + m[1].length;
+    if (on(kind)) spans.push([at, at + m[2].length, kind]);
   }
   if (on('said')) saidSecrets(s, spans);
-  KEEP_PREFIX.forEach((re, n) => {
-    const kind = n === 2 ? 'assignment' : 'shape'; // a URL password or an Authorization header is a shape
-    if (!on(kind)) return;
-    for (const m of s.matchAll(re)) {
-      let value = m[2];
-      if (n === 2) {
-        // `name = value`: only when the name says secret and the value looks like a credential.
-        if (!secretName(m[2])) continue;
-        value = m[3];
-        if (!credentialLike(value)) continue;
-      }
-      const start = m.index + m[1].length;
-      spans.push([start, start + value.length, kind]);
-    }
-  });
-  if (on('random')) {
-    open ||= withoutPageIds(s);
-    // Leaving a page's id out may only make less of a link random: what is left of it (a title with a date)
-    // counts only where the whole did.
-    const whole = open === s ? null : randomTokens(s);
-    /** @type {[number, number][]|undefined} */
-    let doors;
-    for (const [start, end] of randomTokens(open, s)) {
-      if (whole && !whole.some(([a, b]) => a <= start && end <= b)) continue;
-      doors ??= opensAt(s);
-      spans.push([start, end, doors.some(([a, b]) => start < b && end > a) ? 'link' : namedSecret(s, start, s.slice(start, end)) ? 'assignment' : 'random']);
-    }
+  if (on('assignment')) {
+    for (const re of [LIKE_KEY, BEARER]) for (const m of s.matchAll(re)) spans.push([m.index + m[1].length, m.index + m[0].length, 'assignment']);
+    // `name = value`: only when the name says secret and the value looks like a credential.
+    for (const m of s.matchAll(ASSIGNMENT)) if (secretName(m[2]) && credentialLike(m[3])) spans.push([m.index + m[1].length, m.index + m[0].length, 'assignment']);
   }
+  if (on('random')) for (const [a, b] of randomTokens(s)) spans.push([a, b, 'random']);
   return mergeSpans(spans);
 }
 
-// Does a random string follow a name that says its value is secret (WEBHOOK_SIGNATURE=…, salt: …)? Wider than
-// the names of an assignment, which also has to tell for values that don't look random. Not "key" alone: a cache key.
-/** @param {string} s @param {number} at @param {string} token */
-function namedSecret(s, at, token) {
-  const own = /^([A-Za-z][\w-]*)=/.exec(token);
-  const name = own ? own[1] : /([A-Za-z][\w.-]*)["'`]?\s*[:=]\s*(?:[|>][+-]?\s+)?["'`]?$/.exec(s.slice(Math.max(0, at - 80), at))?.[1];
-  return !!name && !/^keys?$/i.test(name) && secretEnvName(name.replace(/-/g, '_'));
+/** The kinds code acts on by itself. @type {SecretKind[]} */
+export const CERTAIN = ['env', 'shape', 'url'];
+// An id nobody has to look at: a UUID, a commit.
+const PLAIN_ID = /(?<![0-9a-z])(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{40})(?![0-9a-z])/gi;
+// A short one (recovery codes, a generated password): letters and digits that change places three times or more.
+const SHORT = /(?<![\w-])(?=(?:[a-z]+\d+|\d+[a-z]+){2})[a-z0-9]{10,19}(?![\w-])/gi;
+// What may be a secret and may not: the agent judges it. Without what is certain.
+/** @param {string} text @param {{ envValues?: EnvValue[], sure?: SecretSpan[] }} [opts] @returns {SecretSpan[]} */
+export function maybeSecrets(text, { envValues = [], sure = findSecrets(text, { envValues, kinds: CERTAIN }) } = {}) {
+  const found = [...findSecrets(text, { kinds: ['assignment', 'said'] }), ...findSecrets(String(text).replace(PLAIN_ID, (id) => ' '.repeat(id.length)), { kinds: ['random'] })];
+  for (const m of String(text).matchAll(SHORT)) found.push({ start: m.index, end: m.index + m[0].length, kind: 'random' });
+  return mergeSpans(found.map((f) => [f.start, f.end, f.kind])).filter((f) => !sure.some((x) => f.start < x.end && x.start < f.end));
+}
+
+/** Each kind of match in the person's words: never the value, nor a part of it. @type {Record<SecretKind, string>} */
+export const KIND = {
+  env: 'a value from .env',
+  shape: 'a known key format',
+  url: 'the password in a URL',
+  assignment: 'a value given under a name like token or password',
+  said: 'a value given as a password or key',
+  random: 'a random-looking string',
+};
+// Where something certain stands and what it is, for a refusal ("line 4, a known key format"); '' when nothing is.
+// only: the lines that count (what a write adds). kinds, scope: as for findSecrets.
+/** @param {string} text @param {{ envValues?: EnvEntry[], only?: (line: string) => boolean, kinds?: SecretKind[], scope?: 'knowledge'|'code' }} [opts] */
+export function certainAt(text, { envValues = [], only = () => true, kinds = CERTAIN, scope } = {}) {
+  const lines = String(text).split('\n');
+  const places = findSecrets(text, { envValues, kinds, scope }).flatMap((f) => {
+    const first = text.slice(0, f.start).split('\n').length, last = first + text.slice(f.start, f.end).split('\n').length - 1;
+    const names = f.kind === 'env' ? envNamesIn(text.slice(f.start, f.end), envValues) : [];
+    return lines.slice(first - 1, last).some(only) ? [`line ${first}, ${names.length ? `the value of ${names.join(', ')} from .env` : KIND[f.kind]}`] : [];
+  });
+  return [...new Set(places)].join('; ');
 }
 
 // Overlapping finds are one, named by the surest kind of match.
 /** @type {SecretKind[]} */
-const SUREST = ['env', 'shape', 'assignment', 'said', 'link', 'random'];
+const SUREST = ['env', 'shape', 'url', 'assignment', 'said', 'random'];
 /** @param {Span[]} spans */
 function mergeSpans(spans) {
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
@@ -555,58 +528,31 @@ function takeOut(s, found) {
 /** @param {SecretSpan[]} found */
 const kindsOf = (found) => SUREST.filter((k) => found.some((f) => f.kind === k));
 
-// Is a random-looking string all that is found here (a guess), and something is?
-/** @param {string} text @param {EnvValue[]} [envValues] */
-export function onlyGuess(text, envValues = []) {
-  const found = findSecrets(text, { envValues });
-  return found.length > 0 && found.every((f) => f.kind === 'random');
-}
-
-// Why sutarta doesn't keep a text, for the agent. what: what was found, when it is certain. A guess is said to be
-// one: the agent can ask, or word it differently. Kept out all the same, as a shared rule reaches other people.
-/** @param {string} who the command @param {string} what @param {boolean} guess */
-export const cantKeep = (who, what, guess) => (guess
-  ? `${who}: the text holds only a random-looking string: a guess, it may not be a secret. Memories never hold one, because a shared rule reaches other people. Run this again with the string left out (name what it stands for instead, e.g. "the staging board"). If the rule needs it, ask the person what it is and where it should be kept. Say in one line what was saved and what wasn't.`
-  : `${who}: the text holds what looks like a secret (${what}). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. "the staging DB password"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.`);
-
-const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY[A-Z ]*-----|$)/g;
-// One of the person's own files, line by line: what is certain is taken out, what only looks random stays
-// and is listed (guesses: its line, 1-based, and the string), unless it is a UUID with a name around it (not in a link). What stands around a
-// random string can make it certain: the body of a private key, a label, a heading, a table's header (around.js).
-// skip: lines left alone.
+// One of the person's own files: what is certain is taken out, the rest stays and is listed (guesses: its line, 1-based,
+// the string and its kind). skip: lines left alone.
 /** @param {string} text @param {{ envValues?: EnvValue[], skip?: (line: string) => boolean }} [opts] */
 export function splitGuesses(text, { envValues = [], skip = () => false } = {}) {
+  const sure = findSecrets(text, { envValues, kinds: CERTAIN }), maybe = maybeSecrets(text, { sure });
   let removed = 0, from = 0;
   /** @type {number[]} */
   const lines = [];
   /** @type {SecretKind[][]} */
   const kinds = [];
-  /** @type {{ line: number, value: string }[]} */
+  /** @type {{ line: number, value: string, kind: SecretKind }[]} */
   const guesses = [];
-  /** @type {SecretSpan[]|undefined} */
-  let around;
-  /** @param {number} start @param {number} end @returns {SecretKind|undefined} */
-  const surer = (start, end) => {
-    around ??= [...findSecrets(text, { envValues }).filter((f) => f.kind !== 'random'), ...[...text.matchAll(KEY_BLOCK)].map((m) => ({ start: m.index, end: m.index + m[0].length, kind: /** @type {SecretKind} */ ('shape') }))];
-    return around.find((f) => start < f.end && end > f.start)?.kind;
-  };
   const out = text.split('\n').map((l, i) => {
     const at = from;
     from += l.length + 1;
     if (!l.trim() || skip(l)) return l;
-    /** @type {SecretSpan[]} */
-    const sure = [];
-    for (const f of findSecrets(l, { envValues })) {
-      const value = l.slice(f.start, f.end);
-      const kind = f.kind !== 'random' ? f.kind : surer(at + f.start, at + f.end) || (calledSecret(text, at + f.start, at + f.end) ? 'assignment' : null);
-      if (kind) sure.push({ ...f, kind });
-      else if (!UUID.test(randomPart(value)) || /:\/\/\S*$/.test(l.slice(0, f.start))) guesses.push({ line: i + 1, value: randomPart(value) });
-    }
-    if (!sure.length) return l;
-    removed += sure.length;
+    // The part of each find that is in this line.
+    const here = (/** @type {SecretSpan[]} */ found) => found.filter((f) => f.start < at + l.length && f.end > at).map((f) => ({ ...f, start: Math.max(0, f.start - at), end: Math.min(l.length, f.end - at) }));
+    for (const f of here(maybe)) guesses.push({ line: i + 1, value: l.slice(f.start, f.end), kind: f.kind });
+    const cut = here(sure);
+    if (!cut.length) return l;
+    removed += cut.length;
     lines.push(i + 1);
-    kinds.push(kindsOf(sure));
-    return takeOut(l, sure);
+    kinds.push(kindsOf(cut));
+    return takeOut(l, cut);
   }).join('\n');
   return { text: out, removed, lines, kinds, guesses };
 }

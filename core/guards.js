@@ -1,12 +1,12 @@
 // @ts-check
 // Checks on what the agent is about to write into the project's instruction files, its own memory
 // or the plugin's own folder, before the write happens. Every check except the secret check asks once: the same edit,
-// made again, goes through. A string that only looks random isn't refused where the sweep asks about it.
+// made again, goes through. Only what is certain counts as a secret here; what may be one the agent judges (guess.js).
 // The texts name the file and the matched words, never a rule's content beyond them; a deny reason is a tool result, so it never lingers as standing context.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findSecrets, splitGuesses } from './secrets.js';
+import { certainAt, findSecrets, CERTAIN } from './secrets.js';
 import { shortHash } from './store.js';
 import { TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
@@ -63,50 +63,34 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
   // A template of the .env file (.env.example and the like) is committed: a real value has no place in it.
   if (kind === 'env' && /(?:^|[\\/])\.env\.(?:example|sample|template|dist|defaults?)$/i.test(abs)) {
     const text = edit ? rawAdded(edit.before, edit.after).join('\n') : String(call.text || '');
-    if (findSecrets(text, { envValues, kinds: ['env', 'shape'] }).length) return { out: deny(`${P}${path.basename(abs)} is committed for everyone to read, and this would put what looks like a real key, token or .env value in it. Write a placeholder instead (KEY=changeme).`) };
+    const at = certainAt(text, { envValues });
+    if (at) return { out: deny(`${P}${path.basename(abs)} is committed for everyone to read, and this would put a real secret in it (${at} of the new text). Write a placeholder instead (KEY=changeme).`) };
   }
   if (kind === 'env' || kind === 'outside') return { out: null };
 
   const label = r || path.basename(abs);
-  if (kind !== 'other' && findSecrets(r || path.basename(abs), { envValues }).length) {
-    return { out: deny(`${P}the file's name holds what looks like a secret, so nothing was written. Name the file after what it is about.`) };
+  if (kind !== 'other' && findSecrets(r || path.basename(abs), { envValues, kinds: CERTAIN }).length) {
+    return { out: deny(`${P}the file's name holds a secret, so nothing was written. Name the file after what it is about.`) };
   }
   const added = edit ? addedLines(edit.before, edit.after) : String(call.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  // What the secret check reads: every new line, headings, fences and frontmatter included.
-  const fresh = edit ? rawAdded(edit.before, edit.after).join('\n') : String(call.text || '');
 
-  // 1. Secret. Firm when the value has provenance (it is in .env, has a known key shape, or sits
-  // under a secret name). A string that only looks random is a guess: in a file the sweep checks it goes
-  // through, and is asked about after the write (guess.js); elsewhere it is refused once.
-  const onceKey = (/** @type {string} */ what) => `x:${what}:${shortHash(label + '\0' + fresh, 12)}`;
-  const secretOnce = (/** @type {string} */ what, /** @type {string} */ why) => (refused.includes(onceKey(what)) ? null : { out: deny(why), keys: [onceKey(what)] });
-  const ENV_LINE = `Read it from the environment instead (name the variable).`;
+  // 1. Secret: what is certain (secrets.js) is refused, with its kind and line, never the value. Every new line
+  // counts, headings, fences and frontmatter included; lines are numbered as the file would have them.
+  const text = edit ? edit.after : String(call.text || '');
+  const fresh = edit ? new Set(rawAdded(edit.before, edit.after)) : null;
+  const at = (/** @type {Omit<Parameters<typeof certainAt>[1] & {}, 'only'>} */ opts) => certainAt(text, { ...opts, only: (l) => !fresh || fresh.has(l) });
+  const secret = (/** @type {string} */ where) => deny(`${P}nothing was written to ${label}: it would put a secret in it (${where}). Write it again without that value; name the variable instead.`);
   if (kind === 'other') {
-    const firmEnv = envValues.filter((e) => e.firm);
-    if (findSecrets(fresh, { envValues: firmEnv, envOnly: true }).length) {
-      return { out: deny(`${P}the new text holds a value from the project's .env file, so nothing was written to ${label}. ${ENV_LINE}`) };
-    }
-    if (findSecrets(fresh, { scope: 'code', kinds: ['shape'] }).length) {
-      return { out: deny(`${P}the new text holds a key or token (a known key format), so nothing was written to ${label}. ${ENV_LINE}`) };
-    }
-    const soft = envValues.filter((e) => e.strong && !e.firm);
-    if ((soft.length && findSecrets(fresh, { envValues: soft, envOnly: true }).length) || findSecrets(fresh, { scope: 'code', kinds: ['assignment'] }).length) {
-      return secretOnce('code', `${P}the new text holds what looks like a secret (a value from .env, or a credential under a secret name), so nothing was written to ${label}. ${ENV_LINE} If it isn't a secret (a test fixture, a placeholder), make the same edit again and it will go through.`) || { out: null };
-    }
-    return { out: null };
+    // In code an ordinary name from .env is no leak, and one that is only strong is asked about once.
+    const firm = at({ envValues: envValues.filter((e) => e.firm), scope: 'code' });
+    if (firm) return { out: secret(firm) };
+    const soft = at({ envValues: envValues.filter((e) => e.strong && !e.firm), scope: 'code', kinds: ['env'] });
+    const key = `x:code:${shortHash(label + '\0' + text, 12)}`;
+    if (!soft || refused.includes(key)) return { out: null };
+    return { out: deny(`${P}nothing was written to ${label}: it holds ${soft.replace(/^line \d+, /, '')} (${soft.split(',')[0]}). Read it from the environment instead (name the variable). If it isn't a secret (a test fixture, a placeholder), make the same edit again and it will go through.`), keys: [key] };
   }
-  const why = `${P}the new text holds what looks like a secret (a key, token or .env value), so nothing was written to ${label}. Write it again without the value; name the variable instead.`;
-  if (findSecrets(fresh, { envValues, kinds: ['env', 'shape', 'assignment'] }).length) return { out: deny(why) };
-  const swept = host.isSwept && host.isSwept(abs, root);
-  const guesses = () => {
-    const lines = new Set(fresh.split('\n').map((l) => l.trim()));
-    return !splitGuesses(edit ? edit.after : fresh, { envValues, skip: (l) => !lines.has(l.trim()) }).removed;
-  };
-  if (findSecrets(fresh, { envValues, kinds: ['random'] }).length && !(swept && guesses())) {
-    if (swept) return { out: deny(why) }; // what stands around it says it is one: the sweep would take it out
-    const res = secretOnce('random', `${why} If it is not a secret (a hash, an id), make the same edit again and it will go through.`);
-    if (res) return res;
-  }
+  const where = at({ envValues });
+  if (where) return { out: secret(where) };
   if (kind === 'knowledge' || !edit || !added.length) return { out: null };
 
   const p = turn.p || 'none';
@@ -210,24 +194,16 @@ function realParent(abs) {
   }
 }
 
-// A shell command that writes into the host's knowledge files (host.writesKnowledge): the command
-// text itself is what lands there, so a secret in it is refused before it runs. A guess goes through when every
-// such file it names is one the sweep checks, as it is asked about there.
-/** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[], root?: string, cwd?: string }} input */
-export function checkBash({ host, command, envValues, data, spaces = [], root = '', cwd = root }) {
+// A shell command that writes into the host's knowledge files (host.writesKnowledge): the command text itself is what
+// lands there, so what is certain to be a secret in it is refused before it runs. The rest the agent judges.
+/** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[] }} input */
+export function checkBash({ host, command, envValues, data, spaces = [] }) {
   const c = String(command || '');
   if ((data || spaces.length) && STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces])) {
     return deny(P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }
-  const asked = () => {
-    const home = os.homedir();
-    const files = c.split(/[\s'"<>|;&()=]+/).filter((t) => host.writesKnowledge.test(`> ${t}`)).map((t) => path.resolve(cwd, t.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, home)));
-    return files.length > 0 && files.every((f) => host.isSwept && host.isSwept(f, root)) && !splitGuesses(c, { envValues }).removed;
-  };
-  if (host.writesKnowledge.test(c) && findSecrets(c, { envValues }).length && !asked()) {
-    return deny(`${P}this command would write what looks like a secret (a key, token or .env value) into an instruction file or memory. Run it again without the value; name the variable instead.`);
-  }
-  return null;
+  const at = host.writesKnowledge.test(c) ? certainAt(c, { envValues }) : '';
+  return at ? deny(`${P}nothing in this command ran: it would write a secret into an instruction file or memory (${at} of the command). Run it again without that value; name the variable instead. Keep the rest as it is.`) : null;
 }
 
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).

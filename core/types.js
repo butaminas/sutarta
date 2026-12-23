@@ -204,7 +204,7 @@
 
 /** A value of a project's .env. @typedef {{ value: string, strong: boolean, firm: boolean, key?: string }} EnvEntry */
 /** What the filter looks for; a plain string is a strong value. @typedef {string | EnvEntry} EnvValue */
-/** 'random': it only looks random, a guess; 'link': a random string in a link that lets someone in. @typedef {'env'|'shape'|'said'|'assignment'|'link'|'random'} SecretKind */
+/** The first three are certain, the others the agent's to judge (secrets.js). @typedef {'env'|'shape'|'url'|'assignment'|'said'|'random'} SecretKind */
 /** @typedef {{ start: number, end: number, kind: SecretKind }} SecretSpan */
 
 // --- shell ----------------------------------------------------------------------------------------

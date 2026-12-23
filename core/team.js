@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { normaliseRemote } from './project.js';
 import { shortHash, writeChecked, dirLock, messageOf } from './store.js';
-import { findSecrets, redact, onlyGuess } from './secrets.js';
+import { CERTAIN, findSecrets, redact } from './secrets.js';
 import { credentialed } from './transports/git.js';
 import { transportFor } from './transports/index.js';
 import { nearMisses, firstCommit } from './repos.js';
@@ -466,7 +466,7 @@ function addRepo(dir, key, { best, t, name, join, envValues, folder = null }) {
     repos[n] = { match: [key] };
   }
   raw.version = raw.version || 1;
-  writeChecked(path.join(dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
+  writeChecked(path.join(dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues, CERTAIN);
   return { name: n };
 }
 
@@ -519,7 +519,7 @@ function addPattern(dir, pattern, owner, envValues) {
   for (let i = 2; Object.hasOwn(repos, n); i++) n = `${n.replace(/-\d+$/, '')}-${i}`;
   repos[n] = { match: [pattern] };
   raw.version = raw.version || 1;
-  writeChecked(path.join(dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
+  writeChecked(path.join(dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues, CERTAIN);
   return { name: n };
 }
 
@@ -551,7 +551,7 @@ export function setAbout(room, key, text, envValues = []) {
   if (!line) return { error: "give the line: sutarta shared about '<what this repo is, from its README or package description>'", refused: true };
   if (line.length > ABOUT_MAX) return { error: `that is ${line.length} characters; keep it to ${ABOUT_MAX} or fewer, one line.`, refused: true };
   if (unhidden(line) !== line) return { error: 'that line has hidden characters or an HTML comment; write it as plain text.', refused: true };
-  if (findSecrets(line).length || redact(line, { envValues }).text !== line) return { error: onlyGuess(line, envValues) ? 'that line holds a random-looking string: a guess, it may not be a secret, but a shared line never holds one. Describe the repo without it.' : 'that line looks like it holds a secret, so it is not saved and not repeated. Describe the repo without it.', refused: true };
+  if (findSecrets(line, { envValues, kinds: CERTAIN }).length) return { error: 'that line holds a secret, so it is not saved and not repeated. Describe the repo without it.', refused: true };
   /** @returns {{ name: string, changed: boolean } | { error: string, refused: boolean }} */
   const write = () => {
     const m = repoMatch(room.dir, key);
@@ -563,7 +563,7 @@ export function setAbout(room, key, text, envValues = []) {
     if (!e || typeof e !== 'object') return { error: `that shared space doesn't list ${key}.`, refused: true };
     if (m.exact) e.about = line;
     else e.abouts = { ...(plain(e.abouts) ? e.abouts : {}), [key]: line };
-    writeChecked(path.join(room.dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues);
+    writeChecked(path.join(room.dir, 'repos.json'), JSON.stringify(raw, null, 2) + '\n', envValues, CERTAIN);
     return { name: m.name, changed: true };
   };
   const r = dirLock(room.transport.lockPath, write, { staleMs: room.transport.lockStaleMs || 10000, tries: 1500 });
@@ -637,7 +637,7 @@ export function sanitize(m, envValues = []) {
   if (TEXTS.some((k) => meta[k] != null && typeof meta[k] !== 'string')) return null;
   if (Object.entries(SCOPES).some(([k, ok]) => { const v = meta[k]; return v != null && !(strings(v) && v.length <= 50 && v.every(ok)); })) return null;
   const keep = Object.entries(meta).filter(([k, v]) => !(HOSTS.includes(k) && !(typeof v === 'string' && HOST.test(v))) && !(k === 'placed' && !placedOk(v)));
-  const cleanText = (/** @type {string} */ v) => redact(v.replace(HIDDEN, ''), { envValues }).text;
+  const cleanText = (/** @type {string} */ v) => redact(v.replace(HIDDEN, ''), { envValues, kinds: CERTAIN }).text;
   /** @type {(v: unknown) => unknown} */
   const clean = (v) => (typeof v === 'string' ? cleanText(v) : Array.isArray(v) ? v.map(clean) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
   const checked = /** @type {Record<string, unknown>} */ (Object.fromEntries(keep.map(([k, v]) => [k, clean(v)])));

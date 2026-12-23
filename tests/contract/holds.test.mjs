@@ -134,7 +134,7 @@ contract('a brace glob is one glob, a broken one is refused, and nothing switche
   quiet(s.tries(edit('ui/src/stores/UserStore.js')));
   assert.notEqual(hold(s, 'ui/{a,b').status, 0);
   // The secret check still runs with a hold active.
-  assert.ok(s.tries(write(host.mainFile, 'key: sk-ant-api03-' + 'x'.repeat(90) + '\n')).refused);
+  assert.ok(s.tries(write(host.mainFile, 'key: sk-ant-api03-' + 'aB3dE5fG7h'.repeat(9) + 'x_1AA\n')).refused);
 });
 
 contract('a shell command that would lose or change held files is refused; one that only reads them is not', (host) => {

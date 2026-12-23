@@ -69,8 +69,8 @@ test('about: asked for at connect and once at the first session through a patter
   assert.match(c.stdout, /sutarta shared about '<what it is, at most 80 characters>'/);
 
   assert.equal(api.sutarta('shared', 'about', 'x'.repeat(81)).status, 2, 'too long');
-  const secret = api.sutarta('shared', 'about', 'Billing API, token ghp_' + 'a'.repeat(10) + '1234567890ABCDEFGHIJ');
-  assert.equal(secret.status, 2);
+  const secret = api.sutarta('shared', 'about', 'Billing API, token ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8');
+  assert.equal(secret.status, 3);
   assert.doesNotMatch(secret.stdout + secret.stderr, /ghp_/);
   assert.equal(repos(mem).api.about, undefined);
   const ok = api.sutarta('shared', 'about', 'Billing API for the shop');

@@ -140,15 +140,15 @@ test('correcting a stale line in CLAUDE.md does not count as recording the remar
   assert.ok(asked(s.stop()));
 });
 
-test('a password said in words is never kept: the prompt is flagged and sutarta refuses, telling Claude what to do', () => {
+test('a password said in words: sutarta asks Claude before it keeps the rule, and tells it what to do', () => {
   const root = project();
   const s = session(root);
   const pw = 'bluefish' + (10 + (Date.now() % 89));
-  const ctx = s.prompt(`From now on, don't reset the staging DB: the staging DB password is ${pw}.`)?.hookSpecificOutput?.additionalContext || '';
-  assert.match(ctx, /looks like a password, key or token/);
+  s.prompt(`From now on, don't reset the staging DB: the staging DB password is ${pw}.`);
   const r = s.sutarta('remember', '--kind', 'block', '--text', `Never reset the staging DB (password is ${pw})`, '--who', 'me', '--why', 'shared data', '--run', 'npm run db:fresh');
   assert.equal(r.status, 3);
-  assert.match(r.stderr, /record nothing/);
+  assert.match(r.stderr, /in --text, the 10 characters after "Never reset the staging DB \(password is"/);
+  assert.match(r.stderr, /run it with the value left out .* and tell the person it isn't kept/);
   const ok = s.sutarta('remember', '--kind', 'block', '--text', 'Never reset the staging DB', '--who', 'me', '--why', 'shared data', '--run', 'npm run db:fresh');
   assert.equal(ok.status, 0, ok.stderr);
 });

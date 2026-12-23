@@ -9,6 +9,7 @@
 // Nothing in the text depends on the day or the machine.
 import path from 'node:path';
 import { removeFile, SecretError, shortHash } from './store.js';
+import { CERTAIN } from './secrets.js';
 import { findSecrets } from './secrets.js';
 import { unhidden } from './team.js';
 import { pendingFor } from './pending.js';
@@ -115,7 +116,7 @@ function sync(store, host) {
   const done = () => { store.updateState('listed', (cur) => { cur.index = sig; }, /** @type {Record<string, string>} */ ({})); };
   const had = !!last.index;
   if (!mine.length) { removeFile(file); done(); return had ? 'gone' : null; }
-  try { store.safeWrite(file, render(mine, host.words.agent, path.basename(store.project.root || '') || 'this repo')); } catch (e) { if (e instanceof SecretError) return null; throw e; }
+  try { store.safeWrite(file, render(mine, host.words.agent, path.basename(store.project.root || '') || 'this repo'), CERTAIN); } catch (e) { if (e instanceof SecretError) return null; throw e; }
   done();
   return had ? 'changed' : 'new';
 }

@@ -4,6 +4,18 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **sutarta now stops by itself only the secrets it can be sure of, and Claude judges everything else.** Sure means a value from your `.env` files, a key in the full format its service publishes, a private key, and the password in a URL (not a placeholder, not a local address). A random string, and a value that only stands next to a word like "password" or "API key", is no longer refused or replaced with `[removed]` in your files. Claude gets one short note with the file and line: it says nothing about a harmless one, and takes a real one out or asks you. **Claude can be wrong, and then a secret stays in the file without a word to you: look at the diff before you commit.**
+- A rule whose text may hold a secret is no longer refused for good. Claude is asked once which it is, and the same command then goes through. About a harmless value it is told to say nothing to you. For a shared space it is also told that others will read it.
+- Plans (`.claude/plans/`) and other `.md` files in a `.claude` folder are checked after a write, like instruction files.
+- A write that is refused for a secret now says which kind it is and on which line, never the value.
+
+### Fixed
+
+- A link in a plan, such as a claude.ai artifact with a share key, was refused as a secret when a shell command wrote it. Links now stay whole in every file, and in rules sutarta keeps.
+- Examples such as `X-Api-Key: your-api-key-here` and `username:password` are no longer refused.
+
 ## [0.3.7] - 2026-12-23
 
 ### Added
