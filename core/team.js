@@ -126,14 +126,16 @@ export function saidLocation(texts, want, opts = {}) {
 }
 
 // Why `sutarta shared use <where>` may not run, or { where } (the person's spelling). texts: their
-// messages this session, null when they can't be read. A credential is never repeated in the answer.
-/** @param {string[]|null} texts @param {unknown} where @param {LocationOptions} [opts] @returns {{ where: string, no?: undefined } | { no: string, where?: undefined }} */
+// messages this session, null when they can't be read; unread: what is left to the person where a host
+// never gives them. A credential is never repeated in the answer.
+/** @param {string[]|null} texts @param {unknown} where @param {LocationOptions & { unread?: string }} [opts] @returns {{ where: string, no?: undefined } | { no: string, where?: undefined }} */
 export function mayUse(texts, where, opts = {}) {
   const x = typeof where === 'string' ? where.trim() : '';
   if (!x) return { no: 'give the folder or git URL the person named: sutarta shared use <location>' };
   if (holdsCredential(x)) return { no: 'that location holds a password or token. It is not saved and not repeated here. Ask the person for the URL without it (git uses their ssh key or credential helper), and suggest they replace that token: it is in this conversation now.' };
   const loc = parseLocation(x, opts);
   if (loc.warning !== undefined) return { no: loc.warning.replace(/, so it is left out\b/, ', so it can\'t be used') };
+  if (opts.unread) return { no: `what the person writes can't be read here, so a shared space isn't set from a session, also when they named it. ${opts.unread}` };
   const said = saidLocation(texts, x, opts);
   if (!said) return { no: `the person hasn't named ${x} in their own messages this session, so it isn't saved: a yes to a suggestion isn't enough. Ask them, in a plain message, to write the folder or git URL they want, then run this again.` };
   return { where: said };

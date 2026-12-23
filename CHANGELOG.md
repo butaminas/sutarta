@@ -8,6 +8,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - [docs/adapters.md](docs/adapters.md) says how to add support for another agent CLI, and which tests it has to pass. Nothing changes in Claude Code.
 
+### Fixed
+
+- In an agent CLI other than Claude Code, sutarta no longer promises an approval prompt that CLI can't show: it gives the whole command for your own terminal. It names that CLI's own settings instead of Claude Code's, and `sutarta hook install` says so when it can't set up the commit check. Nothing changes in Claude Code.
+
 ## [0.3.6] - 2026-12-23
 
 ### Added

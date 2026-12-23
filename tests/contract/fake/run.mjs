@@ -29,9 +29,7 @@ else {
   /** @type {FakeEvent} */
   const e = JSON.parse(fs.readFileSync(0, 'utf8'));
   const ctx = engine.context(host, { cwd: e.cwd, sessionId: e.session, turnId: e.turn });
-  let r = events[e.event](ctx, e);
+  const r = events[e.event](ctx, e);
   engine.after(ctx);
-  // This CLI can't put a question to the person: what waits for their approval is refused.
-  if (r?.ask) r = { deny: r.ask };
   process.stdout.write(JSON.stringify(r || {}));
 }
