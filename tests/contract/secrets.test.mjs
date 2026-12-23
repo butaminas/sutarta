@@ -286,7 +286,7 @@ contract('one write that trips several checks is refused once, with every reason
   s.says('From now on, add these rules.');
   const rules = whole(s, f, ['- Run npm run lint before every commit.', "- Don't touch db/ until the migration branch is merged.", '- In ui/src/stores, keep one store per resource.', '- Tests sit next to the code as *.test.js files using node:test.'].join('\n'));
   const { refused } = s.tries(rules);
-  for (const re of [/temporary/, /one kind of task or one moment/, /one folder/, /no name and date/, /two versions of one rule: \S+, line 17/]) assert.match(refused, re);
+  for (const re of [/one folder/, /no name and date/, /two versions of one rule: \S+, line 17/]) assert.match(refused, re);
   quiet(s.tries(rules), 'the same write again goes through');
   const big = Array.from({ length: 400 }, (_, i) => `- Rule ${i}: keep module ${i} in ui/src/stores/m${i}.js until the rewrite.`).join('\n');
   quiet(s.tries(write(f, `# Pulse\n\n${big}\n`)));

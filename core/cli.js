@@ -74,7 +74,6 @@ function askedForStats(host) {
     return (host.texts ? host.texts() || [] : []).some((t) => /\bstat(?:s|istics)\b|\busage\b|\bcount(?:s|ing|ers?)\b|\breport\b/i.test(t));
   } catch { return false; }
 }
-import { TEMP } from './text.js';
 
 const HELP = (/** @type {string} */ title) => `${title}
 
@@ -554,11 +553,6 @@ const commands = {
     if (unsaidWords(why, () => host.heard()).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
     if (opt.until === undefined && opt.ends !== undefined) opt.until = opt.ends;
     if (KEPT[kind].need.some((k) => !opt[k] || opt[k] === true)) throw new Refusal(2, KEPT[kind].msg);
-    // A task or moment rule said for a while ("just for today") ends like a hold does.
-    if ((kind === 'task' || kind === 'moment') && (!opt.until || opt.until === true)) {
-      const t = TEMP.exec(text);
-      if (t) throw new Refusal(2, `sutarta remember: this ${kind} rule reads as temporary ("${t[0]}"). Add --until '<when it ends: today, Friday, a branch merged>' so it ends by itself. If it lasts after all, say so in --text.`);
-    }
     if (kind === 'block' && typeof opt.run !== 'string' && typeof opt.paths !== 'string') throw new Refusal(2, KEPT.block.msg);
     // From here every option is its text, or wasn't given.
     const value = (/** @type {string} */ k) => textOf('remember', opt, k);
@@ -631,6 +625,7 @@ const commands = {
       }
       if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${givenEnd ?? until}" is already over or merged, so the ${kind} rule would end at once. Give a day still to come, or a branch not merged yet.`);
     }
+    if ((kind === 'task' || kind === 'moment') && until === undefined) ends = ' It has no end: said only for a while, it needs --until and --ends.';
     if (kind === 'task') {
       meta.task = task;
       if (trigger !== undefined) meta.trigger = trigger;

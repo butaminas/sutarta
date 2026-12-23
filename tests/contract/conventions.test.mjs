@@ -96,8 +96,8 @@ contract('guards on an instruction file: secrets, wrong home (once), no name or 
   add(root, host.mainFile, `${old}\n`);
   assert.match(s.tries(adds(host, now)).refused, /two versions of one rule/);
   quiet(s.tries(edit(host.mainFile, old, `- ${now}`)));
-  // Something temporary: once.
-  assert.match(s.tries(adds(host, 'Leave the footer alone until the redesign is merged — Ana, 2026-12-04')).refused, /temporary \("until"\)/);
+  // No word is taken for a rule that ends, or is for one task or moment: Claude judges that.
+  quiet(s.tries(adds(host, 'Uploads go to temporary storage until the virus scan is done — Ana, 2026-12-04')));
   // sutarta's own folder: always.
   assert.ok(s.tries(write(path.join(s.data, 'projects/x/memories/a.md'), 'x')).refused);
   assert.ok(s.tries(shell(`rm -rf ${s.data}/projects`)).refused);

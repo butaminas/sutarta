@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { certainAt, findSecrets, CERTAIN } from './secrets.js';
 import { shortHash } from './store.js';
-import { TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
+import { sameTopic, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { words } from './shell.js';
 
@@ -127,13 +127,7 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
   const placed = turn.placed_line && added.some((l) => shortHash(norm(l)) === turn.placed_line);
 
   if (!placed) {
-    // 2. Temporary.
-    const t = added.map((l) => matched(TEMP, l)).find(Boolean);
-    if (t) ask('temp', `It reads as temporary ("${t}"); in ${label} it would stay in force after it ends. Record it with sutarta remember --kind hold --until '<condition>' … so it ends by itself.`);
     if (kind === 'always') {
-      // 3. One kind of task or one moment.
-      const m = added.map((l) => matched(MOMENT, l) || matched(TASK, l)).find(Boolean);
-      if (m) ask('task', `It is tied to one kind of task or one moment ("${m}"), and ${label} is loaded into every session. Record it with sutarta remember --kind task --task '<the kind of task>' … or --kind moment --before '<command>' … so it comes up only then.`);
       // 4. One folder.
       for (const l of added) {
         if (/`[^`]*\s[^`]*`/.test(l)) continue; // a line about a command stays project-wide

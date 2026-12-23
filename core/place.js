@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { localDate } from './render.js';
 import { whoami } from './project.js';
-import { TEMP, MOMENT, TASK, sameTopic, topicScore, rulePart, PROV, matched, tokens } from './text.js';
+import { sameTopic, topicScore, rulePart, PROV, tokens } from './text.js';
 import { topFolders, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { commands } from './shell.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
@@ -256,12 +256,6 @@ export function place(opt, { root, host, now = new Date(), heard = () => null })
   if (kind !== 'lesson' && unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
   const date = resolveWhen(opt.when ?? 'today', now);
   if (!date) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
-  if (!opt['as-is']) {
-    const t = matched(TEMP, text);
-    if (t) throw new Refusal(4, `sutarta place: this reads as temporary ("${t}"). A line in a project file never ends. Use: sutarta remember --kind hold --until '<condition>' … If it is permanent after all, run the same command with --as-is.`);
-    const m = matched(MOMENT, text) || matched(TASK, text);
-    if (m) throw new Refusal(4, `sutarta place: this reads as a rule for one kind of task or one moment ("${m}"). Use: sutarta remember --kind task --task '<the kind of task>' … or --kind moment --before '<command>' … If it applies all the time, run the same command with --as-is.`);
-  }
   /** @type {ReturnType<typeof resolveWhere>} */
   const where = kind === 'lesson' ? { all: true } : resolveWhere(opt.where, root, text, files.ownDirs);
   const who = failed ? null : resolveWho(opt.who, root);

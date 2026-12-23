@@ -149,28 +149,9 @@ export function touches(sentence, line) {
 
 // --- lines that belong elsewhere -------------------------------------------------------------------
 
-// Temporary: it will end, so a line in a project file (which never ends) is the wrong home.
-const TEMP_WORDS = /\bfor (?:now|today|tonight|this (?:week|sprint|release|iteration)|the (?:moment|time being))\b|\btemporar(?:y|ily)\b|\b(?:today|tomorrow|this week) only\b|\bfor the next \w+/i;
-// A line that ends: plainly temporary ("for today"), or hands-off with a condition ("don't touch
-// footer/ until the branch is merged"). A bare "until" doesn't count: "No new axios calls until the
-// dependency audit; use fetch" is a convention with a reason, and refusing it would push a lasting
-// decision into a hold.
-/** What is asked of a pattern here (TEMP is two of them). @typedef {{ test: (s: string) => boolean, exec: (s: string) => RegExpExecArray|null }} Pattern */
-/** @type {Pattern} */
-export const TEMP = { test: (s) => TEMP_WORDS.test(s) || (HOLD_VERB.test(s) && /\b(?:until|till)\b/i.test(s)),
-  exec: (s) => TEMP_WORDS.exec(s) || (HOLD_VERB.test(s) ? /\b(?:until|till)\b/i.exec(s) : null) };
-// One moment: "before every commit", "after a deploy".
-// Only moments a command marks, which the plugin can catch (not 'before merging': that happens on a server).
-export const MOMENT = /\b(?:before|after|prior to)\s+(?:(?:any|every|each|a|an|the|you|we)\s+)?(?:commit|push|deploy|releas|tag|publish)\w*/i;
-// One kind of task: "for every release", "when cutting a version".
-export const TASK = /\b(?:for|on|with|in) (?:every|each|any) (?:release|deploy\w*|hotfix|migration|pull request|pr|merge|tag|version bump)\b|\b(?:when(?:ever)?|every time|each time) (?:(?:you|we|i|someone) )?(?:cut|releas|deploy|publish|ship|tag)\w*/i;
-
 // A line reduced to its words, for hashing (refuse-once keys, "is this the line sutarta place printed").
 /** @param {string} s */
 export const normLine = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
-/** @param {Pattern} re @param {string} text */
-export function matched(re, text) { const m = re.exec(text); return m ? m[0] : null; }
 
 // The person asks for a check of what goes into a commit ("a commit check", "a pre-commit hook", "check
 // our commits before they go in"). Names the hook to the agent (session.js) and lets it be installed (cli.js).

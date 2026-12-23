@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../helpers.mjs';
-import { cue, sameTopic, touches, TEMP, MOMENT, TASK } from '../../core/text.js';
+import { cue, sameTopic, touches } from '../../core/text.js';
 
 const STRONG = [
   // scenario docs (real-project wording)
@@ -94,15 +94,6 @@ test('touches: a sentence about a recorded line, not one that merely shares a wo
   const line = '- Commit messages are Conventional Commits without a scope, like fix: ... — Ana, 2026-12-05';
   assert.ok(touches('we want scopes on commit messages from here on', line));
   assert.ok(!touches('Change the default page size for the checks API to 50, then commit.', line));
-});
-
-test('wrong-home patterns', () => {
-  assert.ok(TEMP.test("Don't touch the footer until the redesign is merged"));
-  assert.ok(!TEMP.test('No new axios calls in the UI: dropping axios before the dependency audit'));
-  assert.ok(MOMENT.test('Run the SQL linter before every commit'));
-  assert.ok(!MOMENT.test('When committing, use Conventional Commits'));
-  assert.ok(TASK.test('For every release, create an annotated tag'));
-  assert.ok(!TASK.test('Commit messages use Conventional Commits'));
 });
 
 // The fixture's scripted prompts (regression only; the corpus above is what the cues are tuned on).

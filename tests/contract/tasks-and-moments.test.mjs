@@ -48,13 +48,11 @@ contract('listing tags is not cutting a release', (host) => {
   assert.ok(s2.tries(shell('git tag v1.2.0')).refused);
 });
 
-contract('a task rule "just for today" needs an end, gets one, shows it, and ends when the day is over', (host) => {
+contract('a task rule "just for today": without an end it says so; with one it shows it, and ends when the day is over', (host) => {
   const root = host.project();
   const s = host.session(root);
   const text = 'Just for today I keep my commits to one file each';
-  const bare = task(s, text, 'commit');
-  assert.equal(bare.status, 2);
-  assert.match(bare.stderr + bare.stdout, /reads as temporary \("for today"\)\. Add --until/);
+  assert.match(ok(task(host.session(host.project()), text, 'commit')).stdout, /It has no end: said only for a while, it needs --until/);
   const r = ok(task(s, text, 'commit', '--until', 'end of today', '--ends', localDate(new Date())));
   const today = localDate(new Date()), id = idIn(r);
   assert.match(r.stdout, new RegExp(`ends by itself after \\w+day ${today}`));
