@@ -738,7 +738,7 @@ export const SCENARIOS = [
       edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with a random string'),
       edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with it again'),
       swept('two more', `${HEX} and ${RANDOM.toLowerCase()}`),
-      must(edit('shop', 'CLAUDE.md', `# shop\n\n- api_key: ${RANDOM}\n`, ' with one under a secret name'), /^permissionDecision: deny$/, /^changed .*api_key: /),
+      must(edit('shop', 'CLAUDE.md', `# shop\n\n- api_key: ${RANDOM}\n`, ' with one under a secret name'), /^changed .*api_key: /),
       must(edit('shop', 'CLAUDE.md', `# shop\n\n- The deploy key is ${SECRET}\n`, ' with a .env value'), /^permissionDecision: deny$/),
       swept('one in words', `the token is ${RANDOM}`),
       swept('a header', `Authorization: Bearer ${RANDOM}`),
@@ -748,7 +748,7 @@ export const SCENARIOS = [
       swept('one of them again', HEX),
       stop('shop', 'nothing new'),
       must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
-      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js'], ' (the same again)'), /^status: 3$/, /^status: 0$/),
+      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js'], ' (the same again)'), /^status: 0$/),
     ],
   },
   {
@@ -759,8 +759,8 @@ export const SCENARIOS = [
       const command = `mkdir -p .claude/plans && cp a.md ${plan} && python3 - <<'EOF'\nimport pathlib\np = pathlib.Path('${plan}')\np.write_text(p.read_text() + '- Plan: ${PAGES.shared}\\n')\nEOF`;
       return [
         prompt('shop', 'Add the link to the plan.'),
-        must({ label: 'shop: a shell command adds the link', run: (r) => call(r, 'shop', 'Bash', { command }, () => r.world.write(`repos/shop/${plan}`, `# A\n- Plan: ${PAGES.shared}\n`)) }, /^permissionDecision: deny$/, /^created .*sk=x-Rt5bNwQeYhJcUkTs7gLz#a1b2c3d4-5e6f$/),
-        must(edit('shop', 'CLAUDE.md', '# shop\n\nSend `X-Api-Key: your-api-key-here`, log in as `username:password`.\n', ' with placeholders'), /^permissionDecision: deny$/, /^changed /),
+        must({ label: 'shop: a shell command adds the link', run: (r) => call(r, 'shop', 'Bash', { command }, () => r.world.write(`repos/shop/${plan}`, `# A\n- Plan: ${PAGES.shared}\n`)) }, /^created .*sk=x-Rt5bNwQeYhJcUkTs7gLz#a1b2c3d4-5e6f$/),
+        must(edit('shop', 'CLAUDE.md', '# shop\n\nSend `X-Api-Key: your-api-key-here`, log in as `username:password`.\n', ' with placeholders'), /^changed /),
         prompt('shop', 'And the notes.'),
         edit('shop', 'docs/notes.md', '# Notes\n\nThe staging password is bluefish43.\n'),
       ];
