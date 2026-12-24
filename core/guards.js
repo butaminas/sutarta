@@ -160,8 +160,10 @@ function realParent(abs) {
 const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
 const WRITERS = /^(?:tee|rm|mv|cp|scp|ditto|touch|mkdir|ln|chmod|truncate|dd|install|rsync|unlink)$/;
 const COPIES = /^(?:cp|scp|ditto|install|rsync|ln|mv)$/, TAR = /^(?:bsd|g)?tar$/;
-// Programs that only write where they are told to, next to STORE_WRITE.
-const BRINGS = /\b(?:curl|wget|scp|ditto|unzip|(?:bsd|g)?tar|json\.tool)\b/;
+// Programs that write only when they are told to, next to STORE_WRITE.
+const BRINGS = /\b(?:curl|wget|scp|ditto|unzip|(?:bsd|g)?tar|find|json\.tool)\b/;
+// Programs find may start for what it finds, that can change it: code isn't read here.
+const CODE = /^(?:(?:ba|z|da|k)?sh|python[\d.]*|node|perl|ruby)$/;
 /** What an option is given: -d x, -dx, --dir x, --dir=x; also as the last of several letters (-sLo x). @param {string[]} args @param {string} letter @param {string} long @returns {string|undefined} */
 function given(args, letter, long) {
   for (const [i, w] of args.entries()) {
@@ -188,8 +190,20 @@ export function writtenBy(name, args, isDir = () => true) {
   }
   if (TAR.test(name)) {
     const as = args.map((w, i) => (i || w.startsWith('-') ? w : `-${w}`)), does = (/** @type {RegExp} */ re) => as.some((w) => re.test(w));
-    if (does(/^-[A-Za-z]*x|^--(?:extract|get)$/)) return { files: [], trees: [given(as, 'C', 'directory') || '.'] };
+    const from = given(as, 'C', 'directory') || '.';
+    // --remove-files, also shortened: what it packs is deleted.
+    if (does(/^--rem/)) return { files: as.filter((w) => !w.startsWith('-')).flatMap((w) => [w, `${from}/${w}`]), trees: [] };
+    if (does(/^-[A-Za-z]*x|^--(?:extract|get)$/)) return { files: [], trees: [from] };
     return { files: does(/^-[A-Za-z]*[cru]|^--(?:create|append|update)$/) ? [given(as, 'f', 'file') || ''] : [], trees: [] };
+  }
+  if (name === 'find') {
+    const at = args.findIndex((w) => /^(?:-[^HLP]|[(!])/.test(w)), starts = args.slice(0, at < 0 ? undefined : at).filter((w) => !/^-[HLP]$/.test(w));
+    const changes = args.some((w, i) => {
+      if (!/^-(?:exec|ok)(?:dir)?$/.test(w)) return w === '-delete';
+      const run = args.slice(i + 1).filter((x) => !/^(?:env|sudo|nice|command|nohup)$/.test(x)), program = path.basename(run[0] || '');
+      return WRITERS.test(program) || CODE.test(program) || (program === 'sed' && run.some((x) => /^(?:-\w*i|--in-place)/.test(x)));
+    });
+    return { files: changes ? (starts.length ? starts : ['.']) : [], trees: [] };
   }
   if (name === 'unzip') return has(/^-[A-Za-z]*[lptvzZ]/) ? { files: [], trees: [] } : { files: [], trees: [given(args, 'd', '') || '.'] };
   if (!WRITERS.test(name) && !(/^(?:sed|perl)$/.test(name) && has(/^(?:-\w*i|--in-place)/))) return null;
@@ -244,12 +258,21 @@ export function writesInto(command, cwd, dirs, inner = []) {
 }
 export const OVER = `${P}this puts a whole folder, or an archive, over one that also holds what is the person's to choose in sutarta, or sutarta's own files, and what it changes there can't be seen. Put it in a folder of its own first, then copy what is needed from there by name.`;
 
+/** The line with the variable the session exports for its data folder filled in. @param {string} c @param {string|null} data */
+const withData = (c, data) => c.replace(/\$(?:SUTARTA_DATA\b|\{SUTARTA_DATA\})/g, (m) => (data ? data.replace(/\s/g, '\\$&') : m));
+// Does a line that names one of these folders only copy it somewhere else? Then every part is a copy, or makes, lists or
+// goes to a folder. A variable other than $HOME and $SUTARTA_DATA, or a $(...) other than a date, isn't read.
+/** @param {string} c @param {string|undefined} cwd @param {string|null} data @param {string[]} dirs */
+function copiesOut(c, cwd, data, dirs) {
+  const line = withData(c.replace(/\$\(date(?: [^()$`]*)?\)/g, 'DATE'), data);
+  return !/`|\$(?!HOME\b|\{HOME\})|\bxargs\b|--rem/.test(line) && commands(line).every(({ argv }) => /^(?:cp|rsync|ditto|tar|mkdir|cd|ls)$/.test(argv[0])) && !writesInto(line, cwd, [data, ...dirs]);
+}
 // A shell command that writes into the host's knowledge files (host.writesKnowledge): the command text itself is what
 // lands there, so what is certain to be a secret in it is refused before it runs. The rest the agent judges.
 /** @param {{ host: Host, command: string, cwd?: string, envValues: EnvEntry[], data: string|null, spaces?: string[], rooms?: string[] }} input rooms: shared folders, maybe inside the project */
 export function checkBash({ host, command, cwd, envValues, data, spaces = [], rooms = [] }) {
   const c = String(command || '');
-  const into = !(data || spaces.length || rooms.length) ? null : STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(c) || BRINGS.test(c) ? writesInto(c, cwd, [data, ...spaces], rooms) : null;
+  const into = !(data || spaces.length || rooms.length) ? null : STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces, ...rooms]) && !copiesOut(c, cwd, data, [...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(c) || BRINGS.test(c) ? writesInto(withData(c, data), cwd, [data, ...spaces], rooms) : null;
   if (into) {
     return deny(into === 'over' ? OVER : P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }

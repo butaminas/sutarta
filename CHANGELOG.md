@@ -8,6 +8,18 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **An extension for pi, not yet tried with a real model.** Install it with `pi install git:github.com/butaminas/sutarta@<this release>`. Holds and blocks stop shell commands, edits and writes there, rules go into the file pi reads, and a project's rules are shared with Claude Code and Codex. What needs your approval you run in your own terminal. What it can't stop in pi: [README](README.md#pi).
 
+### Changed
+
+- An adapter for another agent CLI says in its `folders.js` where that CLI keeps sutarta's data, so that the agents beside it leave it alone ([docs/adapters.md](docs/adapters.md)). Nothing changes in Claude Code or Codex.
+
+## [0.9.1] - 2026-12-25
+
+### Fixed
+
+- When Claude Code and Codex begin to share a project's rules and several of them are about the same thing, each is brought up once, not twice with different advice.
+- Copying sutarta's data folder somewhere else, as a backup, is no longer refused.
+- An agent could delete it with `tar --remove-files` or `find … -delete`. Now that is refused, as `rm` is.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added
@@ -328,7 +340,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/butaminas/sutarta/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/butaminas/sutarta/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/butaminas/sutarta/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/butaminas/sutarta/compare/v0.6.0...v0.7.0
