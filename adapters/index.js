@@ -9,6 +9,7 @@ import path from 'node:path';
 export const HOSTS = {
   'claude-code': () => import('./claude-code/host.js'),
   codex: () => import('./codex/host.js'),
+  pi: () => import('./pi/host.js'),
 };
 export const DEFAULT_HOST = 'claude-code';
 /** The agents --for can name: a host.js gives these as knownHosts. */

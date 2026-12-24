@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- **An extension for pi, not yet tried with a real model.** Install it with `pi install git:github.com/butaminas/sutarta@<this release>`. Holds and blocks stop shell commands, edits and writes there, rules go into the file pi reads, and a project's rules are shared with Claude Code and Codex. What needs your approval you run in your own terminal. What it can't stop in pi: [README](README.md#pi).
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

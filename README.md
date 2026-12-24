@@ -30,7 +30,7 @@
 
 You tell your agent how things are done here: tests sit next to the code, nobody touches the footer until the redesign merges, that script must never run. Out of the box, Claude Code writes a rule down only when you ask, and nothing enforces it or ends it, so the next session, the next repo and your teammate's Claude don't know. Sutarta keeps what you say, brings it up where it applies, stops what it forbids, and ends it when it no longer applies.
 
-This page describes sutarta in Claude Code. In Codex it does less: [what differs](#codex).
+This page describes sutarta in Claude Code. In Codex and pi it does less: what differs in [Codex](#codex) and in [pi](#pi).
 
 ## What it does
 
@@ -99,7 +99,7 @@ Then it has to stay right. Where an instruction went out of date, the hand-writt
 
 ## Install
 
-Requires Claude Code, Node.js 22+ and git 2.34+. For Codex, see [below](#codex).
+Requires Claude Code, Node.js 22+ and git 2.34+. For Codex and pi, see [below](#codex).
 
 **For yourself.** In Claude Code:
 
@@ -166,6 +166,38 @@ Then start `codex`. It says that hooks need your review: choose "Trust all and c
 | Files changed by a script, text typed into a program that is already running | not seen |
 
 **With both on one machine**, a rule you say in one holds in the other. There is nothing to set up: once each has been used in a project, that project's holds, blocks, notes and other rules are shared, and each tells you once what came from the other. It all stays on your machine. Say "only for Claude" or "only for Codex" to keep a rule in one. A recorded line in `CLAUDE.md`, which Codex doesn't read, is given to it at the start of a session. [How it works](docs/reference.md#claude-code-and-codex-in-one-project), and [what else differs in Codex](docs/reference.md#codex).
+
+<a id="pi-experimental"></a>
+
+### pi
+
+Sutarta also has an extension for [pi](https://pi.dev). **No real session has been held with it yet.** It has run in pi 1.11.0 on macOS with a script in the model's place, on 2026-12-25: a hold was kept, and stopped an edit, a shell command and a script's call. How a real model takes what sutarta tells it isn't known.
+
+It needs Node.js 22+ and git 2.34+. In a terminal, with the newest [release](https://github.com/butaminas/sutarta/releases) in place of `vX.Y.Z` (0.9.0 and older hold nothing for pi):
+
+```
+pi install git:github.com/butaminas/sutarta@vX.Y.Z
+```
+
+Then start `pi`. To update, run the same line with the newer release: it takes the place of the old one. Without `@vX.Y.Z` you get what is on `main`, released or not. `pi remove git:github.com/butaminas/sutarta` takes it out; what it kept stays in `~/.pi/agent/sutarta` until you delete it.
+
+| | In pi |
+|---|---|
+| A rule said once | goes into the file pi reads: `AGENTS.md`, or `CLAUDE.md` where there is only that one |
+| Holds and blocks | stop shell commands, `edit`, `write`, and those calls from a `codemode` script |
+| When sutarta itself fails | no call runs until it works again, and the agent is told why; everything else in the session goes on |
+| Ending a rule, a shared space, usage stats | sutarta refuses and prints a command that **you** run in your own terminal. A "yes" in the chat isn't enough: an agent can send one with `pi -p` |
+| Switching sutarta off | the agent's plain calls that would do it are refused: `pi remove` and `pi config`, what is about sutarta in pi's `settings.json`, the installed copy |
+
+**What it can't stop in pi:**
+
+- **Other extensions.** They run in the same process and can do anything, also change a command after sutarta has checked it. The agent can write one, and a repo can bring one in `.pi/`. So look at a repo's `.pi/` before you tell pi to trust it: its `settings.json` can also leave sutarta out, or put something in front of every shell command.
+- **A script written to get around it,** one that changes those files or takes the session out of its environment.
+- **Another pi,** started with `--no-extensions` or another `--agent-dir`.
+- **Tools from MCP servers and other extensions.** Holds and blocks don't cover what they change.
+- **An extension that doesn't load.** pi then says so at its start, and goes on without sutarta.
+
+With Claude Code or Codex on the same machine, a project's rules hold in all of them, as [above](#codex). [More about pi](docs/reference.md#pi).
 
 ## Your data
 

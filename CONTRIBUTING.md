@@ -50,12 +50,25 @@ After you change the code, start `try-codex.sh` again: Codex runs a copy, which 
 
 (Tried on 2026-12-24 with Codex 0.179 on macOS, up to the sign-in screen.)
 
+## Try your copy in pi
+
+```
+tests/manual/copy.sh ~/code/myapp                # make the copy, if you haven't
+tests/manual/try-pi.sh --login openai-codex      # once: sign in, here with a ChatGPT plan
+tests/manual/try-pi.sh myapp                     # start pi in it, with this checkout as the plugin
+tests/manual/show.sh myapp                       # what sutarta kept, and what changed in AGENTS.md
+```
+
+`try-pi.sh` gives pi a folder of its own (`PI_CODING_AGENT_DIR`, in `$TMPDIR/sutarta-manual/pi`). Your `~/.pi` is neither read nor changed; skills in `~/.agents/skills` are still found. Every message uses your plan or key; `--login anthropic --api-key` takes a key, and `pi auth login --help` lists the rest. pi runs this checkout itself: after a change, start it again or type `/reload`. When you are done, delete that folder, as your login is in it.
+
+(Tried on 2026-12-25 with pi 1.11.0 on macOS, with a script in the model's place. The login wasn't tried.)
+
 ## The code
 
 | Where | What |
 |---|---|
 | `core/` | What sutarta does, whatever the agent. It names no agent, and a test checks that. |
-| `adapters/<name>/` | One agent CLI: its events in, core's answers out. `claude-code/` and `codex/`. |
+| `adapters/<name>/` | One agent CLI: its events in, core's answers out. `claude-code/`, `codex/` and `pi/`. |
 | `adapters/index.js` | The list of adapters. |
 | `adapters/<name>/skills/remember/SKILL.md` | What the agent is told about recording a rule. |
 | `scripts/sutarta` | The command on the agent's `PATH`. |

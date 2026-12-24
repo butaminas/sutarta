@@ -21,12 +21,12 @@ Which CLIs were looked at for a next adapter, and what each lacks: [roadmap](roa
 | `adapters/<name>/hook.js` | `main([event])`: reads the CLI's event, calls core, prints the answer. The CLI runs it as `node core/entry.cjs hook <name> <event>` |
 | `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
 | `adapters/<name>/skills/remember/SKILL.md` | what the agent is told about recording a rule. Start from Codex's |
-| the CLI's manifest | what the CLI reads to find the hooks and the skill, such as `.codex-plugin/plugin.json`. `scripts/release.mjs` lists the files with a version, and those whose change needs a changelog line |
+| the CLI's manifest | what the CLI reads to find the hooks and the skill, such as `.codex-plugin/plugin.json`, or the `pi` key in `package.json`. `scripts/release.mjs` lists the files with a version, and those whose change needs a changelog line |
 | `tests/adapters/<name>/driver.mjs` | plays the CLI for the contract tests; the header of `tests/contract/drivers.mjs` says what it gives |
 
 Before that, write down what the CLI offers and what you saw it do: [the pi design](design/pi-adapter.md) is an example, two pages long.
 
-**How the CLI starts the hook.** Its own Node may be too old or missing, so go through a `run.sh` like Codex's, with `scripts/find-node.sh`. A CLI that loads extensions into its own process gets a thin one, which starts a process for each event and turns the answer into what the CLI wants. Core is never imported there.
+**How the CLI starts the hook.** Its own Node may be too old or missing, so go through a `run.sh` like Codex's, with `scripts/find-node.sh`. A CLI that loads extensions into its own process gets a thin one, which starts a process for each event and turns the answer into what the CLI wants: `adapters/pi/extension.js`. Core is never imported there. No answer from a hook has to refuse the call before which it was asked, and nothing else.
 
 If your adapter asks git something, use `git()` in `core/git.js`: a repo's config can name programs for git to start, and a hook may run outside the CLI's sandbox.
 
