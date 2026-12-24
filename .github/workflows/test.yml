@@ -16,7 +16,7 @@ jobs:
   unit:
     name: ${{ matrix.tests }} (${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20 # they take 7 to 11 on a shared runner
     strategy:
       fail-fast: false
       matrix:
