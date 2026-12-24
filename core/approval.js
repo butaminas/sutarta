@@ -12,7 +12,7 @@ import { findInRooms, rooms } from './route.js';
 import { commands } from './shell.js';
 import { sutartaSafe } from './guards.js';
 import { ID_RE, roomYes, shortHash } from './store.js';
-import { connectsTo, coverPattern, ownerSaid, parseLocations, pickTeam, placeOf, repoKey, saidLocation, teamConfig, unhidden } from './team.js';
+import { connectsTo, coverPattern, ownerSaid, pickTeam, placeOf, repoKey, saidLocation, savedPlaces, teamConfig, unhidden } from './team.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env, Host } from './host.js' */
@@ -61,7 +61,7 @@ function unnamed({ pos: [name, sub, what], opt }, { host, project }) {
   }
   const cfg = teamConfig(host.env, { dataRoot });
   if (!cfg || cfg.error !== undefined) return null;
-  const chosen = parseLocations(host.personSet ? host.personSet() : '', { dataRoot })?.locations || [];
+  const chosen = savedPlaces(host);
   const theirs = (/** @type {{ id: string }} */ l) => chosen.some((c) => c.id === l.id) || roomYes(dataRoot, l.id);
   const from = "a place that isn't in the setting the person saved and that they haven't approved before";
   const want = typeof opt.team === 'string' ? opt.team : null;

@@ -20,15 +20,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { normaliseRemote } from './project.js';
-import { shortHash, writeChecked, dirLock, messageOf } from './store.js';
+import { shortHash, writeChecked, dirLock, messageOf, roomYes, yesAddress } from './store.js';
 import { CERTAIN, findSecrets, redact } from './secrets.js';
-import { credentialed } from './transports/git.js';
+import { credentialed, clonedFrom } from './transports/git.js';
 import { transportFor } from './transports/index.js';
 import { nearMisses, firstCommit } from './repos.js';
 
 /** @import { BadLocation, BadTeamConfig, EnvValue, Location, Memory, Meta, Project, ReposEntry, ReposJson, TeamConfig, TeamMatch } from './types.js' */
 /** @import { BeginResult, Transport } from './transports/index.js' */
-/** @import { Env } from './host.js' */
+/** @import { Env, Host } from './host.js' */
 
 export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneLater, main } from './transports/git.js';
 
@@ -40,39 +40,54 @@ export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneL
 const SCHEMES = new Set(['ssh', 'git+ssh', 'ssh+git', 'git', 'http', 'https', 'file']);
 const CREDENTIAL = 'a shared space URL holds a password or token, which would be kept on disk, so it is left out. Give the URL without it; git uses your credential helper or ssh key.';
 // What git reads as an address, written plainly: a scheme with a host (file:// needs none), or host:path.
-// Anything else (a second @, ext::, an odd host) is refused, so what a person is asked about is what git opens.
-const HOST_PART = '(?:[a-z0-9_](?:[a-z0-9._-]*[a-z0-9_])?|\\[[^\\]\\s@/]+\\])';
-const ADDRESS = new RegExp(`^(?:file://${HOST_PART}?/|[a-z][a-z0-9+.-]*://(?:[^\\s/@:]+@)?${HOST_PART}(?::\\d+)?(?:/|$)|(?:[^\\s/@:]+@)?${HOST_PART}:(?!:|//)[^/@]*(?:/|$))`, 'i');
+// Anything else (a second @, ext::, an odd host) is refused, so what a person is asked about is what git opens,
+// unless it is theirs already: in the setting they saved, or a place they said yes to before (agreed).
+const HOST_PART = '(?:[\\p{L}\\p{N}_](?:[\\p{L}\\p{M}\\p{N}._-]*[\\p{L}\\p{M}\\p{N}_])?|\\[[^\\]\\s@/]+\\])';
+const ADDRESS = new RegExp(`^(?:file://${HOST_PART}?/|[a-z][a-z0-9+.-]*://(?:[^\\s/@:]+@)?${HOST_PART}(?::\\d+)?(?:/|$)|(?:[^\\s/@:]+@)?${HOST_PART}:(?!:|//)[^/@]*(?:/|$))`, 'iu');
+// A line break or a hidden character: not what it looks like. The joiner inside an emoji is none.
+const hides = (/** @type {string} */ x) => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(x.replace(/(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f])\u200d(?=\p{Extended_Pictographic})/gu, ''));
 const UNREAD = "a location in the Shared space setting can't be read as a plain address (it may hold a password), so it is left out. Give a folder, https://host/owner/repo or git@host:owner/repo.";
 /** @param {string|null|undefined} raw */
 export function splitLocations(raw) {
   return [...String(raw || '').matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] ?? m[2]).trim()).filter(Boolean);
 }
 // One location: { kind: 'folder', location, path, id } | { kind: 'git', url, id } | { warning }.
-/** @typedef {{ dataRoot?: string|null, home?: string }} LocationOptions */
+// theirs: x is what the person saved in their own setting, so it is read however it is spelled.
+/** @typedef {{ dataRoot?: string|null, home?: string, theirs?: boolean }} LocationOptions */
+// Did they say yes to this odd address before? `evil:a@good:x` is kept under the id of `good:x` (its start is
+// taken for a user name), so for such a one the yes must have been to this very spelling.
+/** @param {string|null} data @param {string} id @param {string} x */
+const agreed = (data, id, x) => !!data && roomYes(data, id) && (!/^[^/@]*:[^/@]*@[^/:]+:/.test(x) || yesAddress(data, id) === x || clonedFrom(data, id) === x);
 /** @param {string} x @param {LocationOptions} [opts] @returns {Location|BadLocation} */
-export function parseLocation(x, { dataRoot = null, home = os.homedir() } = {}) {
-  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(x)) return { warning: UNREAD }; // a line break or a hidden character: not what it looks like
+export function parseLocation(x, { dataRoot = null, home = os.homedir(), theirs = false } = {}) {
+  const hidden = hides(x);
   if (x.startsWith('/') || x.startsWith('~/')) {
     const p = path.resolve(x.startsWith('~/') ? path.join(home, x.slice(2)) : x);
     if (findSecrets(p).length) return { warning: 'a folder in the Shared space setting looks like it holds a password or token, so it is left out.' };
+    const id = shortHash('folder:' + p, 12);
+    if (hidden && !theirs && !agreed(dataRoot, id, x)) return { warning: UNREAD };
     if (p === path.parse(p).root || p === path.resolve(home)) return { warning: `${x} in the Shared space setting is ${p === path.resolve(home) ? 'your home folder' : 'the root folder'}, so it is left out. Choose a folder of its own, such as ~/sutarta-space.` };
     const d = dataRoot ? path.resolve(dataRoot) : null;
     if (d && (p === d || p.startsWith(d + path.sep))) return { warning: `${x} is inside the plugin's data folder, which is deleted on uninstall, so it is left out. Choose a folder of your own.` };
-    return { kind: 'folder', location: x, url: x, path: p, id: shortHash('folder:' + p, 12) };
+    return { kind: 'folder', location: x, url: x, path: p, id, ...(hidden ? { odd: true } : {}) };
   }
   /** @returns {Location|BadLocation} */
-  const git = () => (credentialed(x) || findSecrets(x).length ? { warning: CREDENTIAL } : holdsCredential(x) || !ADDRESS.test(x) ? { warning: UNREAD } : { kind: 'git', url: x, id: shortHash(normaliseRemote(x) || x, 12) });
+  const git = () => {
+    if (credentialed(x) || findSecrets(x).length) return { warning: CREDENTIAL };
+    const id = shortHash(normaliseRemote(x) || x, 12);
+    if (!hidden && !holdsCredential(x) && ADDRESS.test(x)) return { kind: 'git', url: x, id };
+    return theirs || agreed(dataRoot, id, x) ? { kind: 'git', url: x, id, odd: true } : { warning: UNREAD };
+  };
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(x);
   if (scheme) {
-    if (!SCHEMES.has(scheme[1].toLowerCase())) return { warning: `"${scheme[1]}://" in the Shared space setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
+    if (!SCHEMES.has(scheme[1].toLowerCase())) return hidden ? { warning: UNREAD } : { warning: `"${scheme[1]}://" in the Shared space setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
     return git();
   }
   // git's own rule for the scp form (git@host:owner/repo): a colon before any slash. A drive letter
   // (C:/x) or a backslash is a Windows path, which is not read.
   const c = x.indexOf(':'), sl = x.indexOf('/');
   if (c > 1 && (sl === -1 || c < sl) && c < x.length - 1 && !x.includes('\\')) return git();
-  return { warning: `"${x}" in the Shared space setting is neither a folder (starting with / or ~/) nor a git URL, so it is left out.` };
+  return hidden ? { warning: UNREAD } : { warning: `"${x}" in the Shared space setting is neither a folder (starting with / or ~/) nor a git URL, so it is left out.` };
 }
 /** @param {string|null|undefined} raw @param {LocationOptions} [opts] */
 export function parseLocations(raw, opts = {}) {
@@ -90,6 +105,9 @@ export function parseLocations(raw, opts = {}) {
   }
   return { locations, warnings };
 }
+// The places in the setting the person saved.
+/** @param {Host} host @returns {Location[]} */
+export const savedPlaces = (host) => parseLocations(host.personSet ? host.personSet() : null, { dataRoot: host.dataRoot, theirs: true })?.locations || [];
 /** @param {string} x */
 export const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
 
@@ -376,7 +394,7 @@ export function pickTeam(cfg, want) {
   if (cfg.teams.length === 1 && !want) return { team: cfg.teams[0] };
   if (!want) return { error: `there are ${cfg.teams.length} shared spaces; say which with --team <url>: ${cfg.teams.map((t) => t.url).join(', ')}` };
   const w = normaliseRemote(String(want)) || String(want).toLowerCase();
-  const asFolder = parseLocation(String(want));
+  const asFolder = parseLocation(String(want), { theirs: true }); // only compared with the spaces in use
   const hits = cfg.teams.filter((t) => (t.kind === 'folder' && asFolder.kind === 'folder' && asFolder.path === t.path) || (normaliseRemote(t.url) || t.url.toLowerCase()) === w);
   const loose = hits.length ? hits : cfg.teams.filter((t) => (normaliseRemote(t.url) || t.url.toLowerCase()).includes(w));
   if (loose.length === 1) return { team: loose[0] };

@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { CERTAIN, findSecrets, splitGuesses } from './secrets.js';
-import { teamConfig, startSession, unhidden, oneLine, pickTeam, repoMatch, repoKey, parseLocations, placeOf, ABOUT_MAX } from './team.js';
+import { teamConfig, startSession, unhidden, oneLine, pickTeam, repoMatch, repoKey, savedPlaces, placeOf, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
 import { endsPlainly, onlyAwkEnd, onlyWritesText } from './strict.js';
@@ -522,7 +522,7 @@ function reachAbout(ctx) {
 function followSetting(host) {
   const value = host.personSet ? host.personSet() : null;
   if (value == null || !host.dataRoot) return;
-  settingYeses(host.dataRoot, ((parseLocations(value, { dataRoot: host.dataRoot }) || {}).locations || []).flatMap((l) => (l.kind === 'git' ? [l.id] : [])));
+  settingYeses(host.dataRoot, savedPlaces(host).filter((l) => l.kind === 'git' || l.odd)); // a folder needs a yes only when its name is odd
 }
 // The first session after install, with nothing recorded yet: one line the agent says, once. Only
 // when a person is there to read it (host.attended); until then it waits. One stat on every later
@@ -566,9 +566,9 @@ export function sessionStart(ctx, { source = null } = {}) {
   const data = host.dataRoot;
   if (!data) throw new Error('the data folder is unknown');
   const project = identify(dir);
+  try { followSetting(host); } catch { /* asked instead */ } // first: an oddly written address is read only with their yes
   const team = teamConfig(host.env, { dataRoot: data });
   host.handOff({ project, team, sessionId });
-  try { followSetting(host); } catch { /* asked instead */ }
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
   /** @type {{ error?: string, hint?: string|null }|null} */
   let shared = null;

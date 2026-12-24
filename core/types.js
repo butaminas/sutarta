@@ -170,8 +170,8 @@
 /** One repo a shared space covers (or a pattern, with a line per repo it covers in abouts). @typedef {{ match: string[], about?: string, abouts?: Record<string, string> }} ReposEntry */
 /** repos.json @typedef {{ version: number, name?: string, repos: Record<string, ReposEntry> }} ReposJson */
 
-/** @typedef {{ kind: 'folder', location: string, path: string, id: string, url: string, warning?: undefined }} FolderLocation */
-/** @typedef {{ kind: 'git', url: string, id: string, warning?: undefined }} GitLocation */
+/** @typedef {{ kind: 'folder', location: string, path: string, id: string, url: string, odd?: boolean, warning?: undefined }} FolderLocation */
+/** @typedef {{ kind: 'git', url: string, id: string, odd?: boolean, warning?: undefined }} GitLocation */
 /** @typedef {FolderLocation | GitLocation} Location */
 /** A location that can't be used. @typedef {{ warning: string, kind?: undefined, id?: undefined }} BadLocation */
 /** @typedef {{ teams: Location[], url: string, warning?: string, error?: undefined }} TeamConfig */

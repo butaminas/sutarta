@@ -17,9 +17,9 @@ import { PROV, rulePart, normLine } from './text.js';
 import { endsOn, conditionMet, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, tooBroad } from './rules.js';
-import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, parseLocations, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX } from './team.js';
+import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
-import { markRoomAccepted, removeDir, removeFile, moveDir, markHere } from './store.js';
+import { markRoomAccepted, yesAddress, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { parse as parseMemory } from './frontmatter.js';
@@ -353,7 +353,7 @@ function useSpace({ pos, opt }) {
   const r = { where: saidLocation(host.texts ? host.texts() : null, loc.url, opts) || loc.url };
   const saved = host.personSet ? host.personSet() : null;
   if (saved == null) throw new Refusal(1, `sutarta shared use: the person's settings can't be read, so nothing was changed. ${host.words.setByHand(r.where)}`);
-  const before = (parseLocations(saved, opts) || {}).locations || [];
+  const before = savedPlaces(host);
   const already = before.some((l) => l.id === loc.id);
   const value = already ? saved : [saved, quoted(r.where)].filter(Boolean).join(' ');
   const project = projectHere();
@@ -384,7 +384,7 @@ const ABOUT_ASK = `Give this repo its one line there: read its README (or packag
 const needsAbout = (room, key) => { try { const m = repoMatch(room.dir, key); return !!m && !m.about; } catch { return false; } };
 
 // The person's yes to a place, kept, so it isn't asked about again. One in their setting goes when that does.
-const keepYes = (/** @type {string} */ id) => markRoomAccepted(dataRoot, id, { setting: !!parseLocations(host.personSet ? host.personSet() : '', { dataRoot })?.locations.some((l) => l.id === id) });
+const keepYes = (/** @type {string} */ id) => { const l = savedPlaces(host).find((p) => p.id === id); markRoomAccepted(dataRoot, id, { setting: !!l, address: l ? (l.odd ? l.url : '') : yesAddress(dataRoot, id) }); };
 
 // `sutarta shared cover <host>/<owner>/*`: every repo of an owner the person named, or approved, shares
 // rules in the space, by one pattern entry in its repos.json.
@@ -935,8 +935,13 @@ const commands = {
   },
 
   list({ opt }) {
-    const about = textOf('list', opt, 'task')?.replace(/…$/, '').toLowerCase();
+    const asked = textOf('list', opt, 'task'), about = asked?.replace(/…$/, '').toLowerCase();
     if (about) opt.kind = 'task';
+    // Also as the list at a session's start writes a rule of another repo: "in <repo>, <task>".
+    const isAbout = (/** @type {Meta} */ meta) => {
+      const name = oneLine(meta.task, 1000).toLowerCase(), at = where.has(meta.id) ? `in ${oneLine(where.get(meta.id), 40)}, `.toLowerCase() : null;
+      return !about || name.includes(about) || (!!at && about.startsWith(at) && name.includes(about.slice(at.length)));
+    };
     const project = projectHere();
     const store = open(project, { push: 'none' });
     const kind = textOf('list', opt, 'kind');
@@ -960,10 +965,11 @@ const commands = {
     const native = kind ? [] : provenanceLines(project.root, host.files);
     // Remarks that seemed to hold a rule and were neither saved nor skipped (remarks.js); --all: the skipped too.
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
+    if (about && !items.some((m) => isAbout(m.meta))) { out(`No task rule here matches '${oneLine(asked, 200)}'. All of them: sutarta list --kind task`); return 0; }
     if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
     for (const { meta, body } of items) {
-      if (about && !oneLine(meta.task, 1000).toLowerCase().includes(about)) continue;
+      if (!isAbout(meta)) continue;
       const until = meta.until ? `; until: ${meta.until} (${endsWhen(meta)})` : '';
       const extra = meta.kind === 'hold' ? ` covers ${(meta.paths || []).join(', ')}${until}`
         : meta.kind === 'task' ? ` for: ${meta.task}${until}`

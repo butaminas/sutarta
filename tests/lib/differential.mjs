@@ -30,12 +30,17 @@ export function checkoutBaseline() {
     git(REPO, 'worktree', 'add', '--detach', '--force', dir, BASELINE);
     return { dir, remove: () => git(REPO, 'worktree', 'remove', '--force', dir) };
   } catch {
-    // A repo that can't be written to (tests/node-matrix.sh mounts it read-only): unpacked instead.
-    fs.mkdirSync(dir, { recursive: true });
-    git(REPO, 'archive', '--output', `${dir}.tar`, BASELINE);
-    execFileSync('tar', ['-xf', `${dir}.tar`, '-C', dir]);
-    return { dir, remove: () => fs.rmSync(path.dirname(dir), { recursive: true, force: true }) };
+    // A repo that can't be written to (tests/node-matrix.sh mounts it read-only).
+    return unpackBaseline(dir);
   }
+}
+
+/** The release's files alone, without touching the repo: several tests can do it at once. */
+export function unpackBaseline(dir = path.join(tmpdir('sutarta-baseline-'), 'tree')) {
+  fs.mkdirSync(dir, { recursive: true });
+  git(REPO, 'archive', '--output', `${dir}.tar`, BASELINE);
+  execFileSync('tar', ['-xf', `${dir}.tar`, '-C', dir]);
+  return { dir, remove: () => fs.rmSync(path.dirname(dir), { recursive: true, force: true }) };
 }
 
 const KEY = (name) => `example.invalid/acme/${name}`;

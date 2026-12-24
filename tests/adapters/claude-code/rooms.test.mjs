@@ -410,3 +410,19 @@ test('a note and a pending convention go along with the question, and are not co
     assert.match(text, /submodule-c has a convention from main/, c);
   }
 });
+
+test("list --task takes a submodule's rule by the name the session start gives it, and says when nothing matches", () => {
+  const w = workspace(), data = tmpdir();
+  const inA = session(w.a, data), long = `api job of the ${'very '.repeat(20)}long kind`;
+  for (const [text, task] of [['Do step 1 first', 'api job 1'], ['Do step 2 first', 'api job 2'], ['Do the long step', long], ...Array.from({ length: 25 }, (_, i) => [`Do chore ${i}`, `chore number ${i}`])]) ok(inA.sutarta('remember', '--kind', 'task', '--text', text, '--who', 'me', '--why', 'none', '--task', task));
+  const m = session(w.main, data), list = (name) => ok(m.sutarta('list', '--task', name));
+  const names = /'<the task>': (.*)/.exec(ctxOf(m.first))[1].split('; ');
+  assert.ok(names.length >= 5 && names.every((n) => n.startsWith('in submodule-a, ')), names.join('\n'));
+  for (const n of names) assert.match(list(n), /^\S+ +task /, n);
+  const one = list('In submodule-a, API job 1');
+  assert.match(one, /Do step 1 first/);
+  assert.doesNotMatch(one, /Do step 2/);
+  assert.match(list(`in submodule-a, ${long.slice(0, 59)}…`), /Do the long step/);
+  assert.match(list('api job 2'), /Do step 2 first/);
+  for (const none of ['in submodule-b, api job 1', 'in submodule-a, api job 9', 'submodule-a']) assert.match(list(none), new RegExp(`^No task rule here matches '${none}'\\. All of them: sutarta list --kind task`));
+});

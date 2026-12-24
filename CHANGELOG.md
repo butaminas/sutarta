@@ -21,7 +21,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- A shared space address that can't be read as a plain one (such as `host:a@b/rules.git`) is refused with the reason.
+- A shared space address that can't be read as a plain one (such as `host:a@b/rules.git`) is refused with the reason, unless it is in the setting you saved or you said yes to it before.
+- `sutarta list --task` also finds a rule by the name the session start gives it for another repo (`in api, cutting a release`), and says so when no task rule matches.
 - An `awk` command with an `END` part and a `$`, in a folder with "sutarta" in its path, was refused as if it could lift a block.
 
 ## [0.3.9] - 2026-12-23
