@@ -53,6 +53,7 @@ function trap() {
 
 // The answer to a call that must have one. Without one: what git itself said, as the test would otherwise fail
 // without the reason (an older git, a setting of the machine).
+// In a Claude Code cloud session, for one, the git first on PATH is a wrapper that refuses a diff which needs a filter program.
 function answer(root, args) {
   const out = git(root, args);
   if (out) return out;
