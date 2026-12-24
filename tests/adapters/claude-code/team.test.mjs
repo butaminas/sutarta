@@ -104,7 +104,7 @@ test('team: a block earned on one machine stops the command on the other; the ba
   b.post('Bash', { command: 'npm run db:fresh' }, { stdout: 'ok' });
   // Ben's breach made it a firm block; his hook pushed that in the background.
   let ok = false;
-  for (let i = 0; i < 60 && !ok; i++) {
+  for (let i = 0; i < 240 && !ok; i++) {
     try { ok = /state: "active"/.test(execFileSync('git', ['--git-dir', t.bare, 'show', `main:memories/${id}.md`]).toString()); } catch { /* not yet */ }
     if (!ok) await new Promise((res) => setTimeout(res, 250));
   }

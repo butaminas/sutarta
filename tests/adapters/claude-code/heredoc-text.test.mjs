@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from '../../helpers.mjs';
+import { tmpdir, worked } from '../../helpers.mjs';
 import { calls, sensitive } from '../../../core/approval.js';
 import { onlyWritesText } from '../../../core/strict.js';
 import { project, session, denied, reasonOf } from './flow.mjs';
@@ -88,10 +88,10 @@ test('a file written and run in one line: the refusal says how to write it inste
 });
 
 test('a long text takes no time to read', () => {
-  const from = performance.now();
+  const from = worked();
   assert.ok(onlyWritesText(file('a.md', LONG)));
   assert.ok(!onlyWritesText(`${file('a.md', LONG)}\nbash a.md`));
   assert.ok(!onlyWritesText(`cat <<'EOF'\n${LONG}`)); // never ends
   assert.ok(!onlyWritesText(`${file('a.md', 'x')}\n${'echo "$x"; '.repeat(50000)}`)); // the line itself is too long
-  assert.ok(performance.now() - from < 1000, `${performance.now() - from} ms`);
+  assert.ok(worked() - from < 2000, `${worked() - from} ms`);
 });

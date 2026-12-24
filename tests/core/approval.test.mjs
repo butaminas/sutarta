@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PLUGIN, tmpdir } from '../helpers.mjs';
+import { PLUGIN, tmpdir, worked } from '../helpers.mjs';
 import * as engine from '../../core/session.js';
 import { SENSITIVE, sensitive, calls } from '../../core/approval.js';
 import { createHost } from '../contract/fake/host.mjs';
@@ -162,7 +162,7 @@ test('with no session to keep an approval in, it says who can run it, and gives 
 
 test('a long command full of << is read at once', () => {
   const lines = Array.from({ length: 3000 }, (_, i) => `  std::cout << "it's ${i} sutarta" << value_${i} << std::endl;`).join('\n');
-  const from = performance.now();
+  const from = worked();
   for (const c of [`cat > a.cpp <<'EOF'\n${lines}\nEOF`, `cat > a.cpp <<'EOF'\n${lines}`, `cat > a.cpp <<EOF\n${lines}\nEOF`]) assert.deepEqual(calls(c, '/'), []);
-  assert.ok(performance.now() - from < 3000);
+  assert.ok(worked() - from < 3000);
 });

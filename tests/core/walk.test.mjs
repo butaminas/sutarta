@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmpdir } from '../helpers.mjs';
+import { tmpdir, worked } from '../helpers.mjs';
 import { walkScope, walkTree, walkSession, cachedList, MAX_DIRS } from '../../core/walk.js';
 import { envSecrets } from '../../core/secrets.js';
 import { linkedRepos } from '../../core/route.js';
@@ -72,9 +72,9 @@ test('walk: a 20,000-folder repo is read up to the cap, not to the end', () => {
   const r = walkTree(d, { maxDepth: 4 });
   assert.equal(r.capped, true);
   assert.ok(r.visited <= MAX_DIRS, `visited ${r.visited}`);
-  const t0 = Date.now();
+  const t0 = worked();
   assert.deepEqual(instructionFiles(d), ['a0/CLAUDE.md'], 'breadth first: the near ones are found');
-  assert.ok(Date.now() - t0 < 5000, 'bounded');
+  assert.ok(worked() - t0 < 5000, 'bounded');
 });
 
 test('walk: a list is kept for the session, and walked again when the root changes', () => {

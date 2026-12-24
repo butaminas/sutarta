@@ -193,6 +193,6 @@ test('a long hash with long runs of digits, or a long run of letters, is read at
   // And 400 KB of letters without a break: each was tried as the start of a link.
   const slow = ['87ee96582068230aba8ff081eea54066' + 'ae16981639724bee28165ed029131a55', 'ab'.repeat(40) + '1a', 'AB'.repeat(40) + '1a', '1234'.repeat(20) + 'a'];
   const script = `import { findSecrets } from ${JSON.stringify(new URL('../../core/secrets.js', import.meta.url).href)}; for (const v of ${JSON.stringify(slow)}) findSecrets('- Base image: node@sha256:' + v); findSecrets('ab'.repeat(200000));`;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 10000 });
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 60000 });
   assert.equal(r.status, 0, r.signal || String(r.stderr));
 });

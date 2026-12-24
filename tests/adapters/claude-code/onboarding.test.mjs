@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { project, session, ctxOf, reasonOf, denied, git, fakeClaude } from './flow.mjs';
-import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { PLUGIN, tmpdir, worked } from '../../helpers.mjs';
 import { coreEnv, attended } from '../../../adapters/claude-code/host.js';
 import { personSet, pluginId, guardSetting } from '../../../adapters/claude-code/setting.js';
 
@@ -362,9 +362,9 @@ test('the settings file: a plain read next to a command that has nothing to do w
     assert.ok(why(`cat ${F}; git checkout other`, home));
     assert.equal(why(`cat ${F}; git checkout other`), null);
     // Many folders and many words: it gives up in time, and the plain check decides.
-    const from = Date.now();
+    const from = worked();
     assert.ok(why(`cat ${F}; cd a; cd b; cd c; cd d; npm test ${Array.from({ length: 4000 }, (_, i) => `x${i}`).join(' ')}`) !== undefined);
-    assert.ok(Date.now() - from < 3000, `${Date.now() - from} ms`);
+    assert.ok(worked() - from < 3000, `${worked() - from} ms`);
     for (const c of [`cat ${F}; node -e 'x()'`, `grep pluginConfigs ${F}; npm test "$suite"`]) assert.match(why(c) || 'not denied', /In a longer command, run the part that reads it on its own/, c);
     assert.equal(why(`grep pluginConfigs ${F}`), null, 'which then runs');
   } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { CERTAIN, KEY_FORMATS, findSecrets, redact, splitGuesses, certainAt, maybeSecrets } from '../../core/secrets.js';
 import { sweepLines } from '../../core/store.js';
 import { sweptNotice } from '../../core/sweep.js';
-import { tmpdir } from '../helpers.mjs';
+import { tmpdir, worked } from '../helpers.mjs';
 import { KEYS } from '../lib/keys.mjs';
 import { NOTES, fill, outcome } from '../lib/notes.mjs';
 
@@ -114,7 +114,7 @@ test('a hundred notes: no ordinary one is changed, and no secret stays without t
 });
 
 test('a long text costs no more than its length', () => {
-  const from = Date.now();
+  const from = worked();
   for (const t of ['a'.repeat(300000), 'https://github.com/' + 'a-'.repeat(150000), '-----BEGIN PRIVATE KEY-----'.repeat(5000), 'x://a:'.repeat(30000)]) { findSecrets(t); maybeSecrets(t); }
-  assert.ok(Date.now() - from < 4000, `${Date.now() - from} ms`);
+  assert.ok(worked() - from < 4000, `${worked() - from} ms`);
 });

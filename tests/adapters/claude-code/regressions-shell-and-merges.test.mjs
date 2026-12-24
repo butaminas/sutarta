@@ -31,7 +31,8 @@ test('URL passwords, query keys and deep env files never reach the store; short 
   assert.match(hold(s, 'Leave package.json; the pin is 4821').stderr, /ADMIN_PIN/);
   assert.equal(s.sutarta('remember', '--kind', 'moment', '--text', 'Test before a commit', '--who', 'me', '--why', 'y', '--before', 'git commit', '--run', 'npm test').status, 0, 'DB_PASSWORD=test does not block npm test');
   assert.equal(hold(s, 'Leave package.json while eu-west-1 is migrating').status, 0, 'a region is not a secret');
-  const all = stored(s.data);
+  // Not in an id or a hash of the store's own: those are random, and hold any four digits now and then.
+  const all = stored(s.data).replace(/\d{8}-[0-9a-f]{8}|\b[0-9a-f]{12,}\b/g, '');
   for (const v of [pw, 'zz9plural', 'deepsecret1', 'tok9x', 'ABCD-EFGH', 'hunter2', '4821']) assert.ok(!all.includes(v), v);
 
   // Instruction files: refused before the write, and swept if it gets there anyway.

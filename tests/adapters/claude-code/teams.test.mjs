@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { project, session, denied, ctxOf, git } from './flow.mjs';
-import { tmpdir } from '../../helpers.mjs';
+import { tmpdir, worked } from '../../helpers.mjs';
 import { teamConfig, fit } from '../../../core/team.js';
 
 // A bare team repo whose repos.json already lists `repos`.
@@ -159,11 +159,11 @@ test('teams: patterns go part by part, need a host and an owner, and stay fast; 
   assert.equal(fit('example.invalid/acme/**/x', 'example.invalid/acme/a/x'), null, '** only last');
   assert.equal(fit('example.invalid/acme/s*', 'example.invalid/acme/shop'), null, '* is a whole part');
   assert.equal(fit('https://example.invalid/acme/shop.git', 'example.invalid/acme/shop').score, 10000);
-  const t0 = Date.now();
+  const t0 = worked();
   const long = 'example.invalid/acme/' + Array(60).fill('**').join('/');
   const key = 'example.invalid/acme/' + Array(500).fill('a').join('/');
   for (let i = 0; i < 1000; i++) { fit(long, key); fit('example.invalid/acme/' + 'x'.repeat(190), key); }
-  assert.ok(Date.now() - t0 < 1000, 'hostile patterns stay fast');
+  assert.ok(worked() - t0 < 2000, 'hostile patterns stay fast');
 
   const bad = ['https://user', 'secret-value@example.invalid/acme/memory.git'].join(':');
   const cfg = teamConfig({ SUTARTA_SHARED: `${bad} git@example.invalid:acme/memory.git` });

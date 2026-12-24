@@ -36,6 +36,9 @@ export function tmpdir(prefix = 'sutarta-unit-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
+/** How long this process has worked, in ms. The clock also counts what other processes do on a busy machine, which failed tests by chance. */
+export const worked = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+
 export function gitRepo(dir, { commitDate = '2026-12-01T10:00:00Z' } = {}) {
   const env = { ...process.env, GIT_AUTHOR_DATE: commitDate, GIT_COMMITTER_DATE: commitDate,
     GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.invalid' };
