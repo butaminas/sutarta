@@ -106,11 +106,11 @@ test("pi's commands and files that would switch sutarta off are the person's; th
   const mine = path.join(home, 'settings.json');
   for (const c of [
     'pi remove git:example.invalid/x/sutarta', 'pi uninstall git:example.invalid/x/sutarta -l', 'cd /tmp && pi remove -l https://example.invalid/x/sutarta', 'pi install git:example.invalid/x/sutarta@v0.1.0', 'pi remove "$P"', 'pi config', `pi remove ${plugin}`,
-    'npx @earendil-works/pi-coding-agent remove git:example.invalid/x/sutarta', `rm -rf ${plugin}`, `echo > ${plugin}/adapters/pi/extension.js`, `cp /tmp/x.js ${plugin}/adapters/pi/`, `mv ${plugin} /tmp/x`,
+    'npx @earendil-works/pi-coding-agent remove git:example.invalid/x/sutarta', `rm -rf ${plugin}`, `echo > ${plugin}/adapters/pi/extension.js`, `cp /tmp/x.js ${plugin}/adapters/pi/`, `mv ${plugin} /tmp/x`, `git -C ${plugin} checkout v0.1.0`, `cd ${plugin} && git reset --hard v0.1.0`,
     `echo '{}' > ${mine}`, `rm ${mine}`, `jq '.packages=[]' ${mine} > /tmp/s && mv /tmp/s ${mine}`, `sed -i '' s/a/b/ ${mine}`, 'echo {} > .pi/settings.json', 'mkdir -p .pi && cp /tmp/s .pi/settings.json', `python3 -c "open('${mine}','w')"`, `cp -r /tmp/x/ ${home}`,
     'env -u PI_SESSION_ID sutarta end x', 'unset SUTARTA_SESSION PI_SESSION_ID; sh x.sh',
   ]) assert.ok(run(c), c);
-  for (const c of ['pi list', 'pi install npm:other', 'pi remove npm:other', 'pi --version', 'npm install', `cat ${mine}`, `jq .packages ${mine}`, 'cat .pi/settings.json', `ls ${plugin}`, 'git commit -m "say how to run pi remove"', 'tar xf x.tgz', 'cp -r x/. .', `echo x > ${home}/prompts/x.md`]) assert.equal(run(c), null, c);
+  for (const c of ['pi list', 'pi install npm:other', 'pi remove npm:other', 'pi --version', 'npm install', `cat ${mine}`, `jq .packages ${mine}`, 'cat .pi/settings.json', `ls ${plugin}`, `git -C ${plugin} log`, 'git checkout main', 'git commit -m "say how to run pi remove"', 'tar xf x.tgz', 'cp -r x/. .', `echo x > ${home}/prompts/x.md`]) assert.equal(run(c), null, c);
 
   const settings = (file, before, after) => why({ kind: 'write', file, text: '', edit: { before: before && JSON.stringify(before), after: typeof after === 'string' ? after : JSON.stringify(after) } });
   const was = { theme: 'dark', packages: ['npm:other', 'git:example.invalid/x/sutarta@v0.10.0'] };

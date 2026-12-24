@@ -193,9 +193,8 @@ Then start `pi`. To update, run the same line with the newer release: it takes t
 
 - **Other extensions.** They run in the same process and can do anything, also change a command after sutarta has checked it. The agent can write one, and a repo can bring one in `.pi/`. So look at a repo's `.pi/` before you tell pi to trust it: its `settings.json` can also leave sutarta out, or put something in front of every shell command.
 - **A script written to get around it,** one that changes those files or takes the session out of its environment.
-- **Another pi,** started with `--no-extensions` or another `--agent-dir`.
+- **Another pi,** started with `--no-extensions` or another `--agent-dir`. When an extension can't be loaded, pi stops at its start and suggests `pi -ne`: that one is without sutarta too.
 - **Tools from MCP servers and other extensions.** Holds and blocks don't cover what they change.
-- **An extension that doesn't load.** pi then says so at its start, and goes on without sutarta.
 
 With Claude Code or Codex on the same machine, a project's rules hold in all of them, as [above](#codex). [More about pi](docs/reference.md#pi).
 

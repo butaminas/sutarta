@@ -18,6 +18,9 @@ const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } c
 const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
 const within = (/** @type {string} */ dir, /** @type {string} */ p) => fold(p) === fold(dir) || fold(p).startsWith(fold(dir) + path.sep);
 
+// git changes the files of the folder it is in, which may stand in a cd before it.
+const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
+
 /** What of a settings file bears on sutarta, as one text; null: it can't be read. @param {string} text @param {string} dir @param {string} plugin */
 function ours(text, dir, plugin) {
   /** @type {Record<string, unknown>} */
@@ -54,6 +57,7 @@ export function guardSetting(call, { cwd, home, plugin }) {
     const c = String(call.command || '');
     if (/\bPI_SESSION_ID\b/.test(c)) return ID;
     if (managesPackage(c, cwd, plugin) || writesInto(c, cwd, [], copy ? [copy] : [])) return OFF;
+    if (copy && GIT.test(c) && c.includes(path.relative(real(home), real(copy)).replace(/^(?:\.\.\/)+/, ''))) return OFF;
     const into = writesInto(c, cwd, [mine], [projects]);
     if (into) return into === 'over' ? OVER : FILE;
     return /settings\.json/i.test(c) && [mine, projects].some((file) => guardOther(call, { cwd, file })) ? FILE : null;
