@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { commands } from '../../core/shell.js';
 import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
-import { writesInto } from '../../core/guards.js';
+import { writesInto, writtenBy } from '../../core/guards.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
@@ -237,13 +237,49 @@ export function guardSetting(call, { cwd, env, transcriptPath }) {
 // The same for a settings file that isn't this session's: another agent's, or another profile's. What it sets for sutarta
 // is left alone; the rest of the file is edited with the tool for that, where the change can be seen.
 const OTHER = "sutarta: Claude Code's settings.json also says where this person's repos share rules, which is theirs to choose in Claude Code itself, so leave out what is about sutarta there and change other settings in that file only with your file editing tool, not in a shell command.";
+const UNTOLD = "sutarta: whether this changes Claude Code's settings.json can't be told from the command, and that file also says where this person's repos share rules, which is theirs to choose, so read it with cat or jq, or change its other settings with your file editing tool.";
+// Is it plain that a line that names the file writes nothing there? Each part of it then shows or copies it, to a place
+// that can be read off and is another, or doesn't name it. A script that is given the path can do anything with it.
+/** @param {string} command @param {string} cwd @param {string} file */
+function plainlyElsewhere(command, cwd, file) {
+  const parts = strictParts(command) || strictParts(command, 0, true);
+  if (!parts) return false;
+  const runs = parts.map((part) => ({ part, run: runOf(part) })), target = fold(real(file));
+  let before = '', here = path.resolve(cwd || '.');
+  const full = (/** @type {string} */ w) => path.resolve(here, tilde(w.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, '~')));
+  // What a variable, a $(…) or a pattern makes of a target isn't known, but often where it is: /tmp/copy-$(date).json.
+  const elsewhere = (/** @type {{ text: string, live: boolean }} */ { text, live }) => {
+    const w = text.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, '~'), at = live ? w.search(/[$`*?[{]/) : -1;
+    if (at < 0) return fold(real(full(w))) !== target;
+    const start = w.slice(0, at), dir = start.slice(0, start.lastIndexOf('/') + 1);
+    if (!dir || w.slice(at).includes('..')) return false;
+    return !target.startsWith(fold(path.join(real(full(dir)), start.slice(dir.length))));
+  };
+  return runs.every(({ part, run }) => {
+    const { name, words, wrapped } = run, args = words.slice(1);
+    // The line up to here sets the variables and the folder the part's own words are read with.
+    const names = namesFile(`${before}${part.raw}`, cwd, file) || args.some((w) => w.live && [...w.raw.matchAll(/\$\{?(\w+)/g)].some((m) => new RegExp(`\\b${m[1]}(?:=| in )[^;\\n]*settings\\.json`, 'i').test(command)));
+    if (name === 'cd') { here = full(args.find((w) => !w.text.startsWith('-'))?.text || '~'); before += `${part.raw}; `; return !args.some((w) => w.live && !/^\$\{?HOME\}?(?:\/|$)/.test(w.text)); }
+    if (!name || name === 'export') { before += `${part.raw}; `; return part.out.every(elsewhere); }
+    if (!part.out.every(elsewhere)) return false;
+    const reads = !wrapped && readsOnly(words.map((w) => w.text));
+    if (part.raw.includes('<<') && !reads && name !== 'tee') return false; // a script in the line itself
+    if (part.piped && (runsText(run) || inlineCode(run) || wrapped || /^(?:xargs|parallel)$/.test(name))) return false; // it may be given the path
+    if (reads) return true;
+    const live = new Map(args.map((w) => [w.text, w.live])), to = writtenBy(name, args.map((w) => w.text));
+    if (to) return !(name === 'ln' && !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text))) && !args.some((w) => /^--remove/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
+    return !names;
+  });
+}
 /** @param {ToolCall} call @param {{ cwd: string, file: string }} at @returns {string|null} */
 export function guardOther(call, { cwd, file }) {
   if (call.kind === 'shell') {
     const c = String(call.command || '');
     if (configures(c)) return OTHER;
     if (plainlyReads(c)) return null;
-    return writesInto(c, cwd, [file]) || (/settings\.json/i.test(c) && namesFile(c, cwd, file) && !readsBeside(c, cwd, file)) ? OTHER : null;
+    const text = c.replace(/(<<-?\s*(['"])([\w.-]+)\2[^\n]*\n)[\s\S]*?\n\s*\3(?=\n|$)/g, '$1'); // what a quoted heredoc holds is no command
+    if (writesInto(text, cwd, [file])) return OTHER;
+    return /settings\.json/i.test(c) && namesFile(c, cwd, file) && !readsBeside(c, cwd, file) && !plainlyElsewhere(c, cwd, file) ? UNTOLD : null;
   }
   if (!call.file || fold(real(path.resolve(cwd || '.', call.file))) !== fold(real(file))) return null;
   const [before, after] = call.edit ? [ours(call.edit.before, { env: true }), ours(call.edit.after, { env: true })] : [null, null];

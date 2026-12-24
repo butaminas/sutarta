@@ -159,6 +159,14 @@ function realParent(abs) {
 
 const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
 const WRITERS = /^(?:tee|rm|mv|cp|touch|mkdir|ln|chmod|truncate|dd|install|rsync|unlink)$/;
+/** The files a program that writes writes, as its arguments name them; null: it isn't known to write any. @param {string} name @param {string[]} args @returns {string[]|null} */
+export function writtenBy(name, args) {
+  if (name === 'dd') return args.flatMap((w) => (w.startsWith('of=') ? [w.slice(3)] : []));
+  if (!WRITERS.test(name) && !(/^(?:sed|perl)$/.test(name) && args.some((w) => /^(?:-\w*i|--in-place)/.test(w)))) return null;
+  const copies = /^(?:cp|install|rsync|ln|mv)$/.test(name) && !args.some((w) => /^(?:-t|--target)/.test(w)), plain = args.filter((w) => !w.startsWith('-')), last = plain[plain.length - 1];
+  if (copies && last) return [...(name === 'mv' ? plain : [last]), ...plain.slice(0, -1).map((w) => `${last}/${path.basename(w)}`)]; // into a folder: under its own name
+  return args.flatMap((w) => [w, w.replace(/^[\w-]+=/, ''), w.replace(/^-t/, '')]);
+}
 // Does the command write into one of these folders (or files), however the path is spelled: with quotes, // or .. in it,
 // through a link, or from a folder it goes to first? It reads plain paths, and is no shell: what a variable, a loop or a
 // script makes of them isn't seen.
@@ -173,11 +181,9 @@ export function writesInto(command, cwd, dirs) {
     if (/^(?:cd|pushd)$/.test(name)) { here = full(args.find((w) => !w.startsWith('-')) || '~'); continue; }
     const bare = words(text.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, (m) => m.replace(/>/g, ''))); // a > in quotes writes nothing
     const to = bare.flatMap((w, i) => { const m = /^[^>]*>>?[|&]?(.*)$/.exec(w); return m ? [m[1] || bare[i + 1] || ''] : []; });
-    if (WRITERS.test(name) || (/^(?:sed|perl)$/.test(name) && args.some((w) => /^(?:-\w*i|--in-place)/.test(w)))) {
-      const only = /^(?:cp|install|rsync|ln)$/.test(name) && !args.some((w) => /^(?:-t|--target)/.test(w)); // these read all but the last
-      const files = args.filter((w) => !/[<>]/.test(w));
-      to.push(...(only ? files.slice(-1) : files).flatMap((w) => [w, w.replace(/^[\w-]+=/, ''), w.replace(/^-t/, '')]));
-    } else if (name === 'git') to.push(...args.filter((w) => /^[~/]/.test(w) && STORE_WRITE.test(argv.join(' '))));
+    const files = writtenBy(name, args.filter((w) => !/[<>]/.test(w)));
+    if (files) to.push(...files);
+    else if (name === 'git') to.push(...args.filter((w) => /^[~/]/.test(w) && STORE_WRITE.test(argv.join(' '))));
     if (to.some((w) => w && inside(w))) return true;
   }
   return false;
