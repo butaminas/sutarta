@@ -1,6 +1,6 @@
 // A shared space whose address can't be read as a plain one is refused, unless it is the person's already: in the
-// setting they saved, or a place they said yes to before. The last release took such addresses, so each case here is
-// set up by its own code: the clone, the yes and what a session start keeps are as it stored them.
+// setting they saved, or a place they said yes to before. 0.3.9 was the last release that took such addresses, so each
+// case here is set up by its code: the clone, the yes and what a session start keeps are as it stored them.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -11,7 +11,7 @@ import { PLUGIN, tmpdir } from '../../helpers.mjs';
 import { unpackBaseline } from '../../lib/differential.mjs';
 import { ctxOf, denied, git, project } from './flow.mjs';
 
-const before = unpackBaseline();
+const before = unpackBaseline('v0.3.9');
 after(() => before.remove());
 
 const ID = '20261201-aaaaaaaa';
@@ -61,9 +61,9 @@ const PLAIN = ['https://bücher.example/acme/rules.git', 'git@bücher.example:ac
 const refused = (s) => { assert.ok(!s.stops()); const r = s.run('status'); assert.match(r.stdout + r.stderr, /can't be read as a plain address/); assert.doesNotMatch(s.first + r.stdout + r.stderr, /evil/); };
 
 for (const url of [...ODD, ...PLAIN]) {
-  test(`${url}, saved in the setting under the last release: its firm block still stops the command`, () => {
+  test(`${url}, saved in the setting under 0.3.9: its firm block still stops the command`, () => {
     const m = machine({ saved: url, reach: [url] });
-    assert.ok(m.old().stops(), 'the last release stops it');
+    assert.ok(m.old().stops(), '0.3.9 stops it');
     const s = m.now();
     assert.ok(s.stops());
     assert.doesNotMatch(s.first, /can't be read|hasn't said yes/);
@@ -91,7 +91,7 @@ test('an odd address saved in the setting works from the first session; taken ou
   }
 });
 
-test('an odd address that only the environment names, without a yes, is refused also when the last release had copied the space', () => {
+test('an odd address that only the environment names, without a yes, is refused also when 0.3.9 had copied the space', () => {
   for (const url of ['evil.invalid:a@b/rules.git', 'jo@corp.com@evil.invalid:rules.git']) {
     const m = machine({ variable: url, reach: [url] });
     assert.ok(m.old().stops());

@@ -122,6 +122,7 @@ test('the git hook: installed only when the person approves it, stops a real com
   assert.equal(s.bare(['hook', 'install']).status, 4);
   assert.ok(!fs.existsSync(h));
   assert.match(ok(s.sutarta('hook', 'install')), /Installed/);
+  assert.match(fs.readFileSync(h, 'utf8'), /SUTARTA_HOST='claude-code'/, 'it checks the rules of the CLI that installed it');
   s.say("Ana said: don't touch the billing folder until the audit is done.");
   id(hold(s));
   write(root, 'docs/ok.md', 'x\n'); git(root, 'add', '-A');

@@ -52,13 +52,13 @@ An adapter that asks must also take the approval back out of a command (`without
 
 Types and details are in `core/host.js`; `pnpm typecheck` fails when a required member is missing.
 
-- `name`: the adapter's folder name. `env`: the environment, with the CLI's own settings mapped to `SUTARTA_*`.
-- `dataRoot`: the folder sutarta keeps its data in, or null when unknown. It must outlive sessions and updates. With null there is no sutarta: every call in the table above throws `the data folder is unknown`, nothing is held back, and the `sutarta` command stops with `words.noData`. Catch it at the session start and show it to the person.
+- `name`: the adapter's folder name. `env`: the environment, with the CLI's own settings mapped to `SUTARTA_*`. Start from `ownEnv(env, name)` in `adapters/index.js`: a CLI can be started from another one's shell, and that one's session, data folder and shared space are in the environment then.
+- `dataRoot`: the folder sutarta keeps its data in, or null when unknown. It must outlive sessions and updates, and be this CLI's alone: rules, sessions, stats and the person's yes to a shared space are all kept there. Take `dataFolder(env, name)` from `adapters/index.js` first (it reads `SUTARTA_DATA`), then the folder the CLI gives. With null there is no sutarta: every call in the table above throws `the data folder is unknown`, nothing is held back, and the `sutarta` command stops with `words.noData`. Catch it at the session start and show it to the person.
 - `files`: the CLI's instruction files: which there are, what kind each is, where a project-wide line goes, where a rule for one folder goes. `kind` must say `env` for the project's `.env` files (`.env`, `.env.local`, `.env.example`): with another kind, an edit that puts a key where it belongs is refused.
 - `writeKind`, `knowledgeFiles`, `writesKnowledge`: is a write aimed at an instruction file; which files to check at the end of a turn for secrets and duplicates; which shell commands write into one.
 - `isAgentMemory`, `memoryIndex`: the CLI's own memory. If it has none: `() => false` and `''`.
 - `heard`: the words the person said this session, or `null` if the adapter can't read them. With `null`, the reason given for a rule isn't checked against what the person said.
-- `handOff`: at session start, give the agent's shell what the `sutarta` command needs: `SUTARTA_HOST`, `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`. The person's own terminal has none of these. Where core leaves a command to them, it writes it out with `SUTARTA_HOST` and `SUTARTA_DATA` in front (and `SUTARTA_SHARED`, if set), and they run it in the project's folder: `createHost` must work from that alone.
+- `handOff`: at session start, give the agent's shell what the `sutarta` command needs: `SUTARTA_HOST`, `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`. Hand over `SUTARTA_SHARED` too, empty when there is none and it came from another CLI (`fromAnother`). The person's own terminal has none of these. Where core leaves a command to them, it writes it out with `SUTARTA_HOST` and `SUTARTA_DATA` in front (and `SUTARTA_SHARED`, if set), and they run it in the project's folder: `createHost` must work from that alone.
 - `words`: the CLI's names for things, used in core's messages.
 
 ## What it may leave out

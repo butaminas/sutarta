@@ -43,7 +43,7 @@ Environment variables, set in the environment Claude Code starts in:
 - `SUTARTA_STOP_NUDGE=off`: the same as turning the reminder off (which also stops the background check: with nothing to ask at the end of a turn, no message is sent). Useful for headless runs (`claude -p`) and agents other tools start.
 - `SUTARTA_JUDGE=off|haiku|<command>`: the background check. A command of your own reads the question on stdin and prints `LESSON`, `NONE` or `RETURNING <n>`, optionally followed by a confidence from 0 to 1 (`LESSON 0.9`); it runs from a temp folder with a 60-second limit and `SUTARTA_JUDGING=1` set.
 - `SUTARTA_STATS=on`: usage stats on, as with the option; the saved option, and then Claude Code's exported one, come first.
-- `SUTARTA_DATA=<folder>`: keep the plugin's data there instead (see below).
+- `SUTARTA_DATA=<folder>`: keep the plugin's data there instead (see below). Claude Code uses the folder itself; any other agent that sutarta supports uses a folder in it, so each keeps its own rules, settings and sessions.
 - `SUTARTA_GREETING=off`: no greeting. Otherwise Claude says one line, once, in the first session after the install with a person at it (never in `claude -p`, the SDK or a CI action, and never when something is already recorded).
 
 A folder stays on this machine; every agent here reads it, and being listed in its `repos.json` is all a repo needs. A folder that a sync tool copies (iCloud Drive, Dropbox, OneDrive, Google Drive) leaves the machine with no yes asked, and two machines writing at once can leave conflicted copies, which are ignored: for more than one machine, use a git repo. Uninstalling the plugin never removes a shared space folder.
@@ -93,7 +93,7 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 **Submodules and linked repos.** A file or command is checked as the repo it really is in: a submodule path, a symlink to another checkout (resolved first, so an orchestrator repo's link counts as the linked repo), `node_modules/@scope/pkg` linked to a sibling, `cd x && …`, `npm --prefix`, `pnpm --filter`, `git -C`, `make -C`. A rule for `submodule-b` applies when Claude edits it from the main repo, and a block on its reset script stops every one of those spellings.
 
-**Only for one agent.** `--for claude-code` keeps a rule from other agents that read the same shared space.
+**Only for one agent.** `--for claude-code` keeps a rule from other agents that read the same shared space: they aren't told it, and can't end it by its id. Only an agent the rule is for, or the one that recorded it, can.
 
 **What is shared and who sees it (git).**
 
@@ -153,7 +153,7 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 - the files in `.claude/rules/`
 - a shared space folder or git repo: `repos.json`, `memories/` and a folder's `README`. Before uninstalling, `sutarta shared show` lists what each holds. `sutarta shared remove <name>` (you approve it) moves what the plugin put in a folder to the data folder's `removed/`, and for a git one removes only this machine's copy (the repo and what others read there are unchanged); uninstalling then deletes those with the data folder. Afterwards, delete what is left by hand.
 
-**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. The commands under [What you approve](#what-you-approve) always ask; `sutarta shared accept`, and any command with a pipe or substitution, ask unless your permissions allow them.
+**In the session environment:** `CLAUDE_ENV_FILE` gets `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`, `SUTARTA_TRANSCRIPT`, `SUTARTA_HOST`, `SUTARTA_PLUGIN_ID` (and with a shared space, `SUTARTA_SHARED`), and the plugin's `scripts/` folder is put on `PATH` so Claude can run `sutarta`. Claude's `sutarta` recording commands are approved without a permission prompt, so recording never interrupts you. The commands under [What you approve](#what-you-approve) always ask; `sutarta shared accept`, and any command with a pipe or substitution, ask unless your permissions allow them. A Claude Code started from another agent's shell ignores that agent's values, a `SUTARTA_DATA` or `SUTARTA_SHARED` you set for both among them.
 
 ## Network
 

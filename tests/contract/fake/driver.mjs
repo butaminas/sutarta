@@ -36,7 +36,7 @@ const fake = {
   session(root, { data = tmpdir(), env = {}, judge = '', noBefore = false } = {}) {
     const id = crypto.randomUUID(), handOff = path.join(tmpdir(), 'handoff.json');
     const asks = this.can.includes('ask') ? '1' : '';
-    const all = { ...process.env, ...env, SUTARTA_DATA: data, FAKE_HANDOFF: handOff, FAKE_JUDGE: judge, FAKE_ASKS: asks };
+    const all = { ...process.env, ...env, FAKE_DATA: data, FAKE_HANDOFF: handOff, FAKE_JUDGE: judge, FAKE_ASKS: asks };
     let turn = null, approval = null;
     const send = (event, more = {}) => {
       const r = node(['event'], { cwd: root, env: all, input: JSON.stringify({ event, cwd: root, session: id, turn, ...more }) });

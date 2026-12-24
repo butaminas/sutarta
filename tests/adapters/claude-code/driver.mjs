@@ -42,6 +42,7 @@ export default {
     const extra = { SUTARTA_JUDGE: judge, ...env };
     const s = claude(root, data, extra);
     let approval = null; // the command a yes to the last question runs
+    const handed = () => Object.fromEntries([...fs.readFileSync(s.env.CLAUDE_ENV_FILE, 'utf8').matchAll(/^export (SUTARTA_\w+)='(.*)'$/gm)].map((m) => [m[1], m[2]]));
     const by = (helper) => (helper ? { agent_id: helper, agent_type: 'general-purpose' } : {});
     return {
       root, data, first: said(s.first),
@@ -58,9 +59,9 @@ export default {
       ends: ({ again = false, reply, scheduled = [] } = {}) => said(s.stop(again, reply, scheduled.length ? { session_crons: scheduled.map((prompt) => ({ prompt })) } : {})),
       approval: () => approval,
       // What Claude Code's Bash tool gets from the file the session start wrote.
-      handed: () => Object.fromEntries([...fs.readFileSync(s.env.CLAUDE_ENV_FILE, 'utf8').matchAll(/^export (SUTARTA_\w+)='(.*)'$/gm)].map((m) => [m[1], m[2]])),
-      agentShell: (line) => s.line(line),
-      agentRuns: (args, approved) => (approved ? s.line(approval) : s.bare(args)),
+      handed,
+      agentShell: (line) => s.line(line, handed()),
+      agentRuns: (args, approved) => (approved ? s.line(approval, handed()) : s.bare(args, handed())),
       personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_HOST: 'claude-code', SUTARTA_DATA: data } }),
     };
   },

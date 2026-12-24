@@ -7,7 +7,9 @@
 # so once a day at session start and exits 0 everywhere else.
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 event=$1
-# The data folder: SUTARTA_DATA if set, else the one Claude Code gives the plugin (as in host.js).
+# The data folder: SUTARTA_DATA if set, else the one Claude Code gives the plugin (as in host.js). One that
+# another CLI's session handed on, which this Claude Code was started inside, is that CLI's.
+case "${SUTARTA_HOST:-claude-code}" in claude-code) ;; *) unset SUTARTA_DATA ;; esac
 data=${SUTARTA_DATA:-${CLAUDE_PLUGIN_DATA:-}}
 [ -n "$data" ] && export SUTARTA_DATA="$data"
 input=$(cat)

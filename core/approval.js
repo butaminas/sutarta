@@ -92,7 +92,7 @@ export function ruleOf({ pos: [name, first], opt }, { store, dataRoot, env }) {
   if (!/^(?:end|move|place)$/.test(name) || !ID_RE.test(id)) return null;
   const own = name === 'place' ? null : store.read(id); // what is kept for this repo to place is in a space
   if (own) return { m: own, room: null };
-  return name === 'move' ? null : findInRooms(dataRoot, env, id);
+  return name === 'move' ? null : findInRooms(dataRoot, env, id, store.hostName);
 }
 
 /** The shared space `shared remove`, `show` or `accept` names, by name, address or folder; null when it isn't exactly one. @param {ReadableRoom[]} all @param {string|undefined} want */
