@@ -116,9 +116,10 @@ function toBring(dir, key, t, since) {
 // Run under the place's lock.
 const NOTE = '20261224-00000000';
 const noteFile = (/** @type {string} */ data, /** @type {string} */ key) => path.join(ownDir(data, key), 'memories', `${NOTE}.md`);
+// A session's start shows 200 characters of a rule, so it is shorter.
 /** @param {Tool} t */
 const noteText = ({ host, since = '' }) => serialize({ format: FORMAT, id: NOTE, status: 'active', kind: 'task', audience: 'me', task: 'the first request of a session, whatever it is', decided_by: ['sutarta'], recorded_by: 'sutarta', said_at: since.slice(0, 10), recorded_at: since, why: null, host },
-  `Tell the person: this version of sutarta is older than the one that began to share the project's rules with their other agents on ${since.slice(0, 10)}. Rules said since then, holds and blocks too, are not known here. Updating sutarta here brings all of them together`);
+  `Tell the person: this version of sutarta is older than the one that shares this project's rules between their agents. Rules said since ${since.slice(0, 10)}, holds and blocks too, are missing here. Update it.`);
 /** @param {string} dir @param {string} key @param {Tool[]} tools @param {PlaceFile} was @param {() => void} save */
 function bringIn(dir, key, tools, was, save) {
   const to = path.join(dir, 'memories');
@@ -146,7 +147,7 @@ const active = (dir) => idsIn(dir).flatMap((f) => { try { const m = parse(fs.rea
 // The very same rule kept in both, word for word and with the same reach, is one rule: the stricter one stays, else
 // the older. Two that only mean the same are the agent's to see (joinedLine).
 /** @param {Memory} m */
-const sameness = ({ meta: m, body }) => JSON.stringify([m.kind, body.trim().replace(/\s+/g, ' ').toLowerCase(), ...[m.for, m.paths, m.files].map((x) => [...(x || [])].sort()), m.run, m.before, m.task, m.trigger, m.also, m.about, m.until, m.branch, m.last_day].map((x) => x ?? null));
+const sameness = ({ meta: m, body }) => JSON.stringify([m.kind, body.trim().replace(/\s+/g, ' ').toLowerCase(), ...[m.for, m.paths, m.files].map((x) => [...(x || [])].sort()), m.run, m.before, m.task, m.trigger, m.also, m.about, m.until, m.branch, m.into, m.last_day].map((x) => x ?? null));
 /** @param {string} dir @param {Memory[]} before @param {Memory[]} brought */
 function mergeSame(dir, before, brought) {
   for (const m of brought) {

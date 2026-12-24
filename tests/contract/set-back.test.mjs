@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, cliData, tmpdir } from '../helpers.mjs';
 import { unpackBaseline } from '../lib/differential.mjs';
+import { parse } from '../../core/frontmatter.js';
 import { project } from './drivers.mjs';
 
 const OLD = ['v0.5.0', 'v0.6.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
@@ -32,7 +33,7 @@ function open(cli, plugin, root, data) {
   };
 }
 const block = (s, text, run) => { const r = s.run('remember', '--kind', 'hold', '--text', text, '--who', 'Ana', '--why', 'none', '--until', 'the audit is over', '--paths', run); assert.equal(r.status, 0, r.stderr); return /\d{8}-[0-9a-f]{8}/.exec(r.stdout)[0]; };
-const OLDER = /this version of sutarta is older than/;
+const OLDER = /this version of sutarta is older than [^\n]* are missing here\. Update it\./; // whole: a session's start cuts a rule at 200 characters
 const TOUCH = (dir) => `echo x > ${dir}/x.js`;
 
 for (const old of OLD) for (const [back, other] of [['codex', 'claude-code'], ['claude-code', 'codex']]) {
@@ -75,6 +76,17 @@ for (const old of OLD) for (const [back, other] of [['codex', 'claude-code'], ['
     assert.match(open(back, old.dir, root, dataA).context, OLDER);
   });
 }
+
+test('what sutarta writes itself in a rule is one that sutarta remember takes', () => {
+  const root = project('CLAUDE.md'), dataA = cliData(), dataB = cliData();
+  open('codex', PLUGIN, root, dataA); open('claude-code', PLUGIN, root, dataB);
+  for (const data of [dataA, dataB]) {
+    const dir = path.join(data, 'projects', fs.readdirSync(path.join(data, 'projects'))[0], 'memories');
+    const { body, meta } = parse(fs.readFileSync(path.join(dir, '20261224-00000000.md'), 'utf8'));
+    assert.ok(body.trim().length <= 200, `${body.trim().length} characters`);
+    assert.doesNotMatch(body + JSON.stringify(meta), /<!--|\n./);
+  }
+});
 
 test('a rule an older session still wrote to its own folder after they shared is brought along', () => {
   const root = project('CLAUDE.md'), dataA = cliData(), dataB = cliData();

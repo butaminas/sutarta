@@ -570,6 +570,8 @@ export function cover(data, cfg, { pattern, owner, team = null, envValues = [] }
 // match is (an exact entry's about, a pattern entry's abouts). Never over one already there: a person
 // may have written it. { name, url } or { error, refused? }.
 export const ABOUT_MAX = 80;
+/** The longest text a rule can have, in characters: also what a version before 0.6.1 reads of a teammate's. */
+export const TEXT_MAX = 600;
 /** @param {{ dir: string, transport: Transport }} room @param {string} key @param {unknown} text @param {EnvValue[]} [envValues] @returns {{ name: string, pushed?: boolean, pushError?: string, error?: undefined } | { error: string, refused?: boolean }} */
 export function setAbout(room, key, text, envValues = []) {
   const line = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
@@ -630,7 +632,7 @@ export function describe(data, project, env = process.env) {
 // Team memories are teammates' text. Before it reaches the agent: a file whose fields don't have the
 // shapes the plugin writes is left out (it could otherwise break the checks); hidden characters and
 // HTML comments are stripped; a value from this machine's .env is shown as [removed].
-const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision']);
+export const KINDS = new Set(['hold', 'task', 'moment', 'block', 'note', 'convention', 'decision']);
 const LISTS = ['paths', 'decided_by'];
 const TEXTS = ['id', 'status', 'kind', 'until', 'branch', 'into', 'base', 'branch_tip', 'last_day', 'task', 'also', 'trigger', 'before', 'state', 'about', 'said_at', 'recorded_at', 'recorded_by', 'why', 'repo', 'audience', 'written', 'ended_at', 'ended_by', 'ended_why', 'active_since', 'group', 'ends_in'];
 // Fields that say where a memory applies: a list of names, and only a list ("submodule-b-extra" as
@@ -668,5 +670,5 @@ export function sanitize(m, envValues = []) {
   /** @type {(v: unknown) => unknown} */
   const clean = (v) => (typeof v === 'string' ? cleanText(v) : Array.isArray(v) ? v.map(clean) : plain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
   const checked = /** @type {Record<string, unknown>} */ (Object.fromEntries(keep.map(([k, v]) => [k, clean(v)])));
-  return { meta: /** @type {Meta} */ (checked), body: cleanText(m.body).slice(0, 600) };
+  return { meta: /** @type {Meta} */ (checked), body: cleanText(m.body).slice(0, TEXT_MAX) };
 }

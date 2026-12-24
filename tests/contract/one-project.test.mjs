@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { cliData, tmpdir } from '../helpers.mjs';
 import { fakeClaude } from '../adapters/claude-code/flow.mjs';
-import { twoClis, commandOf, edit, get, git, idIn, kept, ok, put, quiet, shell } from './drivers.mjs';
+import { localDate } from '../../core/render.js';
+import { twoClis, add, commandOf, edit, get, git, idIn, kept, ok, put, quiet, shell } from './drivers.mjs';
 
 const HELD = edit('server/greet.js', 'hello', 'hi');
 const hold = (s, text, ...more) => idIn(ok(s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', 'Ana', '--why', 'none', '--until', 'the audit is over', '--paths', 'server/**', ...more)));
@@ -71,6 +72,37 @@ twoClis('the same rule in both becomes one', (host, other) => {
   assert.equal(texts.filter((t) => /^status: "?active/m.test(t)).length, 1);
   assert.match(texts.find((t) => /^status: "?ended/m.test(t)), /the same rule was kept twice/);
 });
+
+// Saved with an end while the host was alone here, then brought in. A note needs a shared space, so it is kept in one first.
+const ENDS = {
+  block: { args: ['--run', 'npm run reset', '--start', 'strict'], inForce: (s) => all(s.tries(shell('npm run reset'))) },
+  note: { args: ['--about', 'login, user session'], inForce: (s) => s.starts('startup') && s.says('Fix the login page').context },
+};
+for (const [kind, { args, inForce }] of Object.entries(ENDS)) for (const by of ['day', 'branch']) for (const seen of ['the first', 'the other']) {
+  twoClis(`a ${kind} with an end, brought in, ends in both: its ${by}, seen by ${seen} one`, (host, other) => {
+    const root = host.project(), today = localDate(new Date()), folder = tmpdir(), data = cliData();
+    git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
+    git(root, 'switch', '-q', '-c', 'new-login'); add(root, 'docs/CONTRIBUTING.md', '\nmore\n'); git(root, 'commit', '-qam', 'wip'); git(root, 'switch', '-q', 'main');
+    fs.writeFileSync(path.join(folder, 'repos.json'), JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
+    const space = kind === 'note' ? { env: { SUTARTA_SHARED: folder } } : {};
+    const a = start(host, root, { data, ...space }), text = 'Ana wants it this way';
+    const id = idIn(ok(a.sutarta('remember', '--kind', kind, '--text', text, '--who', 'Ana', '--why', 'none', '--until', 'the new login', '--ends', by === 'day' ? today : 'new-login', ...args)));
+    const own = path.join(data, 'projects', fs.readdirSync(path.join(data, 'projects'))[0], 'memories');
+    if (kind === 'note') { fs.mkdirSync(own, { recursive: true }); fs.renameSync(path.join(folder, 'memories', `${id}.md`), path.join(own, `${id}.md`)); }
+    const b = start(other, root, space), original = get(own, `${id}.md`), file = path.join(placeOf(root), 'memories', `${id}.md`);
+    for (const s of [a, b]) assert.match(inForce(s), new RegExp(text));
+
+    if (by === 'day') { fs.writeFileSync(`${file}.new`, fs.readFileSync(file, 'utf8').replace(`last_day: "${today}"`, 'last_day: "2026-01-01"')); fs.renameSync(`${file}.new`, file); }
+    else git(root, 'merge', '-q', '--no-ff', 'new-login', '-m', 'merge');
+    for (const s of seen === 'the first' ? [a, b] : [b, a]) {
+      s.starts('startup');
+      assert.doesNotMatch(inForce(s), new RegExp(text));
+      assert.doesNotMatch(ok(s.sutarta('list')).stdout, new RegExp(id));
+    }
+    assert.match(fs.readFileSync(file, 'utf8'), /status: "ended"[^]*ended_by: "sutarta"/);
+    assert.equal(get(own, `${id}.md`), original, 'the original stays as it was, and does not come back');
+  });
+}
 
 twoClis('a rule for one of them only stays there', (host, other) => {
   const root = host.project(), a = start(host, root);

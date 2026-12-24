@@ -14,11 +14,11 @@ import { provenanceLines } from './lines.js';
 import { certainAt, maybeSecrets } from './secrets.js';
 import { asked, markOf } from './guess.js';
 import { PROV, rulePart, normLine } from './text.js';
-import { endsOn, conditionMet, noteTopics } from './rules.js';
+import { endsOn, conditionMet, noteTopics, over, taskWords } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, asScript, tooBroad } from './rules.js';
 import { envFor, noteAgent, togetherStatus } from './together.js';
-import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX } from './team.js';
+import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX, TEXT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
 import { markRoomAccepted, yesAddress, removeDir, removeFile, moveDir, markHere } from './store.js';
 import { unsent } from './transports/git.js';
@@ -72,8 +72,9 @@ const HELP = (/** @type {string} */ title) => `${title}
       hold:   --until '<what ends it>' --ends '<YYYY-MM-DD|branch|none>' --paths '<glob>[,<glob>]'
       task:   --task '<the kind of task, in the words people use>' [--trigger '<command>[,<command>]'] [--until '…' --ends '…']
       moment: --before '<command>' --run '<the command that must run first>' [--until '…' --ends '…']
-      block:  --run '<commands that break the rule, comma-separated>' and/or --paths '<files it protects>' [--written '<file that already says so>'] [--start strict: said outright, stopped from the first time]
-      note:   --about '<topics, comma-separated>' [--files '<globs>']  a fact the other repos must account for
+      block:  --run '<commands that break the rule, comma-separated>' and/or --paths '<files it protects>' [--written '<file that already says so>'] [--start strict: said outright, stopped from the first time] [--until '…' --ends '…']
+      note:   --about '<topics, comma-separated>' [--files '<globs>'] [--until '…' --ends '…']  a fact the other repos must account for
+      each ends by itself after the day, or once the branch is merged, that --ends gives; --text: at most ${TEXT_MAX} characters
       other repos (with a shared space): --repos this|all|<names> [--room <name>]; one agent only: --for <host>
       Keeps a rule that ends or applies only at one moment. The plugin brings it up by itself.
   sutarta end <id> --why '…'        a kept rule no longer applies
@@ -184,14 +185,66 @@ const err = (/** @type {string} */ s) => process.stderr.write(s.endsWith('\n') ?
 /** @param {unknown} kind @returns {kind is KeptKind} */
 const isKept = (kind) => typeof kind === 'string' && Object.hasOwn(KEPT, kind);
 /** @type {Record<KeptKind, { need: string[], msg: string }>} */
-const KEPT = {
+export const KEPT = {
   hold: { need: ['until', 'paths'], msg: "sutarta remember: a hold needs --until '<what ends it, in their words>' --ends '<its last day as YYYY-MM-DD, or the branch whose merge ends it; none when it is neither>' and --paths '<what it covers>'" },
   task: { need: ['task'], msg: 'sutarta remember: a task rule needs --task \'<the kind of task it is for, e.g. "cutting a version">\'' },
   moment: { need: ['before', 'run'], msg: 'sutarta remember: a moment rule needs --before \'<the command it comes before, e.g. "git commit">\' and --run \'<the command that must run first>\'' },
   note: { need: ['about'], msg: "sutarta remember: a note needs --about '<the topics that bring it up in the other repos, comma-separated, in the words someone working there would use: login, logout, user session>'" },
   block: { need: [], msg: "sutarta remember: a block needs --run '<every command that breaks the rule, comma-separated, as the project spells them (package scripts too)>' and/or --paths '<the files it protects>'" },
 };
-const list = (/** @type {string} */ v) => v.split(',').map((x) => x.trim().replace(/^\.\//, '')).filter(Boolean);
+// Comma-separated values. A comma inside quotes belongs to its value: psql -c "drop table a, b" is one command.
+const list = (/** @type {string} */ v) => (v.match(/(?:(?<![^\s=,])(?:"[^"]*"|'[^']*')|[^,])+/g) || []).map((x) => x.trim().replace(/^\.\//, '')).filter(Boolean);
+
+// --- nothing said is lost without a word ---------------------------------------------------------------
+// What a command can't keep as it was given is refused, with the reason, before anything is saved.
+
+// The options of remember that only some kinds use, and what each is. Any other is for every kind.
+/** @type {Record<string, { for: KeptKind[], is: string }>} */
+export const ONLY_FOR = {
+  paths: { for: ['hold', 'block'], is: 'the files it covers' },
+  task: { for: ['task'], is: 'the kind of task it is for' },
+  trigger: { for: ['task'], is: 'the command that brings it up' },
+  before: { for: ['moment'], is: 'the command it comes before' },
+  run: { for: ['moment', 'block'], is: 'the command that must run first, or the ones that break the rule' },
+  written: { for: ['block'], is: 'the file that already says so' },
+  start: { for: ['block'], is: 'strict or watch' },
+  about: { for: ['note'], is: 'the topics that bring it up' },
+  files: { for: ['note'], is: 'the files in the other repos it concerns' },
+};
+const aKind = (/** @type {string} */ k) => (k === 'task' || k === 'moment' ? `a ${k} rule` : `a ${k}`);
+/** @param {KeptKind} kind @param {Options} opt */
+function usedBy(kind, opt) {
+  const k = Object.keys(ONLY_FOR).find((x) => opt[x] !== undefined && !ONLY_FOR[x].for.includes(kind));
+  if (!k) return;
+  const { for: kinds, is } = ONLY_FOR[k];
+  throw new Refusal(2, `sutarta remember: --${k} is for ${kinds.map(aKind).join(' or ')} (${is}); ${aKind(kind)} doesn't use it. Nothing was saved. Leave it out${k === 'files' && ONLY_FOR.paths.for.includes(kind) ? ' (its files go in --paths)' : ''}, or record ${kinds.length > 1 ? 'one of those' : 'that kind'} instead if it is what the person said.`);
+}
+// The same for place, where it depends on more than the kind.
+/** @param {Options} opt */
+function usedByPlace(opt) {
+  const no = (/** @type {string} */ why) => { throw new Refusal(2, `sutarta place: ${why} Nothing was done.`); };
+  if (opt.until !== undefined || opt.ends !== undefined) no("a line in the project's files has no end: it stays until someone takes it out, so --until and --ends would be lost. What ends is kept with sutarta remember, with the same --until and --ends: --kind task --task '<the work it is for>', or a hold, moment, block or note.");
+  if (opt.decline !== undefined && opt.from === undefined) no('--decline is the no to a rule kept for this repo, so it needs --from <its id>.');
+  if (opt.from !== undefined) {
+    const k = Object.keys(opt).find((x) => !['from', 'decline', 'repos', 'room', ...(opt.decline === undefined ? ['where'] : [])].includes(x));
+    if (k) no(`--from ${opt.decline === undefined ? 'places a rule as it was agreed, with its own text, who, when and why' : 'with --decline places nothing'}, so --${k} would be lost. Leave it out.`);
+  }
+  if (opt.kind === 'lesson' && opt.failed !== undefined && opt.who !== undefined) no('a lesson is learned from the command that failed (--failed) or from someone (--who), and the line names one of them. Leave the other out.');
+  if (opt.kind === 'lesson' && opt.where !== undefined && opt.where !== 'all') no("a lesson goes where every session reads it, so --where would be lost. Leave it out, or, for a rule about one folder, use --kind convention.");
+}
+// A rule's text as it is kept: on one line, since only the first is ever shown.
+/** @param {string} cmd @param {string} text */
+function keptText(cmd, text) {
+  const t = text.trim().replace(/\s*[\r\n]+\s*/g, ' ');
+  if (t.length > TEXT_MAX) throw new Refusal(2, `${cmd}: --text is ${t.length} characters, and a rule has at most ${TEXT_MAX}. Nothing was saved. Say it shorter and run this again: keep what must be done, for what and until when. The reason goes in --why, which has no limit; what doesn't fit goes in a file the rule names, or in a second rule.`);
+  return t;
+}
+// Wherever a rule is shown, an HTML comment is taken out of it (it could hide something in a teammate's rule).
+/** @param {string} cmd @param {[string, unknown][]} fields */
+function noComments(cmd, fields) {
+  const f = fields.find(([, v]) => typeof v === 'string' && /<!--[^]*?-->/.test(v));
+  if (f) throw new Refusal(2, `${cmd}: ${f[0]} holds an HTML comment (<!-- … -->), which is taken out wherever a rule is shown. Nothing was saved. Say it without the signs, e.g. "an HTML comment".`);
+}
 
 // Who said it, in words: 'Ana and Ben' ('me' is the person here). A --who with no name in it (',') is refused, so a
 // rule is never kept under nobody's name.
@@ -299,6 +352,7 @@ function planFor(cmd, project, store, spec, opt) {
     if (plan.tie) markTurn(store, { asked: true });
     throw new Refusal(2, `sutarta ${cmd}: ${plan.error}.`);
   }
+  if (plan.parts.some((p) => p.names.length > 50)) throw new Refusal(2, `sutarta ${cmd}: a rule names at most 50 repos of a shared space; one with more is left out by whoever reads it. Nothing was saved. Use --repos all, or several rules.`);
   for (const p of plan.parts) {
     if (roomAccepted(dataRoot, p.room)) continue;
     markTurn(store, { asked: true });
@@ -449,6 +503,9 @@ const commands = {
     const store = open(project, { push: 'none' });
     /** @type {() => Set<string>|null} */
     let heard = () => withDrafts(store, host.heard());
+    usedByPlace(opt);
+    noComments('sutarta place', placed(opt));
+    if (typeof opt.text === 'string') opt.text = opt.text.replace(/\s*[\r\n]+\s*/g, ' ');
     // --from <id>: a convention or decision kept in a shared space for this repo, placed here now.
     if (opt.from !== undefined) {
       if (scopeSpec('place', opt)) throw new Refusal(2, 'sutarta place: --from places a kept convention in this repo; leave out --repos.');
@@ -460,11 +517,13 @@ const commands = {
       if (!found || !['convention', 'decision'].includes(found.m.meta.kind) || !(pend.includes('*') || pend.some((n) => mine.includes(n)))) throw new Refusal(2, `sutarta place: --from ${from} is not a convention or decision kept for this repo (the session start names them).`);
       if (opt.decline !== undefined) {
         if (opt.decline === true || unsaidWords(String(opt.decline), () => host.heard()).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
+        const words = String(opt.decline).trim();
+        if (words.length > 200) throw new Refusal(2, `sutarta place: --decline is ${words.length} characters, and at most 200 are kept. Nothing was done. Give the part of their words that says why not.`);
         if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
         // Declined in this checkout; the repo where it was said hears of it at its next session.
-        markHere(store, project.root, from, { declined: String(opt.decline).slice(0, 200) });
-        rs.update(from, (m) => ({ declined: { ...(m.declined || {}), [mine[0]]: { by: whoami(project.root), date: localDate(new Date()), words: String(opt.decline).slice(0, 200) } } }));
+        markHere(store, project.root, from, { declined: words });
+        rs.update(from, (m) => ({ declined: { ...(m.declined || {}), [mine[0]]: { by: whoami(project.root), date: localDate(new Date()), words } } }));
         out(`Declined here: "${found.m.body.split('\n')[0]}" won't be asked about in this checkout again; ${homeName(found.m)} is told at its next session.${sendRoom(found.room, `decline ${from} for ${mine[0]}`, store.envValues)}`);
         markTurn(store, { recorded: true });
         return 0;
@@ -493,7 +552,7 @@ const commands = {
     const { kind } = opt;
     if (kind !== 'convention' && kind !== 'decision') throw new Refusal(2, 'sutarta place: --kind must be decision or convention for other repos.');
     const need = (/** @type {string} */ k) => { const v = opt[k]; if (typeof v === 'string' && v) return v; throw new Refusal(2, `sutarta place: add --${k} '…'`); };
-    const text = need('text'), who = need('who'), why = need('why');
+    const text = keptText('sutarta place', need('text')), who = need('who'), why = need('why');
     if (unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
     const decided = whoSaid('place', who, project.root).split(/, | and /);
     const when = resolveWhen(opt.when ?? 'today');
@@ -510,6 +569,7 @@ const commands = {
       if (rest.length < p.names.length || (p.names.includes('*') && mine.length)) here = true;
       if (rest.length) parts.push({ ...p, names: rest });
     }
+    if (!here && opt.where !== undefined && opt.where !== 'all') throw new Refusal(2, 'sutarta place: --where is a folder of this repo, and this rule is not for this repo: each repo it is for chooses its own place. Nothing was saved. Leave it out.');
     let edit = '';
     if (here) {
       const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, heard, together: !!store.joined });
@@ -520,7 +580,7 @@ const commands = {
     const me = whoami(project.root);
     /** @type {MetaDraft} */
     const meta = { kind, decided_by: decided, said_at: when, recorded_by: me, why: /^none$/i.test(why) ? null : why, audience: 'team' };
-    const w = writeRouted(project, store, { ...plan, parts }, meta, text.trim(), { pending: true });
+    const w = writeRouted(project, store, { ...plan, parts }, meta, text, { pending: true });
     const names = parts.flatMap((p) => (p.names.includes('*') ? [`every repo ${p.room.name} lists`] : p.names));
     const stops = FORBIDS.test(text) ? ` A ${kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${names.join(',')}.` : '';
     out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${w.sent}${tellWhere(plan)}${stops}`);
@@ -531,13 +591,16 @@ const commands = {
   remember({ opt }) {
     const project = projectHere();
     const store = open(project, { push: 'none' });
-    const { kind, text, who, why } = opt;
+    const { kind, who, why } = opt;
     if (typeof kind === 'string' && ['decision', 'convention', 'lesson'].includes(kind)) throw new Refusal(2, `sutarta remember: --kind ${kind} lives in the project's files. Use: sutarta place --kind ${kind} …${kind !== 'lesson' ? ' (for other repos too: --repos <names>)' : ''}`);
     if (!isKept(kind)) throw new Refusal(2, 'sutarta remember: --kind must be hold, task, moment, block or note. For a decision, convention or lesson use: sutarta place');
+    usedBy(kind, opt);
     const spec = scopeSpec('remember', opt);
     if (kind === 'note' && !spec && !store.team) throw new Refusal(2, "sutarta remember: a note reaches the other repos of a shared space, and this project isn't in one. For other repos it reaches: --repos <names> (the start of the session lists them). A decision for this project goes to its files: sutarta place --kind decision …");
     if (kind === 'note' && !spec && store.team && !store.team.accepted) throw new Refusal(2, `sutarta remember: a note is shared with every repo ${store.team.url} lists, and the person hasn't said yes to it on this machine. Ask them; on their yes: sutarta shared accept ${roomLabel(store.team)}, then this again. Otherwise record it for this project only: sutarta place --kind decision …`);
-    if (!text || typeof text !== 'string') throw new Refusal(2, "sutarta remember: add --text '<the rule in one sentence, in the person's words>'");
+    if (typeof opt.text !== 'string' || !opt.text.trim()) throw new Refusal(2, "sutarta remember: add --text '<the rule in one sentence, in the person's words>'");
+    const text = keptText('sutarta remember', opt.text);
+    noComments('sutarta remember', Object.entries(opt).map(([k, v]) => [`--${k}`, v]));
     if (!who || typeof who !== 'string') throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
     if (unsaidWords(why, () => withDrafts(store, host.heard())).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
@@ -546,14 +609,15 @@ const commands = {
     if (kind === 'block' && typeof opt.run !== 'string' && typeof opt.paths !== 'string') throw new Refusal(2, KEPT.block.msg);
     // From here every option is its text, or wasn't given.
     const value = (/** @type {string} */ k) => textOf('remember', opt, k);
-    const until = value('until'), givenEnd = value('ends'), run = value('run'), paths = value('paths'), trigger = value('trigger'), also = value('also'), writtenIn = value('written'), start = value('start');
+    const until = value('until'), givenEnd = value('ends'), run = value('run'), paths = value('paths'), trigger = value('trigger'), writtenIn = value('written'), start = value('start');
     const task = value('task') || '', before = value('before') || '', about = value('about') || '';
-    if (start !== undefined && (kind !== 'block' || !/^(?:strict|watch)$/.test(start))) throw new Refusal(2, `sutarta remember: --start is for a block, and is strict (stopped from the first time: the person said never, outright) or watch (held back once, then stopped).`);
+    if (start !== undefined && !/^(?:strict|watch)$/.test(start)) throw new Refusal(2, 'sutarta remember: --start is strict (stopped from the first time: the person said never, outright) or watch (held back once, then stopped).');
+    if (writtenIn !== undefined && !fs.existsSync(path.resolve(project.root, writtenIn))) throw new Refusal(2, `sutarta remember: --written '${writtenIn}' is not a file here. Nothing was saved. Give the file that already says so, from this project's root, or leave it out.`);
+    if (writtenIn !== undefined && start === 'watch') throw new Refusal(2, 'sutarta remember: a rule that is already written down (--written) is stopped from the first time, so --start watch would be lost. Nothing was saved. Leave one of them out.');
     const bad = paths !== undefined ? splitGlobs(paths).find((g) => !validGlob(g.replace(/^[a-z0-9._-]{1,40}:/, ''))) : null;
     if (bad) throw new Refusal(2, `sutarta remember: --paths '${bad}' is not a glob I can read. Use folder/**, a file, or {a,b} with both braces.`);
     const all = paths !== undefined ? splitGlobs(paths).find((g) => /^(?:\.\/?|\*+(?:\/\*+)*)$/.test(g.replace(/^[a-z0-9._-]{1,40}:/, '').trim())) : null;
     if (all) throw new Refusal(2, `sutarta remember: --paths '${all}' covers every file, so it would stop all work. A ${kind} covers the folders or files it is about; a habit or preference ("keep commits to one file") is not a ${kind}. If it applies to one kind of task, it is a task rule (sutarta remember --kind task --task '<e.g. commit>', with --until '<when it ends>' if it is only for a while); if it lasts and applies to all work, it is a convention (sutarta place).`);
-    if (opt.files !== undefined && kind !== 'note') throw new Refusal(2, 'sutarta remember: --files is for a note (the files in the other repos it concerns). A hold or block covers files with --paths.');
     if (opt.files === true) throw new Refusal(2, "sutarta remember: --files needs globs, e.g. --files '**/values*.yaml, **/*.env*'");
     const files = typeof opt.files === 'string' ? splitGlobs(opt.files) : null;
     if (files) {
@@ -563,13 +627,14 @@ const commands = {
     const forHosts = forOption('remember', opt);
     const said = resolveWhen(opt.when ?? 'today');
     if (!said) throw new Refusal(2, `sutarta remember: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
-    checkSecrets(store, 'sutarta remember', ['text', 'who', 'why', 'until', 'ends', 'paths', 'task', 'also', 'before', 'run', 'trigger', 'written', 'about', 'files'].map((k) => [`--${k}`, opt[k]]), !!spec || (!!store.team && (store.team.inFolder || (store.team.accepted && opt.audience !== 'me'))));
+    checkSecrets(store, 'sutarta remember', ['text', 'who', 'why', 'until', 'ends', 'paths', 'task', 'before', 'run', 'trigger', 'written', 'about', 'files'].map((k) => [`--${k}`, opt[k]]), !!spec || (!!store.team && (store.team.inFolder || (store.team.accepted && opt.audience !== 'me'))));
     const me = whoami(project.root);
     /** @type {MetaDraft} */
     const meta = { kind, decided_by: whoSaid('remember', who, project.root).split(/, | and /), said_at: said, recorded_by: me, why: /^none$/i.test(why) ? null : why };
     if (forHosts) meta.for = forHosts;
     if (opt.audience === 'shared') opt.audience = 'team';
     if (opt.audience !== undefined && opt.audience !== 'me' && opt.audience !== 'team') throw new Refusal(2, "sutarta remember: --audience is me (just for the person) or shared.");
+    if (opt.audience === 'team' && !spec && !store.team) throw new Refusal(2, "sutarta remember: no shared space lists this project, so --audience shared has nowhere to go. Nothing was saved. Leave it out to keep the rule on this machine; to share rules, the person first chooses a place (sutarta shared use '<folder or git URL>').");
     // Where it goes: this repo (its own shared space, or this machine), or the rooms that list the repos named.
     const plan = spec ? planFor('remember', project, store, spec, opt) : null;
     if (plan && opt.audience === 'me' && plan.parts.some((p) => p.room.transport.leavesMachine)) throw new Refusal(2, 'sutarta remember: a rule for other repos is kept in the shared space that lists them, so it is never just for the person. For them only: leave out --repos (it then applies in this repo).');
@@ -589,10 +654,11 @@ const commands = {
     let ends = '';
     if (kind === 'hold') meta.paths = rebased(splitGlobs(paths || ''), '--paths');
     if (files) meta.files = rebased(files, '--files');
+    if (meta.files && (meta.files.length > 50 || meta.files.some((g) => g.length > 200))) throw new Refusal(2, 'sutarta remember: --files takes at most 50 globs of at most 200 characters each; a note with more is left out by whoever reads it. Nothing was saved. Use broader globs.');
     /** @type {string|null} */
     let endsIn = null;
     let endRoot = project.root;
-    if ((kind === 'hold' || kind === 'task' || kind === 'moment') && until !== undefined) {
+    if (until !== undefined) { // the same for every kind
       meta.until = until;
       // An --until that is itself a day or a branch needs no --ends.
       let end = /^none$/i.test(givenEnd || '') ? {} : endsOn(givenEnd ?? until, { root: project.root });
@@ -604,8 +670,10 @@ const commands = {
           if (end) { endsIn = n.name; endRoot = n.root; break; }
         }
       }
-      if (!end && givenEnd !== undefined) throw new Refusal(2, `sutarta remember: --ends '${givenEnd}' is neither a day (YYYY-MM-DD) nor a branch git knows here. Give one that is, or none: the rule then stays until the person ends it.`);
+      if (!end && givenEnd !== undefined) throw new Refusal(2, `sutarta remember: --ends '${givenEnd}' is neither a day (YYYY-MM-DD) nor a branch git knows here (one of each at most). Give one that is, or none: the rule then stays until the person ends it.`);
       Object.assign(meta, end);
+      // A note comes up in every repo of the space, and only this one has the branch.
+      if (kind === 'note' && !plan && meta.branch) meta.ends_in = store.team?.name;
       ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${meta.last_day ? ` or after ${meta.last_day}` : ''}.`
         : meta.last_day ? ` It ends by itself after ${new Date(meta.last_day + 'T12:00:00').toLocaleDateString('en', { weekday: 'long' })} ${meta.last_day}.`
         : ` No day or branch ends it by itself, so it stays until: sutarta end <id> --why '…'.`;
@@ -613,20 +681,20 @@ const commands = {
       if (plan && meta.branch && !endsIn && !plan.parts.some((p) => p.home !== null && (p.names.includes('*') ? Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home)))) {
         ends = ` ${meta.branch} is a branch of this repo, which is not one of the repos it applies in, so they can't see when it is merged${meta.last_day ? `: it ends by itself after ${meta.last_day}, or` : ':'} it stays until: sutarta end <id> --why '…'.`;
       }
-      if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${givenEnd ?? until}" is already over or merged, so the ${kind} rule would end at once. Give a day still to come, or a branch not merged yet.`);
+      if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${givenEnd ?? until}" is already over or merged, so ${aKind(kind)} would end at once. Give a day still to come, or a branch not merged yet.`);
     }
     if ((kind === 'task' || kind === 'moment') && until === undefined) ends = ' It has no end: said only for a while, it needs --until and --ends.';
     if (kind === 'task') {
       meta.task = task;
       if (trigger !== undefined) meta.trigger = trigger;
-      if (also !== undefined) meta.also = also;
     }
     if (kind === 'note') {
       const topics = noteTopics(about);
       if (!topics.length) throw new Refusal(2, `sutarta remember: --about '${about}' names no topic a file or a command could hold. Name them as someone working on them would: --about 'login, logout, user session' or 'horizon, queue workers'.`);
       meta.about = topics.join(', ');
       if (opt.audience === 'me') throw new Refusal(2, 'sutarta remember: a note is for the other repos; for yourself, record nothing or a decision in this project (sutarta place).');
-      ends = ` It comes up, for ${host.words.agent}, in ${plan ? 'those repos' : 'every repo the shared space lists'} when the work touches: ${meta.about}${meta.files ? ` or the files ${meta.files.join(', ')}` : ''}.`;
+      const lost = about.split(',').map((x) => x.trim()).filter((x) => x && !taskWords(x).length);
+      ends = `${lost.length ? ` Left out of --about, since no file or command could hold ${lost.length > 1 ? 'them' : 'it'}: ${lost.join(', ')}.` : ''} It comes up, for ${host.words.agent}, in ${plan ? 'those repos' : 'every repo the shared space lists'} when the work touches: ${meta.about}${meta.files ? ` or the files ${meta.files.join(', ')}` : ''}.${ends}`;
     }
     if (kind === 'moment') {
       const prog = shellCommands(before)[0]?.argv[0] || '';
@@ -641,16 +709,16 @@ const commands = {
       meta.paths = paths !== undefined ? rebased(splitGlobs(paths), '--paths') : [];
       // A rule that was already written down was the reminder, and it failed: it blocks at once.
       // An unwritten one is watched: the next attempt is held back once, and a second breach blocks.
-      const written = writtenIn !== undefined && fs.existsSync(path.resolve(project.root, writtenIn)) ? writtenIn : null;
+      const written = writtenIn ?? null;
       meta.written = written;
       // Said outright ("never run …") and checkable: strict from the start, when the agent says so.
       const strict = !!written || start === 'strict';
       meta.state = strict ? 'active' : 'watch';
       meta.breaches = 1;
       if (strict && !written) meta.start = 'strict';
-      ends = strict
-        ? ' It is in force now: what it covers is stopped before it runs. Only the person can lift it, ' + (host.asks ? 'by approving that.' : 'in their own terminal.')
-        : ' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.';
+      ends = (strict
+        ? ` It is in force now: what it covers is stopped before it runs. Only the person can lift it${meta.last_day || meta.branch ? ' before its end' : ''}, ` + (host.asks ? 'by approving that.' : 'in their own terminal.')
+        : ' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.') + ends;
     }
     if (plan) {
       const r = writeRouted(project, store, plan, { ...meta, ...(meta.branch ? { ends_in: endsIn } : {}), audience: opt.audience === 'me' ? 'me' : 'team' }, text);
@@ -730,6 +798,7 @@ const commands = {
     if ((cur.meta.audience === 'team') === (to === 'team')) { out(`${id} is already ${to === 'team' ? 'in the shared space' : 'just yours'}.`); return 0; }
     const { id: _id, status: _s, audience: _a, repo: _r, ...rest } = cur.meta;
     if (to === 'team') {
+      noComments('sutarta move', [['the rule', cur.body], ['its reason', cur.meta.why]]);
       checkSecrets(store, 'sutarta move', [['the rule', cur.body], ['its reason', cur.meta.why]], true, store.guardValues);
       const r = store.write({ ...rest, id: cur.meta.id, audience: 'team' }, cur.body);
       store.remove(cur.meta.id);
@@ -953,6 +1022,11 @@ const commands = {
     const items = store.list({ status: opt.all ? null : 'active', kind: kind || null });
     // Team notes from the team's other repos (active ones), after this project's own.
     if (!kind || kind === 'note') { try { const have = new Set(items.map((m) => m.meta.id)); items.push(...store.notes().filter((m) => !have.has(m.meta.id))); } catch { /* none */ } }
+    // One whose end has come since the last session is over, though only a session marks it so.
+    /** @type {Set<string>} */
+    const past = new Set();
+    const mark = (/** @type {Memory[]} */ ms, /** @type {string} */ root, /** @type {Store} */ of) => { for (const m of ms) if (m.meta.status === 'active' && over(m, { root, home: of.team?.name })) past.add(m.meta.id); };
+    mark(items, project.root, store);
     // The kept rules of the other repos this session reaches (a submodule, a linked checkout), marked.
     const where = new Map();
     for (const n of (() => { try { return nearby(project.root, dataRoot); } catch { return []; } })()) {
@@ -962,11 +1036,12 @@ const commands = {
         const other = open(p, { push: 'none' });
         const name = other.team?.name || path.basename(n.root);
         const have = new Set(items.map((m) => m.meta.id));
-        for (const m of other.list({ status: opt.all ? null : 'active', kind: kind || ['hold', 'task', 'moment', 'block'] })) {
-          if (!have.has(m.meta.id)) { items.push(m); where.set(m.meta.id, name); }
-        }
+        const theirs = other.list({ status: opt.all ? null : 'active', kind: kind || ['hold', 'task', 'moment', 'block'] }).filter((m) => !have.has(m.meta.id));
+        for (const m of theirs) { items.push(m); where.set(m.meta.id, name); }
+        mark(theirs, n.root, other);
       } catch { /* the next repo */ }
     }
+    if (!opt.all) items.splice(0, items.length, ...items.filter((m) => !past.has(m.meta.id)));
     const native = kind ? [] : provenanceLines(project.root, host.files);
     // Remarks that seemed to hold a rule and weren't saved (remarks.js); --all: also those skipped in 0.4.0 and before.
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
@@ -975,15 +1050,15 @@ const commands = {
     const me = whoami(project.root);
     for (const { meta, body } of items) {
       if (!isAbout(meta)) continue;
-      const until = meta.until ? `; until: ${meta.until} (${endsWhen(meta)})` : '';
+      const until = meta.until ? `; until: ${meta.until} (${past.has(meta.id) ? 'over' : endsWhen(meta)})` : '';
       const extra = meta.kind === 'hold' ? ` covers ${(meta.paths || []).join(', ')}${until}`
         : meta.kind === 'task' ? ` for: ${meta.task}${until}`
         : meta.kind === 'moment' ? ` before: ${meta.before}${until}`
-        : meta.kind === 'note' ? ` about: ${meta.about}${meta.repo ? `; from ${meta.repo}` : ''}`
-        : meta.kind === 'block' ? ` ${meta.state === 'active' ? 'blocks' : 'watches'}: ${[...(meta.run || []), ...(meta.paths || [])].join(', ')}` : '';
+        : meta.kind === 'note' ? ` about: ${meta.about}${meta.repo ? `; from ${meta.repo}` : ''}${until}`
+        : meta.kind === 'block' ? ` ${meta.state === 'active' ? 'blocks' : 'watches'}: ${[...(meta.run || []), ...(meta.paths || [])].join(', ')}${until}` : '';
       const who = store.team ? (meta.audience === 'team' ? '  [team]' : '  [just you]') : '';
       const scope = where.has(meta.id) ? `  (in ${where.get(meta.id)})` : Array.isArray(meta.repos) ? `  (applies in ${meta.repos.join(', ')})` : '';
-      out(`${meta.id}  ${meta.kind}${meta.status === 'ended' ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
+      out(`${meta.id}  ${meta.kind}${meta.status === 'ended' || past.has(meta.id) ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
     }
     // An agent that has only the id makes up the rest of a command that it can't run itself.
     if (!host.asks && host.env.SUTARTA_SESSION && items.some(({ meta }) => meta.status !== 'ended' && meta.kind !== 'note')) out(`To end one, the person runs this in their own terminal, in this folder, with its id from above:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`);
@@ -1007,15 +1082,20 @@ const commands = {
 /** @type {Record<string, string[]>} */
 const FLAGS = {
   help: [], status: [], stats: ['all', 'since'], report: ['since', 'names'],
-  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'as-is', 'repos', 'room', 'from', 'decline'],
-  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'ends', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'also', 'audience', 'repos', 'room', 'files', 'for'],
+  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'repos', 'room', 'from', 'decline', 'until', 'ends'],
+  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'ends', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'audience', 'repos', 'room', 'files', 'for'],
   end: ['who', 'why'],
-  move: ['to', 'why'],
+  move: ['to'],
   team: ['team', 'as', 'join', 'name'],
   shared: ['team', 'as', 'join', 'name'],
   list: ['all', 'kind', 'task', 'json'],
   why: [], check: ['staged'], hook: [],
 };
+
+// The commands that keep or change a rule, and how many words each takes beside its options. Any more are the rest
+// of a text without quotes, and an option given twice keeps only its last value: refused, or half a rule is kept.
+/** @type {Record<string, number>} */
+const WORDS = { place: 0, remember: 0, end: 1, move: 1 };
 
 // After a command that can change a rule: the index in the data folder follows (listing.js).
 const CHANGES = new Set(['place', 'remember', 'end', 'move', 'shared', 'team']);
@@ -1037,7 +1117,7 @@ function approved(argv) {
 export async function main(argv, { host: h }) {
   host = h;
   useStats(h.env);
-  const { pos, opt } = parseArgs(argv);
+  const { pos, opt, twice = [] } = parseArgs(argv);
   let name = pos.shift() || 'help';
   if (name === '--help' || name === '-h') name = 'help';
   // --help on any subcommand: the help, not an "unknown option".
@@ -1046,6 +1126,11 @@ export async function main(argv, { host: h }) {
   if (!cmd) { err(`sutarta: unknown command "${name}". Run: sutarta help`); return 2; }
   const unknown = Object.keys(opt).filter((k) => !(FLAGS[name] || []).includes(k));
   if (unknown.length) { err(`sutarta ${name}: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `--${k}`).join(', ')}: nothing was done. Run: sutarta help`); return 2; }
+  if (Object.hasOwn(WORDS, name)) {
+    const more = pos.slice(WORDS[name]);
+    if (more.length) { err(`sutarta ${name}: "${oneLine(more.join(' '), 60)}" is in no option, so it would be lost: nothing was done. Put each value in quotes: --${name === 'end' ? 'why' : name === 'move' ? 'to' : 'text'} '…'.`); return 2; }
+    if (twice.length) { err(`sutarta ${name}: --${twice[0]} is given more than once, and only one would count: nothing was done. Give it once${['paths', 'files', 'about', 'trigger', 'run'].includes(twice[0]) ? ', its values separated by commas' : ''}.`); return 2; }
+  }
   if (name !== 'help') {
     // The check and its hook also run for someone who has the plugin folder and nothing else.
     if (!h.dataRoot && name !== 'check' && name !== 'hook') { err(`sutarta: ${host.words.noData}`); return 1; }
