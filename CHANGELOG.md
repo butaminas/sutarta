@@ -4,8 +4,6 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-24
-
 ### Added
 
 - **Claude Code and Codex in one project: a rule you say in one holds in the other.** With sutarta in both, there is nothing to set up. Once each has been used in a project, its holds, blocks, task and moment rules and notes are shared, on your machine only, and each tells you once which rules came from the other. Rules from before come along; the originals stay where they were. "Only for Claude" and "only for Codex" still keep a rule in one. [How it works](docs/reference.md#claude-code-and-codex-in-one-project)
@@ -13,7 +11,6 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
   - Two profiles of one tool, such as work and personal, are not mixed.
   - A shared space you saved in one is used in the other too.
 - Each of the two is given the recorded rules in instruction files that it doesn't load: Codex those in `CLAUDE.md` and `.claude/rules/`, Claude Code those in an `AGENTS.md` that `CLAUDE.md` doesn't import. Claude offers once to connect the two files.
-- **Blocks and notes can end by themselves**, on a day or when a branch is merged, as holds, task rules and moment rules do: "for six months", "until the release branch is merged". `sutarta list` shows the end. To lift a block before its end you still approve it.
 
 ### Changed
 
@@ -25,6 +22,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - When a newer version wrote a project's memory, `sutarta remember` said "Recorded" and kept nothing. Now it says that nothing was saved, and why.
 - In Codex, a rule wasn't saved when the agent called sutarta by its full path ("Operation not permitted"). Now it is.
+
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- **Blocks and notes can end by themselves**, on a day or when a branch is merged, as holds, task rules and moment rules do: "for six months", "until the release branch is merged". `sutarta list` shows the end. To lift a block before its end you still approve it.
+
+### Fixed
+
 - **An end said for a block or a note was lost without a word.** Claude was told that the rule was saved, and the rule stayed for good. If you gave a block or a note an end before this version, look at `sutarta list`: it has none, so say it again. Teammates need this version too: an older one keeps a rule in force past its end, until a session on this version marks it as ended.
 - **A text of more than 600 characters was cut, and Claude was told all was well.** Now it is refused, with its length and the limit, and Claude says it shorter. A rule cut by an earlier version ends with "…" in `sutarta list`.
 - **Whatever can't be kept as it was given is refused, with the reason, and nothing is saved.** Before, these were dropped: an option the kind of rule doesn't use, an end for a decision or convention, words outside the quotes, the first of an option given twice, a `--written` file that doesn't exist, `--audience shared` without a shared space. A line break no longer hides the rest of a text, and a comma inside quotes no longer splits a blocked command in two.

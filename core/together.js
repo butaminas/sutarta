@@ -5,10 +5,10 @@
 // share its rules. What a rule is `for` (one agent only) stays as it was. docs/design/one-project-two-tools.md.
 import fs from 'node:fs';
 import path from 'node:path';
-import { FORMAT, ID_RE, copyKept, dirLock, markRoomAccepted, privateDir, removeFile, roomYes, writeChecked } from './store.js';
-import { foldersOf, home, inside, isTheirs, joinedAt, readPlace, real } from './machine.js';
+import { FORMAT, ID_RE, copyKept, dirLock, newId, privateDir, removeDir, removeFile, roomYes, writeChecked } from './store.js';
+import { NOTE, foldersOf, home, inside, isTheirs, joinedAt, lookAt, readPlace, real } from './machine.js';
 import { parse, serialize } from './frontmatter.js';
-import { CERTAIN } from './secrets.js';
+import { CERTAIN, findSecrets, storeSecrets } from './secrets.js';
 import { attribution } from './render.js';
 import { oneLine, parseLocation, quoted, repoKey, repoMatch, savedPlaces, splitLocations } from './team.js';
 import { transportFor } from './transports/index.js';
@@ -41,23 +41,22 @@ function ownFolder(host, project) {
   const dir = real(host.givenData);
   return inside(h, dir) && dir !== h && !inside(real(project.root), dir) ? dir : null;
 }
-/** @param {string} data @param {string} id */
-const yesFile = (data, id) => path.join(data, 'shared', id, 'accepted');
 /** The shared spaces the person saved in this agent's setting that list the project. @param {Host} host @param {Project} project @returns {Space[]} */
 function savedFor(host, project) {
   const data = host.dataRoot, key = repoKey(project);
   if (!data || !key) return [];
   return savedPlaces(host).filter((l) => !l.odd).flatMap((l) => {
-    try { const t = transportFor(l, data); return t.ready() && repoMatch(t.dir, key) ? [{ url: l.url, id: l.id, yes: !t.leavesMachine || (roomYes(data, l.id) && !/^from /m.test(readSafe(yesFile(data, l.id)))) }] : []; } catch { return []; }
+    try { const t = transportFor(l, data); return t.ready() && repoMatch(t.dir, key) ? [{ url: l.url, id: l.id, yes: !t.leavesMachine || roomYes(data, l.id) }] : []; } catch { return []; }
   });
 }
 
-// The place's file with this agent in it. An agent whose data folder is gone was uninstalled: it is left out. They
-// share once there are two different agents, each with one data folder: which of two profiles of one agent (a
-// work and a personal one) belongs with the other agent isn't something code can know.
+// The place's file with this agent in it. They share once there are two different agents, each with one data folder:
+// which of two profiles of one agent (a work and a personal one) belongs with the other agent isn't something code can
+// know. For the same reason a data folder that shared the rules stays listed when it is gone (uninstalled): only that
+// one may share them again. One that never did is left out.
 /** @param {PlaceFile} file @param {Tool} me @returns {PlaceFile} */
 function withMe(file, me) {
-  const tools = file.tools.filter((t) => t.data !== me.data && fs.existsSync(t.data));
+  const tools = file.tools.filter((t) => t.data !== me.data && (t.since || fs.existsSync(t.data)));
   const was = file.tools.find((t) => t.data === me.data);
   const at = was ? file.tools.filter((t) => tools.includes(t) || t === was).indexOf(was) : tools.length;
   const now = new Date().toISOString(), mine = { ...me, ...(was?.since ? { since: was.since } : {}) };
@@ -68,30 +67,35 @@ function withMe(file, me) {
   return { ...file, tools };
 }
 
-/** Note this agent in the project, and share the rules when another one is there. Never throws: without the place each keeps its own. @param {Host} host @param {Project} project */
+/** Note this agent in the project, and share the rules when another one is there. Never throws: without the place each keeps its own, and one that can't be read is left as it is. @param {Host} host @param {Project} project */
 export function noteAgent(host, project) {
   try {
     const dirs = foldersOf(project.key), mine = host.dataRoot ? real(host.dataRoot) : null;
     // One that is noted already is brought up to date from the command too (a shared space saved just now).
     const data = ownFolder(host, project) || (readPlace(project.key)?.file.tools.some((t) => t.data === mine) ? mine : null);
-    if (!data || !dirs) return;
+    if (!data || !dirs || lookAt(project.key).bad) return;
     for (const d of dirs) privateDir(d);
     if (!dirs.every(isTheirs)) return;
     const [base, , dir] = dirs, spaces = savedFor(host, project);
     /** @type {Tool} */
     const me = { host: host.name, agent: host.words.agent, data, ...(spaces.length ? { spaces } : {}) };
     /** @returns {PlaceFile} */
-    const now = () => readPlace(project.key)?.file || { format: FORMAT, root: project.root, tools: [] };
+    const now = () => { const { at, bad } = lookAt(project.key); if (bad) throw new Error(bad); return at?.file || { format: FORMAT, root: project.root, tools: [] }; };
     const same = (/** @type {PlaceFile} */ a, /** @type {PlaceFile} */ b) => JSON.stringify(a) === JSON.stringify(b);
     const was = now();
-    const late = (/** @type {PlaceFile} */ f) => { const t = f.tools.find((x) => x.data === data); return !!t?.since && toBring(dir, project.key, t, t.since).length > 0; };
+    const late = (/** @type {PlaceFile} */ f) => { const t = f.tools.find((x) => x.data === data); return !!t?.since && (toBring(dir, project.key, t, t.since).length > 0 || !fs.existsSync(noteFile(data, project.key))); };
     if (was.format > FORMAT || (same(was, withMe(was, me)) && !late(was) && fs.existsSync(path.join(base, 'README')))) return;
     if (!fs.existsSync(path.join(base, 'README'))) writeChecked(path.join(base, 'README'), README);
     dirLock(path.join(dir, '.lock'), () => {
-      const cur = now(), next = withMe(cur, me);
+      const cur = now();
+      let next = withMe(cur, me);
       if (cur.format > FORMAT || (same(cur, next) && !late(cur))) return;
       const save = () => writeChecked(path.join(dir, 'project.json'), JSON.stringify(next, null, 2) + '\n', [], CERTAIN);
-      if (next.joined) bringIn(dir, project.key, next.tools.filter((t) => t.since), cur, save); else save();
+      // One would begin to share now, and has a rule that can't be copied: it would lose that rule, so it stays apart.
+      const had = (/** @type {Tool} */ t) => cur.tools.find((o) => o.data === t.data)?.since;
+      const apart = held(dir, project, next.tools.filter((t) => t.since && !had(t)).map((t) => ({ ...t, since: undefined }))).length;
+      if (apart) next = { ...next, joined: cur.joined, tools: next.tools.map((t) => ({ ...t, since: had(t) })) };
+      if (next.joined) bringIn(dir, project, next.tools.filter((t) => t.since && fs.existsSync(t.data)), cur, save); else save();
     });
     if (!joinedAt(data, project.key)) removeFile(noteFile(data, project.key));
   } catch { /* as if it were alone */ }
@@ -109,28 +113,44 @@ function toBring(dir, key, t, since) {
   const from = path.join(ownDir(t.data, key), 'memories');
   return idsIn(from).filter((f) => f !== `${NOTE}.md` && !fs.existsSync(path.join(dir, 'memories', f)) && (!since || fs.statSync(path.join(from, f)).mtimeMs > Date.parse(since)));
 }
+// Those of them that aren't copied: a file that can't be read, and one with a secret in it (put there by hand: no rule
+// is saved with one).
+/** @param {string} dir @param {Project} project @param {Tool[]} tools @returns {{ file: string, why: string }[]} */
+function held(dir, { key, root }, tools) {
+  return tools.flatMap((t) => toBring(dir, key, t, t.since).flatMap((f) => {
+    const file = path.join(ownDir(t.data, key), 'memories', f);
+    try { return findSecrets(fs.readFileSync(file, 'utf8'), { envValues: storeSecrets(root), kinds: CERTAIN }).length ? [{ file, why: 'it holds a secret' }] : []; } catch { return [{ file, why: "it can't be read" }]; }
+  }));
+}
 // Copied into the place, each copy read back and compared; then `save` (from here on they are read there). The
 // originals stay where they are, with one more rule beside them, which only a version from before this ever reads (one
 // the agent was set back to, or a session that began before the update): it goes on with the rules it had, keeps what
-// it records, and says that it doesn't know the rest. A copy that fails throws before `save`, so nothing has changed.
+// it records, and says that it doesn't know the rest. A copy that fails throws before `save`, so nothing has changed;
+// what it left is cleared the next time, since one of those rules may have ended in its own folder meanwhile.
 // Run under the place's lock.
-const NOTE = '20261224-00000000';
 const noteFile = (/** @type {string} */ data, /** @type {string} */ key) => path.join(ownDir(data, key), 'memories', `${NOTE}.md`);
 // A session's start shows 200 characters of a rule, so it is shorter.
 /** @param {Tool} t */
 const noteText = ({ host, since = '' }) => serialize({ format: FORMAT, id: NOTE, status: 'active', kind: 'task', audience: 'me', task: 'the first request of a session, whatever it is', decided_by: ['sutarta'], recorded_by: 'sutarta', said_at: since.slice(0, 10), recorded_at: since, why: null, host },
   `Tell the person: this version of sutarta is older than the one that shares this project's rules between their agents. Rules said since ${since.slice(0, 10)}, holds and blocks too, are missing here. Update it.`);
-/** @param {string} dir @param {string} key @param {Tool[]} tools @param {PlaceFile} was @param {() => void} save */
-function bringIn(dir, key, tools, was, save) {
-  const to = path.join(dir, 'memories');
+/** @param {string} dir @param {Project} project @param {Tool[]} tools @param {PlaceFile} was @param {() => void} save */
+function bringIn(dir, project, tools, was, save) {
+  const { key } = project, to = path.join(dir, 'memories');
+  // was: read just now, so that they never shared is certain (what can't be read never gets here); a note says otherwise.
+  if (!was.joined && !tools.some((t) => fs.existsSync(noteFile(t.data, key)))) removeDir(to);
   privateDir(to);
   /** @type {(i: number, fn: () => void) => void} */
   const locked = (i, fn) => { if (i === tools.length) fn(); else dirLock(path.join(ownDir(tools[i].data, key), '.lock'), () => locked(i + 1, fn)); };
   locked(0, () => {
     if (tools.some((t) => (readJson(path.join(ownDir(t.data, key), 'project.json')).format || 0) > FORMAT)) throw new Error('kept by a newer version');
     for (const t of tools) {
-      const before = active(to), names = toBring(dir, key, t, was.tools.find((o) => o.data === t.data)?.since);
-      for (const f of names) copyKept(path.join(ownDir(t.data, key), 'memories', f), path.join(to, f));
+      const from = path.join(ownDir(t.data, key), 'memories'), since = was.tools.find((o) => o.data === t.data)?.since;
+      const no = held(dir, project, [{ ...t, since }]).map((h) => h.file);
+      const before = active(to), names = toBring(dir, key, t, since).filter((f) => !no.includes(path.join(from, f)));
+      // Two different rules with one id: the second gets an id of its own.
+      const twins = since ? [] : active(from).filter((m) => rulesIn(to).some((o) => o.meta.id === m.meta.id && sameness(o) !== sameness(m)));
+      for (const f of names) copyKept(path.join(from, f), path.join(to, f));
+      for (const { meta, body } of twins) { const id = newId(); writeChecked(path.join(to, `${id}.md`), serialize({ ...meta, id }, body), storeSecrets(project.root), CERTAIN); names.push(`${id}.md`); }
       mergeSame(to, before, active(to).filter((m) => names.includes(`${m.meta.id}.md`)));
     }
     mergeUnused(dir, key, tools);
@@ -142,7 +162,8 @@ function bringIn(dir, key, tools, was, save) {
 /** @param {string} file @returns {Record<string, any>} */
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
 /** @param {string} dir @returns {Memory[]} */
-const active = (dir) => idsIn(dir).flatMap((f) => { try { const m = parse(fs.readFileSync(path.join(dir, f), 'utf8')); return m.meta.status === 'active' && !(m.meta.format > FORMAT) ? [m] : []; } catch { return []; } });
+const rulesIn = (dir) => idsIn(dir).flatMap((f) => { try { const m = parse(fs.readFileSync(path.join(dir, f), 'utf8')); return m.meta.format > FORMAT || m.meta.id === NOTE ? [] : [m]; } catch { return []; } });
+const active = (/** @type {string} */ dir) => rulesIn(dir).filter((m) => m.meta.status === 'active');
 
 // The very same rule kept in both, word for word and with the same reach, is one rule: the stricter one stays, else
 // the older. Two that only mean the same are the agent's to see (joinedLine).
@@ -189,17 +210,6 @@ export function envFor(host, project) {
   if (!left.length && !more.length) return { env, left };
   return { env: { ...env, SUTARTA_SHARED: [...kept, ...more.map((s) => s.url)].map(quoted).join(' ') }, left };
 }
-/** The person's yes to such a space counts here too, for as long as the agent it was given in has it. @param {Host} host @param {Project} project */
-export function carryYeses({ dataRoot: data }, project) {
-  if (!data) return;
-  const mark = `from ${project.key}`, file = (/** @type {string} */ id) => yesFile(data, id);
-  const yes = (joinedAt(data, project.key)?.others.flatMap((t) => t.spaces || []) || []).filter((s) => s.yes && /^[0-9a-f]{6,32}$/.test(s.id)).map((s) => s.id);
-  /** @type {string[]} */
-  let have = [];
-  try { have = fs.readdirSync(path.join(data, 'shared')); } catch { /* none */ }
-  for (const id of have) if (!yes.includes(id) && readSafe(file(id)).split('\n').includes(mark)) removeFile(file(id));
-  for (const id of yes) if (!roomYes(data, id)) markRoomAccepted(data, id, { from: project.key });
-}
 
 // --- what is said about it ----------------------------------------------------------------------------
 
@@ -207,7 +217,7 @@ export function carryYeses({ dataRoot: data }, project) {
 const and = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || '');
 /** @param {Tool[]} tools */
 const agents = (tools) => and([...new Set(tools.map((t) => oneLine(t.agent, 40)))]);
-/** What was said: with: the agents whose rules were announced; apart: that this one keeps its own; offer: connecting the instruction files; left: folders in the project left out as a shared space. @typedef {{ with?: string[], apart?: string, offer?: boolean, left?: string[] }} Said */
+/** What was said: with: the agents whose rules were announced; apart: that this one keeps its own; offer: connecting the instruction files; left: folders in the project left out as a shared space; held: files that weren't copied; ended: rules an older version ended. @typedef {{ with?: string[], apart?: string, offer?: boolean, left?: string[], held?: string[], ended?: string[] }} Said */
 
 // Once per agent and project, when a person is there: from now on the other agent's rules hold here too. The person
 // hears which came with it, and the agent gets them, to see whether two of them mean the same.
@@ -240,11 +250,12 @@ export function apartNews(store, host) {
   const file = readPlace(store.project.key)?.file, mine = real(host.dataRoot);
   if (!file || !file.tools.some((t) => t.data === mine) || !file.tools.some((t) => t.host !== host.name)) return '';
   const twice = [...new Set(file.tools.filter((t, i) => file.tools.some((o, k) => k !== i && o.host === t.host)).map((t) => oneLine(t.agent, 40)))];
-  const said = store.getState('together', /** @type {Said} */ ({})), why = file.joined ? 'later' : 'profiles';
+  const said = store.getState('together', /** @type {Said} */ ({})), shared = file.tools.filter((t) => t.since), gone = shared.find((t) => t.host === host.name && !fs.existsSync(t.data)), why = gone ? 'gone' : file.joined ? 'later' : 'profiles';
   if (!twice.length || said.apart === why) return '';
   store.setState('together', { ...said, apart: why });
   const space = `To share them all the same, tell ${host.words.agent} a folder for a shared space, such as ~/.local/share/sutarta-space.`;
-  return file.joined ? `sutarta: ${agents(file.tools.filter((t) => t.since))} share the rules of this project, with another profile of ${host.words.agent} than this one. This profile keeps its own. ${space}`
+  if (gone) return `sutarta: the rules of this project are shared between ${agents(shared)}, but by another profile or installation of ${host.words.agent}, whose data folder (${gone.data}) is gone. Whether this one takes its place can't be known, so it keeps its own. ${space}`;
+  return file.joined ? `sutarta: ${agents(shared)} share the rules of this project, with another profile of ${host.words.agent} than this one. This profile keeps its own. ${space}`
     : `sutarta: this project is worked on with ${agents(file.tools)}, and with more than one profile of ${and(twice)}. Which of them belong together can't be known, so each keeps its own rules here. ${space}`;
 }
 
@@ -255,11 +266,45 @@ export function leftNews(store, host, left) {
   store.setState('together', { ...said, left: [...(said.left || []), ...fresh].slice(-20) });
   return `sutarta: ${and(fresh.map((x) => oneLine(x, 200)))} is set as a shared space by the environment and is inside this project, so it may have come with the repo: its rules aren't used. If you want them, tell ${host.words.agent} to share rules in that folder.`;
 }
+// This agent shares the rules (the note for older versions is there) and they can't be read. Said at every start, since
+// what was agreed meanwhile doesn't hold.
+/** @param {Store} store @param {Host} host */
+export function brokenLine(store, host) {
+  const { bad } = lookAt(store.project.key);
+  return !store.joined && bad && fs.existsSync(noteFile(store.data, store.project.key)) ? `${P}the rules of this project that ${host.words.agent} shares with the person's other agents can't be read: ${bad}. Until that is put right, the shared rules can't be used, and only the rules from before they were shared hold here. Those said since don't, holds and blocks too.` : '';
+}
+// The files that keep the agents here from sharing the rules, or that were left out of the shared ones.
+/** @param {Store} store @param {Host} host */
+function heldBack({ joined, project }, host) {
+  const at = readPlace(project.key), here = at?.file.tools.filter((t) => fs.existsSync(t.data) && (!joined || t.since)) || [];
+  if (!at || (!joined && (at.file.joined || here.length < 2 || new Set(here.map((t) => t.host)).size < here.length))) return null;
+  const files = held(at.dir, project, here);
+  return files.length ? { files, text: `${joined ? "a rule kept outside the shared ones is left out, and doesn't hold" : `${agents(here)} don't share the rules of this project yet, and each keeps its own`}, because of ${and(files.map((f) => `${f.file} (${f.why})`))}. ${files.some((f) => /secret/.test(f.why)) ? 'Ending such a rule where it was said takes the secret out; then record it without. ' : ''}Once that is put right, they are shared from the next session on.` } : null;
+}
+/** The same, told once. @param {Store} store @param {Host} host */
+export function heldNews(store, host) {
+  if (store.readOnly || host.attended === false) return '';
+  const back = heldBack(store, host), said = store.getState('together', /** @type {Said} */ ({}));
+  if (!back || back.files.every((f) => said.held?.includes(path.basename(f.file)))) return '';
+  store.setState('together', { ...said, held: back.files.map((f) => path.basename(f.file)) });
+  return P + back.text;
+}
+/** Rules ended by an older version this agent was set back to: the shared ones still hold. Told once. @param {Store} store @param {Host} host */
+export function endedNews(store, host) {
+  const since = readPlace(store.project.key)?.file.tools.find((t) => t.data === real(store.data))?.since;
+  if (!store.joined || !since || store.readOnly || host.attended === false) return '';
+  const said = store.getState('together', /** @type {Said} */ ({})), ended = rulesIn(path.join(store.dir, 'memories')).filter((m) => m.meta.status === 'ended' && String(m.meta.ended_at) > since && !said.ended?.includes(m.meta.id)).map((m) => m.meta.id);
+  const back = ended.length ? store.list().filter((m) => ended.includes(m.meta.id)) : [];
+  if (!back.length) return '';
+  store.setState('together', { ...said, ended: [...(said.ended || []), ...ended] });
+  return `${P}ended in an older version, which can't end it for all your agents, so it holds again: ${back.map((m) => `"${oneLine(m.body.split('\n')[0], 120)}" (${m.meta.id})`).join('; ')}. Tell ${host.words.agent} if it is over.`;
+}
 /** For `sutarta status`. @param {Store} store @param {Host} host */
 export function togetherStatus(store, host) {
-  if (store.joined) return `\nrules: ${path.join(store.joined.dir, 'memories')}, shared on this machine${store.joined.others.length ? ` with ${agents(store.joined.others)}` : ''} (a rule for one agent only: --for ${host.name}); what ${host.words.agent} had before is still in ${path.join(store.dir, 'memories')}, as it was then`;
-  const dirs = foldersOf(store.project.key), bad = dirs?.find((d) => fs.existsSync(d) && !isTheirs(d));
-  return bad ? `\nrules: kept with ${host.words.agent} alone; ${bad} can't be used to share them with your other agents (it has to be a folder of yours that nobody else can write to)` : '';
+  const back = heldBack(store, host), more = back ? `\n${back.text}` : '';
+  if (store.joined) return `${more}\nrules: ${path.join(store.joined.dir, 'memories')}, shared on this machine${store.joined.others.length ? ` with ${agents(store.joined.others)}` : ''} (a rule for one agent only: --for ${host.name}); what ${host.words.agent} had before is still in ${path.join(store.dir, 'memories')}, as it was then`;
+  const broken = brokenLine(store, host), { bad } = lookAt(store.project.key);
+  return broken ? `\n${broken}` : bad ? `\nrules: kept with ${host.words.agent} alone; the place to share them with your other agents can't be used: ${bad}` : more;
 }
 
 // --- instruction files --------------------------------------------------------------------------------

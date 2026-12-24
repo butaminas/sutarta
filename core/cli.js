@@ -354,7 +354,7 @@ function planFor(cmd, project, store, spec, opt) {
   }
   if (plan.parts.some((p) => p.names.length > 50)) throw new Refusal(2, `sutarta ${cmd}: a rule names at most 50 repos of a shared space; one with more is left out by whoever reads it. Nothing was saved. Use --repos all, or several rules.`);
   for (const p of plan.parts) {
-    if (roomAccepted(dataRoot, p.room)) continue;
+    if (roomAccepted(dataRoot, p.room, project.key)) continue;
     markTurn(store, { asked: true });
     throw new Refusal(2, `sutarta ${cmd}: it would be kept in ${p.room.name} (${p.room.url}), which sends it off this machine, and the person hasn't said yes to that here. Ask them; on their yes: sutarta shared accept ${p.room.name}, then run this again.`);
   }
@@ -519,7 +519,7 @@ const commands = {
         if (opt.decline === true || unsaidWords(String(opt.decline), () => host.heard()).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
         const words = String(opt.decline).trim();
         if (words.length > 200) throw new Refusal(2, `sutarta place: --decline is ${words.length} characters, and at most 200 are kept. Nothing was done. Give the part of their words that says why not.`);
-        if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
+        if (!roomAccepted(dataRoot, found.room, project.key)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
         // Declined in this checkout; the repo where it was said hears of it at its next session.
         markHere(store, project.root, from, { declined: words });
@@ -756,7 +756,7 @@ const commands = {
     const by = who ? whoSaid('end', who, project.root) : whoami(project.root);
     /** @param {ReadableRoom} room @param {string} mid @returns {{ error: string } | { note: string, error?: undefined }} */
     const endIn = (room, mid) => {
-      if (!roomAccepted(dataRoot, room)) return { error: `${room.name} hasn't had the person's yes on this machine` };
+      if (!roomAccepted(dataRoot, room, project.key)) return { error: `${room.name} hasn't had the person's yes on this machine` };
       roomStore(room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name }).end(mid, { by, why });
       return { note: sendRoom(room, `end ${cur.meta.kind} ${mid}`, store.envValues) };
     };
@@ -868,7 +868,7 @@ const commands = {
         let active = 0, ended = 0;
         try { for (const f of fs.readdirSync(path.join(r.dir, 'memories')).filter((x) => ID_RE.test(x.replace(/\.md$/, '')))) { const m = parseMemory(fs.readFileSync(path.join(r.dir, 'memories', f), 'utf8')); if (m.meta.status === 'active') active++; else ended++; } } catch { /* none yet */ }
         const leaves = r.transport.leavesMachine;
-        lines.push(`${r.name}: ${r.url} (${leaves ? 'git; this machine keeps a copy in ' + r.dir : 'a folder on this machine'})`, `  repos: ${Object.keys(r.repos).join(', ') || 'none yet'}`, `  memories: ${active} in force, ${ended} ended`, `  this machine: ${roomAccepted(dataRoot, r) ? (leaves ? 'the person said yes to keeping memories there' : 'listed repos keep their memories there') : "the person hasn't said yes to keeping memories there"}`);
+        lines.push(`${r.name}: ${r.url} (${leaves ? 'git; this machine keeps a copy in ' + r.dir : 'a folder on this machine'})`, `  repos: ${Object.keys(r.repos).join(', ') || 'none yet'}`, `  memories: ${active} in force, ${ended} ended`, `  this machine: ${roomAccepted(dataRoot, r, project.key) ? (leaves ? 'the person said yes to keeping memories there' : 'listed repos keep their memories there') : "the person hasn't said yes to keeping memories there"}`);
         if (!leaves) lines.push('  removing the plugin leaves this folder: to delete what sutarta keeps there, sutarta shared remove ' + r.name);
       }
       const unread = cfg.teams.filter((t) => !all.some((r) => r.id === t.id));

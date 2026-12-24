@@ -23,10 +23,14 @@ One person uses Claude Code and Codex in the same project, with sutarta in both.
 | | |
 |---|---|
 | Both write at once | One lock for the place, files replaced whole, as today. |
-| One tool is uninstalled | The rules stay in the place, and the other tool goes on. |
-| One tool has an older version | It doesn't note itself, so nothing joins and nothing is taken from it. One set back to 0.5.0 or 0.6.0 after joining goes on with the originals. A rule left beside them makes it say that it doesn't know the later ones. What it records comes along at the next update. A hold it ended holds again then. |
+| One tool is uninstalled | The rules stay in the place, and the other tool goes on. Only the same data folder may share them again: a new one could be another profile, so it stays apart and says why. |
+| One tool has an older version | It doesn't note itself, so nothing joins and nothing is taken from it. One set back to 0.7.0 or older after joining goes on with the originals. A rule left beside them makes it say that it doesn't know the later ones. What it records comes along at the next update. A hold it ended holds again then, and the person is told which. |
 | A newer version changed the format | The older one reads and refuses to write, in so many words. |
-| The place can't be used (rights, a link) | Each tool keeps its own rules, as before. `sutarta status` says why. |
+| The place can't be used (rights, a link, a damaged file) | Never joined: each tool keeps its own rules, and `sutarta status` says why. Joined: both say at every start that the shared rules don't hold, and why. Nothing is written over. |
+| Joining stops half way | What it left is cleared before the next try, but only when it is certain that the project never joined. |
+| A rule's file can't be read, or holds a secret | They stay apart, that rule goes on holding where it was said, and the person is told once which file it is. |
+| One tool plants a yes for the other | The data folder of every tool listed in the place is closed to the agent, as the place is. A carried yes counts only for the joined project. |
+| A command began before the joining | It looks again where the rules are, under the lock, before it writes. |
 
 ## What gives way
 

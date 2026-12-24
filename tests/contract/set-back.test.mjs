@@ -1,4 +1,4 @@
-// The person's two CLIs with different versions of sutarta: in one of them 0.5.0 or 0.6.0, which know nothing of the
+// The person's two CLIs with different versions of sutarta: in one of them 0.5.0, 0.6.0 or 0.7.0, which know nothing of the
 // place they share. It never works on silently without the rules it had.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { unpackBaseline } from '../lib/differential.mjs';
 import { parse } from '../../core/frontmatter.js';
 import { project } from './drivers.mjs';
 
-const OLD = ['v0.5.0', 'v0.6.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
+const OLD = ['v0.5.0', 'v0.6.0', 'v0.7.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
 test.after(() => { for (const o of OLD) o.remove(); });
 
 /** A session of one CLI, with the sutarta in this folder. */
@@ -52,15 +52,19 @@ for (const old of OLD) for (const [back, other] of [['codex', 'claude-code'], ['
   test(`${back} is set back to ${old.tag} after they shared: it says so, holds to the rules it had, and keeps new ones; updated again it has all`, () => {
     const root = project('CLAUDE.md'), dataA = cliData(), dataB = cliData();
     block(open(back, PLUGIN, root, dataA), 'Leave the server alone', 'server/**');
+    const over = block(open(back, PLUGIN, root, dataA), 'Leave the docs alone', 'docs/**');
     const b = open(other, PLUGIN, root, dataB);
     block(b, 'Leave the ui alone', 'ui/**');
     const a = open(back, old.dir, root, dataA);
     assert.match(a.context, OLDER);
+    const e = a.run('end', over, '--why', 'the audit is over');
+    assert.equal(e.status, 0, e.stderr);
     assert.match(a.stops(TOUCH('server')), /Leave the server alone/);
     const r = a.run('remember', '--kind', 'task', '--task', 'release', '--text', 'Tag first', '--who', 'Ana', '--why', 'none');
     assert.equal(r.status, 0, r.stderr);
     const again = open(back, PLUGIN, root, dataA);
     assert.doesNotMatch(again.context, OLDER);
+    assert.match(again.notice, new RegExp(`it holds again: "Leave the docs alone" \\(${over}\\)`));
     for (const s of [again, open(other, PLUGIN, root, dataB)]) {
       const list = s.run('list', '--all').stdout;
       assert.match(list, /Tag first/);

@@ -29,8 +29,8 @@ import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
-import { base } from './machine.js';
-import { apartNews, carryYeses, connectOffer, envFor, joinedNews, leftNews, noteAgent, sharedLine, unreadLines } from './together.js';
+import { base, dataFolders } from './machine.js';
+import { apartNews, brokenLine, connectOffer, endedNews, envFor, heldNews, joinedNews, leftNews, noteAgent, sharedLine, unreadLines } from './together.js';
 import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
@@ -559,7 +559,6 @@ export function sessionStart(ctx, { source = null } = {}) {
   noteAgent(host, project); // the person's other agents here, and their rules (together.js)
   const { env, left } = envFor(host, project);
   host.env = env;
-  try { carryYeses(host, project); } catch { /* asked instead */ }
   const team = teamConfig(host.env, { dataRoot: data });
   host.handOff({ project, team, sessionId });
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
@@ -603,7 +602,9 @@ export function sessionStart(ctx, { source = null } = {}) {
   try {
     const news = joinedNews(store, host);
     if (news) lines.push(news.line);
-    out.notice = [out.notice, news?.notice, apartNews(store, host), leftNews(store, host, left)].filter(Boolean).join('\n') || undefined;
+    const broken = brokenLine(store, host);
+    if (broken) lines.push(broken);
+    out.notice = [out.notice, host.attended !== false && broken, news?.notice, apartNews(store, host), heldNews(store, host), endedNews(store, host), leftNews(store, host, left)].filter(Boolean).join('\n') || undefined;
     if (!out.notice) delete out.notice;
     lines.push(unreadLines(store, host));
   } catch { /* the rules themselves hold all the same */ }
@@ -663,9 +664,9 @@ function whose({ host, store, sessionId: sid }, text) {
 }
 
 // The folders outside the data folder that rules are kept in: shared spaces (a git space's copy is in the data folder),
-// and the place the person's agents share (machine.js).
+// the place the person's agents share, and the data folder of each of them (machine.js).
 /** @param {Store} store @returns {string[]} */
-const spaceDirs = (store) => { const place = [base() || []].flat(); try { return [...place, ...(store.rooms || []).filter((r) => r.inFolder && r.dir).map((r) => r.dir)]; } catch { return place; } };
+const spaceDirs = (store) => { const place = [base() || [], dataFolders()].flat(); try { return [...place, ...(store.rooms || []).filter((r) => r.inFolder && r.dir).map((r) => r.dir)]; } catch { return place; } };
 
 // The person sends a message.
 /** planning: the agent can't record now. @param {Ctx} ctx @param {string} text @param {{ planning?: boolean }} [opts] @returns {Result|null} */
