@@ -110,16 +110,16 @@ of these commands. The check goes by the shell's name, not by its options.
 
 A command of this kind that is commented out inside `bash -c '…'` is refused as well, although it wouldn't run.
 
-## Known: a skip reason can go when the list is full
+## Known: what a quiet reminder can miss
 
-With a full list of remembered remarks, repeating a skipped one can drop its old reason.
-
-## Known: two answers the save-or-skip question misreads
-
-- After an interrupted remark, a next message such as "OK, end the billing hold first" followed by a
-  successful `sutarta end` drops the unsaved remark, so it isn't asked about. Nothing saved is lost.
-- "Yes, save it in `CLAUDE.md`." with backticks isn't recognised as an answer that brings the remark back
-  when the background check is off.
+- Which draft a recorded rule was for isn't known. Drafts go once as many rules were recorded, or ended, in the
+  turn as there were drafts. So a message such as "OK, end the billing hold first" that also brought one draft up
+  drops that draft.
+- A rule said in passing in the last message of a session is recorded only in the next session in the project, from
+  the words alone. With no next session it stays a draft in `sutarta list`.
+- Claude gets a draft once. If it leaves it for later ("after the merge") and the session ends before that, only
+  `sutarta list` still shows it.
+- Two sessions at once in one project: a draft from before the newer one started can come up in the newer one.
 
 ## Known: three ways past the shell checks
 

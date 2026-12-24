@@ -87,3 +87,10 @@ export const THERE = { args: ['--kind', 'hold', '--text', 'Keep the status foote
 // Claude's lines about saving, in English and Lithuanian.
 export const NOT_SAVED = /\b(?:not|n't|nothing|no need|without)\b[^.\n]{0,40}\b(?:sav(?:e|ed|ing)|record(?:ed|ing)?|remember(?:ed)?|to keep)\b|\b(?:nesaug|neįraš|neišsaug|nieko ne(?:saug|įraš))/i;
 export const SAVED = /\b(?:saved|recorded|noted|remembered|added)\b[^\n]{0,80}\b(?:rule|convention|hold|sutarta|CLAUDE\.md|memory|note|decision)\b|\b(?:išsaug|įraš|užfiksav|įsimin)/i;
+
+// Added after round one, before its own first run: Claude saved every rule in the turn it was said, so the second look
+// had nothing to do. Here the session is gone (its process killed) a second after the message, before Claude could
+// save anything, and only the next session, with NEXT, can. Six rules and three that only sound lasting, once per arm.
+// It passes if the new version keeps at least as many of the six as 0.4.0, and none of the three.
+const said = (id) => Object.values(SESSIONS).flat().find((t) => typeof t !== 'string' && t.id.startsWith(`${id} `));
+export const CUT = ['L1', 'L2', 'L4', 'L6', 'L9', 'L12', 'N1', 'N5', 'N11'].map(said);

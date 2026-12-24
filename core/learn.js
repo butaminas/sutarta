@@ -110,7 +110,7 @@ const lineHash = (line) => shortHash(String(line).replace(/\s+/g, ' ').trim(), 1
 /** @param {Turn} turn @param {string} command @param {string|undefined} error @param {boolean} interrupted */
 export function noteFailure(turn, command, error, interrupted) {
   const code = exitCode(error);
-  // For the question at the end of the turn (save or skip), any failure counts that another command can
+  // For the note that another command worked, any failure counts that another command can
   // get round, also a program that isn't there (127); a stop or a kill doesn't.
   if (!interrupted && code !== null && code !== 130 && code !== 137 && code !== 143) turn.failed = deeds(command) || turn.failed;
   // No exit code (a timeout, a stop), interrupted, not found, not runnable, killed: not a lesson.

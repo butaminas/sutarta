@@ -26,7 +26,7 @@ For each event, build a context with `engine.context(host, { cwd, sessionId, tur
 | When | Call | Without it |
 |---|---|---|
 | a session starts, resumes, or its context is cleared or compacted | `sessionStart(ctx, { source })` | required |
-| the person sends a message | `prompt(ctx, text)` | required |
+| the person sends a message | `prompt(ctx, text, { planning })` | required. `planning`: the agent can only plan now, so what was said before and not recorded waits for a later message; leave it out if the CLI has no such mode |
 | before a tool call | `beforeTool(ctx, call)` | required, and the CLI must be able to refuse the call |
 | after a call that worked | `afterTool(ctx, call)` | required |
 | after a shell command that failed | `toolFailed(ctx, call)` | required: see below |
