@@ -1,5 +1,5 @@
 // @ts-check
-// The CLI and the before-tool hook must agree on which command a shell invocation runs.
+// The sutarta command's arguments, read the same way by the command and by the check before it runs.
 /** @import { Options } from './place.js' */
 /** What a command is given. @typedef {{ pos: string[], opt: Options }} Args */
 
@@ -26,12 +26,3 @@ export function parseArgs(argv) {
   }
   return { pos, opt };
 }
-
-// Read-only commands (including the staged check) work without a session.
-/** @param {string} name @param {string} [sub] */
-export function changesRules(name, sub) {
-  if (name === 'shared' || name === 'team') return !!sub && sub !== 'status' && sub !== 'show';
-  return ['place', 'remember', 'end', 'move'].includes(name);
-}
-/** @param {string} name @param {string} [sub] */
-export const needsPerson = (name, sub) => changesRules(name, sub) || (name === 'stats' && (sub === 'on' || sub === 'off')) || (name === 'hook' && (sub === 'install' || sub === 'remove'));

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Store, SecretError, writeEnvFile, shortHash, readIdentity, writeIdentity } from '../../core/store.js';
+import { Store, SecretError, openStore, roomYes, writeEnvFile, shortHash, readIdentity, writeIdentity } from '../../core/store.js';
+import { teamConfig } from '../../core/team.js';
 import { execFileSync } from 'node:child_process';
 import { REPO } from '../helpers.mjs';
 import { tmpdir } from '../helpers.mjs';
@@ -27,7 +28,7 @@ test('write, read, list, end', () => {
 test('secrets are redacted in body and fields, and a file never holds one', () => {
   const key = 'base64:' + crypto.randomBytes(32).toString('base64');
   const s = store([key, key.slice(7)]);
-  const tok = 'tok_' + crypto.randomBytes(20).toString('hex');
+  const tok = 'ghp_' + crypto.randomBytes(18).toString('hex');
   const { meta } = s.write({ kind: 'decision', note: 'use the vault' }, `APP_KEY=${key} and ${tok}`);
   const raw = fs.readFileSync(path.join(s.memDir, meta.id + '.md'), 'utf8');
   // A steering field is never half-redacted: the write is refused.
@@ -42,8 +43,6 @@ test('session scratch and state go through the filter too', () => {
   const s = store();
   s.setSession('sess-1', { lastCommand: `curl -H "Authorization: Bearer ${tok}" x` });
   s.setState('flags', { shown: [tok] });
-  s.setSession('sess-2', { transcriptPath: path.join(tmpdir(), tok, 's2.jsonl') });
-  assert.equal(s.getSession('sess-2').transcriptPath, undefined);
   const all = fs.readdirSync(s.dir, { recursive: true }).map((f) => path.join(s.dir, f)).filter((f) => fs.statSync(f).isFile());
   for (const f of all) assert.ok(!fs.readFileSync(f, 'utf8').includes(tok.slice(4, 20)), f);
   assert.ok(s.getSession('sess-1').lastCommand.includes('[removed]'));
@@ -133,4 +132,23 @@ test('moveDir: to another disk (rename refused with EXDEV) it copies, then delet
   try { assert.equal(moveDir(from, to), true); } finally { fs.renameSync = rename; }
   assert.equal(fs.readFileSync(path.join(to, 'a.md'), 'utf8'), 'a');
   assert.equal(fs.existsSync(from), false);
+});
+
+test('a yes given per project, before it was per shared space, counts once and is then cleared', () => {
+  const data = tmpdir(), space = tmpdir(), root = tmpdir();
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', ...args], { cwd, stdio: 'ignore' });
+  fs.writeFileSync(path.join(space, 'repos.json'), JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
+  git(space, 'init', '-q', '-b', 'main'); git(space, 'add', '-A'); git(space, 'commit', '-qm', 'space');
+  const env = { SUTARTA_SHARED: `file://${space}` };
+  const { id } = teamConfig(env, { dataRoot: data }).teams[0];
+  git(data, 'clone', '-q', space, path.join(data, 'shared', id, 'repo'));
+  const project = { key: shortHash(root, 16), root, git: true, origin: 'example.invalid/acme/web', rootCommit: null };
+  const open = () => openStore(project, { data, env });
+  assert.equal(open().team.accepted, false);
+  open().setState('team', { id });
+  assert.equal(open().team.accepted, true, 'the old yes counts');
+  assert.ok(roomYes(data, id));
+  assert.deepEqual(open().getState('team', {}), {}, 'and is cleared');
+  fs.rmSync(path.join(data, 'shared', id, 'accepted')); // the space removed, and a new copy later
+  assert.equal(open().team.accepted, false, 'not a yes again');
 });

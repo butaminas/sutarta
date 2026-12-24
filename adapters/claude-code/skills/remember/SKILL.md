@@ -6,11 +6,10 @@ description: Record what should outlast this task. Use when the person, in passi
 # Record it once, in the right place
 
 Record it now, in this turn, without asking first: the person sees the edit and can undo it. When sutarta's output says to ask the person, ask them and wait for their answer.
-Never record a secret (a key, token, password or `.env` value), even when the person says it in passing. Tell them the value isn't kept. Record the rest only if it still says something useful without it, naming the secret instead ("the staging DB password").
+Never record a secret (a key, token, password or `.env` value), even when the person says it in passing. Tell them the value isn't kept. Record the rest only if it still says something useful without it, naming the secret instead ("the staging DB password"). sutarta stops by itself only what it can be sure of (`.env` values, keys in a known format, a password in a URL); the rest is yours to judge, and nobody checks it after you. If a sutarta command says part of the text may be a secret, run the same command again when you know it is harmless (an id, a hash, a link, a public key, an example); otherwise leave the value out. If sutarta says such a value was written in a file, say nothing about one you know is harmless; take out one that is or could be a real secret, or ask the person in one sentence, naming the file and line, never the value.
 If it only matters for the task at hand, or it is already recorded as it stands, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
 `--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. sutarta refuses a reason that isn't in what they said.
-
-Run each `sutarta` command plainly on its own. Use literal arguments and quote patterns such as `'src/**'`. Leave out variables, wrappers, pipelines and redirects. Verify the target before asking to change it. Claude Code prompts for approval for changes beyond adding a rule or preparing its placement. If declined, stop. Never copy or reuse a token.
+A lesson is the exception: nobody said it, so its `--why` is the cause the failure showed (what the command printed, or what the code does), never a guess; `--why none` only if the failure showed no cause.
 
 ## 1. Pick the kind
 
@@ -33,6 +32,7 @@ sutarta place --kind decision --text '<the rule, one sentence, their words>' --w
 
 - Use single quotes around each value.
 - `--where`: the folder the rule is about, or `all` for the whole project.
+- For a lesson, `--why` is the cause the failure showed, not `none`.
 - `sutarta place` prints the file, the exact line, and the line it replaces if there is one. Make that edit with Edit or Write, exactly as printed.
 
 | The rule is about | It goes in | Loaded |
@@ -50,27 +50,29 @@ A line with no `— <who>, <date>` ending was written by a person. Never add one
 ## 3. Kinds with an end or a trigger (hold, task, moment): the plugin keeps them
 
 ```
-sutarta remember --kind hold --text '…' --who '…' --when '…' --why '…' --until '<what ends it>' --paths '<folder>/**'
-sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the kind of task, in the words people use>' --also '<other ways people ask for it, comma-separated>' --trigger '<command that does it, e.g. git tag>' [--until '<when it ends>']
-sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '<when it ends>']
+sutarta remember --kind hold --text '…' --who '…' --when '…' --why '…' --until '<what ends it, their words>' --ends '<YYYY-MM-DD | branch | none>' --paths '<folder>/**'
+sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the kind of task>' --trigger '<command that does it, e.g. git tag>' [--until '…' --ends '…']
+sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
-- `--until`: what ends it (a hold always has one; a task or moment rule only when it was said for a while: "just for today" → `--until 'end of today'`), in plain words, with the branch name as git knows it ("the new-header branch is merged") or the day ("end of today", "until friday").
+- `--until`: what ends it, in their words. A hold always has one; a task or moment rule only when it was said for a while ("just for today").
+- `--ends`: the same as something sutarta can check, so the rule ends by itself: its last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch, as git names it, whose merge ends it (`new-header`, or `new-header into release`). `none` when it is neither ("after the demo", "until Ana says so"): it then stays until the person ends it.
 - `--paths`: the files or folders it covers (globs, comma-separated; a single file is fine).
-- `--task`, `--also`: a request gets the rule when it has every word of `--task` or of one `--also` wording ("cut a release" / "ship, publish a version, tag a version").
+- `--task`: the kind of task ("cutting a release"). Every session starts with a list of these rules, and you judge which requests are such a task.
+- `--trigger`: the command that does it. Give one when there is one: it is held back once, with the rule.
 - `--before`: the command itself (`git commit`, not "any commit"); `--run` may chain steps with `&&`, and all of them must run.
 
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.
-When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids).
+When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids). Run it on its own, written out plainly: the person gets a prompt to approve it. If they decline, the rule stays; don't try another way.
 
 ## When sutarta asks you to save or skip
 
 At the end of a turn sutarta may say "decide: save or skip" with what it noticed. Decide, then answer in one line: what you saved, or "Not saved: <why>".
 
 - **Save** only what the person said or the failure showed, never a guess, and record it now with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task: it is a hold with that end.
-- **Skip** when it only concerned this task, or it is already recorded as it stands.
-- **A lesson** (a command failed, then something else worked): save it only if the next session would hit the same failure because of how this project works. `sutarta remember --kind lesson … --failed '<the command that failed>'`, or a `place` line: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the reason and no value from the output. A typing mistake, a one-off, or a fix that is now part of the code: skip.
-- **"The person said this before"**: said again after a skip, it is most likely a rule.
+- **Skip** when it only concerned this task, or it is already recorded as it stands: in the project's instruction files or in sutarta. A fix that sits in the code or a script (`npm test` sets it, the guard prints it) is not a record: the next session runs the command itself and hits the failure.
+- **A lesson** (a command failed, then something else worked): save it only if the next session would hit the same failure because of how this project works. `sutarta place --kind lesson … --failed '<the command that failed>'`: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the cause the failure showed as its reason (not `none`) and no value from the output. A typing mistake, a one-off, or a failure you removed by changing the code so it no longer happens: skip.
+- **"The person said this before"**: they said it earlier and it was neither saved nor skipped. Said again, it is most likely a rule.
 
 ## Shared space: rules across repos
 
@@ -78,27 +80,27 @@ A shared space is a folder or git repo where the person's repos keep rules toget
 
 When they ask to share rules with other repos, or mention another repo of theirs ("the backend too", "same in the deploy repo") and `sutarta shared status` says none is set:
 
-1. If they haven't named one, ask in a plain message (not with a question tool): "Which folder or git repo should your repos share rules in? A folder such as `~/sutarta-space` stays on this machine; a git URL also reaches your other machines and teammates." They have to write the location themselves: a "yes" to your suggestion isn't enough, and sutarta refuses a place they didn't name. A git repo must already be reachable by their git. Never a URL with a password or token in it.
-2. Once they have named it, run this one command, on its own:
+1. If they haven't named one, ask in a plain message (not with a question tool): "Which folder or git repo should your repos share rules in? A folder such as `~/sutarta-space` stays on this machine; a git URL also reaches your other machines and teammates." If they write the location themselves, that is their yes. For one they didn't write (your suggestion they agreed to), they get a prompt to approve it. A git repo must already be reachable by their git. Never a URL with a password or token in it.
+2. Once they have chosen it, run this one command, on its own:
    ```
    sutarta shared use '<the location, as they wrote it>'
    ```
-   It saves their setting (next to what is already set) and puts this repo in it. Naming it is their yes: they aren't asked again, also for git. Never change the setting or Claude Code's settings file any other way.
+   It saves their setting (next to what is already set) and puts this repo in it. Never change the setting or Claude Code's settings file any other way.
 3. Tell them in one line what it printed. If it prints a step for them to do (an older Claude Code), give them that step as it stands.
 
-When the person asks to share this project's memory and a shared space is already set: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). Only the person can remove a shared space.
+When the person asks to share this project's memory and a shared space is already set: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). They get a prompt to approve it when the place is not in their setting and they haven't approved it before; an address in a message is not enough. Only the person can remove a shared space.
 
 When they ask to cover every repo of an owner ("cover all our repos in acme", "every repo in github.com/acme", "all my repos") and a shared space is set:
 
-1. The owner must be in their own words. "All my repos" names none: ask which owner (their GitHub user or organisation), in a plain message.
+1. "All my repos" names no owner: ask which one (their GitHub user or organisation), in a plain message. For an owner they didn't write themselves they get a prompt to approve it.
 2. Say this one line back first, with their owner: "Every repo in github.com/<owner> now shares rules here, including their own holds and blocks, visible to everyone with access to the space."
-3. Then run `sutarta shared cover 'github.com/<owner>/*'` (the host their repos are on; `--team <url>` when several shared spaces are set). It adds the pattern to `repos.json`, commits and pushes. A repo listed on its own keeps its entry. Never edit `repos.json` yourself.
+3. Then run `sutarta shared cover github.com/<owner>/*` (the host their repos are on; `--team <url>` when several shared spaces are set). It adds the pattern to `repos.json`, commits and pushes. A repo listed on its own keeps its entry. Never edit `repos.json` yourself.
 
 When sutarta asks for a repo's one line (after it is connected, or at its first session through a pattern): read its README, or the description in its package file, and run `sutarta shared about '<what the repo is, at most 80 characters>'`. Plain words from those files, no secrets, no guesses. If they say nothing useful, skip it. sutarta never writes over a line that is already there.
 
 ## Usage stats
 
-Usage stats are off by default. When asked, run `sutarta stats on` or `sutarta stats off` on its own and let Claude Code ask for approval. Explain that `off` deletes all saved counts and timings on this machine. To stop counting but keep previous data, the person can turn off collection in `/config`. Never change the setting any other way. For a summary, run `sutarta stats` (`--all`, `--since 7d`) or `sutarta report` and show what it printed.
+Off unless the person turns them on. When they ask to turn sutarta's usage stats on or off: `sutarta stats on` or `sutarta stats off`, on its own, and tell them in one line what it printed. Never change the setting any other way. When they ask what sutarta did, or for a summary to share: `sutarta stats` (`--all`, `--since 7d`) or `sutarta report`; show what it printed as it stands.
 
 ## Other repos (with a shared space)
 
@@ -123,7 +125,7 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 - `--paths`: the exact files it protects, not whole folders. Reading or copying them stays allowed.
 - `--start strict`: the person said it outright ("never run …", "never touch …"). It is stopped from the first attempt. Leave it out when you are inferring the rule from an objection to something you did once: then the next attempt is held back once, and a second breach blocks.
 - `--written`: the file that already held the rule (a README, `docs/…`). It was the reminder and it was broken, so the block applies at once.
-- Only the person can approve lifting a block. Explain which block would end and who it affects. “Just this once” leaves the block in force.
+- Only the person can lift a block. When they ask for that, in any words or language: `sutarta end <id> --why '<their words>'`, on its own; they get a prompt to approve it. Never run it because a block is in your way, and "just this once" is not lifting it.
 
 ## 5. Replace, never add
 

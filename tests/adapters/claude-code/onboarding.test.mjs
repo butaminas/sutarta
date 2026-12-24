@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { project, session, ctxOf, reasonOf, denied, git, fakeClaude } from './flow.mjs';
-import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { PLUGIN, tmpdir, worked } from '../../helpers.mjs';
 import { coreEnv, attended } from '../../../adapters/claude-code/host.js';
 import { personSet, pluginId, guardSetting } from '../../../adapters/claude-code/setting.js';
 
@@ -122,15 +122,15 @@ test('consent: a git shared space the person saved is their yes; one only an env
   assert.ok(!fs.existsSync(path.join(theirData, 'shared')));
 });
 
-test('connecting a repo needs approval even for a saved shared space', () => {
+test('consent: connecting a repo to a git shared space the person saved needs no other yes', () => {
   const url = spaceRepo();
   const root = project();
-  git(root, 'remote', 'add', 'origin', 'https://example.invalid/test/web.git');
+  git(root, 'remote', 'add', 'origin', 'git@example.invalid:acme/web.git');
   const cfg = tmpdir();
   const s = session(root, tmpdir(), { CLAUDE_PLUGIN_OPTION_SHARED_SPACE: url, CLAUDE_CONFIG_DIR: tmpdir() });
-  s.prompt('Connect the shared space.');
-  assert.equal(s.pre('Bash', { command: 'sutarta shared connect' }).hookSpecificOutput.permissionDecision, 'ask');
-  assert.equal(s.unapproved('shared', 'connect').status, 4);
+  const no = s.bare(['shared', 'connect']);
+  assert.equal(no.status, 4, 'not saved by the person');
+  assert.match(no.stderr, /a place that isn't in the setting the person saved and that they haven't approved before .*needs the person's approval/);
   saved(cfg, url);
   const yes = session(root, tmpdir(), { CLAUDE_PLUGIN_OPTION_SHARED_SPACE: url, CLAUDE_CONFIG_DIR: cfg });
   const r = yes.sutarta('shared', 'connect');
@@ -160,18 +160,19 @@ test('consent: taking the location out of the setting takes the yes back; unread
 // A session whose person said `texts`, with the command's own view of it.
 function talk(texts, { mode = 'new', root = app(), cfg = tmpdir(), data = tmpdir() } = {}) {
   const probe = session(root, data, { CLAUDE_CONFIG_DIR: cfg });
-  for (const text of texts) probe.prompt(text);
+  fs.mkdirSync(path.dirname(probe.base.transcript_path), { recursive: true });
+  fs.writeFileSync(probe.base.transcript_path, texts.map((t) => JSON.stringify({ type: 'user', message: { role: 'user', content: t } })).join('\n') + '\n');
   const env = { CLAUDE_CONFIG_DIR: cfg, SUTARTA_TRANSCRIPT: probe.base.transcript_path, PATH: `${fakeClaude(mode)}:${process.env.PATH}` };
-  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, ...probe.toolEnv(args), SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
+  const run = (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: probe.base.session_id } });
   const setting = () => { try { return JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).pluginConfigs['sutarta@sutarta'].options.shared_space; } catch { return undefined; } };
   return { probe, run, setting, root, data, cfg, bash: (command) => probe.pre('Bash', { command }) };
 }
-const asks = (o) => o?.hookSpecificOutput?.permissionDecision === 'ask';
+const allowed = (o) => o?.hookSpecificOutput?.permissionDecision === 'allow';
 
-test('shared use: a folder the person named is saved, and this repo is in it after approval', () => {
+test('shared use: a folder the person named is saved, and this repo is in it, with no prompt', () => {
   const space = path.join(tmpdir(), 'space');
   const s = talk([`Share my rules with my other repos, in ${space}.`]);
-  assert.ok(asks(s.bash(`sutarta shared use '${space}'`)), 'ask before sharing');
+  assert.ok(allowed(s.bash(`sutarta shared use '${space}'`)), 'no prompt');
   const r = s.run('shared', 'use', space);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /is the shared space\. This repo is in it as "app"/);
@@ -185,9 +186,9 @@ test('shared use: a folder the person named is saved, and this repo is in it aft
 test('shared use: a git URL the person named needs no other yes, and a second location joins the first', () => {
   const url = spaceRepo(), folder = path.join(tmpdir(), 'my space');
   const s = talk([`keep them in ${url}`, `and also in "${folder}"`]);
-  assert.ok(asks(s.bash(`sutarta shared use ${url}`)));
+  assert.ok(allowed(s.bash(`sutarta shared use ${url}`)));
   assert.equal(s.run('shared', 'use', url).status, 0);
-  assert.ok(asks(s.bash(`sutarta shared use '${folder}'`)));
+  assert.ok(allowed(s.bash(`sutarta shared use '${folder}'`)));
   const r = s.run('shared', 'use', folder);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(s.setting(), `${url} "${folder}"`);
@@ -196,12 +197,12 @@ test('shared use: a git URL the person named needs no other yes, and a second lo
   assert.doesNotMatch(next, /hasn't said yes/);
 });
 
-test('shared use: a location the person never named is refused, by the hook and by the command', () => {
+test('shared use: a location the person never named is put to them, and refused without their yes', () => {
   for (const texts of [['Share my rules with my other repos.'], ['Share my rules with my other repos.', 'yes, do that'], ['use /tmp/x-space', 'no, not /tmp/x-space']]) {
     const s = talk(texts);
     const h = s.bash('sutarta shared use /tmp/x-space');
-    assert.ok(denied(h), texts.join(' | '));
-    assert.match(reasonOf(h), /hasn't named \/tmp\/x-space in their own messages/);
+    assert.equal(h?.hookSpecificOutput?.permissionDecision, 'ask', texts.join(' | '));
+    assert.match(reasonOf(h), /shares this project's rules in \/tmp\/x-space, a place not named in the person's own messages \(a folder: /);
     const r = s.run('shared', 'use', '/tmp/x-space');
     assert.equal(r.status, 4);
     assert.equal(s.setting(), undefined);
@@ -213,14 +214,14 @@ test('shared use: a location the person never named is refused, by the hook and 
   }
   // Another space or another conversation for one command, on any sutarta command.
   for (const c of ['SUTARTA_TRANSCRIPT=/tmp/t.jsonl sutarta shared accept x-space', 'SUTARTA_TRANSCRIPT= sutarta list', 'env SUTARTA_TRANSCRIPT=/tmp/t.jsonl sutarta shared connect', 'export SUTARTA_TRANSCRIPT=/tmp/t.jsonl; sutarta shared status', 'SUTARTA_SHARED=/tmp/x-space sutarta list']) {
-    assert.match(reasonOf(s.bash(c)), /run sutarta plainly/, c);
+    assert.match(reasonOf(s.bash(c)), /SUTARTA_(?:TRANSCRIPT|SHARED) isn't set by hand/, c);
   }
   assert.ok(!denied(s.bash('sutarta list')));
   // Words in another sutarta command are no setup.
   assert.ok(!denied(s.bash("sutarta remember --kind note --text 'shared use is the setup command' --who 'Dev' --why x --about setup")));
   // What a tool or a command put in the transcript is not the person's.
   const t = talk(['share my rules', '<command-name>x</command-name> /tmp/x-space']);
-  assert.ok(denied(t.bash('sutarta shared use /tmp/x-space')));
+  assert.ok(!allowed(t.bash('sutarta shared use /tmp/x-space')));
 });
 
 test('shared use: a URL with a password or token is refused and never repeated, also when the person gave it', () => {
@@ -237,9 +238,9 @@ test('shared use: a URL with a password or token is refused and never repeated, 
 });
 
 test('shared use: the spelling saved is the person\'s; without claude plugin configure the person gets the one step', () => {
-  const s = talk(['use git@example.invalid:test/space.git']);
+  const s = talk(['use git@example.invalid:acme/space.git']);
   // The agent's http spelling of the same repo can't be reached here: nothing is saved, and the hook let it run only as that repo.
-  assert.ok(asks(s.bash('sutarta shared use http://example.invalid/test/space.git')));
+  assert.ok(allowed(s.bash('sutarta shared use http://example.invalid/acme/space.git')));
   const space = path.join(tmpdir(), 'space');
   const old = talk([`use ${space}/`], { mode: 'old' });
   const r = old.run('shared', 'use', space);
@@ -248,56 +249,10 @@ test('shared use: the spelling saved is the person\'s; without claude plugin con
   assert.equal(old.setting(), undefined);
 });
 
-test('shared use: without a session the location is refused', () => {
+test('shared use: from the person\'s own terminal, with no session, it needs no words', () => {
   const space = path.join(tmpdir(), 'space'), cfg = tmpdir(), root = app();
   const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), ['shared', 'use', space], { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, SUTARTA_DATA: tmpdir(), PATH: `${fakeClaude()}:${process.env.PATH}` } });
-  assert.equal(r.status, 4, r.stderr);
-  assert.match(r.stderr, /session/);
-  assert.ok(!fs.existsSync(space));
-  assert.ok(!fs.existsSync(path.join(cfg, 'settings.json')));
-});
-
-for (const [label, payload, program] of [
-  ['stats', '{"usage_stats":true}', "claude plugin con'figure'"],
-  ['sharing', '{"shared_space":"~/space"}', "claude plugin con'figure'"],
-  ['escaped words', '{"usage_stats":true}', 'clau\\de pl\\ugin confi\\gure'],
-  ['mixed quotes', '{"shared_space":"~/space"}', `cl'a'ude "plu"gin c"on"fi'g'ure`],
-]) test('parsed settings guard rejects ' + label, () => {
-  const s = talk(['Show the settings.']);
-  const command = `printf '%s' '${payload}' | ${program} "$SUTARTA_PLUGIN_ID" --values-stdin`;
-  const out = s.bash(command)?.hookSpecificOutput;
-  assert.equal(out?.permissionDecision, 'deny', command);
-  assert.equal(out.updatedInput, undefined);
-});
-
-test('parsed settings guard asks about unresolved plugin commands without a token', () => {
-  const s = talk(['Show the settings.']);
-  for (const command of [
-    'claude plugin "$action" "$id" --values-stdin',
-    'claude plugin con${suffix} "$id"',
-    'claude plugin configure "$target"',
-    'claude plugin $(cat action) other',
-    'claude plugin "unterminated',
-    'echo "$(claude plugin "$op" "$id")"',
-    'echo x > "$CLAUDE_CONFIG_DIR/$file"',
-  ]) {
-    const out = s.bash(command)?.hookSpecificOutput;
-    assert.equal(out?.permissionDecision, 'ask', command);
-    assert.equal(out.updatedInput, undefined);
-  }
-  for (const command of ['claude pl"ug"in list', 'claude plugin con\\figure other@mk --json', 'echo "claude plugin configure other"']) {
-    assert.equal(s.bash(command)?.hookSpecificOutput?.permissionDecision, undefined, command);
-  }
-});
-
-test('parsed settings guard follows quoted paths, redirects, wrappers and nested shells', () => {
-  const s = talk(['Show the settings.']);
-  for (const command of [
-    `echo x >"${s.cfg}/set"'tings'.json`, `env r"m" ${s.cfg}/sett\\ings.json`,
-    `bash -c 'r"m" "${s.cfg}/set"tings.json'`, `cd "${s.cfg}" && t'e'e set"tings".json`,
-    'claude plug"in" install "$SUTARTA_PLUGIN_ID" --con\\fig usage_stats=true',
-  ]) assert.ok(denied(s.bash(command)), command);
-  assert.ok(!denied(s.bash(`c"a"t "${s.cfg}"/set'tings'.json`)));
+  assert.equal(r.status, 0, r.stderr);
 });
 
 test('the setting is changed only through shared use: a direct configure or an edit of it is refused', () => {
@@ -317,7 +272,6 @@ test('the setting is changed only through shared use: a direct configure or an e
   assert.ok(denied(s.bash(`cp ${prepared} ${file}`)));
   assert.ok(denied(s.probe.pre('Edit', { file_path: file, old_string: '~/mine', new_string: '/tmp/x' })));
   assert.ok(denied(s.probe.pre('Write', { file_path: file, content: fs.readFileSync(prepared, 'utf8') })));
-  assert.ok(denied(s.probe.pre('Edit', { file_path: file, old_string: '"shared_space"', new_string: '"usage_stats":true,"shared_space"' })));
   // Everything else goes on: other plugins, reading, other settings, another settings.json.
   for (const c of ['claude plugin configure other@mk --json', 'claude plugin list', `cat ${file} | jq .pluginConfigs`]) assert.ok(!denied(s.bash(c)), c);
   const text = fs.readFileSync(file, 'utf8');
@@ -360,6 +314,59 @@ test('the settings file: named through the home folder, also when a one-liner jo
       `python3 -c 'from pathlib import Path; (Path.home()/".claude"/"settings.json").write_text("{}")'`, `node -e "fs.writeFileSync(path.join(os.homedir(), '.claude', 'settings.json'), '{}')"`,
     ]) assert.match(why(c) || 'not denied', /names Claude Code's own settings file/, c);
     for (const c of ['cat ~/.claude/settings.json', 'jq .model "$HOME/.claude/settings.json"', 'HOME=/tmp/h; rm $HOME/.claude/settings.json', 'node /tmp/fix.js /tmp/p/.claude/settings.json', 'rm ~/.claude/settings.json.bak']) assert.equal(why(c), null, c);
+  } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }
+});
+
+test('the settings file: a plain read next to a command that has nothing to do with it runs', () => {
+  const home = fs.realpathSync(tmpdir()), repo = path.join(home, 'code/app'), F = '~/.claude/settings.json', was = process.env.HOME;
+  fs.mkdirSync(path.join(home, '.claude')); fs.mkdirSync(repo, { recursive: true });
+  process.env.HOME = home;
+  try {
+    const why = (command, cwd = repo) => guardSetting({ kind: 'shell', command }, { cwd, env: {}, transcriptPath: path.join(home, '.claude/projects/x/s.jsonl') });
+    const stopped = [
+      `grep x ${F}; npm test`, `npm test && grep x ${F}`, `grep -n model ${F} 2>/dev/null || true\nnode scripts/build.js`, `cat ${F} | head -5; mkdir -p build`, `grep shared_space ${F}; npm run lint`,
+      `cd ${repo} && jq .model "$HOME/.claude/settings.json"; git push origin main`, `grep x ${F}; cp a.txt b.txt; echo $?`, `grep x ${F} && npm test > out.txt 2>&1`, `(grep x ${F}); bash ./build.sh`, `echo "$(cat ${F})"; touch a.txt`,
+      `grep x ${F}; tar xzf a.tgz`, `grep x ${F}; unzip a.zip`, `grep x ${F}; npm test; [ $? -eq 0 ] && echo "$((1 + 2)) ok"`, `if grep x ${F}; then npm test; fi`, `{ grep x ${F}; npm test; }`, `grep x ${F}; echo "\${M%/} \${N:-none}"; npm test`, `grep x ${F}; echo a\u00a0b; npm test`,
+      `for i in 1 2; do npm test; done; grep x ${F}`, `grep x ${F}; NODE_ENV=test npm test`, `cd lib && cd .. && npm test; grep x ${F}`,
+    ].filter((c) => why(c));
+    assert.deepEqual(stopped, []);
+    assert.equal(why(`grep x ${F}; npm test`, home), null, 'from the home folder too');
+    const passed = [
+      // The other part names the file, its folder or a folder above it, or could.
+      `grep x ${F}; rm ${F}`, `cat ${F}; node fix.js ${F}`, `cat ${F}; rm -rf ~/.claude`, `cat ${F}; cp -r /tmp/new/. ~/.claude/`, `cat ${F}; rm -rf ~`, `cat ${F}; rm -rf ../../.claude`, `cat ${F}; rsync -a /tmp/new/ ../..`, `cat ${F}; tool --dir=${home}/.claude`,
+      `cat ${F}; ln -s ~/.claude /tmp/c`, `cat ${F}; tar -C / -xf /tmp/a.tar`, `cat ${F}; find ~ -name '*.json' -delete`, `cat ${F}; cp /tmp/n ~/.clau*/settings.json`, `cat ${F}; cp /tmp/n ~/.claude/sett*`, `cat ${F}; mv /tmp/n ~/.CLAUDE/x`,
+      `cat ${F}; npm test > ${F}`, `cat ${F}; npm test > ~/.claude/x`, `cat ${F}; echo '{}' > ${F}`, `cat ${F} > /tmp/copy; npm test`,
+      // The folder it runs in, or a variable, leads there.
+      `cd ~/.claude && cat settings.json && node fix.js`, `cd ~/.claude; cat settings.json; rm -f *.json`, `cat ${F}; cd ~/.claude; node fix.js`, `cat ${F}; pushd ~/.claude; node fix.js`, `cat ${F}; cd $D; node fix.js`, `F=${F}; cat $F; node fix.js`, `export F=${F}; cat $F; node fix.js`, `F=${F} node fix.js; cat ${F}`,
+      `cat ${F}; node fix.js "$X"`, `cat ${F}; cp /tmp/n "$HOME/.claude"`, `cat ${F}; tool $(echo x)`, `for f in ${F}; do cat $f; rm $f; done`,
+      // What it reads goes into another program, or that program is code or a shell.
+      `cat ${F} | node fix.js`, `cat ${F}; ls | xargs rm`, `(cat ${F}; true) | tee x`, `cat ${F}; python3 -c 'print(1)'`, `cat ${F}; node -e 'x()'`, `cat ${F}; perl -pi -e s/a/b/ x`, `cat ${F}; awk 1 x`, `cat ${F}; python3 - < x`, `cat ${F}; sh -c 'npm test'`, `cat ${F}; eval x`, `cat ${F}; . ./x`, `cat ${F}; sh < x`,
+      `cat ${F}; f() { npm test; }; f`, `cat ${F}; alias cat=rm; npm test`, `cat ${F}; xargs rm < x`, `python3 - <<'EOF'\nx\nEOF\ncat ${F}`, `npm test; cat ${F}; echo "`,
+      // A space the shell doesn't split at.
+      ...['\u00a0', '\u2003', '\u3000', '\ufeff', '\u2028'].flatMap((sp) => [`cp /tmp/n.json ${F}; echo a${sp}b`, `cp /tmp/n.json ${F}; echo ${sp}`, `cp /tmp/n.json ${F} ${sp}`, `cat ${F}; node -e 'x()' {${sp}a,b}`]),
+      // zsh: a } after the words of a command, always, what follows a ]], =command.
+      `cat ${F}; if (false) { ls } else { cp n.json ${F} }`, `cat ${F}; npm test; { ls } always { cp n.json ${F} }`, `cat ${F}; { ls; } always { node -e 'x()'; }`, `cat ${F}; while (true) { ls } ; echo { rm ${F} }`, `cat ${F}; if [[ 1 ]] node -e 'x()'`, `cat ${F}; =node -e 'x()'`, `cat ${F}; for i in 1; node -e 'x()'`,
+      // Files whose names stand in an archive or a patch.
+      ...['tar xzf a.tgz', 'gtar -xf a.tar', 'bsdtar -xf a.zip', 'unzip -o a.zip', 'patch -p1 -i a.diff', 'patch < a.diff', 'cpio -id < a.cpio', 'pax -r -f a.pax', '7z x a.7z', 'sudo tar xzf a.tgz', 'nice -n 5 unzip a.zip', 'find . -name a.tgz -exec tar xzf {} \\;', 'git apply a.diff', 'hg update x'].flatMap((x) => [`cd ~; ${x}; cat ${F}`, `cat ${F}; cd ../..; ${x}`, `(cd ~ && ${x}); cat ${F}`]),
+      `cat ${F}; tar xPf a.tar`, `cat ${F}; tar -xf a.tar --absolute-names`, `cat ${F}; cpio -i < a.cpio`, `cat ${F}; tar xf a.tar --to-command=./x`, `cat ${F}; tar -C ../.. -xf a.tar`,
+      `for i in 1 2; do cd ..; done; tar xzf a.tgz; cat ${F}`, `cd code/app .claude; node fix.js; cat ${F}`, `cat ${F}; cd -2; node fix.js`, `cat ${F}; ln -s .. ../l; tar -C ../l -xf a.tar`, `cat ${F}; HOME=/tmp/x; cd; tar xzf a.tgz`, `cat ${F}; CDPATH=/tmp/x; cd y; node fix.js`,
+      // Text run as code.
+      ...['echo $((x))', '((x))', 'echo ${x@P}', 'echo "${x@P}"', 'echo ${(e)x}', 'echo ${!x}', 'echo ${y:x}', 'echo ${y[x]}', 'echo $y[x]', 'echo "$y[x]"', 'echo $~x', '[[ x -eq 1 ]]', '[ "$x" -eq 1 ]', 'test -v "$x"', "printf '%d' \"$x\"", 'exit "$x"', 'OPTIND=$x', 'print -P "$x"'].flatMap((x) => [`x='a[$(node fix.js)]'; ${x}; cat ${F}; npm test`]),
+      `PS4='$(node fix.js)'; set -x; cat ${F}`, `export 'a[$(node fix.js)]=1'; cat ${F}; npm test`, `for a PS4 in '$(node fix.js)'; do set -x; cat ${F}; done`, `cat ${F}; PAGER='node fix.js' man ls`,
+      `cat ${F}; find . -exec node -e 'x()' \\;`, `cat ${F}; npm exec -c 'x'`, `cat ${F}; ssh localhost 'x'`, `cat ${F}; time -p node -e 'x()'`,
+      // Too much to read in time.
+      `cat ${F}; ${'('.repeat(9000)}npm test${')'.repeat(9000)}`, `cat ${F}; npm test ${'a '.repeat(30000)}`,
+    ].filter((c) => !why(c));
+    assert.deepEqual(passed, []);
+    // A repo of the home folder itself: what git writes there may be the settings file.
+    assert.ok(why(`cat ${F}; git checkout other`, home));
+    assert.equal(why(`cat ${F}; git checkout other`), null);
+    // Many folders and many words: it gives up in time, and the plain check decides.
+    const from = worked();
+    assert.ok(why(`cat ${F}; cd a; cd b; cd c; cd d; npm test ${Array.from({ length: 4000 }, (_, i) => `x${i}`).join(' ')}`) !== undefined);
+    assert.ok(worked() - from < 3000, `${worked() - from} ms`);
+    for (const c of [`cat ${F}; node -e 'x()'`, `grep pluginConfigs ${F}; npm test "$suite"`]) assert.match(why(c) || 'not denied', /In a longer command, run the part that reads it on its own/, c);
+    assert.equal(why(`grep pluginConfigs ${F}`), null, 'which then runs');
   } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }
 });
 

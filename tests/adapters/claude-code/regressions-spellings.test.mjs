@@ -108,11 +108,10 @@ test('the safe approval is no wider than that', () => {
     assert.ok(!sutartaSafe(c), c);
     assert.ok(!allowed(s.pre('Bash', { command: c })), c);
   }
-  // Quoting a subcommand or flag never skips confirmation.
-  for (const c of ['sutarta end 20261201-aaaaaaaa --why "done; lifted"', 'sutarta move 20261201-aaaaaaaa --to "me"', 'sutarta move 20261201-aaaaaaaa "--to" me', 'sutarta shared "accept" x', "sutarta team 'remove' x",
-    "sutarta place --from 20261201-aaaaaaaa '--decline' 'already done'", 'sutarta hook remove', 'sutarta stats off', 'sutarta move 20261201-aaaaaaaa --to team']) {
+  // Ending a rule and saying yes to a shared one wait for the person, also with quotes around the words.
+  for (const c of ['sutarta end 20261201-aaaaaaaa --why "done; lifted"', 'sutarta move 20261201-aaaaaaaa --to "me"', 'sutarta move 20261201-aaaaaaaa "--to" me', 'sutarta shared "accept" x', "sutarta team 'remove' x"]) {
     assert.ok(asksFirst(c), c);
-    assert.equal(s.pre('Bash', { command: c })?.hookSpecificOutput?.permissionDecision, 'ask', c);
+    assert.ok(!allowed(s.pre('Bash', { command: c })), c);
   }
   assert.ok(!asksFirst('sutarta list "end"'));
 });

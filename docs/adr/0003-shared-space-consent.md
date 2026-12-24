@@ -15,9 +15,12 @@ reading rules others wrote, must never happen by accident or by a cloned repo's 
 
 ## Decision
 Option 2. A shared space is only a folder or git URL the person named in their own message (or the
-plugin option). `sutarta shared use` refuses a place the person didn't name, and a URL holding a
-password. A git space set from the environment waits for the person's yes in chat, because a cloned
-repo's `.claude/settings.json` can set environment variables. A repo is in a space only when its
+plugin option), or approved in the prompt, which names the place and who can read it. Code checks only
+what it can know exactly: whether that very place stands in the person's messages. It doesn't read
+whether a message agrees; up to 0.3.9 it looked for English words such as "share" and "yes". Where
+nobody can be asked, a place they didn't name is refused, and so always is a URL holding a password.
+A git space set from the environment waits for the same, because a cloned repo's
+`.claude/settings.json` can set environment variables. A repo is in a space only when its
 `repos.json` lists it. Notes and rules for other repos say which repos they apply in.
 
 ## Consequences

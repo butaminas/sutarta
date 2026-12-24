@@ -1,24 +1,22 @@
 // @ts-check
 // Checks on what the agent is about to write into the project's instruction files, its own memory
 // or the plugin's own folder, before the write happens. Every check except the secret check asks once: the same edit,
-// made again, goes through. The texts name the file and the matched words, never a rule's content
-// beyond them; a deny reason is a tool result, so it never lingers as standing context.
+// made again, goes through. Only what is certain counts as a secret here; what may be one the agent judges (guess.js).
+// The texts name the file and the matched words, never a rule's content beyond them; a deny reason is a tool result, so it never lingers as standing context.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findSecrets } from './secrets.js';
+import { certainAt, findSecrets, CERTAIN } from './secrets.js';
 import { shortHash } from './store.js';
-import { TEMP, MOMENT, TASK, sameTopic, matched, normLine as norm, PROV } from './text.js';
-import { rel as relPath, addedLines, rawAdded, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
-import { words, expand, shellView, scanWords, simple } from './shell.js';
-import { partsOf } from './route.js';
-import { needsPerson, parseArgs } from './args.js';
+import { sameTopic, normLine as norm, PROV } from './text.js';
+import { rel as relPath, addedLines, rawAdded, stripFrontmatterWithOffset, readSafe } from './lines.js';
+import { words } from './shell.js';
 
 const P = 'sutarta: ';
 const MAX_RULE_LINES = 15;
 
 /** @import { Host, HostFiles, ToolCall } from './host.js' */
-/** @import { EnvEntry, SessionState, Turn } from './types.js' */
+/** @import { EnvEntry, Turn } from './types.js' */
 /** @import { FileLine } from './lines.js' */
 /** What a check says: a refusal (null: none), and the refuse-once keys it used. @typedef {{ out: { deny: string }|null, keys?: string[] }} Check */
 
@@ -65,43 +63,34 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
   // A template of the .env file (.env.example and the like) is committed: a real value has no place in it.
   if (kind === 'env' && /(?:^|[\\/])\.env\.(?:example|sample|template|dist|defaults?)$/i.test(abs)) {
     const text = edit ? rawAdded(edit.before, edit.after).join('\n') : String(call.text || '');
-    if (findSecrets(text, { envValues, kinds: ['env', 'shape'] }).length) return { out: deny(`${P}${path.basename(abs)} is committed for everyone to read, and this would put what looks like a real key, token or .env value in it. Write a placeholder instead (KEY=changeme).`) };
+    const at = certainAt(text, { envValues });
+    if (at) return { out: deny(`${P}${path.basename(abs)} is committed for everyone to read, and this would put a real secret in it (${at} of the new text). Write a placeholder instead (KEY=changeme).`) };
   }
   if (kind === 'env' || kind === 'outside') return { out: null };
 
   const label = r || path.basename(abs);
-  if (kind !== 'other' && findSecrets(r || path.basename(abs), { envValues }).length) {
-    return { out: deny(`${P}the file's name holds what looks like a secret, so nothing was written. Name the file after what it is about.`) };
+  if (kind !== 'other' && findSecrets(r || path.basename(abs), { envValues, kinds: CERTAIN }).length) {
+    return { out: deny(`${P}the file's name holds a secret, so nothing was written. Name the file after what it is about.`) };
   }
   const added = edit ? addedLines(edit.before, edit.after) : String(call.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  // What the secret check reads: every new line, headings, fences and frontmatter included.
-  const fresh = edit ? rawAdded(edit.before, edit.after).join('\n') : String(call.text || '');
 
-  // 1. Secret. Firm when the value has provenance (it is in .env, has a known key shape, or sits
-  // under a secret name); refused once when it only looks random (a hash can be legitimate).
-  const onceKey = (/** @type {string} */ what) => `x:${what}:${shortHash(label + '\0' + fresh, 12)}`;
-  const secretOnce = (/** @type {string} */ what, /** @type {string} */ why) => (refused.includes(onceKey(what)) ? null : { out: deny(why), keys: [onceKey(what)] });
-  const ENV_LINE = `Read it from the environment instead (name the variable).`;
+  // 1. Secret: what is certain (secrets.js) is refused, with its kind and line, never the value. Every new line
+  // counts, headings, fences and frontmatter included; lines are numbered as the file would have them.
+  const text = edit ? edit.after : String(call.text || '');
+  const fresh = edit ? new Set(rawAdded(edit.before, edit.after)) : null;
+  const at = (/** @type {Omit<Parameters<typeof certainAt>[1] & {}, 'only'>} */ opts) => certainAt(text, { ...opts, only: (l) => !fresh || fresh.has(l) });
+  const secret = (/** @type {string} */ where) => deny(`${P}nothing was written to ${label}: it would put a secret in it (${where}). Write it again without that value; name the variable instead.`);
   if (kind === 'other') {
-    const firmEnv = envValues.filter((e) => e.firm);
-    if (findSecrets(fresh, { envValues: firmEnv, envOnly: true }).length) {
-      return { out: deny(`${P}the new text holds a value from the project's .env file, so nothing was written to ${label}. ${ENV_LINE}`) };
-    }
-    if (findSecrets(fresh, { scope: 'code', kinds: ['shape'] }).length) {
-      return { out: deny(`${P}the new text holds a key or token (a known key format), so nothing was written to ${label}. ${ENV_LINE}`) };
-    }
-    const soft = envValues.filter((e) => e.strong && !e.firm);
-    if ((soft.length && findSecrets(fresh, { envValues: soft, envOnly: true }).length) || findSecrets(fresh, { scope: 'code', kinds: ['assignment'] }).length) {
-      return secretOnce('code', `${P}the new text holds what looks like a secret (a value from .env, or a credential under a secret name), so nothing was written to ${label}. ${ENV_LINE} If it isn't a secret (a test fixture, a placeholder), make the same edit again and it will go through.`) || { out: null };
-    }
-    return { out: null };
+    // In code an ordinary name from .env is no leak, and one that is only strong is asked about once.
+    const firm = at({ envValues: envValues.filter((e) => e.firm), scope: 'code' });
+    if (firm) return { out: secret(firm) };
+    const soft = at({ envValues: envValues.filter((e) => e.strong && !e.firm), scope: 'code', kinds: ['env'] });
+    const key = `x:code:${shortHash(label + '\0' + text, 12)}`;
+    if (!soft || refused.includes(key)) return { out: null };
+    return { out: deny(`${P}nothing was written to ${label}: it holds ${soft.replace(/^line \d+, /, '')} (${soft.split(',')[0]}). Read it from the environment instead (name the variable). If it isn't a secret (a test fixture, a placeholder), make the same edit again and it will go through.`), keys: [key] };
   }
-  const why = `${P}the new text holds what looks like a secret (a key, token or .env value), so nothing was written to ${label}. Write it again without the value; name the variable instead.`;
-  if (findSecrets(fresh, { envValues, kinds: ['env', 'shape', 'assignment'] }).length) return { out: deny(why) };
-  if (findSecrets(fresh, { envValues, kinds: ['random'] }).length) {
-    const res = secretOnce('random', `${why} If it is not a secret (a hash, an id), make the same edit again and it will go through.`);
-    if (res) return res;
-  }
+  const where = at({ envValues });
+  if (where) return { out: secret(where) };
   if (kind === 'knowledge' || !edit || !added.length) return { out: null };
 
   const p = turn.p || 'none';
@@ -123,64 +112,26 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
     return { out: null };
   }
 
-  // A whole file being written (an /init, a rewrite) is not a rule being recorded: no wrong-home checks.
+  // A whole file being written (an /init, a rewrite) is not a rule being recorded: only secrets are checked.
   if (added.length > MAX_RULE_LINES) return { out: null };
 
-  // The wrong-home checks, each asked once; whatever trips is said in one refusal, not one per retry.
-  /** @type {{ why: string, keys: string[] }[]} */
-  const found = [];
-  const ask = (/** @type {string} */ check, /** @type {string} */ why) => {
-    const keys = [`t:${p}:${check}:${shortHash(label, 8)}`, ...added.map((l) => `x:${check}:${shortHash(norm(l))}`)];
-    if (!keys.some((k) => refused.includes(k))) found.push({ why, keys });
-  };
-
-  // A line `sutarta place` printed for this file in this turn already passed the wrong-home checks.
+  // A line `sutarta place` printed for this file in this turn.
   const placed = turn.placed_line && added.some((l) => shortHash(norm(l)) === turn.placed_line);
 
-  if (!placed) {
-    // 2. Temporary.
-    const t = added.map((l) => matched(TEMP, l)).find(Boolean);
-    if (t) ask('temp', `It reads as temporary ("${t}"); in ${label} it would stay in force after it ends. Record it with sutarta remember --kind hold --until '<condition>' … so it ends by itself.`);
-    if (kind === 'always') {
-      // 3. One kind of task or one moment.
-      const m = added.map((l) => matched(MOMENT, l) || matched(TASK, l)).find(Boolean);
-      if (m) ask('task', `It is tied to one kind of task or one moment ("${m}"), and ${label} is loaded into every session. Record it with sutarta remember --kind task --task '<the kind of task>' … or --kind moment --before '<command>' … so it comes up only then.`);
-      // 4. One folder.
-      for (const l of added) {
-        if (/`[^`]*\s[^`]*`/.test(l)) continue; // a line about a command stays project-wide
-        const dir = folderOf(root, l, host.files.ownDirs);
-        if (!dir) continue;
-        const target = host.files.folderFile(root, `${dir}/**`).file;
-        ask('folder', `It is about one folder (${dir}/), and ${label} is loaded into every session. Put it in ${target} ${host.words.scopedTo(`${dir}/**`)} so it loads only when files there are read; sutarta place --where ${dir} prints the exact file.`);
-        break;
-      }
-    }
-  }
-
-  // 5. Provenance: a recorded rule carries who, the date and the reason.
-  if (turn.cue && turn.cue !== 'none' && added.some((l) => /^[-*]\s/.test(l) && !/\b\d{4}-\d{2}-\d{2}\b/.test(l))) {
-    ask('prov', 'It has no name and date. A recorded rule carries who said it, the absolute date and the reason, so a later session can answer "why"; sutarta place prints the exact line (it turns "yesterday" into a date).');
-  }
-
-  // 6. Near-duplicate: two versions of one rule. Line numbers are the file's as it is on disk.
+  // 6. Near-duplicate: two versions of one rule. Only lines the edit leaves in the file count: the one it
+  // replaces is gone. Line numbers are the file's as it is on disk.
   const addedSet = new Set(added);
+  const left = new Set(edit.after.split('\n').map((l) => l.trim()));
   const others = [
     ...stripFrontmatterWithOffset(edit.before).lines
-      .filter(({ line }) => line.trim() && !/^\s*#/.test(line) && !addedSet.has(line.trim()))
+      .filter(({ line }) => line.trim() && !/^\s*#/.test(line) && !addedSet.has(line.trim()) && left.has(line.trim()))
       .map(({ n, line }) => ({ file: label, line: n, text: line })),
     ...otherLines(root, host.files, label),
   ];
   // A line sutarta place printed may sit next to a hand-written line on the same topic: place keeps a
   // person's line as it is and adds the new one after it, rather than put a name and date on it.
   const twin = (() => { for (const l of added) for (const o of others) if (sameTopic(l, o.text) && !(placed && !PROV.test(o.text))) return o; return null; })();
-  if (twin) ask('dup', `It would leave two versions of one rule: ${twin.file}, line ${twin.line}, and the new line. Replace that line instead (${host.words.editLine}), or delete it in the same turn.`);
-
-  if (!found.length) return { out: null };
-  const body = found.length === 1 ? found[0].why : found.map((f) => `- ${f.why}`).join('\n');
-  return {
-    out: deny(`${P}nothing was written to ${label} yet. ${found.length === 1 ? '' : 'Before this goes in:\n'}${body}\nIf it is right as it is, make the same edit again and it will go through.`),
-    keys: found.flatMap((f) => f.keys),
-  };
+  return (twin && once('dup', `${P}nothing was written to ${label} yet. It would leave two versions of one rule: ${twin.file}, line ${twin.line}, and the new line. Replace that line instead (${host.words.editLine}), or delete it in the same turn.\nIf it is right as it is, make the same edit again and it will go through.`)) || { out: null };
 }
 
 const STORE_WRITE = /(?:>>?|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\btouch\b|\bmkdir\b|\bln\b|\bchmod\b|\btruncate\b|\bdd\b|\binstall\b|\brsync\b|\bunlink\b|\bgit\s+(?:-C\s+\S+\s+)?(?:rm|mv|checkout|restore|reset|clean|commit|push)\b)/;
@@ -205,140 +156,41 @@ function realParent(abs) {
   }
 }
 
-// A shell command that writes into the host's knowledge files (host.writesKnowledge): the command
-// text itself is what lands there, so a secret in it is refused before it runs.
+// A shell command that writes into the host's knowledge files (host.writesKnowledge): the command text itself is what
+// lands there, so what is certain to be a secret in it is refused before it runs. The rest the agent judges.
 /** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[] }} input */
 export function checkBash({ host, command, envValues, data, spaces = [] }) {
-  const { text: c } = shellView(command);
+  const c = String(command || '');
   if ((data || spaces.length) && STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces])) {
     return deny(P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }
-  if (host.writesKnowledge.test(c) && findSecrets(c + '\n' + command, { envValues }).length) {
-    return deny(`${P}this command would write what looks like a secret (a key, token or .env value) into an instruction file or memory. Run it again without the value; name the variable instead.`);
-  }
-  return null;
+  const at = host.writesKnowledge.test(c) ? certainAt(c, { envValues }) : '';
+  return at ? deny(`${P}nothing in this command ran: it would write a secret into an instruction file or memory (${at} of the command). Run it again without that value; name the variable instead. Keep the rest as it is.`) : null;
 }
 
-// Non-plain commands can only be refused here, never authorized. Keep the
-// independent check for edits to the session environment, even without a CLI call.
-const ENV_NAME = /^(?:SUTARTA_\w+|TRANSCRIPT_PATH)$/;
-const PLAIN = 'run sutarta plainly, on its own with literal arguments.';
-
-/** @param {import('./shell.js').Parsed} part @param {Host} host */
-function override({ argv, tokens, env, wrappers, dynamic }, host) {
-  const protectedName = (/** @type {string} */ name) => ENV_NAME.test(name) || host.sessionVariables?.includes(name);
-  for (const name of Object.keys(env)) if (protectedName(name)) return name;
-  if (dynamic) for (const word of tokens) {
-    for (const [, name] of word.matchAll(/\$\{(\w+):?=/g)) if (protectedName(name)) return name;
-  }
-  const [cmd, ...args] = argv;
-  const sets = /^(export|unset|declare|typeset|local|readonly|read|setenv|unsetenv)$/.test(cmd) || (cmd === 'printf' && args[0] === '-v');
-  if (sets || wrappers.includes('env')) {
-    for (const w of sets ? args : tokens) {
-      const name = w.replace(/^(?:--unset=|-u)/, '').split(/[+=]/)[0];
-      if (protectedName(name)) return name;
-      if (name.startsWith('$') && (sets || w.includes('=') || tokens.includes('-u'))) return 'SUTARTA_*';
-    }
-  }
-  return null;
-}
-
-// Inspect executable positions. Arguments to ordinary programs (including
-// commit messages) are data. The shared parser follows shells and eval.
-/** @param {string[]} argv */
-function invokesCli(argv) {
-  const [program, ...args] = argv;
-  const base = path.basename(program || '');
-  if (base === 'sutarta') return true;
-  if (base === 'node' || base === 'nodejs' || base === 'entry.cjs' || base === 'cli.js') {
-    const i = argv.findIndex((w) => /(?:^|\/)(?:cli\.js|entry\.cjs)$/.test(w));
-    if (i >= 0) {
-      const j = i + (argv[i + 1] === 'cli' ? 2 : 1);
-      if (needsPerson(argv[j], argv[j + 1])) return true;
-    }
-  }
-  // PTY launchers can receive either a program vector or a command string.
-  if (/^(?:script|unbuffer|expect|socat|ssh)$/.test(base) || base.startsWith('$')) {
-    if (args.some((w) => path.basename(w) === 'sutarta')) return true;
-    if (!base.startsWith('$') && args.some((w) => /(?:^|[\s/:=])sutarta(?:\s|$)/.test(w))) return true;
-    if (argv.some((w, i) => w.startsWith('$') && needsPerson(argv[i + 1], argv[i + 2]))) return true;
-  }
-  if (/^(?:python[\d.]*|perl|ruby|node|nodejs)$/.test(base)) {
-    return args.some((w) => /\b(?:spawn|exec|system|run|Popen)\s*\(\s*\[?\s*['"](?:[^'"]*\/)?sutarta\b/.test(w));
-  }
-  return false;
-}
-
-/** @param {string} command @param {string} cwd @param {Host} host */
-export function checkIndirect(command, cwd, host) {
-  const { parts } = shellView(command);
-  if (parts.some((c) => invokesCli(c.argv))) return deny(P + PLAIN);
-  const changed = (/** @type {string} */ name) => deny(P + name + " isn't set by hand. Run the command with the session environment unchanged.");
-  for (const part of parts) {
-    const name = override(part, host);
-    if (name) return changed(name);
-  }
-  // Resolve package scripts in the directory the shell routes them to.
-  if (parts.some(({ argv }) => /^(?:npm|pnpm|yarn|bun)$/.test(path.basename(argv[0] || '')))) {
-    for (const { text, dir } of partsOf(command, cwd, 0, { data: host.dataRoot })) {
-      for (const c of expand(text, dir)) {
-        if (!c.viaScript) continue;
-        if (invokesCli(c.argv)) return deny(P + PLAIN);
-        const name = override(simple(c.text), host);
-        if (name) return changed(name);
-      }
-    }
-  }
-  return null;
-}
-
-// Both the prompt hook and the host's current record must identify the same human turn.
-// A directly entered command authorizes only its own arguments.
-/** @param {Host} host @param {SessionState} session @param {string} sid @param {string[]} argv @param {string|null} [turnId] */
-export function authority(host, session, sid, argv, turnId) {
-  const turn = session.turn;
-  if (!session.started || !turn?.p || !turn.typed || turn.stopped) return null;
-  const input = host.currentInput?.(sid);
-  if (!input || shortHash(input.id) !== turn.p || (turnId !== undefined && turnId !== input.id)) return null;
-  if (!input.command) return 'agent';
-  return sameCommand(input.command, argv) ? 'person' : null;
-}
-
-/** @param {string} command @param {string[]} argv */
-export function sameCommand(command, argv) {
-  if (!sutartaSafe(command)) return false;
-  const [name, ...args] = words(command);
-  return name === 'sutarta' && args.length === argv.length && args.every((v, i) => v === argv[i]);
-}
-
-// Recognize a single plain invocation. Approval is decided separately below.
+// sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
-// Single-quoted Markdown backticks are literal. Outside quotes accept only
-// ordinary word characters and separators, so globbing and expansions are out.
-const SUBCOMMANDS = new Set(['place', 'remember', 'end', 'list', 'status', 'help', 'move', 'team', 'shared', 'why', 'check', 'hook', 'stats', 'report']);
+// $, a backtick and a new line are refused anywhere, and so is a quote that never closes.
+const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook|stats)\b/;
 /** @param {string} command */
 export function sutartaSafe(command) {
-  const { argv, literalInvocation } = scanWords(command);
-  return literalInvocation && argv[0] === 'sutarta' && SUBCOMMANDS.has(argv[1]);
+  const s = String(command);
+  if (!SUTARTA_HEAD.test(s) || /[$`\n]/.test(s)) return false;
+  let quote = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote) {
+      if (quote === '"' && c === '\\') i++; // \" doesn't close it
+      else if (c === quote) quote = '';
+    } else if (c === '\\') {
+      if (++i >= s.length || /[;&|<>()]/.test(s[i])) return false;
+    } else if (c === "'" || c === '"') quote = c;
+    else if (/[;&|<>()]/.test(c)) return false;
+  }
+  return !quote;
 }
-// Default to confirmation for every mutation except adding a rule or
-// preparing a line. Declining a pending rule stops it being offered here.
-/** @param {string} command @param {import('./args.js').Args} [args] */
-export function asksFirst(command, args = parseArgs(words(command).slice(1))) {
-  const { pos: [name, sub], opt } = args;
-  return needsPerson(name, sub) && name !== 'remember' && !(name === 'place' && opt.decline === undefined);
-}
+// The ones that wait for the person all the same: ending a rule, taking one out of a shared space or
+// saying yes to one. Read as words, so quotes around one of them change nothing.
+/** @param {string} command */
+export const asksFirst = (command) => /^\s*sutarta\s+(?:end\b|move\b.*--to[\s=]+me\b|(?:team|shared)\s+(?:remove|accept)\b|hook\s+(?:install|remove)\b)/.test(words(command).join(' '));
 
-/** @param {import('./args.js').Args} args */
-export function confirmation({ pos: [name, sub] }) {
-  if (name === 'stats') return sub === 'off'
-    ? P + 'Turn off usage stats and delete all saved counts and hook timings on this machine?'
-    : P + 'Start collecting usage counts and hook timings on this machine?';
-  if (name === 'hook') return P + (sub === 'install' ? 'Install' : 'Remove') + ' the pre-commit hook in this checkout?';
-  if (name === 'end') return P + 'End this rule, including any linked parts? This can lift a block for everyone who shares it.';
-  if (name === 'move') return P + 'Move this rule? This changes who shares it and can lift a shared block.';
-  if (name === 'place') return P + 'Decline this rule in this checkout?';
-  if (sub === 'remove') return P + 'Remove the specified shared space and its local memories?';
-  if (sub === 'accept' || sub === 'connect') return P + 'Allow sharing with this space? Project memory can be sent to its configured remote.';
-  return P + 'Change this shared space? This can share project memory with everyone who has access.';
-}

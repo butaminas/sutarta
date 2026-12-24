@@ -20,6 +20,7 @@ needs, but never creates, counts or flags a rule, is never sent to the judge, an
 question and the person's answer.
 
 ## Consequences
-- Enforcement is unchanged for those turns: holds and blocks still apply.
+- Enforcement is unchanged for those turns: holds and blocks still apply, and lifting a block takes the
+  person's yes in the approval prompt, whoever wrote the message.
 - A new wrapper Claude Code adds is treated as typed until the adapter learns it (fails open for
   teaching, never for enforcement).

@@ -1,13 +1,12 @@
 // @ts-check
 // Learning from what happens in a session, with no model:
 //   - an instruction that no longer matches the code (a path moved, a script removed): said at start;
-//   - a command whose own output says it was removed, while an instruction still recommends it;
 //   - a command that failed and then worked once it was run differently (a step first, a variable
 //     set), with no code edited in between: worth a lesson, so the next session doesn't fail again.
 // Only hashes and codes are kept between hooks; never a command's output.
 import path from 'node:path';
-import { scan, describe, removalNotice, linesRecommending, isRemovedScript } from './stale.js';
-import { commands, scriptName, packageScripts } from './shell.js';
+import { scan, describe } from './stale.js';
+import { commands, scriptName } from './shell.js';
 import { shortHash } from './store.js';
 
 /** @import { Turn } from './types.js' */
@@ -24,21 +23,6 @@ export function staleLines(root, list, max = 5) {
   const lines = found.slice(0, max).map(describe);
   const more = found.length > max ? ` (and ${found.length - max} more)` : '';
   return `${P}some project instructions no longer match the code${more}:\n${lines.map((l) => `- ${l}`).join('\n')}\nUse what the code has now. When a task touches one of these, correct that line in place (keep what it means, change what moved; keep its ending if it has one, and add none if it hasn't: a person wrote it) and tell the person.`;
-}
-
-/** @param {string} root @param {ListFiles} list @param {string} command @param {string} output */
-export function removalLine(root, list, command, output) {
-  /** @type {Record<string, unknown>} */
-  let scripts = {};
-  try { scripts = packageScripts(root); } catch { /* none */ }
-  // The command's own notice, or a script that now only prints that it was removed.
-  const removedScript = commands(command).some((c) => { const n = scriptName(c.argv); return n && isRemovedScript(scripts[n]); });
-  const notice = removedScript || removalNotice(output, command);
-  if (!notice) return null;
-  const hits = linesRecommending(root, list, command);
-  if (!hits.length) return null;
-  const where = hits.slice(0, 3).map((h) => `${h.file} line ${h.line}`).join(', ');
-  return `${P}the output says this command was removed or replaced, and ${where} still recommends it. Tell the person, use what replaced it, and correct that line in place (no second line; add no \`— name, date\` ending to a line that has none: a person wrote it).`;
 }
 
 // Commands that only look: one that works after a failure says nothing about the way round it.
@@ -166,8 +150,7 @@ export function noteSuccess(turn, command) {
 
 // A failure the exit code doesn't show: the command was piped into a filter (… | tail), so the shell
 // reports the filter's success, but the output carries a test runner's or a crash's failure summary.
-const FILTER = /^(?:tail|head|grep|egrep|rg|less|more|cat|tee|sed|awk|cut|sort|uniq|wc)$/;
-const REPORT = /^(?:echo|printf|true|:)$/;
+const PIPED = /\|\s*(?:tail|head|grep|egrep|rg|less|more|cat|tee|sed|awk|cut|sort|uniq|wc)\b|(?:;|\|\|)\s*(?:echo|printf|true|:)(?:\s|$)/;
 // cmd; echo "exit: $?": the code is in the output.
 const CODE_SAID = /\$\?/, CODE_OUT = /^\W*(?:[\w ]*(?:exit|code|status|rc)\b[\w ]*\W{1,3})?[1-9]\d{0,2}\W*$/im;
 const FAILED = [
@@ -186,14 +169,20 @@ const FAILED = [
 /** @param {string} command @param {string} output */
 export function maskedFailure(command, output) {
   const out = String(output || '');
-  const cs = commands(command);
-  const piped = cs.some(({ argv, op }) => (op === '|' && FILTER.test(argv[0])) || ((op === ';' || op === '||') && REPORT.test(argv[0])));
-  return piped && (FAILED.some((re) => re.test(out)) || (cs.some((c) => c.argv.some((w) => CODE_SAID.test(w))) && CODE_OUT.test(out)));
+  return PIPED.test(String(command)) && (FAILED.some((re) => re.test(out)) || (CODE_SAID.test(command) && CODE_OUT.test(out)));
 }
 
 // words: host.words (how the agent records something). sure: the same command worked once run
 // differently; otherwise only a different command worked, and the agent has to look at it harder.
 /** @param {import('./host.js').HostWords} words @param {boolean} [sure] */
-export const lessonLine = (words, sure = true) => sure
+export const lessonLine = (words, sure = true) => (sure
   ? 'A command failed, then worked once run differently: a lesson for the next session?'
-  : 'A command failed and a different one worked: a lesson for the next session?';
+  : 'A command failed and a different one worked: a lesson for the next session?')
+  + ' If so, give the cause you saw as its reason. Skip only if the project\'s instruction files or sutarta already say it; the fix sitting in the code or a script doesn\'t count.';
+
+// sutarta's own commands (and a line that runs one) never count as a failure or a fix: their
+// refusals and retries are setup, not how the project works.
+export const OWN = /(?:^|[\s;&|(`'"\/=])sutarta\s+[a-z]/;
+// A turn that set up or joined a shared space: its failures and retries (creating the repo, git
+// access, the setting) are setup too, so the turn asks nothing about lessons.
+export const SPACE_SETUP = /(?:^|[\s;&|(`'"\/=])sutarta\s+(?:shared|team)\s+(?:use|connect|accept|cover)\b/;

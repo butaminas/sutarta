@@ -17,7 +17,7 @@ for v in "${VERSIONS[@]}"; do
     printf 'FROM node:%s-alpine\nRUN apk add --no-cache git\nRUN git config --global user.name test && git config --global user.email test@example.invalid\n' "$v" \
       | docker build -q -t "$img" - >/dev/null || { echo "node $v: could not build the image"; status=1; continue; }
   fi
-  out="$(docker run --rm -v "$REPO:/repo:ro" -w /repo "$img" sh -c 'node --version; node --test tests/core/*.test.mjs tests/adapters/*/*.test.mjs' 2>&1)"
+  out="$(docker run --rm -v "$REPO:/repo:ro" -w /repo "$img" sh -c 'node --version; node --test tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs' 2>&1)"
   rc=$?
   ver="$(printf '%s\n' "$out" | head -1)"
   summary="$(printf '%s\n' "$out" | grep -E '^(ℹ|#) (pass|fail) ' | tr '\n' ' ')"

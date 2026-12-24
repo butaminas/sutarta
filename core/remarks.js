@@ -1,13 +1,15 @@
 // @ts-check
 // Remarks that may be rules and were not recorded, kept on this machine (state 'remarks'), secrets taken
 // out and cut short. Two kinds:
-//   skipped  the agent was asked and decided not to save it. Said again, the judge recognises it
-//            (RETURNING), and the agent is asked again with the first time quoted.
+//   skipped  the agent was asked and decided not to save it. It is never quoted back: said again, it is
+//            a new remark.
 //   draft    flagged, and neither recorded nor skipped (the turn ended some other way, or the verdict came
 //            after it). Asked about once more at the end of the next turn, and shown by `sutarta list`.
+// Asking once too often is acceptable; losing something the person said is not.
 // They are not rules: nothing is enforced or brought up from them, and they go to no index or shared space.
 import { shortHash } from './store.js';
 import { redact, findSecrets } from './secrets.js';
+import { onlyToolElements } from './text.js';
 
 /** @import { Store } from './store.js' */
 /** @import { Verdict } from './types.js' */
@@ -28,10 +30,17 @@ export const flagged = (v) => !!v && (v.v === 'lesson' || v.v === 'returning');
 /** @param {Store} store @returns {Remark[]} */
 export function known(store) {
   const all = store.getState('remarks', /** @type {Remark[]} */ ([]));
-  return (Array.isArray(all) ? all : []).filter((r) => r && r.id && r.text && Date.now() - Date.parse(r.at) < DAYS * 864e5);
+  return (Array.isArray(all) ? all : []).filter((r) => r && r.id && r.text && Date.now() - Date.parse(r.at) < DAYS * 864e5 && !(r.s === 'draft' && onlyToolElements(r.text)));
 }
 /** @param {Store} store @param {(list: Remark[]) => Remark[]} fn */
-const change = (store, fn) => { if (!store.readOnly) store.updateState('remarks', () => { const l = fn(known(store)); return l.slice(-MAX); }, /** @type {Remark[]} */ ([])); };
+const change = (store, fn) => {
+  if (store.readOnly) return;
+  store.updateState('remarks', () => {
+    const l = fn(known(store));
+    while (l.length > MAX) l.splice(Math.max(0, l.findIndex((r) => r.s === 'skipped')), 1); // a skipped one first
+    return l;
+  }, /** @type {Remark[]} */ ([]));
+};
 
 // A flagged remark, kept as a draft. id: the earlier remark it says again (that one is kept, as it was
 // first said). Returns its id.
@@ -39,7 +48,9 @@ const change = (store, fn) => { if (!store.readOnly) store.updateState('remarks'
 export function keepRemark(store, { text, id = null, sid = null, asked = false }) {
   const said = squeeze(cleanSaid(store, text));
   if (!said || store.readOnly) return null;
-  const rid = id || shortHash(said, 8);
+  let rid = id || shortHash(said, 8);
+  // A skipped one stays, with its reason: the same words said again are kept beside it.
+  while (known(store).some((r) => r.id === rid && r.s === 'skipped')) rid = shortHash(rid, 8);
   change(store, (l) => {
     const was = l.find((r) => r.id === rid);
     if (was) { if (asked) was.asked = true; return l; }

@@ -13,7 +13,15 @@ export const CODE = [CORE, path.join(PLUGIN, 'adapters')];
 
 // A test never inherits a session's sutarta settings: inside a Claude Code session with the plugin
 // on, SUTARTA_DATA is the real data folder, and it overrides the temp one a test gives the hooks.
-for (const k of Object.keys(process.env)) if (/^SUTARTA_(?!NODE$)|^CLAUDE_PLUGIN_(?:DATA|ROOT|OPTION_)|^CLAUDE_ENV_FILE$|^CLAUDE_PROJECT_DIR$|^CLAUDECODE$|^CLAUDE_PID$|^CLAUDE_CODE_(?:ENTRYPOINT|SESSION_ATTENDED|SESSION_ID|CHILD_SESSION)$/.test(k)) delete process.env[k];
+for (const k of Object.keys(process.env)) if (/^SUTARTA_(?!NODE$)|^CLAUDE_PLUGIN_(?:DATA|ROOT|OPTION_)|^CLAUDE_ENV_FILE$|^CLAUDE_PROJECT_DIR$|^CLAUDECODE$|^CLAUDE_CODE_(?:ENTRYPOINT|SESSION_ATTENDED|PLUGIN_DIRS|EXECPATH)$/.test(k)) delete process.env[k];
+// Nor its sutarta: a plugin's session start puts its scripts folder on PATH, and a test that found that
+// one passed on a developer's machine and failed in CI. (tests/lib/clean-env.sh does both for the shell
+// harness; tests/core/isolation.test.mjs checks them.)
+const isFile = (f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile() === true;
+const dirs = (process.env.PATH || '').split(path.delimiter).filter((d) => !(isFile(path.join(d, 'sutarta')) && isFile(path.join(d, '../core/entry.cjs'))));
+process.env.PATH = dirs.join(path.delimiter);
+const other = dirs.find((d) => isFile(path.join(d, 'sutarta')));
+if (other !== undefined) throw new Error(`another sutarta is on PATH (${path.join(other, 'sutarta')}), so this would not test the one in this repo. It is in a folder with other programs: take it out of there, or that folder off PATH.`);
 // The once-only first-session greeting would show in every fresh data folder; its own test turns it on.
 process.env.SUTARTA_GREETING = 'off';
 // No test asks a model: the background judge is a stand-in that answers from the words (a test may set its own).
@@ -27,6 +35,9 @@ process.env.HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sutart
 export function tmpdir(prefix = 'sutarta-unit-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
+
+/** How long this process has worked, in ms. The clock also counts what other processes do on a busy machine, which failed tests by chance. */
+export const worked = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
 
 export function gitRepo(dir, { commitDate = '2026-12-01T10:00:00Z' } = {}) {
   const env = { ...process.env, GIT_AUTHOR_DATE: commitDate, GIT_COMMITTER_DATE: commitDate,

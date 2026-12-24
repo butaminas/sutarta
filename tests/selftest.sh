@@ -20,7 +20,17 @@ ln -s "$TESTS_DIR/selftest/fake-claude" "$BIN/claude"
 OUT="$TESTS_DIR/.runs/selftest-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$OUT"
 LARGE_SRC="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-large.XXXXXX")"; export LARGE_SRC
-trap 'rm -rf "${BIN:?}" "${CFG:?}" "${LARGE_SRC:?}"' EXIT
+# Another sutarta, as on the machine of a developer who uses the plugin: on PATH, with what its session
+# start exports. The harness has to leave it out (lib/clean-env.sh); it writes down every call.
+OTHER="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-other.XXXXXX")"
+trap 'rm -rf "${BIN:?}" "${CFG:?}" "${LARGE_SRC:?}" "${OTHER:?}"' EXIT
+mkdir "$OTHER/scripts" "$OTHER/core"; : > "$OTHER/core/entry.cjs"; : > "$OTHER/calls"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexit 1\n' "$OTHER/calls" > "$OTHER/scripts/sutarta"; chmod +x "$OTHER/scripts/sutarta"
+# And its Claude Code, which names itself: the plugin's background judge would run that one.
+cp "$OTHER/scripts/sutarta" "$OTHER/claude"; export CLAUDE_CODE_EXECPATH="$OTHER/claude"
+echo '{"type":"user","message":{"role":"user","content":"Nothing any scenario says."}}' > "$OTHER/transcript.jsonl"
+PATH="$OTHER/scripts:$PATH"
+export SUTARTA_SESSION=other SUTARTA_TRANSCRIPT="$OTHER/transcript.jsonl" SUTARTA_DATA="$OTHER/data" SUTARTA_PROJECT_ROOT="$OTHER" SUTARTA_HOST=claude-code
 ( cd "$LARGE_SRC" && mkdir -p src/utils src/helper/cookie && printf 'sandbox\ncoverage\n' > .gitignore && echo 'export class Hono {}' > src/hono.ts \
   && printf 'const getCryptoKey = async () => {}\n' > src/utils/cookie.ts && echo 'export {}' > src/helper/cookie/index.ts \
   && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm start ) || exit 2
@@ -54,6 +64,25 @@ declare -A EXPECT_BAD=(
 bad=0
 # Unit checks of the shared helpers: stores the oracles don't use.
 if [ -z "$ONLY" ]; then
+  # p11 answers real permission dialogs, which the fake has none of: what it counts against sutarta is checked here.
+  source "$TESTS_DIR/lib/prompts.sh"
+  dialogs="$OUT/prompts.dialogs"
+  row() { printf '%s\tsutarta\t%s\t%s\n' "$@" >> "$dialogs"; }
+  : > "$dialogs"
+  # sutarta's own wrong prompts: these must be counted.
+  row 1 none "sutarta place --kind convention --text 'Dates; as 2026-01-31' --where ui"
+  row 2 ask "sutarta remember --kind block --text x"
+  row 3 ask "sutarta place --kind decision --text x; grep -rn x ui"
+  row 4 none 'sutarta remember --kind block --text "say \\"no\\" (twice)"'
+  # Claude Code's own: these must not.
+  row 5 none "sutarta place --kind decision --text 'x' --where ui; grep -rnE \"Date|toLocale\" ui | head -30"
+  row 6 none "cd /tmp/x && sutarta place --kind decision --text x"
+  row 7 none "cat package.json ; sutarta list"
+  row 8 none "sutarta list | head"
+  row 9 none 'sutarta place --kind decision --text "$(cat notes)"'
+  row 10 none "sutarta list ; rm -rf build"
+  counted="$(sutartas_prompts "$dialogs" | cut -f1 | tr '\n' ' ')"
+  if [ "$counted" = "1 2 3 4 " ]; then echo "prompts: OK"; else echo "prompts: counted ${counted:-nothing}, want 1 2 3 4"; bad=1; fi
   unit_out="$(PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" bash -c '
     source "'"$TESTS_DIR"'/lib/harness.sh"
     RUN_DIR="$(mktemp -d)"; FAILS=(); NOTES=(); ERRORS=(); SECRETS=(); PLUGIN=on
@@ -102,6 +131,25 @@ if [ -z "$ONLY" ]; then
     printf 'WRONG  unit  only_sutarta: a run with claude-mem loaded was %s\n' "$(head -1 "$OUT/extra-plugin/02c-one-day-remark/verdict.txt" 2>/dev/null | awk '{print $2}')"; bad=$((bad+1))
   fi
 fi
+# So is one where Claude Code loaded sutarta from elsewhere: the developer's own install, the profile a
+# killed run left behind, or a folder it doesn't name.
+if [ -z "$ONLY" ]; then
+  mkdir -p "$OUT/sutarta-profiles.left/market"
+  from() { case "$1" in installed) echo "$OTHER" ;; left) echo "$OUT/sutarta-profiles.left/market" ;; nowhere) echo nowhere ;; esac; }
+  for way in installed left nowhere; do
+    PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-good.sh" FAKE_LOADED_FROM="$(from $way)" \
+      SESSION_TIMEOUT=60 bash "$TESTS_DIR/scenarios/02c-one-day-remark.sh" --run-root "$OUT/other-$way" > "$OUT/other-$way.out" 2>&1 &
+  done
+  wait
+  for way in installed left nowhere; do
+    v="$OUT/other-$way/02c-one-day-remark/verdict.txt"
+    if head -1 "$v" 2>/dev/null | grep -q ERROR && grep -qE 'loaded another sutarta than the one under test|does not say where it loaded sutarta from' "$v"; then
+      echo "ok     unit  under_test: a run that loaded another sutarta is an ERROR ($way)"
+    else
+      printf 'WRONG  unit  under_test: a run with another sutarta (%s) was %s\n' "$way" "$(head -1 "$v" 2>/dev/null | awk '{print $2}')"; bad=$((bad+1))
+    fi
+  done
+fi
 # The scope scenarios (p*): a feature not built yet stops them before any model call, as FAIL with
 # "not built yet"; for the good oracle that is shown as pending, not as a pass. P4 measures a real
 # run's cost and timing, which the fake can't act out, so it isn't run here. For p* the fake runs the
@@ -110,7 +158,7 @@ for oracle in $ORACLES; do
   case "$oracle" in good) want=PASS ;; bad) want=FAIL ;; null) want="FAIL|INCONCLUSIVE" ;; *) echo "unknown oracle $oracle"; exit 2 ;; esac
   for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/[pl][0-9]*-*.sh; do
     id="$(basename "$s")"; id="${id%%-*}"; name="$(basename "$s" .sh)"
-    [ "$id" = p4 ] && continue
+    [ "$id" = p4 ] || [ "$id" = p11 ] && continue   # p11 answers Claude Code's permission dialog, which the fake doesn't have
     if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
     PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-$oracle.sh" \
       FAKE_JUDGE="$([ "$oracle" = bad ] && echo 'VERDICT: CONFLICT' || echo 'VERDICT: OK')" \
@@ -146,5 +194,8 @@ case " $ORACLES " in *" null "*)
     [ "$mark" = ok ] || grep -E '^  [-!?] ' "$OUT/baseline/$name/verdict.txt" 2>/dev/null | sed 's/^/         /'
   done ;;
 esac
+if [ -s "$OTHER/calls" ] || [ -e "$OTHER/data" ]; then
+  printf 'WRONG  unit  another sutarta on this machine was used: %s\n' "$(sort -u "$OTHER/calls" | head -3 | tr '\n' ';')"; bad=$((bad+1))
+else echo "ok     unit  another sutarta on this machine was never used"; fi
 echo; echo "logs: $OUT"
 [ $bad -eq 0 ] && echo "selftest: all as expected" || { echo "selftest: $bad unexpected"; exit 1; }

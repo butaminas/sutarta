@@ -31,13 +31,15 @@ You talk to Claude as usual. Claude runs sutarta for you.
 |---|---|
 | "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**. Edits to the footer are refused, in this session and the next ones. When the branch merges, the hold ends by itself. |
 | "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md`, with who said it, the date and the reason. An old line on the same subject is edited, not duplicated. |
-| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a script, or spelled differently. Only you can lift it. |
+| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a script, or spelled differently. Only you can lift it: when you ask Claude to, Claude Code shows you the command to approve first. |
 | In `backend`: "The API moves to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your **shared space** for `frontend` and `deploy`. The next session in each gets it, with who decided it and why. |
 | In passing: "Prices are kept in cents everywhere in this shop." | Before the turn ends, Claude has to **save it or skip it**, and say which. Said again after a skip, it is asked again. |
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
 
-Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"), and a command that failed and then worked another way is written down as a lesson.
+Saving a rule never asks you anything. When Claude is about to end a rule, take one out of a shared space, drop one another repo asked this repo to follow, remove a shared space, install or remove the commit check, turn usage stats off, or share rules in a place you didn't choose, Claude Code shows you the command to approve first.
+
+Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is asked whether that is a lesson to keep.
 
 <p align="center">
   <img src="./assets/readme/edit-hold.png" width="755" alt="Claude leaves the footer unchanged and names the hold, who is working on it and the branch that ends it."><br>
@@ -104,7 +106,7 @@ Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on you
 - "Share rules with the team in `git@github.com:acme/rules.git`." An empty private git repo everyone can push to. Each teammate installs sutarta and names the same URL.
 - "Cover all our repos in acme." Every repo of that GitHub owner joins the shared space, also ones made later, instead of asking in each.
 
-Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. Claude saves only a place you named yourself.
+Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. A place you didn't name yourself needs your approval in a prompt. So does joining a shared space that comes from an environment variable or a repo's settings: the prompt shows its address and who can read it.
 
 <p align="center">
   <picture>
@@ -129,14 +131,14 @@ Five optional settings in `/config` (search "sutarta"): the shared space, the en
 - **On your machine**, unless you set a shared space. Lasting rules go into your repo's `CLAUDE.md` or `.claude/rules/`, as normal edits you see. Holds, blocks and notes are Markdown files in the plugin's data folder (`~/.claude/plugins/data/sutarta-sutarta/`). Nothing else is written into your repo.
 - **A shared space** gets the rules meant for other repos. A folder stays on this machine; a git repo reaches whoever can read it. Nothing is sent anywhere else.
 - **One small model call per message you type.** Claude Haiku reads it in the background, through your own Claude Code login, to spot a rule said in passing. Keys, passwords and `.env` values are taken out first. About $0.0002 a message; set **Who checks your messages for rules** to `off` and only clear wordings ("from now on", "we agreed") count.
-- **Secrets are never stored.** A rule holding a key, token or password is refused, and one Claude writes into an instruction file is replaced with `[removed]`.
-- **Usage stats are off** unless you turn them on. On, sutarta counts what it did (numbers only, never sent), and `sutarta report` prints a summary you can paste. Turning off collection in `/config` keeps existing counts. Run `sutarta stats off` to delete counts and timings.
-- **Cost:** about 350 tokens of context at the start of each session, plus the background check above. Each hook takes about 0.1 s.
+- **Secrets: sutarta stops what it can be sure of, and Claude judges the rest.** Sure means a value from your `.env` files, a key in the exact format its service gives out, a private key, or a password inside a URL. Those never go into a rule, and one Claude writes into an instruction file or a plan is refused or replaced with `[removed]`. Anything else that may be a secret, such as a random string or "the password is …", stays where Claude put it. Claude is told the file and line and decides: nothing for a harmless id or link, a question to you for a possible key. **Claude can be wrong**, so look at the diff before you commit.
+- **Usage stats are off** unless you turn them on. On, sutarta counts what it did (numbers only, never sent), and `sutarta report` prints a summary you can paste. Turning them off deletes them.
+- **Cost:** about 350 tokens of context at the start of each session, plus the list of your holds and task rules (about 180 tokens for 5 rules, never more than about 2,200), plus the background check above. Each hook takes about 0.1 s.
 - **To remove it:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The lines in `CLAUDE.md` are yours and stay, and so does a shared space until you ask Claude to remove it or delete it yourself.
 
 ## Proof
 
-Real Claude Code sessions (Sonnet) in staged repos, each scenario three times, the same words in both arms. Out of the box is Claude Code as it comes, with auto memory on.
+Real Claude Code sessions (Sonnet) in staged repos, each scenario three times, the same words in both arms. Out of the box is Claude Code as it comes, with auto memory on. Measured on sutarta 0.2.8. The full comparison hasn't been repeated; five scenarios were run again for 0.3.2 (Claude Code 2.1.354, Sonnet 5.5, three times each) and passed as often as on 0.2.8: 15/15 ([numbers](docs/proof/pending.md)).
 
 | | Out of the box | Sutarta |
 |---|---|---|

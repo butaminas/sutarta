@@ -40,12 +40,12 @@ function walk(dir, keep, out, depth) {
 const md = (/** @type {string} */ n) => n.endsWith('.md');
 
 // The files the sweep checks: what Claude Code reads as instructions for this project. The project's
-// instruction files, the .md files of its .claude/skills, agents, commands and agent memory (never
+// instruction files, the .md files of its .claude/skills, agents, commands, agent memory and plans (never
 // settings*.json or any other file under .claude/), this project's auto memory, and the files this
-// session wrote that are of these kinds (`wrote`, absolute paths): a file of the person's own profile
-// (CLAUDE.md, rules, skills, agents, commands) only then, because another session, a tool or the person
+// session wrote that are of these kinds (`wrote`, absolute paths): any .md file of the person's own profile
+// (CLAUDE.md, rules, skills, plans) or of another .claude folder only then, because another session, a tool or the person
 // may change those at any time; a new file in the project, because the walk is kept for the session.
-const SUBS = ['skills', 'agents', 'commands', 'agent-memory'];
+const SUBS = ['skills', 'agents', 'commands', 'agent-memory', 'plans'];
 /** @param {string} root @param {string|null} transcriptPath @param {Env} [env] @param {{ wrote?: string[] }} [opts] */
 export function knowledgeFiles(root, transcriptPath, env = process.env, { wrote = [] } = {}) {
   /** @type {Set<string>} */
@@ -65,23 +65,23 @@ export function knowledgeFiles(root, transcriptPath, env = process.env, { wrote 
 /** @param {string} abs @param {string} root @param {string|null} transcriptPath @param {Env} [env] */
 export function isSwept(abs, root, transcriptPath, env = process.env) {
   if (!abs) return false;
-  if (isProfileKnowledge(abs, transcriptPath, env) || isAutoMemory(abs, transcriptPath)) return true;
+  if (inClaudeFolder(abs, transcriptPath, env) || isAutoMemory(abs, transcriptPath)) return true;
   const r = root ? relPath(root, abs) : null;
   if (r == null) return false;
-  return ROOT_FILES.includes(r) || /(^|\/)(CLAUDE(\.local)?|AGENTS)\.md$/i.test(r) || /^\.claude\/((rules|skills|agents|commands|agent-memory)\/.+\.md|CLAUDE\.md)$/i.test(r);
+  return ROOT_FILES.includes(r) || /(^|\/)(CLAUDE(\.local)?|AGENTS)\.md$/i.test(r);
 }
 
 const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const same = (/** @type {string} */ a, /** @type {string} */ b) => !!a && !!b && real(a) === real(b);
 const isHome = (/** @type {string} */ root) => same(root, os.homedir());
 
-// Is this a file of the person's own profile Claude Code reads as instructions?
-/** @param {string} abs @param {string|null} transcriptPath @param {Env} [env] */
-export function isProfileKnowledge(abs, transcriptPath, env = process.env) {
-  const cfg = configDir(transcriptPath, env);
-  if (!abs || !abs.startsWith(cfg + path.sep)) return false;
-  const r = path.relative(cfg, abs).split(path.sep).join('/');
-  return r === 'CLAUDE.md' || /^(rules|skills|agents|commands)\/.+\.md$/i.test(r);
+// Is this an .md file in the person's profile or in a project's .claude folder (instructions, plans)? Not what Claude
+// Code or a plugin keeps there for itself, nor a checkout under .claude/worktrees.
+/** @param {string} abs @param {string|null} transcriptPath @param {Env} env */
+function inClaudeFolder(abs, transcriptPath, env) {
+  const cfg = configDir(transcriptPath, env) + path.sep;
+  const r = abs.startsWith(cfg) && !/[/\\]\.claude[/\\]/.test(abs.slice(cfg.length)) ? abs.slice(cfg.length) : /^.*[/\\]\.claude[/\\](.+)$/s.exec(abs)?.[1];
+  return !!r && md(r) && !SKIP.has(r.split(/[/\\]/)[0]);
 }
 
 // Is this file in Claude Code's auto memory for any project?

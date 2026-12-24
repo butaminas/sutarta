@@ -4,6 +4,8 @@
 
 **With every user-facing change**, add a line under `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md), under `### Added`, `### Changed` or `### Fixed`: what changed for someone using the plugin, in plain words. CI prints a notice when runtime files change ("runtime changed: add an Unreleased entry; release when ready") and fails if Unreleased is empty.
 
+**Before a release:** README reviewed and updated for user-visible changes, including screenshots that no longer match.
+
 **To release**, from an up-to-date `main` whose CI is green:
 
 ```

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -185,4 +186,13 @@ test('a weak .env value glued to a one-letter flag is still found (mysql -phunte
     assert.ok(findSecrets(t, { envValues: ev }).length, t);
   }
   for (const t of ['see issue 4821x', 'v14821', 'x-phunter2']) assert.equal(findSecrets(t, { envValues: ev }).length, 0, t);
+});
+
+test('a long hash with long runs of digits, or a long run of letters, is read at once', () => {
+  // Split so that no line of the repo holds the whole string. It took minutes: every way to cut a run in words was tried.
+  // And 400 KB of letters without a break: each was tried as the start of a link.
+  const slow = ['87ee96582068230aba8ff081eea54066' + 'ae16981639724bee28165ed029131a55', 'ab'.repeat(40) + '1a', 'AB'.repeat(40) + '1a', '1234'.repeat(20) + 'a'];
+  const script = `import { findSecrets } from ${JSON.stringify(new URL('../../core/secrets.js', import.meta.url).href)}; for (const v of ${JSON.stringify(slow)}) findSecrets('- Base image: node@sha256:' + v); findSecrets('ab'.repeat(200000));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 60000 });
+  assert.equal(r.status, 0, r.signal || String(r.stderr));
 });

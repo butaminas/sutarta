@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { serialize, parse } from '../../core/frontmatter.js';
 
 test('round trip keeps types and the body', () => {

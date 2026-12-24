@@ -84,7 +84,6 @@
 /**
  * The turn the person's last message started.
  * @typedef {object} Turn
- * @property {Record<string, string>} [grants]  tool call hash to approval digest, empty once spent
  * @property {string} [p]                a hash of the host's id for it
  * @property {'strong'|'soft'|'none'} [cue]
  * @property {boolean} [carried]         the cue came from the message before
@@ -94,6 +93,7 @@
  * @property {string|null} [placed_line] a hash of the line it printed
  * @property {string} [placed_from]      the kept convention it was for
  * @property {boolean} [blocked]         the agent was sent back once
+ * @property {boolean} [unblock]         the person asked to lift a block
  * @property {boolean} [asked]           sutarta said to ask the person
  * @property {boolean} [stopped]
  * @property {Failure[]} [fails]
@@ -107,6 +107,9 @@
  * @property {number} [judged]           when the background check of the message began (judge.js)
  * @property {Verdict} [verdict]
  * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
+ * @property {boolean} [joined]          the message was read together with the remark before it
+ * @property {string} [also]            the remark it was read with: saved or skipped along with it
+ * @property {number} [wt]                the turn's end reads an answer that comes by this time
  * @property {boolean} [settled]         the agent's skip was counted (stats.js)
  * @property {boolean} [savedAfterAsk]   asked to decide, it saved: counted (stats.js)
  */
@@ -115,13 +118,10 @@
 /**
  * @typedef {object} SessionState
  * @property {number} [started]
- * @property {string|null} [transcriptPath]  supplied by the session-start hook
- * @property {number} [inputAt]          latest session start, prompt or direct command, to prevent replay
  * @property {Turn} [turn]
  * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean }} [prev]
  * @property {Turn} [last]               the last typed turn, while turns nobody typed come after it
  * @property {string[]} [crons]          hashes of the prompts this session has scheduled
- * @property {string[]} [told]           ids of task rules given
  * @property {string[]} [refused]        refuse-once keys
  * @property {string[]} [notes]          ids of notes given
  * @property {string[]} [scoped]         folder-rule files given
@@ -133,9 +133,12 @@
  * @property {string} [after_cleared]
  * @property {Record<string, string[]>} [lines]  hashes of the lines written this turn, by file (reverted.js)
  * @property {boolean} [counted]       this session was counted (unused.js)
+ * @property {string[]} [approvals]    marks of the approvals not used yet (approval.js)
+ * @property {string[]} [guesses]      strings that only look random, found when a turn ended: marks (guess.js)
+ * @property {string[]} [judged]       the turns (and helper agents) that had the note about them: hashes
  */
 /** A repo a session reaches, and the path it reaches it by. @typedef {RepoFacts & { via: string }} ReachedRepo */
-/** A knowledge file as last seen: mtime, size and line hashes. @typedef {{ m: number, s: number, h: string[] }} BaselineFile */
+/** A knowledge file as last seen: mtime, size, line hashes, and the marks of its random-looking strings. @typedef {{ m: number, s: number, h: string[], g?: string[] }} BaselineFile */
 /** By a hash of the file's path; _t: when it was taken. @typedef {{ _t?: number, [hash: string]: BaselineFile|number|undefined }} Baseline */
 
 // --- projects and repos ---------------------------------------------------------------------------
@@ -167,8 +170,8 @@
 /** One repo a shared space covers (or a pattern, with a line per repo it covers in abouts). @typedef {{ match: string[], about?: string, abouts?: Record<string, string> }} ReposEntry */
 /** repos.json @typedef {{ version: number, name?: string, repos: Record<string, ReposEntry> }} ReposJson */
 
-/** @typedef {{ kind: 'folder', location: string, path: string, id: string, url: string, warning?: undefined }} FolderLocation */
-/** @typedef {{ kind: 'git', url: string, id: string, warning?: undefined }} GitLocation */
+/** @typedef {{ kind: 'folder', location: string, path: string, id: string, url: string, odd?: boolean, warning?: undefined }} FolderLocation */
+/** @typedef {{ kind: 'git', url: string, id: string, odd?: boolean, warning?: undefined }} GitLocation */
 /** @typedef {FolderLocation | GitLocation} Location */
 /** A location that can't be used. @typedef {{ warning: string, kind?: undefined, id?: undefined }} BadLocation */
 /** @typedef {{ teams: Location[], url: string, warning?: string, error?: undefined }} TeamConfig */
@@ -200,7 +203,7 @@
 
 /** A value of a project's .env. @typedef {{ value: string, strong: boolean, firm: boolean, key?: string }} EnvEntry */
 /** What the filter looks for; a plain string is a strong value. @typedef {string | EnvEntry} EnvValue */
-/** @typedef {'env'|'shape'|'said'|'assignment'|'random'} SecretKind */
+/** The first three are certain, the others the agent's to judge (secrets.js). @typedef {'env'|'shape'|'url'|'assignment'|'said'|'random'} SecretKind */
 /** @typedef {{ start: number, end: number, kind: SecretKind }} SecretSpan */
 
 // --- shell ----------------------------------------------------------------------------------------
@@ -208,9 +211,6 @@
 /**
  * One simple command of a command line.
  * @typedef {object} Command
- * @property {string[]} wrappers
- * @property {string[]} tokens             parsed words before removing wrappers, assignments and redirects
- * @property {{ op: string, target: string }[]} redirects
  * @property {string[]} argv
  * @property {Record<string, string>} env   its leading VAR=value
  * @property {string} text

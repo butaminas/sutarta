@@ -9,7 +9,7 @@ import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
 import { matches, globToRegExp, expandBraces } from './glob.js';
-import { commands, expand, normalise, scriptName } from './shell.js';
+import { commands, expand, normalise, scriptName, words } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
 
@@ -18,9 +18,6 @@ import { STOP } from './text.js';
 
 // --- conditions ---------------------------------------------------------------------------------
 
-const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/** @param {Date} d @param {number} n */
-const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 // Every branch name git knows here, local or on a remote, with the ref to read it from (local first).
 /** @param {string} root */
@@ -54,53 +51,24 @@ const isAncestor = (root, a, b) => git(root, ['merge-base', '--is-ancestor', a, 
 /** @param {string} x */
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /** @param {string} d */
-const validDay = (d) => { const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
+const validDay = (d) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
 
-// What ends a hold, read from its --until text: a branch merged into another, and/or a last day.
-/** When something ends, read from words. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'> & { invalid?: string }} End */
-/** @param {string} until @param {{ root: string, now?: Date }} opts @returns {End} */
-export function parseUntil(until, { root, now = new Date() }) {
-  const u = String(until || '');
-  // A day named alone (--until Friday, --until tomorrow) reads as "until" that day.
-  let lower = u.toLowerCase();
-  if (/^\s*(?:next\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|tomorrow)\b/.test(lower)) lower = `until ${lower.trim()}`;
+/** When a rule ends. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'>} End */
+// What ends a rule, as the agent gives it: its last day (YYYY-MM-DD), a branch (once it is merged into the
+// default one, or "<branch> into <other>"), or both with a comma. null: one of them is no real day, or no branch here.
+/** @param {string} ends @param {{ root: string }} at @returns {End|null} */
+export function endsOn(ends, { root }) {
   /** @type {End} */
   const out = {};
-  if (/\bmerg/i.test(u)) {
-    const names = branchRefs(root);
-    const said = [...names.keys()].filter((b) => new RegExp(`(^|[\\s'"\`(])${esc(b)}(?=$|[\\s'"\`),.;:!?])`).test(u));
-    const intoSaid = (u.match(/\b(?:into|to)\s+(?:the\s+)?[`'"]?([\w./-]+?)[`'"]?(?=$|[\s),.;:!?])/i) || [])[1];
-    let into = intoSaid && names.has(intoSaid) ? intoSaid : null;
-    const named = said.filter((b) => b !== into).sort((a, b) => b.length - a.length)[0];
-    if (named) {
-      into = into || defaultBranch(root, names);
-      const tipOf = (/** @type {string|null} */ b) => { const ref = b && names.get(b); return ref ? git(root, ['rev-parse', '--verify', '-q', ref]) : null; };
-      const tip = tipOf(named);
-      const intoTip = into !== named ? tipOf(into) : null;
-      if (tip && intoTip) {
-        out.branch = named;
-        out.into = into;
-        out.branch_tip = tip.slice(0, 12);
-        out.base = (git(root, ['merge-base', tip, intoTip]) || '').slice(0, 12) || undefined;
-        out.ahead = !isAncestor(root, tip, intoTip);
-      }
-    }
+  const names = branchRefs(root);
+  const tipOf = (/** @type {string|null} */ b) => { const ref = b && names.get(b); return ref ? git(root, ['rev-parse', '--verify', '-q', ref]) : null; };
+  for (const part of ends.split(',').map((x) => x.trim())) {
+    if (validDay(part)) { out.last_day = part; continue; }
+    const [branch, into = defaultBranch(root, names)] = part.split(/\s+into\s+/);
+    const tip = tipOf(branch), intoTip = into !== branch ? tipOf(into) : null;
+    if (!tip || !intoTip) return null;
+    Object.assign(out, { branch, into, branch_tip: tip.slice(0, 12), base: (git(root, ['merge-base', tip, intoTip]) || '').slice(0, 12) || undefined, ahead: !isAncestor(root, tip, intoTip) });
   }
-  // A last day.
-  let m;
-  const today = /\b(?:today|tonight|this (?:morning|afternoon|evening)|end of (?:the )?day)\b/.exec(lower);
-  // "until <day>" and "till <day>" include that day; only "before <day>" ends the day before it.
-  if (/\b(?:until|till|through)\s+(?:the\s+end\s+of\s+)?tomorrow\b/.test(lower)) out.last_day = localDate(addDays(now, 1));
-  else if (/\bbefore tomorrow\b/.test(lower) || (today && !/\bnot\s+$/.test(lower.slice(0, today.index)))) out.last_day = localDate(now);
-  else if ((m = lower.match(/\b(\d{4}-\d{2}-\d{2})\b/))) {
-    if (!validDay(m[1])) out.invalid = m[1];
-    else out.last_day = /\bbefore\s+\d/.test(lower) ? localDate(addDays(new Date(m[1] + 'T12:00:00'), -1)) : m[1];
-  } else if ((m = lower.match(/\b(?:until|till|before|through|end of|on)\s+(?:next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/))) {
-    const want = WEEKDAYS.indexOf(m[1]);
-    const ahead = ((want - now.getDay() + 7) % 7) || 7;
-    const day = addDays(now, ahead);
-    out.last_day = /^before\b/.test(m[0]) ? localDate(addDays(day, -1)) : localDate(day);
-  } else if (/\bthis week\b/.test(lower)) out.last_day = localDate(addDays(now, (7 - now.getDay()) % 7));
   return out;
 }
 
@@ -225,6 +193,32 @@ function expandGlob(root, here, p) {
   return out;
 }
 
+// Redirect targets, read quote-aware: > "file", >> 'file', >| file, &> file (not 2>&1, not '>' in quotes).
+/** @param {string} text */
+function redirects(text) {
+  const out = [];
+  const s = String(text);
+  /** @type {string|null} */
+  let quote = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote) { if (c === quote) quote = null; else if (c === '\\' && quote === '"') i++; continue; }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    if (c === '\\') { i++; continue; }
+    if (c !== '>') continue;
+    if (s[i - 1] === '<' || s[i - 1] === '-') continue; // <> and -> are not output redirects
+    let j = i + 1;
+    if (s[j] === '>') j++;
+    if (s[j] === '|') j++;
+    if (s[j] === '&') { i = j; continue; } // >&2
+    while (s[j] === ' ' || s[j] === '\t') j++;
+    const w = words(s.slice(j).match(/^(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s<>|&;])+/)?.[0] || '')[0];
+    if (w) out.push(w);
+    i = j;
+  }
+  return out;
+}
+
 // The files a patch changes, from its +++/--- lines; '.' when it can't be read.
 /** @param {string} file */
 function patchFilesAt(file) {
@@ -283,7 +277,7 @@ export function bashWrites(command, { root, cwd }) {
     if (c.argv[0] === 'for' && c.argv[2] === 'in') { vars[c.argv[1]] = c.argv.slice(3); return; }
     const a = c.argv.flatMap((x) => { const m = x.match(/^\$\{?(\w+)\}?$/); return m && vars[m[1]] ? vars[m[1]] : [x]; });
     // … | xargs <writer>: its files are what the commands before it in the pipe named.
-    if (c.wrappers.includes('xargs') && c.op === '|') {
+    if (/^\s*xargs\b/.test(c.text) && c.op === '|') {
       for (let k = ci - 1; k >= 0; k--) {
         a.push(...cs[k].argv.slice(1).filter((x) => !x.startsWith('-') && exists(x)));
         if (cs[k].op !== '|') break;
@@ -297,17 +291,16 @@ export function bashWrites(command, { root, cwd }) {
   function step(c, a) {
     const cmd = path.basename(a[0] || '');
     if ((cmd === 'cd' || cmd === 'pushd') && a[1] && a[1] !== '-') { here = path.resolve(here, a[1].replace(/^~(?=\/|$)/, process.env.HOME || '~')); return; }
-    for (const { op, target } of c.redirects) {
-      if (op.startsWith('>') && !(op === '>&' && /^[0-9-]+$/.test(target))) add(target);
-    }
-    const heredoc = c.redirects.some(({ op }) => op.startsWith('<<'));
+    // Redirections, read from the text with quoted parts taken out (grep '>' is not a redirect).
+    for (const t of redirects(c.text)) add(t);
     const args = a.slice(1);
-    let files = args.filter((x) => x && !x.startsWith('-'));
+    // Plain arguments: no options, no redirections and their targets (< in, > out, 2>&1).
+    let files = args.filter((x, i) => x && !x.startsWith('-') && !/^\d?[<>]|^&>/.test(x) && !/^\d?[<>]{1,2}[|&]?$|^&>>?$/.test(args[i - 1] || ''));
     // Inline scripts and heredocs fed to an interpreter: the paths they name, when they write.
     if (INTERPRETERS.has(cmd) || /^(?:ba|z|da|k)?sh$/.test(cmd)) {
-      const code = [optValue(args, ['-e', '-c', '--eval', '-p', '--print', '-E', '-pe', '-ne', '-r']), ...(heredoc ? bodies : [])].filter(Boolean).join('\n');
+      const code = [optValue(args, ['-e', '-c', '--eval', '-p', '--print', '-E', '-pe', '-ne', '-r']), ...(/<</.test(c.text) ? bodies : [])].filter(Boolean).join('\n');
       const inPlace = (cmd === 'perl' || cmd === 'ruby') && args.some((x) => /^-\w*i/.test(x));
-      if (/^(?:ba|z|da|k)?sh$/.test(cmd) && heredoc && !optValue(args, ['-c'])) { for (const b of bodies) for (const w of bashWrites(b, { root, cwd: here })) out.add(w); return; }
+      if (/^(?:ba|z|da|k)?sh$/.test(cmd) && /<</.test(c.text) && !optValue(args, ['-c'])) { for (const b of bodies) for (const w of bashWrites(b, { root, cwd: here })) out.add(w); return; }
       if (code || inPlace) {
         if (code && WRITES_CODE.test(code)) literals(code).forEach(add);
         if (inPlace) files.filter((x) => exists(x)).forEach(add);
@@ -321,7 +314,7 @@ export function bashWrites(command, { root, cwd }) {
       return;
     }
     if (['rm', 'rmdir', 'touch', 'truncate', 'tee', 'shred', 'unlink', 'patch'].includes(cmd) || EDITORS.has(cmd)) {
-      if (cmd === 'patch' && !files.length) { const src = c.redirects.find(({ op }) => op === '<')?.target || optValue(args, ['-i', '--input']); patchFiles(src).forEach(add); return; }
+      if (cmd === 'patch' && !files.length) { const src = (c.text.match(/<\s*(\S+)/) || [])[1] || optValue(args, ['-i', '--input']); patchFiles(src).forEach(add); return; }
       (EDITORS.has(cmd) ? files.filter((x) => exists(x)) : files).forEach(add);
     } else if (cmd === 'mv' || cmd === 'cp' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') {
       // -t DIR / --target-directory=DIR names the target first; then every file is a source.
@@ -494,12 +487,11 @@ export function chainedBefore(line, run, before, root) {
   return runsCommand(cs.slice(0, at).map((c) => c.argv.join(' ')).join(' && '), run, root);
 }
 
-// --- tasks ----------------------------------------------------------------------------------------
+// --- notes ----------------------------------------------------------------------------------------
 
-// Does the person's prompt name the kind of task a task rule is for?
 // A word's stem, enough to match "shipping"/"ship", "merging"/"merge", "releases"/"released".
 /** @param {string} w */
-export function stem(w) {
+function stem(w) {
   let x = w.toLowerCase();
   if (x.length > 4 && x.endsWith('ing')) x = x.slice(0, -3);
   else if (x.length > 3 && x.endsWith('ed')) x = x.slice(0, -2);
@@ -516,13 +508,7 @@ export function taskWords(text) {
   return String(text).toLowerCase().replace(/[`'’]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !WORD_STOP.has(w) && !/^\d+$/.test(w)).map(stem);
 }
 
-// Does the person's prompt name the kind of task a task rule is for? Every word of the task (or of
-// one of its other wordings, --also) must be in the prompt; "hot fix" also matches "hotfix".
-// A team note's topics (--about 'auth, login, user session'): the phrases that bring it up. A phrase
-// of only everyday words ("user", "server", "test") would come up in every session: left out.
-const BROAD = new Set(['user', 'users', 'server', 'servers', 'test', 'tests', 'testing', 'app', 'api', 'data', 'code', 'file', 'files', 'page', 'pages', 'config', 'change', 'fix', 'update', 'feature', 'project', 'repo', 'service', 'frontend', 'backend', 'front', 'back', 'end', 'ui', 'side', 'web', 'memory', 'process', 'processes', 'performance', 'cache', 'database', 'db', 'queue', 'job', 'jobs', 'error', 'errors', 'log', 'logs', 'request', 'requests', 'response', 'model', 'models', 'component', 'components', 'environment', 'env']);
-/** @type {Set<string>|null} */
-let broadStems = null;
+// A team note's topics (--about 'auth, login, user session'): the phrases that bring it up.
 /** @type {Map<string, string[]>} */
 const topicCache = new Map();
 /** @param {string|undefined} about @returns {string[]} */
@@ -530,8 +516,7 @@ export function noteTopics(about) {
   const key = String(about || '');
   const hit = topicCache.get(key);
   if (hit) return hit;
-  const broad = broadStems || (broadStems = new Set([...BROAD].flatMap((w) => taskWords(w))));
-  const out = key.split(',').map((p) => p.trim()).filter((p) => p && taskWords(p).some((w) => !broad.has(w)));
+  const out = key.split(',').map((p) => p.trim()).filter((p) => taskWords(p).length);
   if (topicCache.size < 5000) topicCache.set(key, out);
   return out;
 }
@@ -555,13 +540,6 @@ function wordSet(text) {
   for (let i = 0; i + 1 < words.length; i++) have.add(stem(words[i] + words[i + 1]));
   return have;
 }
-/** @param {string} prompt @param {string|null|undefined} task @param {string|null} [also] */
-export function taskMatches(prompt, task, also = '') {
-  const have = wordSet(prompt);
-  const phrases = [task, ...String(also || '').split(',')].map(taskWords).filter((w) => w.length);
-  return phrases.some((want) => want.every((w) => have.has(w)));
-}
-
 // --- blocks ---------------------------------------------------------------------------------------
 
 // The spellings of one forbidden command: itself, and the body of its package script when that is a

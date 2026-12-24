@@ -4,17 +4,120 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+### Changed
+
+- **You can ask for a block to be lifted in any language and any words.** Claude judges whether you asked, and the prompt with the block's text decides: without your yes it stays. In a headless session, where nobody can answer, Claude is still refused.
+- **A rule ends on the day or branch Claude gives, and sutarta checks only that it is a real one.** You can say when in any language. "After the demo, not on Friday" used to end on Friday; now it stays until you end it. Rules you already have keep the end they had.
+- **Claude now decides which of your messages a task rule or a hold is about.** Each session starts with a list of them, one line each, with who set it; with many rules, a task rule that nothing else would bring up is still there by its name, and the list says how many rules it leaves out (`sutarta list --task '<name>'` shows one). The list takes about 180 tokens for 5 rules and never more than about 2,200. Before, sutarta looked for the rule's English words in your message and missed other wordings and languages. A hold still stops the edit itself, and a rule with a command is still brought up when that command is about to run, now also when Claude knew the rule.
+- **A rule is no longer refused for a word such as "temporary", "until" or "every release".** Claude judges whether a rule is lasting, ends, or is for one task or moment. A task or moment rule kept without an end now says so.
+- **Sharing rules with a place you didn't name yourself now brings the approval prompt.** It names the folder, git repo or owner and who can read the rules there. Before, Claude was refused, or an English "yes" or "share" in your last message was enough to send this project's rules to a git space. A place you wrote in your own message still needs no prompt when you set it up. In a headless session it is refused.
+- **Joining a shared space that comes from an environment variable or a repo's settings asks you first.** A repo you cloned can set one, so it is not taken as your choice. When Claude is about to share your rules there (`sutarta shared connect`, `accept` or `cover`), the prompt shows its address and who can read it, once per space. A space in your own setting, or one you approved before, isn't asked about again. Before, writing the address in a message was enough, and `cover` didn't name the space at all. For `accept` the prompt says that your yes covers every project the space lists.
+
+### Removed
+
+- sutarta no longer reads a command's output for words such as "has been removed" to point Claude at the line that recommends it: Claude reads that output itself. An instruction that no longer matches the code is still reported when a session starts.
+- A line Claude writes into an instruction file is no longer held back once because it names a folder or has no name and date, your message is no longer compared by its words with the lines recorded earlier, and a note's topics are no longer refused as too common. Claude judges these. A second version of a rule is still held back once.
+- Usage stats no longer count messages such as "I told you".
+
 ### Fixed
 
-- Quoting or escaping part of a command no longer bypasses the plugin settings guard. Claude Code asks before running an unclear settings command.
-- You can mention sutarta commands in commit messages, here-documents and quoted arguments. Commands run by a nested shell still need to pass the guard.
-- Claude must run sutarta plainly. Each change needs approval for that exact call, which expires after one use or when the turn ends. Reviewing a commit or editing documentation cannot authorize hook installation or deletion of usage stats.
-- Rules kept for another agent stay private even when looked up by ID or when linked rules end. They also prevent removal of their shared space.
-- Claude needs a verified current human turn to make changes. Without a session, changes require a terminal on both input and output. Read-only commands and the pre-commit check still work in scripts.
-- A plain `! sutarta …` command you enter in Claude Code counts as your instruction even before it appears in the transcript. Claude cannot reuse that permission.
-- Claude’s Bash calls cannot change sutarta’s session variables or run sutarta through a pretend terminal. Cancelling a tool call ends that turn’s permission to change rules.
-- Claude Code asks you to approve the exact command before ending, moving or declining a rule, changing sharing, changing usage stats or installing or removing the commit hook.
-- Only your saved preference enables usage stats. Starting a session or viewing a report preserves existing counts. Run `sutarta stats off` to delete counts and timings.
+- A shared space address that can't be read as a plain one (such as `host:a@b/rules.git`) is refused with the reason, unless it is in the setting you saved or you said yes to it before.
+- `sutarta list --task` also finds a rule by the name the session start gives it for another repo (`in api, cutting a release`), and says so when no task rule matches.
+- An `awk` command with an `END` part and a `$`, in a folder with "sutarta" in its path, was refused as if it could lift a block.
+
+## [0.3.9] - 2026-12-23
+
+### Fixed
+
+- Correcting a rule in an instruction file no longer gets refused once as a second version of the same rule. That happened even with the exact edit `sutarta place` had given Claude. A near-copy added next to the old line is still held back once.
+- **A message that seems to ask for a block to be lifted no longer lets Claude end it without your approval.** After such a message, a form of the command could skip the approval prompt. The message now only lets Claude bring up the prompt, and you decide there.
+
+## [0.3.8] - 2026-12-23
+
+### Changed
+
+- **sutarta now stops by itself only the secrets it can be sure of, and Claude judges everything else.** Sure means a value from your `.env` files, a key in the full format its service publishes, a private key, and the password in a URL (not a placeholder, not a local address). A random string, and a value that only stands next to a word like "password" or "API key", is no longer refused or replaced with `[removed]` in your files. Claude gets one short note with the file and line: it says nothing about a harmless one, and takes a real one out or asks you. **Claude can be wrong, and then a secret stays in the file without a word to you: look at the diff before you commit.**
+- A rule whose text may hold a secret is no longer refused for good. Claude is asked once which it is, and the same command then goes through. About a harmless value it is told to say nothing to you. For a shared space it is also told that others will read it.
+- Plans (`.claude/plans/`) and other `.md` files in a `.claude` folder are checked after a write, like instruction files.
+- A write that is refused for a secret now says which kind it is and on which line, never the value.
+
+### Fixed
+
+- A link in a plan, such as a claude.ai artifact with a share key, was refused as a secret when a shell command wrote it. Links now stay whole in every file, and in rules sutarta keeps.
+- Examples such as `X-Api-Key: your-api-key-here` and `username:password` are no longer refused.
+
+## [0.3.7] - 2026-12-23
+
+### Added
+
+- [docs/adapters.md](docs/adapters.md) says how to add support for another agent CLI, and which tests it has to pass. Nothing changes in Claude Code.
+
+### Fixed
+
+- In an agent CLI other than Claude Code, sutarta no longer promises an approval prompt that CLI can't show: it gives the whole command for your own terminal. It names that CLI's own settings instead of Claude Code's, and `sutarta hook install` says so when it can't set up the commit check. Nothing changes in Claude Code.
+- Claude can write a file whose text mentions `sutarta end` or `sutarta move` next to a `$` with a shell heredoc (`cat > notes.md <<'EOF'`). It was refused as if it could lift a block, though nothing in it ran. It is still refused when the same command goes on to do more than look at the file (`python3`, `bash`, `npm test`, `git commit`), because that could run it, and when the end word has no quotes. The refusal now says what to do instead: create the file with Write.
+
+## [0.3.6] - 2026-12-23
+
+### Added
+
+- More key formats are recognised, such as those of npm, PyPI, Docker, Hugging Face, SendGrid, Shopify, Google sign-in, Linear and Vault.
+
+### Changed
+
+- Before Claude ends a rule, takes one out of a shared space or drops one agreed for this repo, removes a shared space, installs or removes the commit check, or turns usage stats off, Claude Code asks you to approve the command, also where Bash is allowed. The prompt names what it acts on. Saving a rule never asks, and neither do your own terminal and `!` (written out in full, without variables).
+- Those commands now run on their own. In a longer command, nothing in it runs: Claude is told to split the line, in its own order, and you approve just that one. (Inside `$(…)`, only that one is refused; the rest runs.) 0.3.4 let an end or a move out of a shared space run together with other things; moving a rule into a shared space still does.
+- In a headless session (`claude -p`) nobody can answer, so those commands don't run there. Run them in your own terminal (removing a shared space: in an interactive session).
+- A string that only looks random is now Claude's to judge. In your instruction files, skills and Claude's memory it is no longer replaced with `[removed]` or refused: it stays, and Claude decides from where it came from. It says nothing about an id, a hash or a public value, and asks you in one sentence if it is, or could be, a key (where nobody can answer, it names the file and line). **Claude can misjudge a key in a format sutarta doesn't know, and then it stays in the file without a question.** Values from `.env`, known key formats, private keys, and anything marked by a word like "API key" or "password" on its line, label, table or a heading above it are still removed at once. sutarta doesn't remember your answer. Rules sutarta keeps itself still never hold a random string.
+
+### Fixed
+
+- Notion's new page links (`https://app.notion.com/p/…`) are no longer taken for secrets.
+
+## [0.3.5] - 2026-12-22
+
+### Fixed
+
+- Some long hashes, such as the sha256 of an image, could make sutarta hang for seconds or longer when they stood in a file or a command. They are now checked at once, and so is a very long run of letters.
+
+## [0.3.4] - 2026-12-22
+
+### Fixed
+
+- The end-of-turn question no longer asks about Solo timer notes (the line starting `[Solo timer #…]`), Paseo's system notes, or Claude Code's notifications and system reminders. They are not stored or sent to the background check. Anything else counts as yours, including the rest of a message that holds one. Unsaved remarks an earlier version kept stay, unless one is nothing but a Paseo note.
+- The end-of-turn question no longer lists your current message as an earlier one when the background check answers just in time.
+- Ending or moving a rule is no longer refused because a `$` stands somewhere else in the same command, such as `echo $?` or a variable for another folder. It is still refused when the rule, the other arguments or the command itself can't be read, when the same command sets a variable that the shell or a program reads by itself or one named like it (`PATH`, `HOME`, `TMPFILE`), and, with a `$` in the same command, when `sutarta` is run through another one (`command sutarta …`).
+- Reading Claude Code's settings file in the same command as something unrelated, such as running the tests, is no longer refused. When it still is, for example because the other part uses a variable, the message says to run the reading part on its own.
+
+### Changed
+
+- A remark that was asked about and skipped is no longer quoted back as something you said before. Say it again and it is asked about like a new one; `sutarta list --all` still shows the skip and its reason, unless the list has filled up.
+- Only an answer that agrees or asks to save ("yes", "save it anyway", "yes, save it in CLAUDE.md") brings the last remark back. An answer with words of its own is no longer replaced by it: it is read for itself, or together with the remark when it may be answering it. Saving or skipping the two read together settles the remark too.
+- When the list of unsaved remarks is full, skipped ones make room first.
+
+## [0.3.3] - 2026-12-22
+
+### Changed
+
+- When sutarta replaces something with `[removed]`, it now says what kind of match it was: a value from `.env`, a known key or password format, or only a random-looking string, which is a guess. It never shows the value.
+
+### Fixed
+
+- Ordinary links are no longer replaced with `[removed]` or refused as secrets: Claude artifacts, shares and sessions, GitHub and GitLab commits and file permalinks, gists, Notion, Google Docs and Drive, Figma, Slack messages, Sentry events, Loom and YouTube playlists. Titles with dates or numbers stay too, when hyphens, underscores or spaces separate the words (`ReleaseNotes2026Q4Final` is still removed). Webhook, invite, reset and signed links, passwords and tokens in a link, and long random links on other sites are still removed.
+
+## [0.3.2] - 2026-12-22
+
+### Fixed
+
+- Lessons are saved with their cause again. After a command failed and then worked, 0.3.0 and 0.3.1 often saved the lesson with no reason, or skipped it because the fix was already somewhere in the code or a script. Claude now records why it failed, and skips a lesson only when the instruction files already say it.
+
+## [0.3.1] - 2026-12-20
+
+### Changed
+
+- The end-of-turn question asks for one short line, and never for the answer again.
 
 ## [0.3.0] - 2026-12-16
 
@@ -140,7 +243,17 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/butaminas/sutarta/compare/v0.3.9...v0.4.0
+[0.3.9]: https://github.com/butaminas/sutarta/compare/v0.3.8...v0.3.9
+[0.3.8]: https://github.com/butaminas/sutarta/compare/v0.3.7...v0.3.8
+[0.3.7]: https://github.com/butaminas/sutarta/compare/v0.3.6...v0.3.7
+[0.3.6]: https://github.com/butaminas/sutarta/compare/v0.3.5...v0.3.6
+[0.3.5]: https://github.com/butaminas/sutarta/compare/v0.3.4...v0.3.5
+[0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4
+[0.3.3]: https://github.com/butaminas/sutarta/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/butaminas/sutarta/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/butaminas/sutarta/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/butaminas/sutarta/compare/v0.2.11...v0.3.0
 [0.2.11]: https://github.com/butaminas/sutarta/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/butaminas/sutarta/compare/v0.2.9...v0.2.10

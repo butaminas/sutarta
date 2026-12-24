@@ -70,14 +70,14 @@ test('notes: a DevOps fact reaches the back end through a command or a config fi
   assert.match(ctxOf(api2.pre('Bash', { command: 'php artisan horizon:status' })) || '', /1 GB of RAM/);
 });
 
-test('notes: an unlisted project never sees them; recording needs team mode and the yes; topics must be specific', () => {
+test('notes: an unlisted project never sees them; recording needs team mode and the yes; it names a topic', () => {
   const team = teamRepo({ api: { match: ['example.invalid/acme/api'] } });
   const env = { SUTARTA_SHARED: `file://${team}` };
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), env);
   // No yes yet: refused, with the way to share.
   assert.match(note(api, 'Sessions are short', 'login').stderr, /sutarta shared accept/);
   assert.equal(api.sutarta('team', 'connect').status, 0);
-  assert.match(note(api, 'Sessions are short', 'user, server, test page').stderr, /everyday words/);
+  assert.match(note(api, 'Sessions are short', ' , ').stderr, /names no topic/);
   assert.equal(note(api, 'Sessions are short', 'login, logout').status, 0);
   const other = session(at('https://example.invalid/someone/blog.git'), tmpdir(), env);
   assert.doesNotMatch(ctxOf(other.prompt('Fix the login page.')) || '', /Sessions are short/);
@@ -88,8 +88,7 @@ test('notes: an unlisted project never sees them; recording needs team mode and 
 });
 
 test('notes: topic matching', () => {
-  assert.deepEqual(noteTopics('user, login, test page, Horizon'), ['login', 'Horizon']);
-  assert.deepEqual(noteTopics('horizon, memory, queue workers, web UI'), ['horizon', 'queue workers']);
+  assert.deepEqual(noteTopics('user, login, , test page'), ['user', 'login', 'test page']);
   assert.ok(noteMatches('resources/js/pages/auth/LoginForm.vue', 'login'));
   assert.ok(noteMatches('config/horizon.php', 'horizon, queue workers'));
   assert.ok(noteMatches('Scale the queue workers up', 'horizon, queue workers'));

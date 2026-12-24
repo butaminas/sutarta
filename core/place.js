@@ -4,10 +4,9 @@
 // person sees it. Which file is the host's (host.files): its main file, or a folder-rule file.
 import fs from 'node:fs';
 import path from 'node:path';
-import { findSecrets, envNamesIn } from './secrets.js';
 import { localDate } from './render.js';
 import { whoami } from './project.js';
-import { TEMP, MOMENT, TASK, sameTopic, topicScore, rulePart, PROV, matched, tokens } from './text.js';
+import { sameTopic, topicScore, rulePart, PROV, tokens } from './text.js';
 import { topFolders, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { commands } from './shell.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
@@ -240,8 +239,8 @@ export const HAND_LINE = 'Never add a `— name, date` ending to a line that has
 
 // host: the host object (host.js); heard: () => the person's words this session (a Set), or null.
 /** What place prints, and the edit it stands for. @typedef {{ text: string, target: string, line: string, replaces?: Same|null, after?: Same }} Placing */
-/** @param {Options} opt @param {{ root: string, host: Host, envValues?: EnvEntry[], now?: Date, heard?: () => Set<string>|null }} ctx @returns {Placing} */
-export function place(opt, { root, host, envValues = [], now = new Date(), heard }) {
+/** @param {Options} opt @param {{ root: string, host: Host, now?: Date, heard?: () => Set<string>|null }} ctx @returns {Placing} */
+export function place(opt, { root, host, now = new Date(), heard = () => null }) {
   const files = host.files, words = host.words;
   const { kind, text, why } = opt;
   if (typeof kind !== 'string' || !['decision', 'convention', 'lesson'].includes(kind)) {
@@ -254,20 +253,9 @@ export function place(opt, { root, host, envValues = [], now = new Date(), heard
   if (!failed && (!opt.who || opt.who === true)) throw new Refusal(2, `sutarta place: add --who '<who decided or said it>' (me = the person you are talking to; several: 'Ana, me')${kind === 'lesson' ? ", or --failed '<the command that failed>' for a lesson learned from a failure" : ''}`);
   if (typeof why !== 'string' || !why) throw new Refusal(2, "sutarta place: add --why '<the reason they gave>', or --why none if they gave none");
   // A lesson's reason comes from the failure and the code, not from the person.
-  if (kind !== 'lesson' && heard && unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
+  if (kind !== 'lesson' && unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
   const date = resolveWhen(opt.when ?? 'today', now);
   if (!date) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
-  const said = [opt.text, opt.who, opt.why, opt.where, opt.failed].filter((x) => typeof x === 'string').join('\n');
-  if (findSecrets(said, { envValues }).length) {
-    const names = envNamesIn(said, envValues);
-    throw new Refusal(3, `sutarta place: the text holds what looks like a secret (${names.length ? `the value of ${names.join(', ')} from .env` : 'a password, key or token'}). Memories never hold a secret. Tell the person that value can't be kept. If the rule still says something useful without it, run this again with the value left out (name it instead, e.g. \"the staging DB password\"); if it doesn't, record nothing. Either way, say in one line what was saved and what wasn't.`);
-  }
-  if (!opt['as-is']) {
-    const t = matched(TEMP, text);
-    if (t) throw new Refusal(4, `sutarta place: this reads as temporary ("${t}"). A line in a project file never ends. Use: sutarta remember --kind hold --until '<condition>' … If it is permanent after all, run the same command with --as-is.`);
-    const m = matched(MOMENT, text) || matched(TASK, text);
-    if (m) throw new Refusal(4, `sutarta place: this reads as a rule for one kind of task or one moment ("${m}"). Use: sutarta remember --kind task --task '<the kind of task>' … or --kind moment --before '<command>' … If it applies all the time, run the same command with --as-is.`);
-  }
   /** @type {ReturnType<typeof resolveWhere>} */
   const where = kind === 'lesson' ? { all: true } : resolveWhere(opt.where, root, text, files.ownDirs);
   const who = failed ? null : resolveWho(opt.who, root);

@@ -21,7 +21,9 @@ function after(host) {
 // The rules kept for this repo itself. One that a shared space brings from another repo can be in daily
 // use there, which this machine can't see.
 /** @param {Store} store */
-const ours = (store) => [...store.list({ kind: ['hold', 'block', 'moment', 'task'] }), ...store.notes()].filter((m) => !m.room || m.room.names.includes(m.meta.repo || ''));
+const ours = (store) => [...store.list({ kind: ['hold', 'block', 'moment', 'task'] }), ...store.notes()].filter((m) => shows(m) && (!m.room || m.room.names.includes(m.meta.repo || '')));
+/** Can it be seen to come up? A task rule without a trigger only stands in the list at a session start. @param {Memory} m */
+export const shows = (m) => m.meta.kind !== 'task' || !!m.meta.trigger;
 
 // The rules brought up during this hook (enforce.js adds to it), kept when the hook ends.
 /** @type {Set<string>} */
@@ -64,6 +66,6 @@ export function unusedLine(store, host) {
   if (!m) return '';
   const { id, kind } = m.meta;
   store.updateState('unused', (cur) => { cur.told = [...new Set([...(cur.told || []), id])]; }, /** @type {Unused} */ ({}));
-  const how = `Only on their yes, request approval for sutarta end ${id} --why '<their words>'`;
+  const how = kind === 'block' ? `Only the person lifts a block. If they want that: sutarta end ${id} --why '<their words>', which waits for their approval` : `Only on their yes: sutarta end ${id} --why '<their words>'`;
   return `sutarta: a ${kind === 'note' ? 'note' : `${kind} rule`} kept for this project hasn't come up in the last ${n - up[id]} sessions: "${m.body.split('\n')[0]}" (${attribution(m.meta, { me: whoami(store.project.root) })}${m.meta.until ? `; until: ${m.meta.until}` : ''}). Mention it once, in one line at the end of your first reply, and ask whether to keep or retire it. Don't advise either way: it may be quiet because everybody keeps to it. ${how}. Otherwise it stays, and this isn't said again.`;
 }

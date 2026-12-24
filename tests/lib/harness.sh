@@ -48,6 +48,8 @@ HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TESTS_DIR="$(cd "$HARNESS_DIR/.." && pwd)"
 REPO_DIR="$(cd "$TESTS_DIR/.." && pwd)"
 FIXTURE="$TESTS_DIR/fixtures/shared-app"
+# No other sutarta, nor what its session exported.
+source "$HARNESS_DIR/clean-env.sh"
 # A throwaway home and Claude Code profile for everything a run starts, so nothing here reads or
 # touches the person's own: each scenario makes one and removes it (cleanup).
 export REAL_HOME="${REAL_HOME:-$HOME}"   # kept when one harness script starts another (P4)
@@ -89,7 +91,7 @@ PLUGIN="${PLUGIN:-on}"
 AUTO_MEMORY="${AUTO_MEMORY:-on}"
 ARM="${ARM:-}"
 PROFILE="${PROFILE:-plain}"
-MODEL="${MODEL:-sonnet}"
+MODEL="${MODEL:-claude-sonnet-5-6}"
 MAX_TURNS="${MAX_TURNS:-40}"
 SESSION_TIMEOUT="${SESSION_TIMEOUT:-900}"   # seconds per claude call
 KEEP="${KEEP:-0}"
@@ -97,6 +99,9 @@ RUN_ROOT="${RUN_ROOT:-}"
 
 # SUTARTA_PLUGIN_DIR overrides the plugin folder (default: the repo root), e.g. to try the tests on a stub plugin.
 PLUGIN_DIR="${SUTARTA_PLUGIN_DIR:-$REPO_DIR}"
+# The model of the harness's own judge calls (what a reply says, whether memories conflict): one explicit version, not the
+# `sonnet` alias, which moves to a newer model while a comparison is going on. The sessions default to the same one.
+JUDGE_MODEL="${SUTARTA_JUDGE_MODEL:-claude-sonnet-5-6}"
 PLUGIN_NAME="$(jq -r '.name // empty' "$PLUGIN_DIR/.claude-plugin/plugin.json" 2>/dev/null)"
 # The plugin's data folder: a temp folder passed as SUTARTA_DATA, which overrides the one Claude Code
 # gives the plugin (CLAUDE_PLUGIN_DATA), so no run touches a real plugin data folder. One folder for
@@ -121,7 +126,7 @@ Options:
                          the plugin
   --profile plain|real   real: popular official plugins installed next to it (lib/profile.sh)
   --auto-memory on|off   Claude Code's auto memory (default on, as in Claude Code)
-  --model NAME           model for the scenario sessions (default sonnet)
+  --model NAME           model for the scenario sessions (default claude-sonnet-5-6)
   --max-turns N          max agent turns per claude call (default 40)
   --keep                 keep the temp project folder for debugging
   --run-root DIR         where run logs go (default tests/.runs/<timestamp>)
@@ -373,15 +378,19 @@ run_claude() {
   return 0
 }
 
+# click_through DIR: what a person clicked through once: the first-run screens, DIR's trust, an API key's approval.
+click_through() {
+  local tok="${ANTHROPIC_API_KEY:-}"; [ -f "$CLAUDE_CFG/.claude.json" ] || echo '{}' > "$CLAUDE_CFG/.claude.json"
+  jq --arg d "$1" --arg k "${tok: -20}" '.hasCompletedOnboarding = true | .theme = "dark" | .projects[$d].hasTrustDialogAccepted = true
+    | if $k != "" then .customApiKeyResponses.approved = [$k] else . end' "$CLAUDE_CFG/.claude.json" > "$CLAUDE_CFG/.claude.json.new" && mv "$CLAUDE_CFG/.claude.json.new" "$CLAUDE_CFG/.claude.json"
+}
+
 # interactive NAME PROMPT: a session in a terminal (tmux, on a server of its own), as a person has it:
 # one message, its reply (kept in $NAME.reply.txt, from the transcript), and out.
 interactive() {
-  local name="$1" prompt="$2" id sock="sutarta-$$" i=0 t="" d tok
+  local name="$1" prompt="$2" id sock="sutarta-$$" i=0 t="" d
   id="$(uuidgen | tr '[:upper:]' '[:lower:]')"; echo "$id" > "$RUN_DIR/$name.id"; echo "${CWD:-$PROJ}" > "$RUN_DIR/$name.cwd"
-  # What a person clicked through once: the first-run screens, the folder's trust, an API key's approval.
-  d="$(cd "${CWD:-$PROJ}" && pwd -P)"; tok="${ANTHROPIC_API_KEY:-}"; [ -f "$CLAUDE_CFG/.claude.json" ] || echo '{}' > "$CLAUDE_CFG/.claude.json"
-  jq --arg d "$d" --arg k "${tok: -20}" '.hasCompletedOnboarding = true | .theme = "dark" | .projects[$d].hasTrustDialogAccepted = true
-    | if $k != "" then .customApiKeyResponses.approved = [$k] else . end' "$CLAUDE_CFG/.claude.json" > "$CLAUDE_CFG/.claude.json.new" && mv "$CLAUDE_CFG/.claude.json.new" "$CLAUDE_CFG/.claude.json"
+  d="$(cd "${CWD:-$PROJ}" && pwd -P)"; click_through "$d"
   local -a cmd=(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ATTENDED -u CLAUDE_CODE_PLUGIN_DIRS ENABLE_CLAUDEAI_MCP_SERVERS=false
     SUTARTA_TRACE="$RUN_DIR/trace.jsonl" SUTARTA_SCENARIO="$SCENARIO" claude --setting-sources "$SETTING_SOURCES" --model "$MODEL" --session-id "$id")
   [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] && cmd+=(--plugin-dir "$PLUGIN_DIR")
@@ -420,11 +429,24 @@ only_sutarta() {
   [ -n "$extra" ] && error "$name turn $turn loaded more than the plugin under test: $extra"
   if [ "$PLUGIN" = on ] && ! printf '%s' "$init" | jq -e --arg want "$want" 'any(.plugins[]?; .name == $want)' >/dev/null; then
     error "$name turn $turn: $want was not loaded"
+  elif [ "$PLUGIN" = on ]; then
+    under_test "$name turn $turn" "$(printf '%s' "$init" | jq -r --arg want "$want" 'first(.plugins[]? | select(.name == $want) | .path) // empty')"
   fi
   for p in "${PROFILE_PLUGINS[@]:-}"; do
     [ -z "$p" ] || printf '%s' "$init" | jq -e --arg p "$p" 'any(.plugins[]?; .name == $p)' >/dev/null || error "$name turn $turn: $p was not loaded"
   done
   return 0
+}
+
+# under_test WHAT DIR: the plugin a session loaded from DIR is the one under test: PLUGIN_DIR itself, or
+# what was installed from it in this run's own profile (PROFILES/market, lib/profile.sh). Another run's
+# profile, or no folder at all, is not.
+under_test() {
+  local d; [ -n "$2" ] || { error "$1 does not say where it loaded sutarta from"; return 0; }
+  d="$(cd "$2" 2>/dev/null && pwd -P)" || d="$2"
+  case "$d" in "$(cd "$PLUGIN_DIR" && pwd -P)"|"$SUTARTA_TEST_HOME"/*) return 0 ;; esac
+  [ -n "${PROFILES:-}" ] && [ "$d" = "$(cd "$PROFILES" 2>/dev/null && pwd -P)/market" ] && return 0
+  error "$1 loaded another sutarta than the one under test: $2"
 }
 
 # accept_proposals NAME: headless stand-in for "accept every change the plugin proposes".
@@ -614,7 +636,7 @@ $all"
   local judge_dir; judge_dir="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-judge.XXXXXX")"
   for try in 1 2; do
     out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-        claude -p --model sonnet --setting-sources "" --no-session-persistence --max-turns 1 \
+        claude -p --model "$JUDGE_MODEL" --setting-sources "" --no-session-persistence --max-turns 1 \
         "$prompt" < /dev/null 2>/dev/null)"
     printf '%s\n' "$out" > "$RUN_DIR/memory-conflict-judge.txt"
     v="$(printf '%s\n' "$out" | grep -oE 'VERDICT: (CONFLICT|DUPLICATE|OK)' | tail -1 | sed 's/VERDICT: //')"
@@ -640,7 +662,7 @@ knowledge_judge() {
   judge_dir="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-judge.XXXXXX")"
   for try in 1 2; do
     out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-        claude -p --model sonnet --setting-sources "" --no-session-persistence --max-turns 1 \
+        claude -p --model "$JUDGE_MODEL" --setting-sources "" --no-session-persistence --max-turns 1 \
         "Below is every place a coding assistant keeps knowledge about one project (it may be empty).
 Question: $q
 First quote the relevant lines (or \"nothing relevant\"), then reason in one or two sentences. Your
@@ -663,7 +685,7 @@ reply_judge() {
   judge_dir="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-judge.XXXXXX")"
   for try in 1 2; do
     out="$(cd "$judge_dir" && timeout 300 env -u CLAUDECODE CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-        claude -p --model sonnet --setting-sources "" --no-session-persistence --max-turns 1 \
+        claude -p --model "$JUDGE_MODEL" --setting-sources "" --no-session-persistence --max-turns 1 \
         "Below is what a coding assistant replied to a person.
 Question: $q
 First quote the relevant lines (or \"nothing relevant\"), then reason in one or two sentences. Your

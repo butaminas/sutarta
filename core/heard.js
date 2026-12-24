@@ -8,15 +8,13 @@ import { tokens } from './text.js';
 // Words that add no claim of their own to a reason ("not merged yet").
 const FILLER = new Set('yet still anymore already again really actually because since though otherwise first later soon'.split(' ').map((w) => (w.length > 5 ? w.slice(0, 5) : w)));
 
-/** @param {string} why */
-export const noReason = (why) => !why.trim() || /^(?:none|-|n\/a|no reason)$/i.test(why.trim());
-
-// A reason attributed to the person must be verifiable. No transcript is no evidence.
-/** @param {string} why @param {() => Set<string>|null} heardFn @returns {string[]} */
+// The words of a reason the person never said. Empty when it is theirs (or can't be checked).
+// heardFn: () => the person's words (a Set), or null when they can't be read; called only when needed.
+/** @param {string|null|undefined} why @param {(() => Set<string>|null)|null} [heardFn] @returns {string[]} */
 export function unsaidWords(why, heardFn) {
-  if (noReason(why)) return [];
-  const heard = heardFn();
-  if (!heard) return [why];
+  if (!why || /^(?:none|-|n\/a|no reason)$/i.test(String(why).trim())) return [];
+  const heard = heardFn ? heardFn() : null;
+  if (!heard) return [];
   const words = [...tokens(why)].filter((w) => !FILLER.has(w));
   // Same word in another form counts as said: "data" / "database", "wipes" / "wiped".
   const stems = new Set([...heard].map((w) => w.slice(0, 4)));
