@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { withoutToken } from '../../core/approval.js';
 import * as engine from '../../core/session.js';
-import { createHost, coreEnv } from './host.js';
+import { createHost, coreEnv, dataRoot } from './host.js';
 import { beforeCall, afterCall, failedCall } from './tools.js';
 import { appendTrace } from '../../core/store.js';
 import { teamConfig } from '../../core/team.js';
@@ -126,7 +126,7 @@ function trace(event, input, out, ms) {
   try {
     const env = process.env;
     let rooms = 0;
-    try { const c = teamConfig(coreEnv(env, input.transcript_path || null)); rooms = c && c.error === undefined ? c.teams.length : 0; } catch { /* none */ }
+    try { const c = teamConfig(coreEnv(env, input.transcript_path || null), { dataRoot: dataRoot(env) }); rooms = c && c.error === undefined ? c.teams.length : 0; } catch { /* none */ }
     const ctx = (out?.hookSpecificOutput?.additionalContext || '').length + (out?.systemMessage || '').length + (out?.reason || '').length + (out?.hookSpecificOutput?.permissionDecisionReason || '').length;
     appendTrace(env.SUTARTA_TRACE || '', {
       at: new Date().toISOString(), event, tool: input.tool_name || null, source: input.source || null, session: input.session_id || null,

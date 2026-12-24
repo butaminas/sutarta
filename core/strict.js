@@ -364,6 +364,34 @@ function plainEnds(line, kindOf, hostEnv) {
   return !(held && (others || writes)) && !(shown && (fed || writes)) && !(unknown && moved);
 }
 
+// Is every "end" or "move" in this line an awk program's own (its END { … })? Only when nothing in the line could
+// run the sutarta command: awk is given its program written out, one that starts no other program, and sutarta
+// is named only in what awk, or a command that just shows text, is given (a path).
+/** @param {string} line */
+export function onlyAwkEnd(line) {
+  const parts = strictParts(line);
+  if (!parts) return false;
+  let others = false, fed = false;
+  for (const part of parts) {
+    const run = runOf(part), { words, name, wrapped } = run;
+    if (setsSpecial(run) || setBy(run).some((w) => READ_BY_IT.test(w.raw) || NAMED.test(w.text))) return false;
+    if (/^g?awk$/.test(name) && !wrapped) {
+      let i = 1;
+      while (/^-[Fv]/.test(words[i]?.text || '')) i += words[i].text.length === 2 ? 2 : 1;
+      const program = words[i];
+      if (!program || program.live || /^-/.test(program.text) || NAMED.test(program.text) || /system|getline|@|(?<!\|)\|(?!\|)/.test(program.text)) return false;
+      if (words.some((w) => w !== program && ENDS.test(w.text))) return false;
+      continue;
+    }
+    if (ENDS.test(part.raw) || runsText(run) || inlineCode(run)) return false;
+    if (!words.length || (!wrapped && onlyShows(words.map((w) => w.text)))) continue;
+    if (NAMED.test(part.raw)) return false;
+    others = true; fed ||= part.piped;
+  }
+  return !(others && (fed || parts.some((p) => p.out.length > 0)));
+}
+const ENDS = /\b(?:end|move)\b/i;
+
 // Commands that only print text, write it to a file or look at files, whatever that text is.
 const WRITERS = new Set(['cat', 'tee', 'echo', 'printf', 'head', 'tail', 'wc', 'grep', 'ls', 'mkdir', 'chmod', 'cd', 'pwd', 'true', 'test', '[']);
 

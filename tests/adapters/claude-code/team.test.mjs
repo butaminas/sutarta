@@ -104,7 +104,7 @@ test('team: a block earned on one machine stops the command on the other; the ba
   b.post('Bash', { command: 'npm run db:fresh' }, { stdout: 'ok' });
   // Ben's breach made it a firm block; his hook pushed that in the background.
   let ok = false;
-  for (let i = 0; i < 60 && !ok; i++) {
+  for (let i = 0; i < 240 && !ok; i++) {
     try { ok = /state: "active"/.test(execFileSync('git', ['--git-dir', t.bare, 'show', `main:memories/${id}.md`]).toString()); } catch { /* not yet */ }
     if (!ok) await new Promise((res) => setTimeout(res, 250));
   }
@@ -174,8 +174,8 @@ test('team: a malformed or hostile teammate file never switches off the checks o
   assert.ok(!denied(b.pre('Edit', { file_path: path.join(t.ben, 'README.md'), old_string: 'a', new_string: 'b' })), '** is not a pattern');
   assert.ok(!denied(b.pre('Bash', { command: 'git status' })), 'a bare program is not a pattern');
   assert.ok(!denied(b.pre('Bash', { command: 'sutarta list' })), 'sutarta is never blocked');
-  // Lifting that block is still the person's, in their own message.
-  assert.match(reasonOf(b.pre('Bash', { command: "sutarta end 20261201-bbbbbbbb --why 'x'" })), /only the person can lift it/);
+  // Lifting that block is still the person's.
+  assert.equal(b.pre('Bash', { command: "sutarta end 20261201-bbbbbbbb --why 'x'" }).hookSpecificOutput.permissionDecision, 'ask');
   // Broken repos.json: still solo-safe.
   pushRaw(t.bare, { 'repos.json': JSON.stringify({ version: 1, repos: { x: null, shop: { match: ['example.invalid/acme/shop'] } } }) });
   const c = session(t.ben, t.benData, t.team);
@@ -209,6 +209,6 @@ test('team: credential-shaped URLs, git hooks in the clone, a late connect, movi
   b.start();
   b.prompt('Reset the database.');
   assert.ok(denied(b.pre('Bash', { command: 'npm run db:fresh' })), 'the project shared later is picked up');
-  assert.notEqual(b.pre('Bash', { command: `sutarta move ${id} --to me` })?.hookSpecificOutput?.permissionDecision, 'allow', 'not auto-approved');
-  assert.equal(b.sutarta('move', id, '--to', 'me').status, 4, 'only the person lifts a block');
+  assert.equal(b.pre('Bash', { command: `sutarta move ${id} --to me` }).hookSpecificOutput.permissionDecision, 'ask', 'only the person lifts a block');
+  assert.equal(b.bare(['move', id, '--to', 'me'], env).status, 4, 'the command alone does nothing');
 });

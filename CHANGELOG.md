@@ -4,6 +4,27 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **You can ask for a block to be lifted in any language and any words.** Claude judges whether you asked, and the prompt with the block's text decides: without your yes it stays. In a headless session, where nobody can answer, Claude is still refused.
+- **A rule ends on the day or branch Claude gives, and sutarta checks only that it is a real one.** You can say when in any language. "After the demo, not on Friday" used to end on Friday; now it stays until you end it. Rules you already have keep the end they had.
+- **Claude now decides which of your messages a task rule or a hold is about.** Each session starts with a list of them, one line each, with who set it; with many rules, a task rule that nothing else would bring up is still there by its name, and the list says how many rules it leaves out (`sutarta list --task '<name>'` shows one). Before, sutarta looked for the rule's English words in your message and missed other wordings and languages. A hold still stops the edit itself, and a rule with a command is still brought up when that command is about to run, now also when Claude knew the rule.
+- **A rule is no longer refused for a word such as "temporary", "until" or "every release".** Claude judges whether a rule is lasting, ends, or is for one task or moment. A task or moment rule kept without an end now says so.
+- **Sharing rules with a place you didn't name yourself now brings the approval prompt.** It names the folder, git repo or owner and who can read the rules there. Before, Claude was refused, or an English "yes" or "share" in your last message was enough to send this project's rules to a git space. A place you wrote in your own message still needs no prompt when you set it up. In a headless session it is refused.
+- **Sharing with a space that is not your own setting always asks you first.** A shared space can also come from an environment variable, which a cloned repo's settings can set. `connect`, `accept` and `cover` now show its address and who reads it, once per space, unless it is in your setting or you approved it before; writing the address in a message used to be enough, and `cover` didn't name it at all. For `accept` the prompt says that your yes covers every project the space lists.
+
+### Removed
+
+- sutarta no longer reads a command's output for words such as "has been removed" to point Claude at the line that recommends it: Claude reads that output itself. An instruction that no longer matches the code is still reported when a session starts.
+- A line Claude writes into an instruction file is no longer held back once because it names a folder or has no name and date, your message is no longer compared by its words with the lines recorded earlier, and a note's topics are no longer refused as too common. Claude judges these. A second version of a rule is still held back once.
+- Usage stats no longer count messages such as "I told you".
+
+### Fixed
+
+- A shared space address that can't be read as a plain one (such as `host:a@b/rules.git`) is refused with the reason, unless it is in the setting you saved or you said yes to it before.
+- `sutarta list --task` also finds a rule by the name the session start gives it for another repo (`in api, cutting a release`), and says so when no task rule matches.
+- An `awk` command with an `END` part and a `$`, in a folder with "sutarta" in its path, was refused as if it could lift a block.
+
 ## [0.3.9] - 2026-12-23
 
 ### Fixed

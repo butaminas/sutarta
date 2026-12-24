@@ -48,19 +48,15 @@ export function session(root, data = tmpdir(), extra = {}) {
     stop(active = false, reply = undefined, more = {}) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}), ...more }, env); },
     // A sutarta call of Claude's. One that waits for the person goes through the hook first, and they approve it.
     sutarta(...args) {
-      if (!sensitive(args)) return this.bare(args);
+      const shares = /^(?:shared|team)$/.test(args[0]) && /^(?:connect|accept|cover)$/.test(args[1]);
+      if (!sensitive(args) && !shares) return this.bare(args);
       const o = this.pre('Bash', { command: commandOf(args) })?.hookSpecificOutput;
       if (o?.permissionDecision === 'deny') return { status: 4, stdout: '', stderr: o.permissionDecisionReason };
-      return this.bare(args, { SUTARTA_TOKEN: tokenOf(o) });
+      return this.bare(args, tokenOf(o) ? { SUTARTA_TOKEN: tokenOf(o) } : {});
     },
     // The command alone: what runs when the hook didn't see it.
     bare(args, more = {}) {
-      // Sharing needs the person's yes in their last message: given here, unless the test gives its own transcript.
-      // (Only there: other commands read the transcript only when a test gives one.)
-      const connecting = args[0] === 'team' && args[1] === 'connect' && !extra.SUTARTA_TRANSCRIPT;
-      if (connecting) say('Yes, share it with the team.');
-      const r = spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...inShell(), ...(connecting ? { SUTARTA_TRANSCRIPT: said } : {}), ...more } });
-      return r;
+      return spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...inShell(), ...more } });
     },
     // A line as Claude's shell runs it.
     line: (command, more = {}) => spawnSync('sh', ['-c', command], { cwd: root, encoding: 'utf8', env: { ...inShell(), ...more } }),

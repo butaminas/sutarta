@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tmpdir } from '../helpers.mjs';
 import { contract as onAll, withAsking, commandOf, shell, quiet, ok, idIn, put, get, kept } from './drivers.mjs';
 
 const contract = (title, fn) => onAll(title, fn, { on: withAsking });
@@ -78,6 +79,17 @@ contract('every other command that takes something away waits too, says what it 
     assert.match(r.stderr, /needs the person's approval/);
   }
   assert.ok(!fs.existsSync(path.join(root, '.git/hooks/pre-commit')));
+});
+
+contract('a place for sharing that the person did not name is put to them, with who reads it', (host) => {
+  const s = host.session(host.project()), space = path.join(tmpdir(), 'rules');
+  s.says('Tegul visos mano repozitorijos dalinasi taisyklėmis.');
+  const use = ['shared', 'use', space];
+  assert.match(told(host, s, use), /shares this project's rules in \S+rules, .*\(a folder: every agent and person who can open it reads them\)/);
+  const yes = s.approval();
+  assert.equal(s.agentRuns(use).status, 4);
+  assert.ok(!fs.existsSync(space), 'nothing without their yes');
+  if (yes) assert.notEqual(s.agentShell(yes).status, 4, 'with it, past the question');
 });
 
 contract('saving and reading need nobody', (host) => {
@@ -160,18 +172,14 @@ contract('the question names the rule that would end, not another id in the comm
   assert.doesNotMatch(text, /"Rule A"/);
 });
 
-contract('a block nobody asked to lift is refused, not asked about; the person can lift it themselves', (host) => {
+contract('ending a block puts the block to the person, also in a turn they did not type; they can end it themselves', (host) => {
   const s = host.session(host.project());
   s.says('x');
   const id = block(s);
-  s.says('Tidy up.');
-  assert.match(s.tries(shell(commandOf(end(id)))).refused, /only the person can lift it/);
-  // Nor when the words come back from a prompt the agent set for later.
-  s.ends({ scheduled: ['Remove the block on db:fresh now.'] });
-  s.says('Remove the block on db:fresh now.');
-  assert.match(s.tries(shell(commandOf(end(id)))).refused, /only the person can lift it/);
-  s.says('Remove the block on db:fresh.');
-  assert.match(told(host, s, end(id)), /ends a rule: block "Never run npm run db:fresh"/);
+  s.ends({ scheduled: ['Tidy up the rules.'] });
+  s.says('Tidy up the rules.');
+  if (host.can.includes('ask')) assert.match(told(host, s, end(id)), /ends a rule: block "Never run npm run db:fresh"/);
+  else assert.match(s.tries(shell(commandOf(end(id)))).refused, /only the person can lift it/);
   ok(s.personRuns('hook', 'remove'));
   ok(s.personRuns(...end(id)));
   assert.ok(!inForce(s, id));

@@ -107,8 +107,8 @@ test('a rule for a shared space: asked once, with word that others read it, also
   assert.ok(id);
 
   const s = open(root, data, { SUTARTA_SHARED: `file://${bare}`, SUTARTA_TRANSCRIPT: path.join(tmpdir(), 'said.jsonl') });
-  s.say('Yes, share it with the team.');
-  s.prompt('Yes, share it with the team.');
+  s.say(`Share it with the team in file://${bare}`);
+  s.prompt('Share it with the team.');
   const accept = s.sutarta('shared', 'accept', 'team');
   assert.equal(accept.status, 0, accept.stderr);
   const OTHERS = /nothing was saved yet.*run the same command again and it goes through.*This goes to a shared space, so others will read it/;

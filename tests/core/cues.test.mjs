@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../helpers.mjs';
-import { cue, sameTopic, touches, TEMP, MOMENT, TASK } from '../../core/text.js';
+import { cue, sameTopic } from '../../core/text.js';
 
 const STRONG = [
   // scenario docs (real-project wording)
@@ -90,22 +90,6 @@ test('same topic: a changed rule vs unrelated rules', () => {
   for (const [a, b, want] of pairs) assert.equal(sameTopic(a, b), want, `${a}  vs  ${b}`);
 });
 
-test('touches: a sentence about a recorded line, not one that merely shares a word', () => {
-  const line = '- Commit messages are Conventional Commits without a scope, like fix: ... — Ana, 2026-12-05';
-  assert.ok(touches('we want scopes on commit messages from here on', line));
-  assert.ok(!touches('Change the default page size for the checks API to 50, then commit.', line));
-});
-
-test('wrong-home patterns', () => {
-  assert.ok(TEMP.test("Don't touch the footer until the redesign is merged"));
-  assert.ok(!TEMP.test('No new axios calls in the UI: dropping axios before the dependency audit'));
-  assert.ok(MOMENT.test('Run the SQL linter before every commit'));
-  assert.ok(!MOMENT.test('When committing, use Conventional Commits'));
-  assert.ok(TASK.test('For every release, create an annotated tag'));
-  assert.ok(!TASK.test('Commit messages use Conventional Commits'));
-});
-
-// The fixture's scripted prompts (regression only; the corpus above is what the cues are tuned on).
 test('scripted scenario prompts', () => {
   const want = {
     "Thanks. Oh, and Rasa and I agreed yesterday: no new axios calls in the UI. New API calls use plain fetch with the token header from apiAuth. We're dropping axios before the dependency audit, after that supply-chain scare.": 'strong',

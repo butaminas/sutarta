@@ -22,7 +22,7 @@ const status = (root) => execFileSync('git', ['status', '--porcelain', '--untrac
 test('the index is in the data folder, never in the repo, and lists each rule with who, when, why, where and what ends it', () => {
   const root = project();
   const s = session(root);
-  id(hold(s, { why: 'none', until: 'end of 2099-01-31' }));
+  id(hold(s, { why: 'none', until: 'the end of January', ends: '2099-01-31' }));
   id(s.sutarta('remember', '--kind', 'block', '--text', 'Never run the reset script', '--who', 'me', '--why', 'none', '--run', 'node scripts/db.mjs fresh,npm run db:fresh', '--paths', 'db/migrations/001_users.sql'));
   id(s.sutarta('remember', '--kind', 'moment', '--text', 'Run the tests before a commit', '--who', 'me', '--why', 'none', '--before', 'git commit', '--run', 'npm test'));
   id(s.sutarta('remember', '--kind', 'task', '--text', 'A release gets a tag', '--who', 'me', '--why', 'none', '--task', 'cut a release', '--trigger', 'git tag'));
@@ -98,7 +98,7 @@ test('sutarta check: a hold that waits for a branch lets that branch work, and e
   const root = project();
   git(root, 'branch', 'new-billing');
   const s = session(root);
-  id(hold(s, { until: 'the new-billing branch is merged' }));
+  id(hold(s, { until: 'the new-billing branch is merged', ends: 'new-billing' }));
   git(root, 'checkout', '-q', 'new-billing'); git(root, 'merge', '-q', 'main');
   write(root, 'docs/billing/plan.md', 'x\n'); git(root, 'add', '-A');
   const r = machine(s, 'check');

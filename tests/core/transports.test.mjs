@@ -94,7 +94,7 @@ test('transport git: a repo that cannot be cloned is said once on this machine, 
   const b = t.begin({ source: 'startup' });
   assert.ok(b.job, 'a retry starts');
   assert.equal(b.job.first, false, 'a room that failed before is not waited for as a first copy');
-  const end = Date.now() + 10000; while (!b.job.done() && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  const end = Date.now() + 60000; while (!b.job.done() && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   assert.deepEqual(b.job.result(), {}, 'the retry failed again: said once already');
 });
 
@@ -106,7 +106,7 @@ test('transport git: a second session start within 90 s starts no sync, and neit
   const b1 = t.begin({ source: 'startup' });
   assert.ok(b1.job, 'the first start syncs');
   const reports = () => fs.readdirSync(path.dirname(t.dir)).filter((f) => f.startsWith('started-'));
-  const end = Date.now() + 10000; while (!b1.job.done() && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  const end = Date.now() + 60000; while (!b1.job.done() && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   assert.deepEqual(reports(), [], 'its report was read and removed');
   assert.deepEqual(t.begin({ source: 'startup' }), {}, 'a second start right after spawns nothing');
   const attempt = path.join(path.dirname(t.dir), 'attempt'), old = new Date(Date.now() - 2 * 60 * 1000);

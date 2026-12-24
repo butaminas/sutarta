@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PLUGIN, tmpdir } from '../helpers.mjs';
+import { PLUGIN, tmpdir, worked } from '../helpers.mjs';
 import * as engine from '../../core/session.js';
 import { SENSITIVE, sensitive, calls } from '../../core/approval.js';
 import { createHost } from '../contract/fake/host.mjs';
@@ -130,7 +130,7 @@ test('a block stays: nothing that could lift one gets by', () => {
 
 test('a block written out is named in the refusal, wherever it stands in the line', () => {
   for (const c of [`M=~/x; ls "$M"; sutarta end ${BLOCK} --why x`, `sutarta end ${RULE} --why x; echo $?; sutarta end ${BLOCK} --why x`, `echo "$(sutarta end ${BLOCK})"`, `B=${BLOCK}; sutarta end "$B" --why x`]) {
-    assert.match(run(c).deny, new RegExp(`${BLOCK} is a block; only the person can lift it`), c);
+    assert.match(run(c).deny, new RegExp(`${BLOCK} is a block.*[Oo]nly the person can lift it`), c);
   }
 });
 
@@ -162,7 +162,7 @@ test('with no session to keep an approval in, it says who can run it, and gives 
 
 test('a long command full of << is read at once', () => {
   const lines = Array.from({ length: 3000 }, (_, i) => `  std::cout << "it's ${i} sutarta" << value_${i} << std::endl;`).join('\n');
-  const from = performance.now();
+  const from = worked();
   for (const c of [`cat > a.cpp <<'EOF'\n${lines}\nEOF`, `cat > a.cpp <<'EOF'\n${lines}`, `cat > a.cpp <<EOF\n${lines}\nEOF`]) assert.deepEqual(calls(c, '/'), []);
-  assert.ok(performance.now() - from < 3000);
+  assert.ok(worked() - from < 3000);
 });

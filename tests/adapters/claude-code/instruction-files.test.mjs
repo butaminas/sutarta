@@ -8,14 +8,13 @@ import { project, session, write, ctxOf, reasonOf } from './flow.mjs';
 
 const RULE = '---\npaths:\n  - "ui/**"\n---\n\n';
 
-test('a rule file: its paths: header is not judged, a temporary line in it is refused once, and its lines count as recorded', () => {
+test('a rule file: neither its paths: header nor a word like "until" in it is judged, and its lines count as recorded', () => {
   const root = project();
   const s = session(root);
   s.prompt('From now on, always run the linter.');
   const to = (line) => ({ file_path: path.join(root, '.claude/rules/ui.md'), content: `${RULE}- ${line}\n` });
   assert.equal(s.pre('Write', to('No new axios calls in the UI: use fetch — Ana and Dev One, 2026-12-04: audit')), null);
   const temp = to('Leave the footer alone until the redesign is merged — Ana, 2026-12-04');
-  assert.match(reasonOf(s.pre('Write', temp)), /temporary \("until"\)/);
   assert.equal(s.pre('Write', temp), null);
   write(root, '.claude/rules/ui.md', `${RULE}- No new axios calls in the UI — Ana, 2026-12-04: audit\n`);
   assert.match(ctxOf(s.prompt('Why did you do the request that way?')), /who decided them, the date and the reason/);

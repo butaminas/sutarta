@@ -73,7 +73,6 @@ export const words = {
   editOnce: 'one Edit (old_string = the old line)',
   editLine: 'one Edit whose old_string is the old line',
   create: 'with Write',
-  scopedTo: (glob) => `with paths: "${glob}"`,
   longFile: (n) => `Claude Code's docs suggest under ${n}; longer files are followed less closely`,
   noData: 'the plugin data folder is unknown (run inside a Claude Code session with the plugin enabled)',
   statsOn: 'tell Claude "turn on sutarta usage stats", or /config → sutarta → Keep usage stats',

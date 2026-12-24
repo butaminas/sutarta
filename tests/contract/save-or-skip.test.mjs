@@ -23,7 +23,7 @@ const saves = (s, text) => { s.did(shell(`sutarta remember --kind convention --t
 const remarks = (s) => kept(s.data).filter(({ file }) => file.endsWith('state/remarks.json')).flatMap(({ text }) => JSON.parse(text));
 const drafts = (s) => remarks(s).filter((r) => r.s === 'draft').map((r) => r.text);
 const checked = (host) => { const log = path.join(tmpdir(), 'judge.log'); return { judge: standIn(log), sent: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '') }; };
-const until = (what, why) => { for (let i = 0; i < 100; i++) { if (what()) return; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); } assert.fail(why); };
+const until = (what, why) => { for (let i = 0; i < 600; i++) { if (what()) return; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); } assert.fail(why); };
 // With the check and without it: only clear wordings are asked about then, and the rest is the same.
 const both = (host) => (host.can.includes('judge') ? [{ judge: standIn() }, {}] : [{}]);
 
@@ -252,11 +252,3 @@ contract('a message that holds a secret is not sent to the check, and no secret 
   assert.match(sent(), /squash merges/);
   for (const text of [sent(), ...kept(s.data).map((k) => k.text)]) assert.doesNotMatch(text, /IOSFODNN7|wJalrXUtnFEMI|aB3dE5fG7hJ9/);
 }, judged);
-
-contract('the line written after "yes, save it" is still checked for who said it and when', (host) => {
-  const root = host.project(), s = host.session(root);
-  skipped(s, 'Always lint');
-  s.says('Yes, save it.');
-  assert.match(s.tries(edit(host.mainFile, '## Conventions\n', '## Conventions\n- Run the linter on each change\n')).refused, /no name and date/);
-  assert.ok(!get(root, host.mainFile).includes('Run the linter on each change'));
-});

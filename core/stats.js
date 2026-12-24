@@ -16,9 +16,10 @@ import path from 'node:path';
 import { Store, appendCapped, removeFile } from './store.js';
 import { known } from './remarks.js';
 import { localDate } from './render.js';
+import { shows } from './unused.js';
 
 /** @import { Memory } from './types.js' */
-/** A count's name: saved, saved.<kind>, asked, askedSaved, skipped, verdict.<v>, returning, repeats,
+/** A count's name: saved, saved.<kind>, asked, askedSaved, skipped, verdict.<v>, returning,
  * sessions, blocked, heldBack, blockLifted, wavedOff, retired. @typedef {string} Stat */
 /** @typedef {Record<string, number|string|Record<string, Record<string, number>>> & { since?: string, days?: Record<string, Record<string, number>> }} Stats */
 
@@ -125,7 +126,7 @@ export function summarize(store, since) {
   let neverCameUp = 0;
   try {
     const ever = new Set(/** @type {{ ever?: string[] }} */ (store.getState('unused', {})).ever || []);
-    neverCameUp = store.listOwn({ kind: ['hold', 'block', 'moment', 'task', 'note'] }).filter((m) => !ever.has(m.meta.id)).length;
+    neverCameUp = store.listOwn({ kind: ['hold', 'block', 'moment', 'task', 'note'] }).filter((m) => shows(m) && !ever.has(m.meta.id)).length;
   } catch { /* none */ }
   return { counts, holdsEnded, drafts, neverCameUp };
 }
@@ -192,7 +193,6 @@ function rows({ counts: c, holdsEnded, drafts, neverCameUp }) {
   const list = (/** @type {Record<string, number>} */ o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ');
   const kinds = byPrefix(c, 'saved.'), verdicts = byPrefix(c, 'verdict.');
   return [
-    ['repeats (you said you had said it before)', String(n('repeats'))],
     ['sessions', String(n('sessions'))],
     ['rules saved', `${n('saved')}${sum(kinds) ? ` (${list(kinds)})` : ''}`],
     ['asked to save or skip', `${n('asked')} (saved ${n('askedSaved')}, skipped ${n('skipped')})`],

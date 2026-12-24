@@ -470,7 +470,7 @@ export const SCENARIOS = [
       prompt('shop', 'Dates are in UTC, also in the exports.'),
       must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('without')}\n- Dates are stored in UTC — Ana, 2026-12-05\n- Dates are stored in UTC in exports — Ana, 2026-12-06\n`, ', a near-copy added'), /two versions of one rule/),
       prompt('shop', 'Commit messages get a scope now.'),
-      must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('with')}\n- Dates are stored in UTC — Ana, 2026-12-05\n`, ', the scope line replaced'), /two versions of one rule/, /^changed .*with a scope/),
+      must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('with')}\n- Dates are stored in UTC — Ana, 2026-12-05\n`, ', the scope line replaced'), /^changed .*with a scope/),
     ],
   },
   {

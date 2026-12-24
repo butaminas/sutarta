@@ -37,7 +37,7 @@ You talk to Claude as usual. Claude runs sutarta for you.
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
 
-Saving a rule never asks you anything. When Claude is about to end a rule, take one out of a shared space, remove a shared space, install or remove the commit check, or turn usage stats off, Claude Code shows you the command to approve first.
+Saving a rule never asks you anything. When Claude is about to end a rule, take one out of a shared space, remove a shared space, install or remove the commit check, turn usage stats off, or share rules in a place you didn't name, Claude Code shows you the command to approve first.
 
 Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is asked whether that is a lesson to keep.
 
@@ -106,7 +106,7 @@ Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on you
 - "Share rules with the team in `git@github.com:acme/rules.git`." An empty private git repo everyone can push to. Each teammate installs sutarta and names the same URL.
 - "Cover all our repos in acme." Every repo of that GitHub owner joins the shared space, also ones made later, instead of asking in each.
 
-Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. Claude saves only a place you named yourself.
+Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. A place you didn't name yourself needs your approval in a prompt.
 
 <p align="center">
   <picture>

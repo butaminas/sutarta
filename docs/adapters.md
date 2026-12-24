@@ -19,7 +19,7 @@ Nothing in `core/` changes, and no list of names anywhere else. Set `SUTARTA_HOS
 
 For each event, build a context with `engine.context(host, { cwd, sessionId, turnId, helper })` (`helper`: the id of the helper agent that makes the call, if it isn't the main one), call one function of `core/session.js`, then `engine.after(ctx)`. **Use a new process per event**: core keeps what it has read in memory for one event only.
 
-`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in and keep it for the session, in a file under `dataRoot`. Without it core remembers nothing about a turn: a rule in the message isn't asked about at the end, a failed command teaches nothing, and a block the person asked to lift stays.
+`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in and keep it for the session, in a file under `dataRoot`. Without it core remembers nothing about a turn: a rule in the message isn't asked about at the end, and a failed command teaches nothing.
 
 | When | Call | Without it |
 |---|---|---|
@@ -31,7 +31,7 @@ For each event, build a context with `engine.context(host, { cwd, sessionId, tur
 | the agent ends its turn | `turnEnd(ctx, { quiet, reply, scheduled })` | required, and the CLI must be able to send the agent back to work once; `quiet: true` the second time. `scheduled`: the prompts the agent has set for later, so that they don't count as the person's when they come back; leave it out if the CLI has none or doesn't say |
 | a helper agent starts | `helperStart(ctx, { loads })` | optional: helpers aren't told the rules at their start, but their calls are still checked. Without `helper` in the context, a note meant for whoever wrote what may be a secret can go to another agent |
 
-`call` is a `ToolCall` (end of `core/host.js`): `read`, `write`, `shell` or `other`, with the file, the text or the command. A write should carry the file's text before and after (`edit`). Without them all the text you give counts as added, and a rule written into an instruction file isn't checked for its place, its name and date, or a duplicate; the secret checks still run.
+`call` is a `ToolCall` (end of `core/host.js`): `read`, `write`, `shell` or `other`, with the file, the text or the command. A write should carry the file's text before and after (`edit`). Without them all the text you give counts as added, and a rule written into an instruction file isn't checked for a duplicate; the secret checks still run.
 
 **A failed command must not be reported as one that worked.** "Run the tests before you push" would then be met by tests that failed, and no lesson would ever be offered. If the CLI doesn't say how a command ended, call neither function for it. A rule that waits for a command then stays unmet. But a block that is only watched (a rule nobody has broken yet) never becomes a firm one: it refuses the command once in each turn, and lets it run the second time.
 
@@ -70,7 +70,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
 | `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
 | `attended` | the session counts as attended. Set `false` where nobody is there |
-| `texts`, `lastHeard` | nothing that needs the person's own words is done from a session, also when they said them: `sutarta shared use` (a folder too), `shared cover`, sharing through a git repo, turning usage stats on. Core tells the agent what the person does instead: a setting (`words`), or a command in their own terminal |
+| `texts`, `lastHeard` | it can't be told that the person named a place, so with `asks` they are asked each time, and without it this isn't done from a session, also when they named it: `sutarta shared use` (a folder too), `shared cover`, sharing through a git repo. Usage stats aren't turned on from a session either. Core tells the agent what the person does instead: a setting (`words`), or a command in their own terminal |
 | `personSet`, `saveShared`, `saveStats` | the person sets the shared space and usage stats by hand; core tells them how (`words.setByHand`, `words.setStats`) |
 | `guardSetting`, `ownEnv` | an agent that changes the CLI's own sutarta settings, or its variables on a command line, isn't stopped |
 | `isSwept` | instruction files outside the project, such as the person's own, aren't checked after this session writes to them. Inside it, a note about what may be a secret comes for the files `knowledgeFiles` lists and for ordinary code and docs, not for others the CLI reads, such as its settings |

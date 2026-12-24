@@ -20,15 +20,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { normaliseRemote } from './project.js';
-import { shortHash, writeChecked, dirLock, messageOf } from './store.js';
+import { shortHash, writeChecked, dirLock, messageOf, roomYes, yesAddress } from './store.js';
 import { CERTAIN, findSecrets, redact } from './secrets.js';
-import { credentialed } from './transports/git.js';
+import { credentialed, clonedFrom } from './transports/git.js';
 import { transportFor } from './transports/index.js';
 import { nearMisses, firstCommit } from './repos.js';
 
 /** @import { BadLocation, BadTeamConfig, EnvValue, Location, Memory, Meta, Project, ReposEntry, ReposJson, TeamConfig, TeamMatch } from './types.js' */
 /** @import { BeginResult, Transport } from './transports/index.js' */
-/** @import { Env } from './host.js' */
+/** @import { Env, Host } from './host.js' */
 
 export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneLater, main } from './transports/git.js';
 
@@ -39,34 +39,55 @@ export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneL
 // with a space in it goes in double quotes. What can't be used is left out with a warning.
 const SCHEMES = new Set(['ssh', 'git+ssh', 'ssh+git', 'git', 'http', 'https', 'file']);
 const CREDENTIAL = 'a shared space URL holds a password or token, which would be kept on disk, so it is left out. Give the URL without it; git uses your credential helper or ssh key.';
+// What git reads as an address, written plainly: a scheme with a host (file:// needs none), or host:path.
+// Anything else (a second @, ext::, an odd host) is refused, so what a person is asked about is what git opens,
+// unless it is theirs already: in the setting they saved, or a place they said yes to before (agreed).
+const HOST_PART = '(?:[\\p{L}\\p{N}_](?:[\\p{L}\\p{M}\\p{N}._-]*[\\p{L}\\p{M}\\p{N}_])?|\\[[^\\]\\s@/]+\\])';
+const ADDRESS = new RegExp(`^(?:file://${HOST_PART}?/|[a-z][a-z0-9+.-]*://(?:[^\\s/@:]+@)?${HOST_PART}(?::\\d+)?(?:/|$)|(?:[^\\s/@:]+@)?${HOST_PART}:(?!:|//)[^/@]*(?:/|$))`, 'iu');
+// A line break or a hidden character: not what it looks like. The joiner inside an emoji is none.
+const hides = (/** @type {string} */ x) => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(x.replace(/(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f])\u200d(?=\p{Extended_Pictographic})/gu, ''));
+const UNREAD = "a location in the Shared space setting can't be read as a plain address (it may hold a password), so it is left out. Give a folder, https://host/owner/repo or git@host:owner/repo.";
 /** @param {string|null|undefined} raw */
 export function splitLocations(raw) {
   return [...String(raw || '').matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] ?? m[2]).trim()).filter(Boolean);
 }
 // One location: { kind: 'folder', location, path, id } | { kind: 'git', url, id } | { warning }.
-/** @typedef {{ dataRoot?: string|null, home?: string }} LocationOptions */
+// theirs: x is what the person saved in their own setting, so it is read however it is spelled.
+/** @typedef {{ dataRoot?: string|null, home?: string, theirs?: boolean }} LocationOptions */
+// Did they say yes to this odd address before? `evil:a@good:x` is kept under the id of `good:x` (its start is
+// taken for a user name), so for such a one the yes must have been to this very spelling.
+/** @param {string|null} data @param {string} id @param {string} x */
+const agreed = (data, id, x) => !!data && roomYes(data, id) && (!/^[^/@]*:[^/@]*@[^/:]+:/.test(x) || yesAddress(data, id) === x || clonedFrom(data, id) === x);
 /** @param {string} x @param {LocationOptions} [opts] @returns {Location|BadLocation} */
-export function parseLocation(x, { dataRoot = null, home = os.homedir() } = {}) {
+export function parseLocation(x, { dataRoot = null, home = os.homedir(), theirs = false } = {}) {
+  const hidden = hides(x);
   if (x.startsWith('/') || x.startsWith('~/')) {
     const p = path.resolve(x.startsWith('~/') ? path.join(home, x.slice(2)) : x);
     if (findSecrets(p).length) return { warning: 'a folder in the Shared space setting looks like it holds a password or token, so it is left out.' };
+    const id = shortHash('folder:' + p, 12);
+    if (hidden && !theirs && !agreed(dataRoot, id, x)) return { warning: UNREAD };
     if (p === path.parse(p).root || p === path.resolve(home)) return { warning: `${x} in the Shared space setting is ${p === path.resolve(home) ? 'your home folder' : 'the root folder'}, so it is left out. Choose a folder of its own, such as ~/sutarta-space.` };
     const d = dataRoot ? path.resolve(dataRoot) : null;
     if (d && (p === d || p.startsWith(d + path.sep))) return { warning: `${x} is inside the plugin's data folder, which is deleted on uninstall, so it is left out. Choose a folder of your own.` };
-    return { kind: 'folder', location: x, url: x, path: p, id: shortHash('folder:' + p, 12) };
+    return { kind: 'folder', location: x, url: x, path: p, id, ...(hidden ? { odd: true } : {}) };
   }
   /** @returns {Location|BadLocation} */
-  const git = () => (credentialed(x) || findSecrets(x).length ? { warning: CREDENTIAL } : { kind: 'git', url: x, id: shortHash(normaliseRemote(x) || x, 12) });
+  const git = () => {
+    if (credentialed(x) || findSecrets(x).length) return { warning: CREDENTIAL };
+    const id = shortHash(normaliseRemote(x) || x, 12);
+    if (!hidden && !holdsCredential(x) && ADDRESS.test(x)) return { kind: 'git', url: x, id };
+    return theirs || agreed(dataRoot, id, x) ? { kind: 'git', url: x, id, odd: true } : { warning: UNREAD };
+  };
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(x);
   if (scheme) {
-    if (!SCHEMES.has(scheme[1].toLowerCase())) return { warning: `"${scheme[1]}://" in the Shared space setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
+    if (!SCHEMES.has(scheme[1].toLowerCase())) return hidden ? { warning: UNREAD } : { warning: `"${scheme[1]}://" in the Shared space setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
     return git();
   }
   // git's own rule for the scp form (git@host:owner/repo): a colon before any slash. A drive letter
   // (C:/x) or a backslash is a Windows path, which is not read.
   const c = x.indexOf(':'), sl = x.indexOf('/');
   if (c > 1 && (sl === -1 || c < sl) && c < x.length - 1 && !x.includes('\\')) return git();
-  return { warning: `"${x}" in the Shared space setting is neither a folder (starting with / or ~/) nor a git URL, so it is left out.` };
+  return hidden ? { warning: UNREAD } : { warning: `"${x}" in the Shared space setting is neither a folder (starting with / or ~/) nor a git URL, so it is left out.` };
 }
 /** @param {string|null|undefined} raw @param {LocationOptions} [opts] */
 export function parseLocations(raw, opts = {}) {
@@ -84,23 +105,27 @@ export function parseLocations(raw, opts = {}) {
   }
   return { locations, warnings };
 }
+// The places in the setting the person saved.
+/** @param {Host} host @returns {Location[]} */
+export const savedPlaces = (host) => parseLocations(host.personSet ? host.personSet() : null, { dataRoot: host.dataRoot, theirs: true })?.locations || [];
 /** @param {string} x */
 export const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
 
 // A location that holds a password or token (also in a shape that is no location at all).
-/** @param {string} x */
+/** @param {string} x @returns {boolean} */
 export const holdsCredential = (x) => credentialed(x) || findSecrets(x).length > 0 || /^[^/\s]*:[^/\s]*@/.test(x.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''));
+
+// Does what stands before a name take it back ("not ~/x", "every repo except acme")?
+const takenBack = (/** @type {string} */ before) => /\b(?:do not|don'?t|never|not|instead of|rather than|avoid|except)\b[^.?!,;]{0,40}$/i.test(before.replace(/’/g, "'"));
 
 // The location the person named in their own messages (texts), in their spelling, when it is the one
 // wanted; null when they never named it. The same place in another spelling counts (~/x and its full
 // path, https and ssh), but theirs is what is used: the agent can't change the host part or scheme.
-// Their latest mention decides ("not ~/x" takes back an earlier "use ~/x"). A yes to a suggestion
-// names nothing.
+// Their latest mention decides ("not ~/x" takes back an earlier "use ~/x").
 /** @param {string[]|null} texts @param {string} want @param {LocationOptions} [opts] */
 export function saidLocation(texts, want, opts = {}) {
   const target = parseLocation(want, opts);
   if (!target.id) return null;
-  const refused = (/** @type {string} */ before) => /\b(?:do not|don'?t|never|not|instead of|rather than|avoid)\b[^.?!,;]{0,40}$/i.test(before.replace(/’/g, "'"));
   const home = opts.home || os.homedir();
   // A folder with a space in its name is looked for written out as it is.
   const spaced = target.kind === 'folder' && /\s/.test(target.path)
@@ -120,25 +145,20 @@ export function saidLocation(texts, want, opts = {}) {
     }
     const last = hits.sort((p, q) => p.at - q.at).pop();
     if (!last) continue;
-    return refused(text.slice(0, last.at)) ? null : last.x;
+    return takenBack(text.slice(0, last.at)) ? null : last.x;
   }
   return null;
 }
 
-// Why `sutarta shared use <where>` may not run, or { where } (the person's spelling). texts: their
-// messages this session, null when they can't be read; unread: what is left to the person where a host
-// never gives them. A credential is never repeated in the answer.
-/** @param {string[]|null} texts @param {unknown} where @param {LocationOptions & { unread?: string }} [opts] @returns {{ where: string, no?: undefined } | { no: string, where?: undefined }} */
-export function mayUse(texts, where, opts = {}) {
+// The location `sutarta shared use` is given, read, or { no }: why it can't be one. A credential is never
+// repeated in the answer.
+/** @param {unknown} where @param {LocationOptions} [opts] @returns {(Location & { no?: undefined }) | { no: string }} */
+export function placeOf(where, opts = {}) {
   const x = typeof where === 'string' ? where.trim() : '';
   if (!x) return { no: 'give the folder or git URL the person named: sutarta shared use <location>' };
   if (holdsCredential(x)) return { no: 'that location holds a password or token. It is not saved and not repeated here. Ask the person for the URL without it (git uses their ssh key or credential helper), and suggest they replace that token: it is in this conversation now.' };
   const loc = parseLocation(x, opts);
-  if (loc.warning !== undefined) return { no: loc.warning.replace(/, so it is left out\b/, ', so it can\'t be used') };
-  if (opts.unread) return { no: `what the person writes can't be read here, so a shared space isn't set from a session, also when they named it. ${opts.unread}` };
-  const said = saidLocation(texts, x, opts);
-  if (!said) return { no: `the person hasn't named ${x} in their own messages this session, so it isn't saved: a yes to a suggestion isn't enough. Ask them, in a plain message, to write the folder or git URL they want, then run this again.` };
-  return { where: said };
+  return loc.warning !== undefined ? { no: loc.warning.replace(/, so it is left out\b/, ', so it can\'t be used') } : loc;
 }
 
 // null when no shared space is set; { teams: [location], url, warning? } (url: the usable ones, for
@@ -179,15 +199,12 @@ export function manifest(dir) {
     /** @type {ReposEntry} */
     const entry = { ...rest, match: match.filter((x) => typeof x === 'string' && x.length <= 200).map(String).slice(0, 50) };
     // abouts: on a pattern entry, one line per repo it covers ({ "github.com/acme/api": "…" }).
-    if (plain(abouts)) entry.abouts = Object.fromEntries(Object.entries(abouts).filter(([k, v]) => k.length <= 200 && typeof v === 'string').slice(0, 1000).map(([k, v]) => [k, oneLine(String(v))]));
-    if (typeof about === 'string') entry.about = oneLine(about);
+    if (plain(abouts)) entry.abouts = Object.fromEntries(Object.entries(abouts).filter(([k, v]) => k.length <= 200 && typeof v === 'string').slice(0, 1000).map(([k, v]) => [k, oneLine(v, 120)]));
+    if (typeof about === 'string') entry.about = oneLine(about, 120);
     out.repos[name] = entry;
   }
   return out;
 }
-
-/** @param {string} v */
-const oneLine = (v) => unhidden(v).replace(/\s+/g, ' ').trim().slice(0, 120);
 
 // How well one match entry fits a project key, or null. An exact repo beats any pattern; a pattern
 // with more fixed path parts beats a looser one. Patterns go part by part (no regex: repos.json is
@@ -377,11 +394,19 @@ export function pickTeam(cfg, want) {
   if (cfg.teams.length === 1 && !want) return { team: cfg.teams[0] };
   if (!want) return { error: `there are ${cfg.teams.length} shared spaces; say which with --team <url>: ${cfg.teams.map((t) => t.url).join(', ')}` };
   const w = normaliseRemote(String(want)) || String(want).toLowerCase();
-  const asFolder = parseLocation(String(want));
+  const asFolder = parseLocation(String(want), { theirs: true }); // only compared with the spaces in use
   const hits = cfg.teams.filter((t) => (t.kind === 'folder' && asFolder.kind === 'folder' && asFolder.path === t.path) || (normaliseRemote(t.url) || t.url.toLowerCase()) === w);
   const loose = hits.length ? hits : cfg.teams.filter((t) => (normaliseRemote(t.url) || t.url.toLowerCase()).includes(w));
   if (loose.length === 1) return { team: loose[0] };
   return { error: `--team ${want} names ${loose.length ? 'more than one' : 'none'} of the shared spaces: ${cfg.teams.map((t) => t.url).join(', ')}` };
+}
+
+// The space `shared connect` puts this project in: the one named, else the one that lists it.
+/** @param {string} data @param {TeamConfig} cfg @param {string} key @param {string|null} team */
+export function connectsTo(data, cfg, key, team) {
+  const best = bestTeam(data, cfg, key);
+  const fits = !team && best ? cfg.teams.find((t) => t.id === best.id) : null;
+  return { best, ...(fits ? { team: fits } : pickTeam(cfg, team)) };
 }
 
 // `sutarta team connect`: the person's yes to sharing this project with a team. Adds it to that team's
@@ -389,7 +414,6 @@ export function pickTeam(cfg, want) {
 // as accepted on this machine.
 // `join`: the name of a project already in repos.json (say the UI repo) that this repo (the API) is part of:
 // the two then share one memory.
-// consent(team): the reason it may not be added, or null (a git repo needs the person's own words).
 // as: the name of a listed entry this repo is the same repo as (an ssh alias, an old entry): allowed
 // only for a near miss, so it can't merge two different repos into one entry for everyone.
 /**
@@ -399,20 +423,16 @@ export function pickTeam(cfg, want) {
  * @property {string|null} [as]
  * @property {string|null} [team]
  * @property {EnvValue[]} [envValues]
- * @property {((t: Location) => string|null)|null} [consent]
  */
 /** @typedef {{ dir: string, id: string, name: string, url: string, already?: boolean, inFolder: boolean, pushed?: boolean, pushError?: string, error?: undefined, refused?: undefined, listedIn?: undefined }} Connected */
 /** @typedef {{ error: string, refused?: boolean, listedIn?: string }} NotConnected */
 /** @param {string} data @param {TeamConfig} cfg @param {Project} project @param {ConnectOptions} [opts] @returns {Connected|NotConnected} */
-export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [], consent = null } = {}) {
+export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [] } = {}) {
   const key = repoKey(project);
   if (!key) return { error: 'this project has no git history yet, so other checkouts could not recognise it. Commit once, then connect.' };
-  const best = bestTeam(data, cfg, key);
-  const fits = !team && best ? cfg.teams.find((t) => t.id === best.id) : null;
-  const pick = fits ? { team: fits } : pickTeam(cfg, team);
+  const { best, ...pick } = connectsTo(data, cfg, key, team);
   if (!pick.team) return { error: pick.error };
   const t = pick.team;
-  if (consent) { const no = consent(t); if (no) return { error: no, refused: true }; }
   if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta shared connect --team ${best.url}`, listedIn: best.url };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
@@ -494,13 +514,12 @@ export function ownerSaid(texts, owner) {
   if (!owner) return false;
   const esc = owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(?<![a-z0-9_.-])${esc}(?![a-z0-9_-])`, 'gi');
-  const refused = (/** @type {string} */ before) => /\b(?:do not|don'?t|never|not|instead of|rather than|avoid|except|but not)\b[^.?!,;]{0,40}$/i.test(before.replace(/’/g, "'"));
   for (const t of [...(texts || [])].reverse()) {
     const text = String(t);
     const hits = [...text.matchAll(re)];
     if (!hits.length) continue;
     const last = /** @type {RegExpMatchArray} */ (hits[hits.length - 1]);
-    return !refused(text.slice(0, last.index));
+    return !takenBack(text.slice(0, last.index));
   }
   return false;
 }
@@ -629,6 +648,8 @@ const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/
 // A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
 /** @param {unknown} v */
 export const unhidden = (v) => (typeof v === 'string' ? v.replace(HIDDEN, '') : '');
+/** A stored text on one line, at most n characters: no line break or hidden character in a field gets through. @param {unknown} v @param {number} n */
+export const oneLine = (v, n) => { const s = unhidden(String(v ?? '')).replace(/[\s\p{Cc}]+/gu, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
 /** @param {{ meta: Meta, body: string }} m @param {EnvValue[]} [envValues] @returns {Memory|null} */
 export function sanitize(m, envValues = []) {
   const meta = /** @type {Record<string, unknown>} */ ({ ...m.meta }); // nothing here is known to be what Meta says yet

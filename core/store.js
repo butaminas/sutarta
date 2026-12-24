@@ -803,23 +803,26 @@ export const roomYes = (data, id) => fs.existsSync(path.join(data, 'shared', Str
 // The person's yes, on this machine, to keeping memories in a git room (a rule said here for other
 // repos goes there). A folder never leaves the machine: it needs none.
 // setting: the yes is the location saved in the person's setting, so it goes when that does.
-/** @param {string} data @param {string} id @param {{ setting?: boolean }} [opts] */
-export function markRoomAccepted(data, id, { setting = false } = {}) {
+/** @param {string} data @param {string} id @param {{ setting?: boolean, address?: string }} [opts] address: kept when it can't be read as a plain one */
+export function markRoomAccepted(data, id, { setting = false, address = '' } = {}) {
   if (!/^[0-9a-f]{6,32}$/.test(String(id))) throw new Error('bad room id');
-  atomicWrite(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}`);
+  atomicWrite(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}${address ? `address ${JSON.stringify(address)}\n` : ''}`);
 }
+// The odd address a yes was given to ('' for a plain one).
+/** @param {string} data @param {string} id @returns {string} */
+export const yesAddress = (data, id) => { try { return JSON.parse(/^address (.*)$/m.exec(fs.readFileSync(path.join(data, 'shared', id, 'accepted'), 'utf8'))?.[1] || '""'); } catch { return ''; } };
 /** @param {string} data @param {string} id */
 const yesFromSetting = (data, id) => { try { return /^setting$/m.test(fs.readFileSync(path.join(data, 'shared', id, 'accepted'), 'utf8')); } catch { return false; } };
-// The yeses that follow the person's setting, brought in line with it (ids: the git locations saved
-// there now): one for each, and none left for a location they took out, however it was first given.
-/** @param {string} data @param {string[]} ids */
-export function settingYeses(data, ids) {
-  const want = new Set(ids);
+// The yeses that follow the person's setting, brought in line with it (places: the locations saved
+// there now that need one): one for each, and none left for a location they took out, however it was first given.
+/** @param {string} data @param {{ id: string, url: string, odd?: boolean }[]} places */
+export function settingYeses(data, places) {
+  const want = new Set(places.map((l) => l.id));
   /** @type {string[]} */
   let have = [];
   try { have = fs.readdirSync(path.join(data, 'shared')).filter((d) => /^[0-9a-f]{6,32}$/.test(d)); } catch { /* none yet */ }
   for (const id of have) if (!want.has(id) && yesFromSetting(data, id)) removeFile(path.join(data, 'shared', id, 'accepted'));
-  for (const id of want) if (!yesFromSetting(data, id)) markRoomAccepted(data, id, { setting: true });
+  for (const { id, url, odd } of places) if (!yesFromSetting(data, id) || (odd && yesAddress(data, id) !== url)) markRoomAccepted(data, id, { setting: true, address: odd ? url : '' });
 }
 
 // The first session after install: greeted once, never again. A data folder that already holds a

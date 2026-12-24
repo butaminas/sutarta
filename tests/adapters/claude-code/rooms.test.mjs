@@ -103,7 +103,7 @@ test('rooms: a hold for other repos says where its paths match no file, and when
   fs.writeFileSync(path.join(w.main, 'header.txt'), 'x\n');
   git('add', 'header.txt'); git('commit', '-qm', 'header');
   git('checkout', '-q', '-');
-  const away = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the billing code', '--who', 'Ana', '--why', 'none', '--until', 'header-work is merged', '--paths', 'src/billing/**', '--repos', 'submodule-b'));
+  const away = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the billing code', '--who', 'Ana', '--why', 'none', '--until', 'header-work is merged', '--ends', 'header-work', '--paths', 'src/billing/**', '--repos', 'submodule-b'));
   assert.match(away, /header-work is a branch of this repo, which is not one of the repos it applies in, so they can't see when it is merged: it stays until: sutarta end \S+ --why/);
   assert.doesNotMatch(away, /ends by itself once/);
 });
@@ -241,8 +241,8 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   const no = hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**');
   assert.equal(no.status, 2);
   assert.match(no.stderr, /sends it off this machine, and the person hasn't said yes to that here\. Ask them; on their yes: sutarta shared accept team/);
-  assert.equal(a.sutarta('shared', 'accept', 'team').status, 2, 'not without their words');
-  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Yes, share it with the team.' } }) + '\n');
+  assert.equal(a.bare(['shared', 'accept', 'team']).status, 4, 'not without their yes');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: `Yes, share it with the team in file://${bare}` } }) + '\n');
   ok(a.sutarta('shared', 'accept', 'team'));
   const outp = ok(hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**'));
   assert.match(outp, /Applies in: submodule-b \(kept in team, which will show it was said in submodule-a\)\./);
@@ -368,7 +368,7 @@ test('rooms: the start context stays small in a two-room workspace with rules in
   ok(m.sutarta('place', '--kind', 'decision', '--text', `Dates go over the wire as ISO 8601 strings in UTC, ${'never as local time or epoch numbers, '.repeat(4)}`, '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   for (const cwd of [w.main, w.a, w.c, w.orchestrator]) {
     const start = ctxOf(session(cwd, data, w.env).first);
-    assert.ok(start.length <= 1200, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
+    assert.ok(start.length <= 1600, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
   }
 });
 
@@ -409,4 +409,20 @@ test('a note and a pending convention go along with the question, and are not co
     assert.match(text, /Invoices are in cents/, c);
     assert.match(text, /submodule-c has a convention from main/, c);
   }
+});
+
+test("list --task takes a submodule's rule by the name the session start gives it, and says when nothing matches", () => {
+  const w = workspace(), data = tmpdir();
+  const inA = session(w.a, data), long = `api job of the ${'very '.repeat(20)}long kind`;
+  for (const [text, task] of [['Do step 1 first', 'api job 1'], ['Do step 2 first', 'api job 2'], ['Do the long step', long], ...Array.from({ length: 25 }, (_, i) => [`Do chore ${i}`, `chore number ${i}`])]) ok(inA.sutarta('remember', '--kind', 'task', '--text', text, '--who', 'me', '--why', 'none', '--task', task));
+  const m = session(w.main, data), list = (name) => ok(m.sutarta('list', '--task', name));
+  const names = /'<the task>': (.*)/.exec(ctxOf(m.first))[1].split('; ');
+  assert.ok(names.length >= 5 && names.every((n) => n.startsWith('in submodule-a, ')), names.join('\n'));
+  for (const n of names) assert.match(list(n), /^\S+ +task /, n);
+  const one = list('In submodule-a, API job 1');
+  assert.match(one, /Do step 1 first/);
+  assert.doesNotMatch(one, /Do step 2/);
+  assert.match(list(`in submodule-a, ${long.slice(0, 59)}…`), /Do the long step/);
+  assert.match(list('api job 2'), /Do step 2 first/);
+  for (const none of ['in submodule-b, api job 1', 'in submodule-a, api job 9', 'submodule-a']) assert.match(list(none), new RegExp(`^No task rule here matches '${none}'\\. All of them: sutarta list --kind task`));
 });

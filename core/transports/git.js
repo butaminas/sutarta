@@ -95,6 +95,10 @@ function identity(dir) {
   return env;
 }
 
+// The address a space's clone was made from, as it was written then ('' without a clone).
+/** @param {string} data @param {string} id */
+export const clonedFrom = (data, id) => { const dir = clonePath(data, { id }); return hasClone(dir) ? run(dir, ['config', '--get', 'remote.origin.url']).out : ''; };
+
 /** @param {string} dir */
 function upstream(dir) {
   const branch = run(dir, ['symbolic-ref', '--short', 'HEAD']).out || 'main';

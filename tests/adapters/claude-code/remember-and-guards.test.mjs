@@ -75,11 +75,11 @@ test('place: a folder rule gets its own scoped file; the same rule again is a re
   assert.match(again.text, /Line 6 is an earlier version/);
 });
 
-test('place refuses a temporary rule and a task rule', () => {
+test('place judges no wording: a rule that says "until" or "for every release" gets its line', () => {
   const root = project();
   const base = { kind: 'convention', who: 'me', why: 'none', where: 'all' };
-  assert.throws(() => place({ ...base, text: "Don't touch the footer until the redesign is merged" }, { root, host }), (e) => e.code === 4);
-  assert.throws(() => place({ ...base, text: 'For every release, create an annotated tag' }, { root, host }), (e) => e.code === 4);
+  assert.ok(place({ ...base, text: 'Uploads stay in temporary storage until the scan is done' }, { root, host }));
+  assert.ok(place({ ...base, text: 'For every release, create an annotated tag' }, { root, host }));
   assert.ok(place({ ...base, text: 'For every release, create an annotated tag', 'as-is': true }, { root, host }));
 });
 

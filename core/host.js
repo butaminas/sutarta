@@ -97,7 +97,6 @@
  * @property {string} editOnce        how to make the edit sutarta place prints
  * @property {string} editLine
  * @property {string} create
- * @property {(glob: string) => string} scopedTo   how a folder rule is scoped
  * @property {(n: number) => string} longFile      why a file past n lines is a problem
  * @property {string} noData          the error when dataRoot is unknown
  * @property {string} teamOff         how to set a shared space

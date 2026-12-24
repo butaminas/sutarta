@@ -7,7 +7,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { project, session, fakeClaude, asked, nudgeOf, tokenOf } from './flow.mjs';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
-import { REPEAT } from '../../../core/text.js';
 
 const ON = { CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' };
 const edit = (root) => ({ file_path: path.join(root, 'server/app.js'), old_string: 'a', new_string: 'b' });
@@ -43,7 +42,7 @@ test('stats on: rules saved, decisions asked and skipped, blocks hit, holds ende
   assert.equal(s.sutarta('end', id, '--why', 'freeze over').status, 0);
   const out = s.sutarta('stats').stdout;
   assert.match(out, /counted on this machine, never sent/);
-  assert.match(out, /^ {2}repeats \(you said you had said it before\)\s+0\n {2}sessions\s+1\n/m, 'repeats first, then sessions');
+  assert.match(out, /^ {2}sessions\s+1\n/m);
   assert.match(out, /rules saved\s+2 \((?:block 1, hold 1|hold 1, block 1)\)\n/);
   assert.match(out, /asked to save or skip\s+1 \(saved 0, skipped 1\)/);
   assert.match(out, /background check\s+.*lesson [1-9]/);
@@ -52,21 +51,6 @@ test('stats on: rules saved, decisions asked and skipped, blocks hit, holds ende
   assert.match(out, /holds ended\s+1 \(ended by the person 1\)\n/);
   assert.match(out, /asks you waved off\s+0/);
   assert.ok(fs.existsSync(path.join(s.data, 'timings.log')), 'hook times kept');
-});
-
-test('stats on: a repeat is counted from typed messages only; "run it again" is not one', () => {
-  const root = project();
-  const s = session(root, undefined, ON);
-  s.prompt('Run it again.');
-  s.prompt('I told you, tests sit next to the code.');
-  s.prompt('As I said yesterday, no deploys on Friday.');
-  assert.match(s.sutarta('stats').stdout, /repeats \(you said you had said it before\)\s+2\n/);
-});
-
-test('the repeat signal: what counts and what does not', () => {
-  for (const t of ['I told you, tests sit next to the code.', 'As I said yesterday, no deploys on Friday.', 'Like I said, cents.', 'How many times do I have to say this?',
-    'You keep forgetting the port.', 'I said this before: use pnpm.', 'Again, the tests go next to the code.', 'I already told you to keep it short.']) assert.ok(REPEAT.test(t), t);
-  for (const t of ['Again.', 'Run it again.', 'Try again with the other flag.', 'Again please', 'Tell me what you said about the tests.', 'Said and done.']) assert.ok(!REPEAT.test(t), t);
 });
 
 test('a rule placed and then written counts once', () => {
@@ -99,8 +83,8 @@ test('stats on: --since and --all', () => {
   const s = session(a, data, ON);
   session(b, data, ON);
   s.prompt('I told you, tests sit next to the code.');
-  assert.match(s.sutarta('stats', '--since', '7d').stdout, /since \d{4}-\d{2}-\d{2},[^\n]*\n {2}repeats[^\n]*1\n/);
-  assert.match(s.sutarta('stats', '--since', '2099-01-01').stdout, /repeats[^\n]*\s0\n {2}sessions\s+0\n/);
+  assert.match(s.sutarta('stats', '--since', '7d').stdout, /since \d{4}-\d{2}-\d{2},[^\n]*\n {2}sessions[^\n]*1\n/);
+  assert.match(s.sutarta('stats', '--since', '2099-01-01').stdout, /sessions\s+0\n/);
   const bad = s.sutarta('stats', '--since', 'last tuesday');
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /sutarta stats: /);
@@ -122,7 +106,7 @@ test('report: projects by number unless --names; no names, paths or rule text; t
   assert.match(out, /^# sutarta report \(\d+\.\d+\.\d+\)\n/);
   assert.match(out, /## All projects \(2\)/);
   assert.match(out, /## Project 1\n[\s\S]*## Project 2\n/);
-  assert.match(out, /\| repeats \(you said you had said it before\) \| 1 \|/);
+  assert.match(out, /\| sessions \| 1 \|/);
   assert.match(out, /Hook time on this machine: median \d+ ms, p95 \d+ ms/);
   assert.match(out, /## Your notes\n\n1\. [^\n]+\n2\. [^\n]+\n3\. [^\n]+\n4\. [^\n]+\n5\. [^\n]+\n$/);
   for (const secret of [path.basename(a), path.basename(b), a, data, 'wipe', 'db:fresh', 'export', 'CLAUDE.md']) assert.ok(!out.includes(secret), secret);
@@ -186,7 +170,7 @@ test('stats on|off: on only on the person\'s word, off with their approval; on i
   assert.equal(t.setting(), true);
   // Saved setting first: this session counts now, with no option exported.
   t.probe.prompt('I told you, tests sit next to the code.');
-  assert.match(t.run('stats').stdout, /repeats[^\n]*1\n/);
+  assert.match(t.run('stats').stdout, /sessions[^\n]*1\n/);
   assert.ok(statsFiles(t.data).length >= 1);
 
   assert.equal(t.run('stats', 'off').status, 4, 'not approved');

@@ -14,21 +14,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { CERTAIN, findSecrets, splitGuesses } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, mayUse, ABOUT_MAX } from './team.js';
+import { teamConfig, startSession, unhidden, oneLine, pickTeam, repoMatch, repoKey, savedPlaces, placeOf, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
-import { endsPlainly, onlyWritesText } from './strict.js';
+import { endsPlainly, onlyAwkEnd, onlyWritesText } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { later, toTell, judgeLine, markOf } from './guess.js';
 import { jobFor, start, verdictOn, WAIT } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
-import { cue, statements, touches, withoutToolText, WHY, PROV, normLine, COMMIT_ASK, REPEAT } from './text.js';
+import { cue, statements, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
-import { staleLines, removalLine, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, promptLines, momentBookkeeping, checkBlock, blockBookkeeping, asksUnblock, UNBLOCK_LINE, contextOut, noteLines } from './enforce.js';
+import { staleLines, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
+import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
@@ -37,7 +37,7 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue, calls, plain, nextStep, inTerminal, leftToThem, where, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, where, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -75,7 +75,6 @@ const P = 'sutarta: ';
 const SETUP_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|composer\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|\.env(?:\.[\w.-]+)?|\.envrc)$|(?:^|\/)(?:node_modules|vendor|dist|build|\.venv|venv|target|data|tmp|\.cache)(?:\/|$)/;
 const codeEdit = (/** @type {string} */ p) => p !== '.' && !p.startsWith(':') && !SETUP_FILE.test(p);
 const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing.`;
-const touchLine = (/** @type {{ file: string, line: number }} */ f, /** @type {Host['words']} */ w) => `${P}part of this message is on the same topic as a line recorded earlier (${f.file}, line ${f.line}). If it changes that line, replace the line in place with the ${w.remember}; don't add a second one. If it says the same, change nothing.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
 // The end of a turn with a likely candidate: the agent is sent back once, to decide. It judges; the
 // hook only makes sure that the question is asked. parts: what there is to decide on.
@@ -523,7 +522,7 @@ function reachAbout(ctx) {
 function followSetting(host) {
   const value = host.personSet ? host.personSet() : null;
   if (value == null || !host.dataRoot) return;
-  settingYeses(host.dataRoot, ((parseLocations(value, { dataRoot: host.dataRoot }) || {}).locations || []).flatMap((l) => (l.kind === 'git' ? [l.id] : [])));
+  settingYeses(host.dataRoot, savedPlaces(host).filter((l) => l.kind === 'git' || l.odd)); // a folder needs a yes only when its name is odd
 }
 // The first session after install, with nothing recorded yet: one line the agent says, once. Only
 // when a person is there to read it (host.attended); until then it waits. One stat on every later
@@ -567,9 +566,9 @@ export function sessionStart(ctx, { source = null } = {}) {
   const data = host.dataRoot;
   if (!data) throw new Error('the data folder is unknown');
   const project = identify(dir);
+  try { followSetting(host); } catch { /* asked instead */ } // first: an oddly written address is read only with their yes
   const team = teamConfig(host.env, { dataRoot: data });
   host.handOff({ project, team, sessionId });
-  try { followSetting(host); } catch { /* asked instead */ }
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
   /** @type {{ error?: string, hint?: string|null }|null} */
   let shared = null;
@@ -628,11 +627,12 @@ export function sessionStart(ctx, { source = null } = {}) {
     if (source !== 'resume') { try { lines.push(unusedLine(store, host)); } catch { /* next session */ } }
   }
   // The conversation was summarised or cleared: what was said once this session may be gone from it, so
-  // it may be said again, and the rules in force are listed.
+  // it may be said again.
   if (source === 'compact' || source === 'clear') {
-    if (sessionId && !store.readOnly) { try { store.updateSession(sessionId, (cur) => { for (const k of /** @type {const} */ (['told', 'notes', 'scoped', 'pending', 'endedTold'])) delete cur[k]; }); } catch { /* optional */ } }
-    if (source === 'compact') { try { lines.push(inForceLines(ctx)); } catch { /* each still comes up where it applies */ } }
+    if (sessionId && !store.readOnly) { try { store.updateSession(sessionId, (cur) => { for (const k of /** @type {const} */ (['notes', 'scoped', 'pending', 'endedTold'])) delete cur[k]; }); } catch { /* optional */ } }
   }
+  // Blocks and moment rules speak up at their command, so a start leaves them out; a summary may have lost why.
+  try { lines.push(inForceLines(ctx, { kinds: source === 'compact' ? undefined : ['task', 'hold'], beside: lines.filter(Boolean).join('\n').length })); } catch { /* each still comes up where it applies */ }
   const text = lines.filter(Boolean).join('\n');
   if (text) out.context = text;
   return Object.keys(out).length ? out : null;
@@ -671,13 +671,6 @@ export function prompt(ctx, text) {
   const { typed, mine } = whose(ctx, prompt);
   if (sid) { try { dropUnused(store, sid); } catch { /* the command still checks */ } }
   let level = mine ? cue(mine) : 'none';
-  const plugin = provenanceLines(project.root, host.files, { alwaysOnly: true });
-  /** @type {(typeof plugin)[number]|undefined} */
-  let touched;
-  for (const sentence of mine ? statements(mine) : []) {
-    touched = plugin.find((l) => touches(sentence, l.text));
-    if (touched) break;
-  }
   // Edits made between turns are the person's: take them as the baseline. If the last turn never
   // reached its end (interrupted), sweep what it left first.
   /** @type {ReturnType<typeof sweep>} */
@@ -710,7 +703,7 @@ export function prompt(ctx, text) {
       const prev = (cur.turn && cur.turn.typed === false ? cur.last : cur.turn) || {};
       if (!mine) {
         cur.last = prev;
-        cur.turn = { p, typed: false, cue: 'none', recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, ...(typed ? { unblock: asksUnblock(prompt) } : {}) };
+        cur.turn = { p, typed: false, cue: 'none', recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
         return;
       }
       delete cur.last;
@@ -727,11 +720,10 @@ export function prompt(ctx, text) {
       // The last turn held a remark and ended without the question (stopped by the person, a planning
       // turn): it is kept as a draft, asked about at the end of this one.
       if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true, ...(prev.remark ? { also: prev.remark } : {}) } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false, unblock: typed && asksUnblock(prompt) };
+      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true, ...(prev.remark ? { also: prev.remark } : {}) } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
     });
     if (job && store.getSession(sid).turn?.judged) start(job);
     if (waved) bump(store, 'wavedOff');
-    if (mine && REPEAT.test(mine)) bump(store, 'repeats');
     const u = /** @type {{ text: string, id: string|null }|null} */ (undecided); if (u) { try {
       const id = keepRemark(store, { text: u.text, id: u.id, sid });
       if (joined && id) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.also = id; });
@@ -744,29 +736,23 @@ export function prompt(ctx, text) {
   let rules = null;
   try { rules = refresh(store, project.root); } catch { /* none */ }
   if (rules) {
-    const r = promptLines({ rules, root: project.root, prompt, store });
-    lines.push(...r.lines);
-    if (typed && rules.block.length && asksUnblock(prompt)) lines.push(UNBLOCK_LINE);
-    if (r.told.length && sid && !store.readOnly) {
-      try { store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; }); } catch { /* optional */ }
-    }
+    const a = rulesAnswer({ rules, root: project.root, prompt, store });
+    if (a) lines.push(a);
   }
   // The rules of the other repos the session reaches (its parents, submodules, linked checkouts).
   for (const n of reachable(ctx)) {
     if (n.root === project.root) continue;
     try {
       const sc = scopeOf(ctx, n.root);
-      const r = promptLines({ rules: sc.rules(), root: sc.root, prompt, store: sc.store, repo: sc.repo });
-      lines.push(...r.lines);
-      if (r.told.length && sid && !store.readOnly) store.updateSession(sid, (cur) => { cur.told = [...new Set([...(cur.told || []), ...r.told])]; });
+      const a = rulesAnswer({ rules: sc.rules(), root: sc.root, prompt, store: sc.store, repo: sc.repo });
+      if (a) lines.push(a);
     } catch { /* the next repo */ }
   }
   const notes = dueNotes(store, project.root, sid, prompt);
   if (notes) lines.push(notes);
   if (CANT.test(prompt)) lines.push(WHY_PATH);
   if (COMMIT_ASK.test(prompt)) lines.push(COMMIT_CHECK);
-  if (touched) lines.push(touchLine(touched, host.words));
-  else if (level !== 'none') lines.push(CUE_LINE(host.words));
+  if (level !== 'none') lines.push(CUE_LINE(host.words));
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: CERTAIN }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
@@ -820,7 +806,7 @@ export function beforeTool(ctx, call) {
     if (d) return d;
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
-    const lift = liftsBlock(ctx, command, session);
+    const lift = liftsBlock(ctx, command);
     if (lift) return lift;
     // Recording is approved silently; ending a rule, and sending this project's memory to a git repo,
     // go through the person's normal permission flow.
@@ -919,8 +905,8 @@ function changesSetting({ host, cwd }, call) {
   const why = host.guardSetting ? host.guardSetting(call, cwd) : null;
   return why ? { deny: why } : null;
 }
-// `sutarta shared use <location>` runs only for a location the person named, and written plainly (no
-// variable, pipe or inner shell), so what is checked here is what runs. The command checks it again.
+// `sutarta shared use <location>` runs only written plainly (no variable, pipe or inner shell), so what is
+// checked here is what runs. One the person didn't name is put to them (askPerson).
 const USE_HOW = 'To share rules, with the one location the person named: sutarta shared use <folder or git URL> (in quotes when it has a space).';
 const USE_PLAIN = `sutarta: run it on its own. ${USE_HOW}`;
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
@@ -938,8 +924,8 @@ function namesNoSpace({ host }, command) {
   if (!found) return null;
   const { argv } = commands(command)[0];
   if (!sutartaSafe(command) || argv.length !== 4) return { deny: USE_PLAIN };
-  const r = mayUse(host.texts ? host.texts() : null, argv[3], { dataRoot: host.dataRoot, unread: host.texts ? '' : host.words.setByHand(argv[3]) });
-  return r.no ? { deny: `sutarta: ${r.no}` } : null;
+  const { no } = placeOf(argv[3], { dataRoot: host.dataRoot });
+  return no ? { deny: `sutarta: ${no}` } : null;
 }
 // What such a command acts on, for the person to see before they approve it: looked up as the command does.
 /** @param {Ctx} ctx @param {Args} args */
@@ -958,12 +944,14 @@ function actsOn({ store, host: { dataRoot, env }, cwd }, args) {
 // carries a token for that one command.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function askPerson(ctx, command) {
-  const found = calls(command, ctx.cwd).find((a) => sensitive(a));
-  if (!found) return null;
-  const { does } = sensitive(found) || {}, self = where(ctx.host, sensitive(found));
+  const at = { host: ctx.host, project: () => ctx.project }, found = calls(command, ctx.cwd).find((a) => sensitive(a, at));
+  const s = found && sensitive(found, at);
+  if (!found || !s) return null;
+  const { does } = s, self = where(ctx.host, s);
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
   let which = '';
-  try { if (known) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
+  if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(ctx.host, s, found)}` };
+  try { if (known && !('place' in s)) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   if (!ctx.host.asks) return { deny: `sutarta: this ${does}${which}, so it needs the person's approval, and they can't be asked here. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null)}` };
   if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
@@ -975,15 +963,16 @@ function askPerson(ctx, command) {
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${self}.` };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
-// `sutarta end|move <id>` on an active block: refused here, before the command runs, so it holds however the
-// command is spelled around it (an emptied SUTARTA_SESSION, a subshell). Lifting a block is the person's. A
-// message that seems to ask for it only opens the way to the question (askPerson): for the command written
-// plainly, or a line in which that question finds it.
-/** @param {Ctx} ctx @param {string} command @param {SessionState} session @returns {Result|null} */
-function liftsBlock(ctx, command, session) {
-  if (!/(?:\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b)[^\n]*\b(?:end|move)\b/i.test(command)) return null;
-  const asked = !!turnOf(session, ctx.turnId).unblock;
-  if (asked && (plain(command) || calls(command, ctx.cwd).some((a) => sensitive(a)))) return null;
+// `sutarta end|move <id>` on an active block: only the person lifts it, through the question askPerson puts.
+// Every other form is refused here, before the command runs, so it holds however the command is spelled
+// around it (an emptied SUTARTA_SESSION, a subshell), and so is every form where no person can be asked.
+/** @param {Ctx} ctx @param {string} command @returns {Result|null} */
+function liftsBlock(ctx, command) {
+  const names = (/** @type {RegExp} */ verb) => command.split('\n').some((l) => { const at = l.search(/\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i); return at >= 0 && verb.test(l.slice(at)); });
+  // In any case: a shell can make END into end. Only awk's own END { … } is no such word.
+  if (!names(/\b(?:end|move)\b/i) || (!names(/\b(?:end|move)\b/) && onlyAwkEnd(command))) return null;
+  const asks = ctx.host.asks && ctx.host.attended !== false, found = calls(command, ctx.cwd);
+  if (plain(command) && found.length && (asks || !found.some((a) => sensitive(a)))) return null; // askPerson asks, or it lifts nothing (move --to shared)
   if (onlyWritesText(command)) return null;
   const find = (/** @type {string} */ id) => {
     let m = null, file = null;
@@ -994,16 +983,16 @@ function liftsBlock(ctx, command, session) {
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
     const { m, file } = find(id);
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
-      if (asked && ctx.host.asks) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. Run the sutarta command as a call of its own, on one line, with the id and each text written out in single quotes: the person then gets a prompt to approve lifting it.` };
-      return { deny: `sutarta: ${id} is a block; only the person can lift it, in their own message (for example "remove the block on the reset script"). Tell them what it stops and why; don't lift it for them. They can also lift it themselves: ${ctx.host.asks ? `sutarta end ${id} --why '…' in a terminal, or delete ${file}.` : `delete ${file}, or run this in their own terminal, in this folder:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}`}` };
+      if (asks) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. Only the person can lift it, and running something just this once is not lifting it. If they asked for it to be lifted, ${nextStep(['end', id, '--why', '<their words>'])}` };
+      return { deny: `sutarta: ${id} is a block; only the person can lift it, and they can't be asked here. Tell them what it stops and why. They can delete ${file}, or run this in their own terminal, in this folder:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}` };
     }
   }
   // The shell works something out in this line, or it names the session's variable. That may be unrelated;
   // when the id, another argument, the environment or the program of an end or move can't be read
-  // (core/strict.js), it waits for the person's words.
+  // (core/strict.js), it has to be written out.
   const kindOf = (/** @type {string} */ id) => { const { m } = find(id); return m ? (m.meta.status === 'active' ? m.meta.kind : '') : null; };
   if (/[$`]|SUTARTA_SESSION/.test(command) && !endsPlainly(command, kindOf, ctx.host.ownEnv)) {
-    return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that, in their own message. Write the id out (sutarta list shows them) and run it plainly." + (/(?<!<)<<-?[ \t]*['"\\\w]/.test(command) && />|\btee\b/.test(command) ? ` If this is only text for a file, create the file ${ctx.host.words.create}, not in a shell command, and run what uses it in a call of its own.` : '') };
+    return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that. Write the id out (sutarta list shows them) and run it plainly: they are asked then." + (/(?<!<)<<-?[ \t]*['"\\\w]/.test(command) && />|\btee\b/.test(command) ? ` If this is only text for a file, create the file ${ctx.host.words.create}, not in a shell command, and run what uses it in a call of its own.` : '') };
   }
   return null;
 }
@@ -1082,8 +1071,6 @@ export function afterTool(ctx, call) {
   // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
   // which makes a second copy in the agent's own memory a drift.
   let recorded = false, inProject = false, edited = false, masked = false, learned = false, wrote = false;
-  /** @type {string|null} */
-  let context = null;
   const c = String(call.command || '');
   if (call.kind === 'write' && call.notebook) edited = true;
   else if (call.kind === 'write' && call.file) {
@@ -1111,7 +1098,6 @@ export function afterTool(ctx, call) {
     if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; }
     else { try { if (bashWrites(c, { root: project.root, cwd: ctx.cwd }).some(codeEdit)) edited = true; } catch { /* not parsed */ } } // sed -i fixes count as edits
     const output = String(call.output || '');
-    context = removalLine(project.root, host.files.list, c, output);
     masked = !edited && maskedFailure(c, output);
   }
   let rules = null;
@@ -1141,9 +1127,8 @@ export function afterTool(ctx, call) {
   });
   for (const id of [settled, also]) { try { dropRemark(store, id); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');
-  if (judge) context = context ? `${context}\n${judge}` : judge;
   /** @type {Result} */
-  const out = context ? contextOut(context) : {};
+  const out = judge ? contextOut(judge) : {};
   if (swept) out.notice = swept;
   return Object.keys(out).length ? out : null;
 }
@@ -1151,7 +1136,7 @@ export function afterTool(ctx, call) {
 // After a tool call failed. Only shell commands count.
 /** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function toolFailed(ctx, call) {
-  const { host, store, project, sessionId: sid } = ctx;
+  const { host, store, sessionId: sid } = ctx;
   if (!sid || store.readOnly || call.kind !== 'shell') return null;
   const c = String(call.command || '');
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
@@ -1160,8 +1145,7 @@ export function toolFailed(ctx, call) {
   if (p && SPACE_SETUP.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.setup = true; });
   if (p && !OWN.test(c)) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) { noteFailure(cur.turn, c, call.error, call.interrupted === true); noted = (cur.turn.fails || []).length > 0 || !!cur.turn.failed; } });
   if (noted) setAfterFlag(host.dataRoot, sid, true);
-  const context = removalLine(project.root, host.files.list, c, String(call.error || ''));
-  return context ? contextOut(context) : null;
+  return null;
 }
 
 // Does this turn's message seem to hold a rule? The judge's verdict says; without one, precise wording does.
@@ -1260,25 +1244,58 @@ function settleRemark(store, sid, t, reply) {
 }
 
 // --- rules for an agent that wasn't there --------------------------------------------------------------
-const CARRIED = 12;
-// The rules in force, a line each: for a helper agent (it starts with an empty context), and after the
-// conversation was summarised (what was brought up before may be gone). loads: the agent gets the
-// project's instruction files by itself; else the lines recorded there come too.
-/** @param {Ctx} ctx @param {{ loads?: boolean }} [opts] */
-function inForceLines(ctx, { loads = true } = {}) {
-  const { store, project, host } = ctx;
-  const rules = refresh(store, project.root);
-  const what = (/** @type {Memory} */ m) => {
-    const at = (m.meta.paths || []).join(', ');
-    if (m.meta.kind === 'task') return `for ${m.meta.task}: `;
-    if (m.meta.kind === 'moment') return `before \`${m.meta.before}\`: `;
-    return at ? `${at}: ` : '';
+// At most this many rules in full, and this many characters for the whole list: with what else a start says it
+// has to stay under 10,000, where a host may cut it. 300 rules come to about 7,000 characters.
+const CARRIED = 20, LIST_MAX = 7000, START_MAX = 9500, NAMES_KEPT = 2500;
+// The rules in force, of the project and the repos the session reaches: at a session start (the agent judges which
+// task or file a message is about), after the conversation was summarised, and for a helper agent (it starts with an
+// empty context). One line each, whatever its fields hold. Task rules without a command to bring them up come first
+// and are never left out: past the limits by their task's name, and past those the list says how many are missing.
+// The others come up at their command or edit, so they may be left out, which the list says too. loads: the agent
+// gets the project's instruction files by itself; else the lines recorded there come too. beside: what else is said.
+/** @param {Ctx} ctx @param {{ loads?: boolean, kinds?: ('task'|'hold'|'block'|'moment')[], beside?: number }} [opts] */
+function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'moment'], beside = 0 } = {}) {
+  const { project, host } = ctx, me = whoami(project.root);
+  const scopes = [project.root, ...reachable(ctx).map((n) => n.root).filter((r) => r !== project.root)].map((r) => scopeOf(ctx, r));
+  const what = (/** @type {Memory} */ { meta }) => {
+    if (meta.kind === 'task') return `for ${oneLine(meta.task, 80)}: `;
+    if (meta.kind === 'moment') return `before \`${oneLine(meta.before, 80)}\`: `;
+    const at = oneLine((meta.paths || []).join(', '), 160);
+    return `${meta.kind === 'hold' ? 'on hold, ' : ''}${at ? `${at}: ` : ''}`;
   };
-  const list = [...rules.block, ...rules.hold, ...rules.moment, ...rules.task].map((m) => `- ${what(m)}${cut(unhidden(m.body.split('\n')[0]), 200)}${m.meta.until ? ` (until ${m.meta.until})` : ''}`);
-  const lines = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${cut(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
-  const all = [...list, ...lines];
-  if (!all.length) return '';
-  return `${P}rules the person set for this project, in force now:\n${all.slice(0, CARRIED).join('\n')}${all.length > CARRIED ? `\n(${all.length - CARRIED} more: sutarta list)` : ''}`;
+  const setBy = (/** @type {Memory} */ { meta }) => {
+    const names = meta.decided_by?.length ? meta.decided_by : [meta.recorded_by || 'someone'], by = meta.recorded_by;
+    return names.length === 1 && names[0] === me && (!by || by === me) ? 'the person' : oneLine(names.join(' and '), 60);
+  };
+  /** @type {Set<string>} */
+  const seen = new Set(); // one for several repos is listed once
+  const all = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
+    const at = s.repo ? `in ${oneLine(s.repo, 40)}, ` : '', until = m.meta.until ? `until ${oneLine(m.meta.until, 80).replace(/^until\s+/i, '')}; ` : '';
+    return { only: k === 'task' && !m.meta.trigger, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)})` };
+  })));
+  const only = all.filter((r) => r.only), others = all.filter((r) => !r.only);
+  const files = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${oneLine(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
+  if (!all.length && !files.length) return '';
+  let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700; // 700: the fixed sentences
+  /** @type {string[]} */
+  const out = [], names = [];
+  let later = only.reduce((n, r) => n + r.name.length + 2, 0);
+  for (const r of only) {
+    later -= r.name.length + 2;
+    if (!names.length && out.length < CARRIED && r.line.length + 1 + Math.min(later, NAMES_KEPT) <= left) { out.push(r.line); left -= r.line.length + 1; } else names.push(r.name);
+  }
+  const named = [];
+  for (const n of names) { if (n.length + 2 > left) break; named.push(n); left -= n.length + 2; }
+  if (names.length) {
+    out.push(`Task rules listed by task only, the list being full. Before a request that is one of these tasks, read its rule with sutarta list --task '<the task>': ${named.join('; ')}`);
+    if (named.length < names.length) out.push(`(${names.length - named.length} more task rules are not even named here. Read them before the first request: sutarta list --kind task)`);
+  }
+  let shown = only.length - names.length;
+  const fill = (/** @type {string[]} */ lines) => { let n = 0; for (const l of lines) { if (shown >= CARRIED || l.length + 1 > left) break; out.push(l); left -= l.length + 1; shown++; n++; } return lines.length - n; };
+  const cutRules = fill(others.map((r) => r.line)), cutFiles = fill(files);
+  if (cutRules) out.push(`(${cutRules} more, which come up at their command or edit: sutarta list)`);
+  if (cutFiles) out.push(`(${cutFiles} more lines are recorded in the project's instruction files)`);
+  return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:\n${out.join('\n')}`;
 }
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {
