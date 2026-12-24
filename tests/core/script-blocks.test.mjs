@@ -30,8 +30,9 @@ test('every way to start it is stopped, however the block was written', () => {
     './scripts/wipe.sh', 'scripts/wipe.sh', './scripts/../scripts/wipe.sh', `${root}/scripts/wipe.sh`, 'sh scripts/wipe.sh', 'sh ./scripts/wipe.sh', 'bash scripts/wipe.sh', 'bash -x scripts/wipe.sh --all',
     'bash -eo pipefail scripts/wipe.sh', '/bin/zsh scripts/wipe.sh', `dash ${root}/scripts/wipe.sh`, 'cd scripts && ./wipe.sh', 'cd scripts && sh wipe.sh', '(cd server && ls) && ./scripts/wipe.sh', 'cd server && sh ../scripts/wipe.sh',
     "bash -c './scripts/wipe.sh'", 'true; FORCE=1 ./scripts/wipe.sh', 'npm run wipe', 'pnpm wipe:all',
+    '. scripts/wipe.sh', '. ./scripts/wipe.sh --all', 'source scripts/wipe.sh', 'cd scripts && . ./wipe.sh', "bash -c 'source scripts/wipe.sh'", 'set -e; source scripts/wipe.sh && ls',
   ];
-  for (const run of ['./scripts/wipe.sh', 'scripts/wipe.sh', 'sh scripts/wipe.sh', 'bash scripts/wipe.sh', 'npm run wipe']) for (const c of ways) assert.equal(stops(root, run, c), true, `${run} | ${c}`);
+  for (const run of ['./scripts/wipe.sh', 'scripts/wipe.sh', 'sh scripts/wipe.sh', 'bash scripts/wipe.sh', 'source scripts/wipe.sh', 'npm run wipe']) for (const c of ways) assert.equal(stops(root, run, c), true, `${run} | ${c}`);
   assert.equal(stops(root, 'scripts/wipe.sh', './wipe.sh', path.join(root, 'scripts')), true, 'from the folder the session is in');
   assert.equal(stops(root, 'scripts/wipe.sh', 'bash scripts/wipe.sh', root, undefined), true, 'without parts');
 });
@@ -40,7 +41,7 @@ test('another file of that name, and a tool of that name, run', () => {
   const root = project();
   const others = [
     'server/scripts/wipe.sh', 'sh server/scripts/wipe.sh', 'cd server && ./scripts/wipe.sh', 'cd server && sh scripts/wipe.sh', './server/wipe.sh', 'cd server && ./wipe.sh', 'node_modules/.bin/wipe.sh', './vendor/bin/wipe.sh',
-    '/opt/other/scripts/wipe.sh', 'sh /opt/other/scripts/wipe.sh', 'npm run other', 'cat scripts/wipe.sh', 'ls scripts', 'bash -n', 'sh',
+    '/opt/other/scripts/wipe.sh', 'sh /opt/other/scripts/wipe.sh', 'npm run other', 'cat scripts/wipe.sh', 'ls scripts', 'bash -n', 'sh', '. server/scripts/wipe.sh', 'cd server && source scripts/wipe.sh', 'source .env', '.',
   ];
   for (const run of ['./scripts/wipe.sh', 'sh scripts/wipe.sh']) for (const c of others) assert.equal(stops(root, run, c), false, `${run} | ${c}`);
   // Also with arguments, which used to make the bare name enough.

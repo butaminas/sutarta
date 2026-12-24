@@ -148,7 +148,7 @@ contract('a script that ends its own things lifts no block', (host) => {
 contract('a block on a script covers that file, however it is started, and no other file or tool of its name', (host) => {
   for (const [run, stopped, runs] of [
     ['bash scripts/wipe.sh, sh scripts/wipe.sh, ./scripts/wipe.sh', ['./scripts/wipe.sh'], ['cat scripts/wipe.sh']],
-    ['sh scripts/wipe.sh', ['./scripts/wipe.sh', 'bash scripts/wipe.sh', 'cd scripts && ./wipe.sh'], ['cd server && sh scripts/wipe.sh', './server/scripts/wipe.sh', 'node_modules/.bin/wipe.sh']],
+    ['sh scripts/wipe.sh', ['./scripts/wipe.sh', 'bash scripts/wipe.sh', 'cd scripts && ./wipe.sh', '. scripts/wipe.sh', 'source scripts/wipe.sh'], ['source server/scripts/wipe.sh', 'cd server && sh scripts/wipe.sh', './server/scripts/wipe.sh', 'node_modules/.bin/wipe.sh']],
   ]) {
     const root = host.project(), s = host.session(root);
     for (const f of ['scripts/wipe.sh', 'server/scripts/wipe.sh', 'node_modules/.bin/wipe.sh']) put(root, f, 'true\n');
