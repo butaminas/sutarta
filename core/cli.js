@@ -29,7 +29,7 @@ import { checkStaged, hookState, installHook, removeHook, hookLine } from './che
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
-import { known, settleRemarks, quoted as quotedRemark } from './remarks.js';
+import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
 /** @import { Host } from './host.js' */
@@ -444,7 +444,7 @@ const commands = {
     const project = projectHere();
     const store = open(project, { push: 'none' });
     /** @type {() => Set<string>|null} */
-    let heard = () => host.heard();
+    let heard = () => withDrafts(store, host.heard());
     // --from <id>: a convention or decision kept in a shared space for this repo, placed here now.
     if (opt.from !== undefined) {
       if (scopeSpec('place', opt)) throw new Refusal(2, 'sutarta place: --from places a kept convention in this repo; leave out --repos.');
@@ -455,7 +455,7 @@ const commands = {
       const pend = found && Array.isArray(found.m.meta.pending) ? found.m.meta.pending : [];
       if (!found || !['convention', 'decision'].includes(found.m.meta.kind) || !(pend.includes('*') || pend.some((n) => mine.includes(n)))) throw new Refusal(2, `sutarta place: --from ${from} is not a convention or decision kept for this repo (the session start names them).`);
       if (opt.decline !== undefined) {
-        if (opt.decline === true || unsaidWords(String(opt.decline), heard).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
+        if (opt.decline === true || unsaidWords(String(opt.decline), () => host.heard()).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
         if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
         // Declined in this checkout; the repo where it was said hears of it at its next session.
@@ -536,7 +536,7 @@ const commands = {
     if (!text || typeof text !== 'string') throw new Refusal(2, "sutarta remember: add --text '<the rule in one sentence, in the person's words>'");
     if (!who || typeof who !== 'string') throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
-    if (unsaidWords(why, () => host.heard()).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
+    if (unsaidWords(why, () => withDrafts(store, host.heard())).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
     if (opt.until === undefined && opt.ends !== undefined) opt.until = opt.ends;
     if (KEPT[kind].need.some((k) => !opt[k] || opt[k] === true)) throw new Refusal(2, KEPT[kind].msg);
     if (kind === 'block' && typeof opt.run !== 'string' && typeof opt.paths !== 'string') throw new Refusal(2, KEPT.block.msg);
