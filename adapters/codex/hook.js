@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as engine from '../../core/session.js';
 import { messageOf } from '../../core/store.js';
-import { asWritten, inPlaceOf } from './command.js';
+import { asWritten, byName, inPlaceOf } from './command.js';
 import { createHost } from './host.js';
 import { changesOf } from './patch.js';
 import { exitCode } from './transcript.js';
@@ -94,9 +94,9 @@ export function handle(event, input, env = process.env) {
   const handler = handlers[event];
   if (!handler || input.tool_target_is_remote || env.SUTARTA_JUDGING) return null;
   const call = input.tool_name === 'Bash' ? input.tool_input?.command : undefined;
-  if (event === 'PostToolUse' && call) input.tool_input = { command: asWritten(call) };
   // Codex starts a hook in the session's folder; the input's cwd is the call's.
   const dir = process.cwd(), host = createHost({ env, transcriptPath: input.transcript_path || null });
+  if (call) input.tool_input = { command: byName(event === 'PostToolUse' ? asWritten(call) : call, host.pluginDir || '') };
   const ctx = engine.context(host, { cwd: input.cwd || dir, dir, sessionId: input.session_id || null, turnId: input.turn_id || null, helper: input.agent_id || null });
   const r = handler(ctx, input);
   engine.after(ctx);

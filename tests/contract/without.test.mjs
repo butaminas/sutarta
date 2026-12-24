@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { REPO, tmpdir } from '../helpers.mjs';
+import { REPO, cliData, tmpdir } from '../helpers.mjs';
 import * as engine from '../../core/session.js';
 import { createHost } from './fake/host.mjs';
 import fake from './fake/driver.mjs';
+import claude from '../adapters/claude-code/driver.mjs';
 import { project, shell, edit, write, quiet, ok, idIn, put, get, add, git } from './drivers.mjs';
 
 const start = (opts, root = project(fake.mainFile)) => ({ root, s: fake.session(root, opts) });
@@ -117,6 +118,10 @@ const ROWS = {
     quiet(s.tries(write('fake-cli.json', '{ "sutarta": { "shared": "/tmp/x" } }\n')));
     quiet(s.tries(shell('FAKE_HANDOFF=/tmp/x npm test')));
   },
+  agentFolders() {
+    const { s } = start();
+    quiet(s.tries(write(path.join(process.env.HOME, '.other/plugins/data/sutarta-sutarta/settings.json'), '{}\n')));
+  },
   isSwept() {
     const { s } = start();
     const file = path.join(tmpdir(), fake.mainFile), text = `- The key is sk-ant-api03-${'aB3dE5fG7h'.repeat(9)}x_1AA\n`;
@@ -162,6 +167,22 @@ const ROWS = {
     assert.equal(r.status, 1);
     assert.match(r.stderr, /can't be set up\. Nothing was written/);
     assert.ok(!fs.existsSync(path.join(root, '.git/hooks/pre-commit')));
+  },
+  givenData() {
+    const root = project(fake.mainFile), FAKE_DATA = cliData();
+    engine.sessionStart(engine.context(createHost({ env: { FAKE_DATA, FAKE_HANDOFF: path.join(tmpdir(), 'handed') } }), { cwd: root, sessionId: 'x', turnId: 'y' }), { source: 'startup' });
+    const status = () => ok(claude.session(root, { data }).agentRuns(['status'])).stdout, data = cliData();
+    assert.doesNotMatch(status(), /shared on this machine/);
+    start({ data: FAKE_DATA }, root); // its entry point says that the CLI gave the folder
+    assert.match(status(), /shared on this machine/);
+  },
+  mains() { // and unloaded, offer
+    const root = project(fake.mainFile);
+    put(root, 'CLAUDE.md', '- Every label is in sentence case — Dev One, 2026-01-05: easier to read\n');
+    claude.session(root, { data: cliData() });
+    const { s } = start({ data: cliData() }, root);
+    assert.match(ok(s.agentRuns(['status'])).stdout, /shared on this machine/);
+    assert.doesNotMatch(s.first.context + s.starts('startup').context, /sentence case|connect/);
   },
   version() {
     const { s } = start({ env: { SUTARTA_STATS: 'on' } });

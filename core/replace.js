@@ -272,7 +272,7 @@ function lost(neu, { m, room }, { store, project, dataRoot }) {
     part = neu.parts.find((p) => p.names.includes('*') || (room ? to.every((n) => p.names.includes(n)) && p.room.id === room.id : p.names.some((n) => mine(p.room).includes(n))));
     reaches = !!part && (!room || part.room.id === room.id) && !(neu.me && o.audience === 'team');
   } else if (!room) reaches = true; // this repo's own, and so is the new one
-  else if (!roomAccepted(dataRoot, room)) reaches = to.includes('*') || to.some((n) => mine(room).includes(n)); // it ends on this machine only
+  else if (!roomAccepted(dataRoot, room, project.key)) reaches = to.includes('*') || to.some((n) => mine(room).includes(n)); // it ends on this machine only
   // A note for no repo in particular comes up in every one of the space.
   else reaches = store.team?.id === room.id && (!neu.me || o.audience !== 'team') && (neu.kind === 'note' || to.every((n) => mine(room).includes(n)));
   const less = [];

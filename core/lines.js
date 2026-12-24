@@ -125,6 +125,9 @@ export function provenanceLines(root, files, { alwaysOnly = false } = {}) {
   return out;
 }
 
+/** The same for one file. @param {string} root @param {string} file @returns {FileLine[]} */
+export const provenanceIn = (root, file) => stripFrontmatterWithOffset(readSafe(path.join(root, file))).lines.flatMap(({ n, line }) => (PROV.test(line) ? [{ file, line: n, text: line }] : []));
+
 // Lines with their 1-based numbers in the file, frontmatter skipped.
 /** @param {string} text */
 export function stripFrontmatterWithOffset(text) {

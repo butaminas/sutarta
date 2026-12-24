@@ -73,7 +73,7 @@ function unnamed({ pos: [name, sub, what], opt }, { host, project }) {
   const cfg = teamConfig(host.env, { dataRoot });
   if (!cfg || cfg.error !== undefined) return null;
   const chosen = savedPlaces(host);
-  const theirs = (/** @type {{ id: string }} */ l) => chosen.some((c) => c.id === l.id) || roomYes(dataRoot, l.id);
+  const theirs = (/** @type {{ id: string }} */ l) => chosen.some((c) => c.id === l.id) || roomYes(dataRoot, l.id, project().key);
   const from = "a place that isn't in the setting the person saved and that they haven't approved before";
   const want = typeof opt.team === 'string' ? opt.team : null;
   if (sub === 'cover') {

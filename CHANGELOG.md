@@ -4,6 +4,26 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- **Claude Code and Codex in one project: a rule you say in one holds in the other.** With sutarta in both, there is nothing to set up. Once each has been used in a project, its holds, blocks, task and moment rules and notes are shared, on your machine only, and each tells you once which rules came from the other. Rules from before come along; the originals stay where they were. "Only for Claude" and "only for Codex" still keep a rule in one. [How it works](docs/reference.md#claude-code-and-codex-in-one-project)
+  - Update both. With an older version in one, nothing is shared. If you go back to an older one later, in either, it doesn't know the holds and blocks said after sharing began, and tells you so.
+  - Two profiles of one tool, such as work and personal, are not mixed.
+  - A shared space you saved in one is used in the other too.
+- Each of the two is given the recorded rules in instruction files that it doesn't load: Codex those in `CLAUDE.md` and `.claude/rules/`, Claude Code those in an `AGENTS.md` that `CLAUDE.md` doesn't import. Claude offers once to connect the two files.
+
+### Changed
+
+- When Claude Code reads your `AGENTS.md` (imported in `CLAUDE.md`, linked, or without a `CLAUDE.md`), new project rules go there, where other agents read them too. An earlier version of a rule is replaced in the file it stands in.
+- A shared folder inside the project that only an environment variable names, as a cloned repo's settings can do, is no longer used until you name it yourself. You are told once. Before, its rules applied without a word.
+- What Claude Code's `settings.json` says about sutarta (its saved options, `SUTARTA_` variables) is changed by you, not by the agent, from either tool. The rest of that file it can edit.
+- For a shared folder, sutarta now suggests `~/.local/share/sutarta-space` instead of a folder in plain sight in your home folder. One you have stays where it is.
+
+### Fixed
+
+- When a newer version wrote a project's memory, `sutarta remember` said "Recorded" and kept nothing. Now it says that nothing was saved, and why. The same for `sutarta end`, which said "Ended" while the rule stayed.
+- In Codex, a rule wasn't saved when the agent called sutarta by its full path ("Operation not permitted"). Now it is.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

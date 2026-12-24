@@ -58,8 +58,8 @@ export function rooms(data, env) {
 }
 // Whether the person has said yes to keeping memories in this room on this machine (a folder never
 // leaves the machine: always).
-/** @param {string} data @param {ReadableRoom} room */
-export const roomAccepted = (data, room) => !room.transport.leavesMachine || roomYes(data, room.id);
+/** key: of the project the rule is said in. @param {string} data @param {ReadableRoom} room @param {string} key */
+export const roomAccepted = (data, room, key) => !room.transport.leavesMachine || roomYes(data, room.id, key);
 
 // --- what runs where --------------------------------------------------------------------------------
 

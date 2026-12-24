@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
-import { openStore, readIdentity, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
+import { openStore, readIdentity, ReadOnlyError, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
 import { attribution, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
@@ -17,6 +17,7 @@ import { PROV, rulePart, normLine } from './text.js';
 import { endsOn, conditionMet, noteTopics, over, taskWords } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, asScript, tooBroad } from './rules.js';
+import { envFor, noteAgent, togetherStatus } from './together.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX, TEXT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, repoSpec, nameIn as nameInRooms, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
 import { markRoomAccepted, yesAddress, removeDir, removeFile, moveDir, markHere, messageOf } from './store.js';
@@ -125,6 +126,9 @@ function textOf(cmd, opt, key) {
 let host;
 /** @type {string} */
 let dataRoot;
+/** Folders in the project that only the environment names as a shared space (together.js, envFor). @type {string[]} */
+let leftOut = [];
+const spaces = (/** @type {Project} */ project) => describe(dataRoot, project, host.env) + leftOut.map((x) => `\nnot used: ${x} is inside this project's repo and only the environment names it, so it may have come with the repo; the person can name it themselves (sutarta shared use)`).join('');
 /** @param {Project} project @param {import('./store.js').OpenOptions} [opts] */
 const open = (project, opts) => {
   walkSession({ data: dataRoot, sid: process.env.SUTARTA_SESSION || null, save: saveWalks }); // the session's walks
@@ -329,7 +333,7 @@ function planFor(cmd, project, store, spec, opt) {
   }
   if (plan.parts.some((p) => p.names.length > 50)) throw new Refusal(2, `sutarta ${cmd}: a rule names at most 50 repos of a shared space; one with more is left out by whoever reads it. Nothing was saved. Use --repos all, or several rules.`);
   for (const p of plan.parts) {
-    if (roomAccepted(dataRoot, p.room)) continue;
+    if (roomAccepted(dataRoot, p.room, project.key)) continue;
     markTurn(store, { asked: true });
     throw new Refusal(2, `sutarta ${cmd}: it would be kept in ${p.room.name} (${p.room.url}), which sends it off this machine, and the person hasn't said yes to that here. Ask them; on their yes: sutarta shared accept ${p.room.name}, then run this again.`);
   }
@@ -383,8 +387,8 @@ function writeRouted(project, store, plan, meta, text, { pending = false } = {})
 
 /** @typedef {NonNullable<ReturnType<typeof ruleOf>>} Kept */
 // The rules --replaces names, each found and still in force; refused otherwise, before anything is saved.
-/** @param {Store} store @param {Options} opt @returns {Kept[]} */
-function toReplace(store, opt) {
+/** @param {Project} project @param {Store} store @param {Options} opt @returns {Kept[]} */
+function toReplace(project, store, opt) {
   if (opt.replaces === undefined) return [];
   const no = (/** @type {string} */ why) => new Refusal(2, `sutarta remember: ${why} Nothing was saved.`);
   const ids = idsIn(textOf('remember', opt, 'replaces'));
@@ -395,7 +399,7 @@ function toReplace(store, opt) {
     const { kind, status, ended_at: at, ended_why: why, group } = old.m.meta;
     if (status === 'ended') throw no(`--replaces ${id}: that rule ended on ${String(at || '').slice(0, 10)}${why ? ` (${oneLine(why, 120)})` : ''}. ${/^replaced by /.test(why || '') ? 'If this corrects the one that took its place, give that id.' : 'Leave --replaces out if this one should hold from now on.'}`);
     if (!isKept(kind)) throw no(`--replaces ${id}: that is a ${kind} for other repos' own files, not a rule kept here. End it (sutarta end ${id} --why '…') and record the new one with sutarta place --kind ${kind} --repos <names>.`);
-    const closed = [old.room, ...siblings(dataRoot, host.env, group, id).map((x) => x.room)].find((r) => r && !roomAccepted(dataRoot, r));
+    const closed = [old.room, ...siblings(dataRoot, host.env, group, id).map((x) => x.room)].find((r) => r && !roomAccepted(dataRoot, r, project.key));
     if (closed) throw no(`--replaces ${id}: it is kept in ${closed.name}, and the person hasn't said yes to that shared space on this machine. Ask them; on their yes: sutarta shared accept ${closed.name}, then this again.`);
     return old;
   });
@@ -409,7 +413,7 @@ function endWhole(project, store, { m: cur, room: away }, { by, why, undo = [], 
   const back = (/** @type {Store} */ s, /** @type {string} */ mid, /** @type {ReadableRoom|null} */ room = null) => undo.push({ room, back: () => { s.update(mid, { status: 'active', ended_at: undefined, ended_by: undefined, ended_why: undefined, ended_host: undefined }); } });
   /** @param {ReadableRoom} room @param {string} mid @returns {{ error: string } | { note: string, error?: undefined }} */
   const endIn = (room, mid) => {
-    if (!roomAccepted(dataRoot, room)) return { error: `${room.name} hasn't had the person's yes on this machine` };
+    if (!roomAccepted(dataRoot, room, project.key)) return { error: `${room.name} hasn't had the person's yes on this machine` };
     const rs = roomStore(room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
     rs.end(mid, { by, why });
     back(rs, mid, room);
@@ -559,7 +563,7 @@ const commands = {
     const project = projectHere();
     const store = open(project, { push: 'none' });
     const active = store.list().length, all = store.list({ status: null }).length;
-    out(`project: ${project.root}\nstore: ${store.dir}\nmemories: ${active} active, ${all - active} ended\nnode: ${process.version}\n${describe(dataRoot, project, host.env)}`);
+    out(`project: ${project.root}\nstore: ${store.dir}${togetherStatus(store, host)}\nmemories: ${active} active, ${all - active} ended\nnode: ${process.version}\n${spaces(project)}`);
     return 0;
   },
 
@@ -584,7 +588,7 @@ const commands = {
         if (opt.decline === true || unsaidWords(String(opt.decline), () => host.heard()).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
         const words = String(opt.decline).trim();
         if (words.length > 200) throw new Refusal(2, `sutarta place: --decline is ${words.length} characters, and at most 200 are kept. Nothing was done. Give the part of their words that says why not.`);
-        if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
+        if (!roomAccepted(dataRoot, found.room, project.key)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
         // Declined in this checkout; the repo where it was said hears of it at its next session.
         markHere(store, project.root, from, { declined: words });
@@ -600,7 +604,7 @@ const commands = {
     const spec = scopeSpec('place', opt);
     if (spec && opt.kind === 'lesson') throw new Refusal(2, 'sutarta place: a lesson belongs to a command in one repo; --repos is for a convention or decision.');
     if (!spec) {
-      const r = place(opt, { root: project.root, host, heard });
+      const r = place(opt, { root: project.root, host, heard, together: !!store.joined });
       checkSecrets(store, 'sutarta place', placed(opt), false, store.guardValues); // a line in the project's own file
       let hint = '';
       if (store.team && opt.from === undefined) {
@@ -637,7 +641,7 @@ const commands = {
     if (!here && opt.where !== undefined && opt.where !== 'all') throw new Refusal(2, 'sutarta place: --where is a folder of this repo, and this rule is not for this repo: each repo it is for chooses its own place. Nothing was saved. Leave it out.');
     let edit = '';
     if (here) {
-      const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, heard });
+      const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, heard, together: !!store.joined });
       edit = `${r.text}\n`;
       bumpSaved(store, String(kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) });
     }
@@ -662,7 +666,7 @@ const commands = {
     if (typeof kind === 'string' && ['decision', 'convention', 'lesson'].includes(kind)) throw new Refusal(2, `sutarta remember: --kind ${kind} lives in the project's files. Use: sutarta place --kind ${kind} …${kind !== 'lesson' ? ' (for other repos too: --repos <names>)' : ''}`);
     if (!isKept(kind)) throw new Refusal(2, 'sutarta remember: --kind must be hold, task, moment, block or note. For a decision, convention or lesson use: sutarta place');
     usedBy(kind, opt);
-    const olds = toReplace(store, opt), replaced = olds.map((o) => o.m.meta.id);
+    const olds = toReplace(project, store, opt), replaced = olds.map((o) => o.m.meta.id);
     const spec = scopeSpec('remember', opt);
     if (kind === 'note' && !spec && !store.team) throw new Refusal(2, "sutarta remember: a note reaches the other repos of a shared space, and this project isn't in one. For other repos it reaches: --repos <names> (the start of the session lists them). A decision for this project goes to its files: sutarta place --kind decision …");
     if (kind === 'note' && !spec && store.team && !store.team.accepted) throw new Refusal(2, `sutarta remember: a note is shared with every repo ${store.team.url} lists, and the person hasn't said yes to it on this machine. Ask them; on their yes: sutarta shared accept ${roomLabel(store.team)}, then this again. Otherwise record it for this project only: sutarta place --kind decision …`);
@@ -806,7 +810,7 @@ const commands = {
     if (olds.length) for (const { meta: t } of twins) {
       if (olds.some(({ m: { meta: o } }) => o.id === t.id || (!!o.group && o.group === t.group)) || (t.state === 'active' && meta.state !== 'active')) continue;
       const its = { ...opt, replaces: t.id };
-      try { if (!lessens(its, () => ({ store, project, dataRoot, env: host.env }))) olds.push(...toReplace(store, its)); } catch (e) { if (!(e instanceof Refusal)) throw e; }
+      try { if (!lessens(its, () => ({ store, project, dataRoot, env: host.env }))) olds.push(...toReplace(project, store, its)); } catch (e) { if (!(e instanceof Refusal)) throw e; }
     }
     const near = alike.filter(({ m }) => !olds.some(({ m: { meta: o } }) => o.id === m.meta.id || (!!o.group && o.group === m.meta.group)));
     if (near.length && !olds.length) {
@@ -893,7 +897,7 @@ const commands = {
     const project = projectHere();
     const sub = pos[0] || 'status';
     if (sub === 'status') {
-      let text = describe(dataRoot, project, host.env);
+      let text = spaces(project);
       // A folder that isn't a repo (a workspace of checkouts): the repos in it, each with its own memory.
       if (!project.git) { const under = reposUnder(project.root); if (under.length) text += `\nthis folder is not a git repo; the repos in it: ${under.map((r) => path.relative(project.root, r)).join(', ')} (each is matched on its own)`; }
       out(text);
@@ -943,7 +947,7 @@ const commands = {
         let active = 0, ended = 0;
         try { for (const f of fs.readdirSync(path.join(r.dir, 'memories')).filter((x) => ID_RE.test(x.replace(/\.md$/, '')))) { const m = parseMemory(fs.readFileSync(path.join(r.dir, 'memories', f), 'utf8')); if (m.meta.status === 'active') active++; else ended++; } } catch { /* none yet */ }
         const leaves = r.transport.leavesMachine;
-        lines.push(`${r.name}: ${r.url} (${leaves ? 'git; this machine keeps a copy in ' + r.dir : 'a folder on this machine'})`, `  repos: ${Object.keys(r.repos).join(', ') || 'none yet'}`, `  memories: ${active} in force, ${ended} ended`, `  this machine: ${roomAccepted(dataRoot, r) ? (leaves ? 'the person said yes to keeping memories there' : 'listed repos keep their memories there') : "the person hasn't said yes to keeping memories there"}`);
+        lines.push(`${r.name}: ${r.url} (${leaves ? 'git; this machine keeps a copy in ' + r.dir : 'a folder on this machine'})`, `  repos: ${Object.keys(r.repos).join(', ') || 'none yet'}`, `  memories: ${active} in force, ${ended} ended`, `  this machine: ${roomAccepted(dataRoot, r, project.key) ? (leaves ? 'the person said yes to keeping memories there' : 'listed repos keep their memories there') : "the person hasn't said yes to keeping memories there"}`);
         if (!leaves) lines.push('  removing the plugin leaves this folder: to delete what sutarta keeps there, sutarta shared remove ' + r.name);
       }
       const unread = cfg.teams.filter((t) => !all.some((r) => r.id === t.id));
@@ -1009,7 +1013,7 @@ const commands = {
     if (!root) { err('sutarta check: not in a git repo.'); return 2; }
     /** @type {Store|null} */
     let store = null;
-    try { if (dataRoot) store = openStore(identify(root), { data: dataRoot, env: host.env, push: 'none', hostName: host.name }); } catch { /* the index alone */ }
+    try { if (dataRoot) { const project = identify(root); store = openStore(project, { data: dataRoot, env: envFor(host, project).env, push: 'none', hostName: host.name }); } } catch { /* the index alone */ }
     const r = checkStaged({ root, store, host });
     if (!r) { err('sutarta check: git could not list what is staged.'); return 2; }
     for (const m of r.own) out(`sutarta check: "${m.body.split('\n')[0]}" doesn't stop you: it waits for the branch you are on (${m.meta.branch}).`);
@@ -1211,6 +1215,7 @@ export async function main(argv, { host: h }) {
     if (!h.dataRoot && name !== 'check' && name !== 'hook') { err(`sutarta: ${host.words.noData}`); return 1; }
     dataRoot = h.dataRoot || '';
   }
+  if (dataRoot && name !== 'help') { try { ({ env: h.env, left: leftOut } = envFor(h, projectHere())); } catch { /* as given */ } }
   try {
     const asks = sensitive(argv, { host: h, project: projectHere });
     const no = asks && !approved(argv);
@@ -1218,9 +1223,11 @@ export async function main(argv, { host: h }) {
     if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${where(h, asks)}.` : `They can't be asked here. ${leftToThem(h, argv)}`}`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
+    if (code === 0 && (name === 'shared' || name === 'team')) noteAgent(h, projectHere()); // the person's other agents come to know the space
     return code;
   } catch (e) {
     if (e instanceof Refusal) { err(e.message); return e.code; }
+    if (e instanceof ReadOnlyError) { err(`sutarta ${name}: nothing was saved: ${e.message}. Tell the person.`); return 1; }
     if (e instanceof SecretError) { err(`sutarta ${name}: ${e.message}. Nothing was saved. Memories never hold a secret: run it again without the value, and tell the person it isn't kept.`); return 3; }
     // The disk is full, a folder can't be written: said as it is, without the program's own trace.
     if (e instanceof Error && 'code' in e && /^E[A-Z]+$/.test(String(e.code))) { err(`sutarta ${name}: ${messageOf(e)}, so it could not be done. Tell the person; sutarta list shows what is kept.`); return 1; }

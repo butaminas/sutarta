@@ -20,6 +20,13 @@ export function asWritten(command) {
 }
 const instead = (/** @type {string} */ was, /** @type {string} */ now) => `: sutarta ${q(was)}\n${now}`;
 
+/** A call of this copy's own script by its path, the way the person's commands are written: the same as `sutarta …`. @param {string} command @param {string} plugin */
+export function byName(command, plugin) {
+  const file = path.join(plugin, 'scripts/sutarta'), s = command.trimStart();
+  const start = [file, q(file), `"${file}"`].flatMap((f) => [`${f} `, `sh ${f} `]).find((f) => s.startsWith(f));
+  return plugin && start ? `sutarta ${s.slice(start.length)}` : command;
+}
+
 /** What the command needs to know of this session. @param {Ctx} ctx @returns {Record<string, string>} */
 function handed({ host, project, sessionId }) {
   const team = teamConfig(host.env, { dataRoot: host.dataRoot });

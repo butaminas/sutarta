@@ -28,6 +28,10 @@ optional commit check goes in git's own hooks folder, which is never committed, 
 installed plugin. A teammate gets the check by installing sutarta, and the rules of a shared space by
 reading that space.
 
+**Used with two agents**: the rules of a project that the same person works on with both are in one
+place on the machine, outside either plugin's data folder. Installing sutarta in both is the yes to it. Why there,
+and what was rejected: [one project, two tools](../design/one-project-two-tools.md).
+
 ## Consequences
 - Uninstalling deletes the data folder; the lines in the repo are the person's and stay.
 - A teammate without the plugin has the lasting rules (they are in `CLAUDE.md`), not the holds and

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 // The plugin lives at the repo root; these are the folders it ships.
@@ -31,6 +32,13 @@ process.env.SUTARTA_JUDGE = `node '${path.join(REPO, 'tests/fake-judge.mjs')}'`;
 // is a temp folder of its own, made once per test file.
 delete process.env.CLAUDE_CONFIG_DIR;
 process.env.HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sutarta-home-')));
+// The system's record of it too, here and in every Node a test starts.
+const USER_HOME = path.join(REPO, 'tests/lib/user-home.cjs');
+process.env.TEST_USER_HOME = process.env.HOME;
+process.env.NODE_OPTIONS = `--require "${USER_HOME}"`;
+createRequire(import.meta.url)(USER_HOME);
+/** A data folder as a CLI gives one: in the home folder. (tmpdir() is outside it, so nothing kept there is shared.) */
+export const cliData = () => fs.mkdtempSync(path.join(process.env.HOME, '.cli-'));
 
 export function tmpdir(prefix = 'sutarta-unit-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));

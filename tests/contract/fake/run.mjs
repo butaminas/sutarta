@@ -28,6 +28,7 @@ const events = {
 const [mode, ...args] = process.argv.slice(2);
 const host = createHost({ env: process.env });
 if (process.env.FAKE_ASKS) host.asks = true;
+if (host.dataRoot === process.env.FAKE_DATA) host.givenData = host.dataRoot; // the CLI gave it, and no variable another
 if (mode === 'cli') process.exitCode = await command(args, { host });
 else {
   /** @type {FakeEvent} */

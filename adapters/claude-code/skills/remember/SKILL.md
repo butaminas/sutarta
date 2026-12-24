@@ -82,7 +82,7 @@ A shared space is a folder or git repo where the person's repos keep rules toget
 
 When they ask to share rules with other repos, or mention another repo of theirs ("the backend too", "same in the deploy repo") and `sutarta shared status` says none is set:
 
-1. If they haven't named one, ask in a plain message (not with a question tool): "Which folder or git repo should your repos share rules in? A folder such as `~/sutarta-space` stays on this machine; a git URL also reaches your other machines and teammates." If they write the location themselves, that is their yes. For one they didn't write (your suggestion they agreed to), they get a prompt to approve it. A git repo must already be reachable by their git. Never a URL with a password or token in it.
+1. If they haven't named one, ask in a plain message (not with a question tool): "Which folder or git repo should your repos share rules in? A folder such as `~/.local/share/sutarta-space` stays on this machine; a git URL also reaches your other machines and teammates." If they write the location themselves, that is their yes. For one they didn't write (your suggestion they agreed to), they get a prompt to approve it. A git repo must already be reachable by their git. Never a URL with a password or token in it.
 2. Once they have chosen it, run this one command, on its own:
    ```
    sutarta shared use '<the location, as they wrote it>'

@@ -25,6 +25,7 @@ import { CERTAIN, findSecrets, redact } from './secrets.js';
 import { credentialed, clonedFrom } from './transports/git.js';
 import { transportFor } from './transports/index.js';
 import { nearMisses, firstCommit } from './repos.js';
+import { base, inside, real } from './machine.js';
 
 /** @import { BadLocation, BadTeamConfig, EnvValue, Location, Memory, Meta, Project, ReposEntry, ReposJson, TeamConfig, TeamMatch } from './types.js' */
 /** @import { BeginResult, Transport } from './transports/index.js' */
@@ -66,9 +67,11 @@ export function parseLocation(x, { dataRoot = null, home = os.homedir(), theirs 
     if (findSecrets(p).length) return { warning: 'a folder in the Shared space setting looks like it holds a password or token, so it is left out.' };
     const id = shortHash('folder:' + p, 12);
     if (hidden && !theirs && !agreed(dataRoot, id, x)) return { warning: UNREAD };
-    if (p === path.parse(p).root || p === path.resolve(home)) return { warning: `${x} in the Shared space setting is ${p === path.resolve(home) ? 'your home folder' : 'the root folder'}, so it is left out. Choose a folder of its own, such as ~/sutarta-space.` };
+    if (p === path.parse(p).root || p === path.resolve(home)) return { warning: `${x} in the Shared space setting is ${p === path.resolve(home) ? 'your home folder' : 'the root folder'}, so it is left out. Choose a folder of its own, such as ~/.local/share/sutarta-space.` };
     const d = dataRoot ? path.resolve(dataRoot) : null;
     if (d && (p === d || p.startsWith(d + path.sep))) return { warning: `${x} is inside the plugin's data folder, which is deleted on uninstall, so it is left out. Choose a folder of your own.` };
+    const own = base();
+    if (own && (inside(own, p) || inside(own, real(p)))) return { warning: `${x} is where sutarta keeps the rules your agents share on this machine, so it is left out. Choose a folder of its own, such as ~/.local/share/sutarta-space.` };
     return { kind: 'folder', location: x, url: x, path: p, id, ...(hidden ? { odd: true } : {}) };
   }
   /** @returns {Location|BadLocation} */
@@ -618,7 +621,7 @@ export function describe(data, project, env = process.env) {
   }
   if (!mine) lines.push(`this project: not shared (memories stay on this machine; to share it: sutarta shared connect${cfg.teams.length > 1 ? ' --team <url>' : ''})`);
   else {
-    const yes = !mine.transport.leavesMachine || fs.existsSync(path.join(data, 'shared', String(mine.id), 'accepted'));
+    const yes = !mine.transport.leavesMachine || roomYes(data, mine.id, project.key);
     lines.push(yes ? `this project: shared as "${mine.name}" with ${mine.url}; everyone with access to that repo reads its kept rules`
       : `this project: listed by ${mine.url} as "${mine.name}"; its rules apply here, but what you record stays on this machine until the person says yes to it here (sutarta shared accept)`);
     if (mine.others) lines.push(`warning: ${mine.others} other shared spaces list this project too; it uses ${mine.url}. Remove it from the others' repos.json.`);

@@ -71,6 +71,7 @@ In `core/`, start with these. Every file begins with a comment that says what it
 | `guards.js`, `secrets.js` | Checks on what is about to be written. |
 | `shell.js`, `strict.js` | What a shell command runs. |
 | `store.js` | The rules on disk. The only module that writes files (but for `node-path.cjs`). |
+| `machine.js`, `together.js` | One project's rules for all the agents a person uses in it. |
 | `team.js`, `transports/` | Shared spaces, in a folder or a git repo. |
 | `types.js`, `host.js` | The shapes: what is stored, and what an adapter gives core. |
 

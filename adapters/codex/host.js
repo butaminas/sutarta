@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSettings, saveSettings } from '../../core/store.js';
 import { KNOWN_HOSTS, dataFolder, ownEnv } from '../index.js';
+import { agentFolders, guardOthers } from '../others.js';
 import { files, folderRules, isMemory, scoped, writeKind, WRITES_KNOWLEDGE } from './files.js';
 import { headless, heardWords } from './transcript.js';
 
@@ -57,6 +58,7 @@ export function createHost({ env: given = process.env, transcriptPath = null } =
     name: NAME,
     knownHosts: KNOWN_HOSTS,
     dataRoot: data,
+    givenData: (env.PLUGIN_DATA && data === env.PLUGIN_DATA && data) || null,
     env: coreEnv(env, data, transcriptPath),
     attended: !headless(transcriptPath),
     agentCommit: /^\s*Co-Authored-By:.*(?:\bCodex\b|@openai\.com)/im,
@@ -76,7 +78,8 @@ export function createHost({ env: given = process.env, transcriptPath = null } =
     saveStats: (on) => saveSettings(data, { usage_stats: on }),
     // Codex gives every command of the agent this variable, and a command the person types none: a call that touches
     // it could pass for theirs.
-    guardSetting: (call) => (/\bCODEX_TOOL_CALL_ID\b/.test(call.command || '') ? "sutarta: CODEX_TOOL_CALL_ID says that a command is yours and not the person's, so no call may name it. Nothing ran." : null),
+    guardSetting: (call, cwd) => (/\bCODEX_TOOL_CALL_ID\b/.test(call.command || '') ? "sutarta: CODEX_TOOL_CALL_ID says that a command is yours and not the person's, so no call may name it. Nothing ran." : guardOthers(call, cwd, env)),
+    agentFolders: () => agentFolders(env),
     byPerson: () => !(env.SUTARTA_SESSION || env.CODEX_TOOL_CALL_ID),
     heard: () => heardWords(transcriptPath),
     handOff() { /* Codex has no way to give the agent's shell anything at the start: command.js does it per call */ },
