@@ -1273,13 +1273,14 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   const seen = new Set(); // one for several repos is listed once
   const all = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
     const at = s.repo ? `in ${oneLine(s.repo, 40)}, ` : '', until = m.meta.until ? `until ${oneLine(m.meta.until, 80).replace(/^until\s+/i, '')}; ` : '';
-    return { only: k === 'task' && !m.meta.trigger, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)})` };
+    return { only: k === 'task' && !m.meta.trigger, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
   })));
   const only = all.filter((r) => r.only), others = all.filter((r) => !r.only);
   const files = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${oneLine(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
   if (!all.length && !files.length) return '';
-  // Where the person can't be asked, an agent that isn't told how a rule ends may just say that it has.
-  const ending = host.asks ? '' : `\nSaying that a rule is over doesn't end it. When the person wants one ended, run sutarta list yourself, in your shell: it shows the ids, and the whole command for the person's own terminal. Give them that command as printed, with the id in it; a plain sutarta isn't found there. Until they have run it, the rule holds.`;
+  // Where the person can't be asked, an agent that isn't told how a rule ends may just say that it has; and one that
+  // has to look the command up may answer without doing so. So the whole command is here, and each rule's id.
+  const ending = host.asks ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder. When they want one ended, put this command in your answer, whole, with the id of that rule in it; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
   let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700 - ending.length; // 700: the fixed sentences
   /** @type {string[]} */
   const out = [], names = [];
