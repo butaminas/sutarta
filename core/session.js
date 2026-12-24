@@ -664,9 +664,9 @@ function whose({ host, store, sessionId: sid }, text) {
 }
 
 // The folders outside the data folder that rules are kept in: shared spaces (a git space's copy is in the data folder),
-// the place the person's agents share, and the data folder of each of them (machine.js).
-/** @param {Store} store @returns {string[]} */
-const spaceDirs = (store) => { const place = [base() || [], dataFolders()].flat(); try { return [...place, ...(store.rooms || []).filter((r) => r.inFolder && r.dir).map((r) => r.dir)]; } catch { return place; } };
+// the place the person's agents share, and the data folder of each of them (machine.js), used here before or not.
+/** @param {Ctx} ctx @returns {string[]} */
+const spaceDirs = ({ host, store }) => { const place = [base() || [], dataFolders(), host.agentFolders?.() || []].flat(); try { return [...place, ...(store.rooms || []).filter((r) => r.inFolder && r.dir).map((r) => r.dir)]; } catch { return place; } };
 
 // The person sends a message.
 /** planning: the agent can't record now. @param {Ctx} ctx @param {string} text @param {{ planning?: boolean }} [opts] @returns {Result|null} */
@@ -803,7 +803,7 @@ function checkCall(ctx, call) {
   }
   if (call.kind === 'shell') {
     const command = String(call.command || '');
-    const d = checkBash({ host, command, envValues: store.guardValues, data, spaces: spaceDirs(store) });
+    const d = checkBash({ host, command, cwd: ctx.cwd, envValues: store.guardValues, data, spaces: spaceDirs(ctx) });
     if (d) return d;
     const own = changesSetting(ctx, call) || namesNoSpace(ctx, command);
     if (own) return own;
@@ -866,7 +866,7 @@ function checkCall(ctx, call) {
     } catch { /* the write checks still run */ }
   }
   const res = checkWrite({
-    host, call, cwd: ctx.cwd, root: project.root, data, spaces: spaceDirs(store), envValues: store.guardValues,
+    host, call, cwd: ctx.cwd, root: project.root, data, spaces: spaceDirs(ctx), envValues: store.guardValues,
     turn: turnOf(session, ctx.turnId), refused: session.refused || [],
   });
   remember(res.keys);

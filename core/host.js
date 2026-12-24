@@ -42,6 +42,7 @@
  * @property {(on: boolean) => SaveResult} [saveStats]  save "Keep usage stats" (usage_stats); env SUTARTA_STATS=on is the setting as read
  * @property {(call: ToolCall, cwd: string) => string|null} [guardSetting]  why a call may not run: it would change that
  *                                    setting some other way
+ * @property {() => string[]} [agentFolders]  sutarta's data folders in the agent CLIs on this machine, there or not yet: the agent changes none
  * @property {() => string[]|null} [texts]  the person's messages this session, or null
  * @property {(text: string) => boolean} [typed]  false: a message nobody typed (a background agent's report, another session's, a channel's)
  * @property {(text: string) => string} [personPart]  the person's own part of a message, '' when nobody typed any of it: only this is read as a remark

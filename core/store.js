@@ -565,7 +565,7 @@ export class Store {
     return this.withRules(() => {
       const cur = this.read(id);
       if (!cur) throw new Error(`no memory ${id}`);
-      if (cur.meta.format > FORMAT) throw new Error(`memory ${id} was written by a newer version`);
+      if (this.readOnly || cur.meta.format > FORMAT) throw new ReadOnlyError();
       // The new fields must be clean (refused otherwise); what was stored before is redacted if a .env
       // value has since appeared in it, so a rule can always be ended.
       const meta = { ...this.clean(cur.meta, CERTAIN), ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
@@ -589,8 +589,7 @@ export class Store {
   // A personal memory taken out (it moved to the team).
   /** @param {string} id */
   remove(id) {
-    if (this.readOnly) return;
-    this.withRules(() => fs.rmSync(this.memoryFile(id), { force: true }));
+    this.withRules(() => { if (this.readOnly) throw new ReadOnlyError(); fs.rmSync(this.memoryFile(id), { force: true }); });
   }
 
   // Record a change in the shared space (git: a commit); send it in the background unless the caller sends it itself.

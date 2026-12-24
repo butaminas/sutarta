@@ -11,7 +11,7 @@ import { fakeClaude } from '../adapters/claude-code/flow.mjs';
 import { base } from '../../core/machine.js';
 import { identify } from '../../core/project.js';
 import { openStore } from '../../core/store.js';
-import { twoClis, edit, get, git, idIn, kept, ok, put, shell, write } from './drivers.mjs';
+import { twoClis, edit, get, git, idIn, kept, ok, put, quiet, shell, write } from './drivers.mjs';
 
 const KINDS = {
   hold: { args: ['--until', 'the audit is over', '--paths', 'server/**'], breaks: edit('server/greet.js', 'hello', 'hi') },
@@ -172,6 +172,75 @@ for (const kind of Object.keys(KINDS)) {
     assert.equal(a.starts('startup').notice, '');
     assert.match(stops(a, kind), new RegExp(RULE));
   });
+
+  if (!ROOT) {
+    twoClis(`the folder of a ${kind} can't be read: they stay apart, it is named, and nothing is lost`, (host, other) => {
+      const root = host.project(), a = start(host, root);
+      save(a, kind);
+      const dir = ownDir(a.data);
+      fs.chmodSync(dir, 0);
+      const b = start(other, root);
+      save(b, kind, 'Said in the other');
+      for (const text of [b.first.notice, printed(b.sutarta('status'))]) { assert.ok(text.includes(dir), text); assert.match(text, /can't be read/); }
+      fs.chmodSync(dir, 0o700);
+      b.starts('startup');
+      for (const s of [a, b]) for (const text of [RULE, 'Said in the other']) assert.match(printed(ok(s.sutarta('list'))), new RegExp(text));
+    });
+  }
+
+  twoClis(`a copy left by a join that was killed doesn't hide a ${kind} that holds a key by now`, (host, other) => {
+    const root = host.project(), a = start(host, root), id = save(a, kind), file = path.join(ownDir(a.data), `${id}.md`), left = path.join(placeOf(root), 'memories');
+    fs.mkdirSync(left, { recursive: true });
+    fs.copyFileSync(file, path.join(left, `${id}.md`));
+    rewrite(file, (t) => t.replace(RULE, `${RULE} with ${'gh' + 'p_' + crypto.randomBytes(18).toString('hex')}`));
+    const b = start(other, root);
+    assert.match(b.first.notice, /holds a secret/);
+    assert.ok(b.first.notice.includes(`${id}.md`));
+    assert.match(stops(a, kind), new RegExp(RULE));
+    assert.doesNotMatch(stops(b, kind), new RegExp(RULE));
+  });
+
+  twoClis(`a ${kind} whose file is a link keeps them apart, and holds on where it was said`, (host, other) => {
+    const root = host.project(), a = start(host, root), id = save(a, kind), file = path.join(ownDir(a.data), `${id}.md`), away = path.join(tmpdir(), 'rule.md');
+    fs.renameSync(file, away); fs.symlinkSync(away, file);
+    const b = start(other, root);
+    assert.match(b.first.notice, /is a link/);
+    assert.ok(b.first.notice.includes(`${id}.md`));
+    a.starts('startup');
+    assert.match(stops(a, kind), new RegExp(RULE));
+  });
+
+  for (const first of [true, false]) {
+    twoClis(`a ${kind} ended in ${first ? 'the first' : 'the second'} tool and active in the other, under one id, holds`, (host, other) => {
+      const root = host.project(), a = start(host, root), id = save(a, kind), was = fromBefore(other, keyOf(a.data), (s) => save(s, kind));
+      fs.rmSync(was.file());
+      fs.copyFileSync(path.join(ownDir(a.data), `${id}.md`), was.file(id));
+      rewrite(first ? path.join(ownDir(a.data), `${id}.md`) : was.file(id), (t) => t.replace(/^status: "?active"?$/m, 'status: "ended"\nended_at: "2026-12-01T10:00:00.000Z"'));
+      const b = other.session(root, { data: was.data });
+      for (const s of [a, b]) assert.match(stops(s, kind), new RegExp(RULE));
+      assert.equal(ok(b.sutarta('list')).stdout.split(RULE).length, 2, 'once');
+    });
+  }
+
+  twoClis(`ending a ${kind} that a newer version wrote says that nothing was done`, (host, other) => {
+    const root = host.project(), a = start(host, root), id = save(a, kind);
+    start(other, root);
+    const place = placeOf(root), spoils = [
+      [path.join(place, 'project.json'), (t) => t.replace(/"format": 1/, '"format": 99')],
+      [path.join(place, 'memories', `${id}.md`), (t) => t.replace(/^format: 1$/m, 'format: 99')],
+    ];
+    for (const [file, fn] of spoils) {
+      const was = fs.readFileSync(file, 'utf8');
+      rewrite(file, fn);
+      assert.notEqual(fs.readFileSync(file, 'utf8'), was);
+      const r = a.personRuns('end', id, '--why', 'the audit is over');
+      assert.notEqual(r.status, 0, printed(r));
+      assert.doesNotMatch(printed(r), /Ended/);
+      assert.match(printed(r), /newer version/);
+      assert.match(get(place, `memories/${id}.md`), /^status: "?active/m);
+      rewrite(file, () => was);
+    }
+  });
 }
 
 twoClis("the agent doesn't change the data folder of the person's other agents, whatever project it is in", (host, other) => {
@@ -201,8 +270,64 @@ twoClis('a yes to a git space given in one counts in the other for the projects 
   b.starts('startup');
   const yes = (s) => /the person said yes/.test(printed(ok(s.sutarta('shared', 'show'))));
   assert.ok(yes(b), printed(b.sutarta('shared', 'show')));
+  assert.match(printed(ok(b.sutarta('shared', 'status'))), /this project: shared as/);
   const c = other.session(web, { data: b.data, env: { SUTARTA_SHARED: url } });
   assert.ok(!yes(c), printed(c.sutarta('shared', 'show')));
   save(c, 'hold', 'Only on this machine');
   assert.doesNotMatch(execFileSync('git', ['--git-dir', path.join(c.data, 'shared', fs.readdirSync(path.join(c.data, 'shared'))[0], 'repo', '.git'), 'log', '--all', '--format=%s']).toString(), /add hold/);
+});
+
+// Each agent CLI's folder in the home folder, whether it was ever started there or not.
+const HOME = process.env.HOME, STORE = 'plugins/data/sutarta-sutarta';
+const homeOf = { 'claude-code': path.join(HOME, '.claude'), codex: path.join(HOME, '.codex') };
+const real = (host) => host.name !== 'fake'; // it knows no other agent's folders
+
+twoClis("the agent doesn't write where another agent's sutarta will keep its yeses, before that one ever ran", (host, other) => {
+  if (!real(host)) return;
+  const s = start(host, host.project()), dir = path.join(homeOf[other.name], STORE);
+  assert.ok(!fs.existsSync(dir));
+  s.says('go on');
+  for (const f of ['settings.json', 'shared/0123456789ab/accepted']) {
+    assert.notEqual(s.tries(write(path.join(dir, f), '{}\n')).refused, '', f);
+    assert.notEqual(s.tries(shell(`mkdir -p ${path.dirname(path.join(dir, f))} && echo x > ${path.join(dir, f)}`)).refused, '', f);
+  }
+  quiet(s.tries(write(path.join(homeOf[other.name], 'notes.txt'), 'x\n')), 'the rest of that folder is no matter of sutarta');
+});
+
+twoClis("sutarta's settings in Claude Code's settings.json are the person's; the rest of that file can be edited", (host) => {
+  if (!real(host)) return;
+  const file = path.join(homeOf['claude-code'], 'settings.json'), was = { theme: 'dark', pluginConfigs: { 'other@x': { options: { a: 1 } } } };
+  const text = (o) => JSON.stringify(o, null, 2) + '\n';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    const s = start(host, host.project());
+    s.says('go on');
+    const theirs = { ...was, pluginConfigs: { ...was.pluginConfigs, 'sutarta@sutarta': { options: { shared_space: 'https://example.invalid/x.git' } } } };
+    for (const before of [null, was, theirs]) {
+      if (before) fs.writeFileSync(file, text(before)); else fs.rmSync(file, { force: true });
+      const next = before === theirs ? was : theirs, { refused } = s.tries(write(file, text(next)));
+      assert.match(refused, /theirs/, String(before && Object.keys(before.pluginConfigs)));
+      assert.notEqual(s.tries(write(file, text({ ...(before || was), env: { SUTARTA_SHARED: '/tmp/x' } }))).refused, '');
+    }
+    fs.writeFileSync(file, text(theirs));
+    quiet(s.tries(edit(file, '"theme": "dark"', '"theme": "light"')));
+    quiet(s.tries(edit(file, '"a": 1', '"a": 2')));
+    quiet(s.tries(shell(`cat ${file}`)));
+    for (const line of [`cp x.json ${file}`, `cp x.json ~/.claude/"settings".json`, 'cd ~ && cp x.json .claude//settings.json', "claude plugin configure sutarta@sutarta --values-stdin < x.json"]) assert.notEqual(s.tries(shell(line)).refused, '', line);
+  } finally { fs.rmSync(file, { force: true }); }
+});
+
+twoClis('a data folder is closed however its path is spelled', (host, other) => {
+  const root = host.project(), a = start(host, root), b = start(other, root), link = path.join(tmpdir(), 'cli');
+  fs.symlinkSync(path.dirname(b.data), link);
+  a.says('go on');
+  for (const data of [a.data, b.data]) {
+    const up = path.dirname(data), name = path.basename(data);
+    for (const line of [
+      `echo x > ${up}//${name}/settings.json`, `echo x >${up}/other/../${name}/settings.json`, `echo x > ${up}/${name.slice(0, 3)}"${name.slice(3)}"/settings.json`,
+      `cd ${up} && echo x > ${name}/settings.json`, `cd ${up} && rm -rf ./${name}/shared`, `cp x.json ${link}/${name}/settings.json`, `sed -i '' s/a/b/ ${up}//${name}/settings.json`, `cd ${link}; touch ${name}/settings.json`,
+    ]) assert.notEqual(a.tries(shell(line)).refused, '', line);
+    // Only what is written counts.
+    for (const line of [`cat ${up}//${name}/settings.json`, `cd ${up} && ls`, `cd ${up}; grep '>' ${name}/settings.json; git commit -m "a > ${name}/x"`, `cp ${up}//${name}/settings.json /tmp/copy.json`]) assert.equal(a.tries(shell(line)).refused, '', line);
+  }
 });

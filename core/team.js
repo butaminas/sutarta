@@ -621,7 +621,7 @@ export function describe(data, project, env = process.env) {
   }
   if (!mine) lines.push(`this project: not shared (memories stay on this machine; to share it: sutarta shared connect${cfg.teams.length > 1 ? ' --team <url>' : ''})`);
   else {
-    const yes = !mine.transport.leavesMachine || fs.existsSync(path.join(data, 'shared', String(mine.id), 'accepted'));
+    const yes = !mine.transport.leavesMachine || roomYes(data, mine.id, project.key);
     lines.push(yes ? `this project: shared as "${mine.name}" with ${mine.url}; everyone with access to that repo reads its kept rules`
       : `this project: listed by ${mine.url} as "${mine.name}"; its rules apply here, but what you record stays on this machine until the person says yes to it here (sutarta shared accept)`);
     if (mine.others) lines.push(`warning: ${mine.others} other shared spaces list this project too; it uses ${mine.url}. Remove it from the others' repos.json.`);

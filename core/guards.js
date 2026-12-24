@@ -10,7 +10,8 @@ import { certainAt, findSecrets, CERTAIN } from './secrets.js';
 import { shortHash } from './store.js';
 import { sameTopic, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, stripFrontmatterWithOffset, readSafe } from './lines.js';
-import { words } from './shell.js';
+import { commands, words } from './shell.js';
+import { realish } from './repos.js';
 
 const P = 'sutarta: ';
 const MAX_RULE_LINES = 15;
@@ -50,9 +51,9 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
   const abs = path.resolve(cwd || root, file);
 
   // The plugin's store and the shared-space folders it keeps rules in, also through a link.
-  const real = realParent(abs);
+  const spelled = [abs, realParent(abs), realish(abs)].map(fold);
   for (const d of [data, ...spaces].filter(Boolean).map((x) => path.resolve(String(x)))) {
-    if ([abs, real].some((a) => a === d || a.startsWith(d + path.sep))) {
+    if (spelled.some((a) => [d, realish(d)].map(fold).some((x) => a === x || a.startsWith(x + path.sep)))) {
       return { out: deny(P + (d === path.resolve(String(data)) ? 'this folder is the plugin\'s own store.' : 'this folder is a shared space sutarta keeps rules in.') + ' Use sutarta (sutarta help) instead of editing it.') };
     }
   }
@@ -156,12 +157,38 @@ function realParent(abs) {
   }
 }
 
+const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
+const WRITERS = /^(?:tee|rm|mv|cp|touch|mkdir|ln|chmod|truncate|dd|install|rsync|unlink)$/;
+// Does the command write into one of these folders (or files), however the path is spelled: with quotes, // or .. in it,
+// through a link, or from a folder it goes to first? It reads plain paths, and is no shell: what a variable, a loop or a
+// script makes of them isn't seen.
+/** @param {string} command @param {string|undefined} cwd @param {(string|null|undefined)[]} dirs */
+export function writesInto(command, cwd, dirs) {
+  const all = [...new Set(dirs.flatMap((d) => (d ? [path.resolve(d), realish(d)] : [])).map(fold))];
+  let here = path.resolve(cwd || '.');
+  const full = (/** @type {string} */ w) => path.resolve(here, w.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, (m) => (m !== '~' && /\bHOME=/.test(command) ? m : os.homedir())));
+  const inside = (/** @type {string} */ w) => { const p = full(w); return [p, realish(p)].map(fold).some((x) => all.some((d) => x === d || x.startsWith(d + path.sep))); };
+  for (const { argv, text } of commands(command)) {
+    const name = path.basename(argv[0]), args = argv.slice(1);
+    if (/^(?:cd|pushd)$/.test(name)) { here = full(args.find((w) => !w.startsWith('-')) || '~'); continue; }
+    const bare = words(text.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, (m) => m.replace(/>/g, ''))); // a > in quotes writes nothing
+    const to = bare.flatMap((w, i) => { const m = /^[^>]*>>?[|&]?(.*)$/.exec(w); return m ? [m[1] || bare[i + 1] || ''] : []; });
+    if (WRITERS.test(name) || (/^(?:sed|perl)$/.test(name) && args.some((w) => /^(?:-\w*i|--in-place)/.test(w)))) {
+      const only = /^(?:cp|install|rsync|ln)$/.test(name) && !args.some((w) => /^(?:-t|--target)/.test(w)); // these read all but the last
+      const files = args.filter((w) => !/[<>]/.test(w));
+      to.push(...(only ? files.slice(-1) : files).flatMap((w) => [w, w.replace(/^[\w-]+=/, ''), w.replace(/^-t/, '')]));
+    } else if (name === 'git') to.push(...args.filter((w) => /^[~/]/.test(w) && STORE_WRITE.test(argv.join(' '))));
+    if (to.some((w) => w && inside(w))) return true;
+  }
+  return false;
+}
+
 // A shell command that writes into the host's knowledge files (host.writesKnowledge): the command text itself is what
 // lands there, so what is certain to be a secret in it is refused before it runs. The rest the agent judges.
-/** @param {{ host: Host, command: string, envValues: EnvEntry[], data: string|null, spaces?: string[] }} input */
-export function checkBash({ host, command, envValues, data, spaces = [] }) {
+/** @param {{ host: Host, command: string, cwd?: string, envValues: EnvEntry[], data: string|null, spaces?: string[] }} input */
+export function checkBash({ host, command, cwd, envValues, data, spaces = [] }) {
   const c = String(command || '');
-  if ((data || spaces.length) && STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces])) {
+  if ((data || spaces.length) && STORE_WRITE.test(c) && (storeNamed(c, [data, ...spaces]) || writesInto(c, cwd, [data, ...spaces]))) {
     return deny(P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }
   const at = host.writesKnowledge.test(c) ? certainAt(c, { envValues }) : '';

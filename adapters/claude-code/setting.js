@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { commands } from '../../core/shell.js';
 import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
+import { writesInto } from '../../core/guards.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
@@ -91,12 +92,13 @@ const DENY_FILE = `sutarta: this names Claude Code's own settings file, which ho
 const NAMES = /pluginConfigs|sutarta@|shared_space/;
 const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 // What the settings text says about sutarta, for comparing (null: not readable as settings).
-/** @param {string} text */
-function ours(text) {
+// env: with the variables it sets for sutarta.
+/** @param {string} text @param {{ env?: boolean }} [opts] */
+function ours(text, { env = false } = {}) {
   if (!String(text || '').trim()) return '{}';
   try {
-    const all = JSON.parse(text).pluginConfigs || {};
-    return JSON.stringify(Object.fromEntries(Object.entries(all).filter(([id]) => id.startsWith('sutarta@')).sort()));
+    const all = JSON.parse(text), of = (/** @type {object} */ o, /** @type {RegExp} */ re) => Object.entries(o || {}).filter(([k]) => re.test(k)).sort();
+    return JSON.stringify(Object.fromEntries([...of(all.pluginConfigs, /^sutarta@/), ...(env ? of(all.env, /^SUTARTA_/) : [])]));
   } catch { return null; }
 }
 
@@ -205,20 +207,19 @@ function namesFile(command, cwd, file) {
   return fold(real(path.join(home, '.claude', 'settings.json'))) === target && /(?:homedir|\bhome|(?<!\$\{?)\bHOME)\W{1,12}\.claude\W{1,8}settings\.json(?![.-]*\w)/.test(command);
 }
 
+// `claude plugin configure sutarta@…`, also by path or through a variable; `install … --config`.
+const configures = (/** @type {string} */ command) => /configure|--config/i.test(command) && commands(command).some(({ argv: a }) => {
+  const rest = a.slice(1).join(' ');
+  return (path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '')) && /\bplugins?\b/.test(rest) && /\bconfigure\b|--config\b/.test(rest) && /sutarta|[$`]/i.test(rest);
+});
 // Why a shell command may not run, or null. A script that never names the file isn't seen here.
 /** @param {string} command @param {string} cwd @param {string} file */
 function shellChanges(command, cwd, file) {
-  if (!/settings\.json|configure|--config/i.test(command)) return null;
-  for (const c of commands(command)) {
-    const a = c.argv, rest = a.slice(1).join(' ');
-    // `claude plugin configure sutarta@…`, also by path or through a variable; `install … --config`.
-    const isClaude = path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '');
-    if (isClaude && /\bplugins?\b/.test(rest) && (/\bconfigure\b/.test(rest) || /--config\b/.test(rest)) && /sutarta|[$`]/i.test(rest)) return DENY;
-  }
-  if (!/settings\.json/i.test(command) || plainlyReads(command)) return null;
-  const why = NAMES.test(command) ? `${DENY} Reading the settings file is fine: cat, head, grep, less or jq, with no redirect or $(…). ${ALONE}` // whichever settings.json it is: its path may not resolve here
+  if (configures(command)) return DENY;
+  if (plainlyReads(command)) return null;
+  const why = !/settings\.json/i.test(command) ? null : NAMES.test(command) ? `${DENY} Reading the settings file is fine: cat, head, grep, less or jq, with no redirect or $(…). ${ALONE}` // whichever settings.json it is: its path may not resolve here
     : namesFile(command, cwd, file) ? DENY_FILE : null;
-  return why && readsBeside(command, cwd, file) ? null : why;
+  return why ? (readsBeside(command, cwd, file) ? null : why) : writesInto(command, cwd, [file]) ? DENY_FILE : null;
 }
 
 // Why this call may not run (it would change the setting some other way than sutarta shared use), or null.
@@ -231,4 +232,20 @@ export function guardSetting(call, { cwd, env, transcriptPath }) {
   const before = call.edit ? ours(call.edit.before) : null, after = call.edit ? ours(call.edit.after) : null;
   if (before != null && after != null) return before === after ? null : DENY;
   return NAMES.test(String(call.text || '')) || (call.edit && NAMES.test(call.edit.before + call.edit.after) && before !== after) ? DENY : null;
+}
+
+// The same for a settings file that isn't this session's: another agent's, or another profile's. What it sets for sutarta
+// is left alone; the rest of the file is edited with the tool for that, where the change can be seen.
+const OTHER = "sutarta: Claude Code's settings.json also says where this person's repos share rules, which is theirs to choose in Claude Code itself, so leave out what is about sutarta there and change other settings in that file only with your file editing tool, not in a shell command.";
+/** @param {ToolCall} call @param {{ cwd: string, file: string }} at @returns {string|null} */
+export function guardOther(call, { cwd, file }) {
+  if (call.kind === 'shell') {
+    const c = String(call.command || '');
+    if (configures(c)) return OTHER;
+    if (plainlyReads(c)) return null;
+    return writesInto(c, cwd, [file]) || (/settings\.json/i.test(c) && namesFile(c, cwd, file) && !readsBeside(c, cwd, file)) ? OTHER : null;
+  }
+  if (!call.file || fold(real(path.resolve(cwd || '.', call.file))) !== fold(real(file))) return null;
+  const [before, after] = call.edit ? [ours(call.edit.before, { env: true }), ours(call.edit.after, { env: true })] : [null, null];
+  return (before != null && after != null ? before !== after : /SUTARTA_/.test(String(call.text || '')) || NAMES.test(String(call.text || ''))) ? OTHER : null;
 }

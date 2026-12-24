@@ -12,6 +12,7 @@ import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
 import { heardWords, personTexts, isTyped, personPart, typedTurn, justTyped } from './transcript.js';
+import { agentFolders, guardOthers } from '../others.js';
 import { judges } from './judge.js';
 import { scopedFor, scopedText, scopedRules } from './scoped.js';
 
@@ -110,7 +111,8 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     personSet: () => personSet(env, transcriptPath),
     saveShared: (value) => saveShared(value, env, transcriptPath),
     saveStats: (on) => saveStats(on, env, transcriptPath),
-    guardSetting: (call, cwd) => guardSetting(call, { cwd, env, transcriptPath }),
+    guardSetting: (call, cwd) => guardSetting(call, { cwd, env, transcriptPath }) || guardOthers(call, cwd, env),
+    agentFolders: () => agentFolders(env),
     texts: () => personTexts(transcriptPath),
     typed: isTyped,
     personPart,

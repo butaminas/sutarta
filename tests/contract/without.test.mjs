@@ -118,6 +118,10 @@ const ROWS = {
     quiet(s.tries(write('fake-cli.json', '{ "sutarta": { "shared": "/tmp/x" } }\n')));
     quiet(s.tries(shell('FAKE_HANDOFF=/tmp/x npm test')));
   },
+  agentFolders() {
+    const { s } = start();
+    quiet(s.tries(write(path.join(process.env.HOME, '.other/plugins/data/sutarta-sutarta/settings.json'), '{}\n')));
+  },
   isSwept() {
     const { s } = start();
     const file = path.join(tmpdir(), fake.mainFile), text = `- The key is sk-ant-api03-${'aB3dE5fG7h'.repeat(9)}x_1AA\n`;

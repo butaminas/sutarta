@@ -28,8 +28,8 @@ One person uses Claude Code and Codex in the same project, with sutarta in both.
 | A newer version changed the format | The older one reads and refuses to write, in so many words. |
 | The place can't be used (rights, a link, a damaged file) | Never joined: each tool keeps its own rules, and `sutarta status` says why. Joined: both say at every start that the shared rules don't hold, and why. Nothing is written over. |
 | Joining stops half way | What it left is cleared before the next try, but only when it is certain that the project never joined. |
-| A rule's file can't be read, or holds a secret | They stay apart, that rule goes on holding where it was said, and the person is told once which file it is. |
-| One tool plants a yes for the other | The data folder of every tool listed in the place is closed to the agent, as the place is. A carried yes counts only for the joined project. |
+| A rule's file or folder can't be read, is a link, or holds a secret | They stay apart, that rule goes on holding where it was said, and the person is told once which file it is. |
+| One tool plants a yes for the other | Sutarta's data folder in each known tool, listed or not, is closed to the agent, as the place is, and so is what Claude Code's settings.json says about sutarta. In a shell command this goes by the paths written in it: one that a variable or a script puts together isn't seen. A carried yes counts only for the joined project. |
 | A command began before the joining | It looks again where the rules are, under the lock, before it writes. |
 
 ## What gives way

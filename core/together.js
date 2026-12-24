@@ -91,6 +91,9 @@ export function noteAgent(host, project) {
       let next = withMe(cur, me);
       if (cur.format > FORMAT || (same(cur, next) && !late(cur))) return;
       const save = () => writeChecked(path.join(dir, 'project.json'), JSON.stringify(next, null, 2) + '\n', [], CERTAIN);
+      // They never shared: what a join that was killed left goes first, so that it hides nothing. cur was read just now, so
+      // that is certain (what can't be read never gets here); a note beside a tool's own rules says otherwise.
+      if (next.joined && !cur.joined && !next.tools.some((t) => fs.existsSync(noteFile(t.data, project.key)))) removeDir(path.join(dir, 'memories'));
       // One would begin to share now, and has a rule that can't be copied: it would lose that rule, so it stays apart.
       const had = (/** @type {Tool} */ t) => cur.tools.find((o) => o.data === t.data)?.since;
       const apart = held(dir, project, next.tools.filter((t) => t.since && !had(t)).map((t) => ({ ...t, since: undefined }))).length;
@@ -103,24 +106,28 @@ export function noteAgent(host, project) {
 
 // --- the rules from before ----------------------------------------------------------------------------
 
+// The files of rules in a folder, links too. One that isn't there has none; one that can't be read throws, so that its
+// rules are never taken for none.
 /** @param {string} dir @returns {string[]} */
-const idsIn = (dir) => { try { return fs.readdirSync(dir).filter((f) => f.endsWith('.md') && ID_RE.test(f.slice(0, -3)) && fs.lstatSync(path.join(dir, f)).isFile()); } catch { return []; } };
+const idsIn = (dir) => { try { return fs.readdirSync(dir).filter((f) => f.endsWith('.md') && ID_RE.test(f.slice(0, -3)) && f !== `${NOTE}.md`); } catch (e) { if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') return []; throw e; } };
 const ownDir = (/** @type {string} */ data, /** @type {string} */ key) => path.join(data, 'projects', key);
 // What an agent's own folder holds that the place doesn't: all of it, and once it shares, only what was written there
 // since (by a session that had started before, or by an older version it was set back to).
 /** @param {string} dir @param {string} key @param {Tool} t @param {string} [since] @returns {string[]} */
 function toBring(dir, key, t, since) {
   const from = path.join(ownDir(t.data, key), 'memories');
-  return idsIn(from).filter((f) => f !== `${NOTE}.md` && !fs.existsSync(path.join(dir, 'memories', f)) && (!since || fs.statSync(path.join(from, f)).mtimeMs > Date.parse(since)));
+  return idsIn(from).filter((f) => !fs.existsSync(path.join(dir, 'memories', f)) && (!since || fs.lstatSync(path.join(from, f)).mtimeMs > Date.parse(since)));
 }
-// Those of them that aren't copied: a file that can't be read, and one with a secret in it (put there by hand: no rule
-// is saved with one).
+// What can't be copied: the whole folder or a file that can't be read, a link, and a file with a secret in it (put there
+// by hand: no rule is saved with one). Of one that doesn't share yet every file counts, also one the place has by its id.
 /** @param {string} dir @param {Project} project @param {Tool[]} tools @returns {{ file: string, why: string }[]} */
 function held(dir, { key, root }, tools) {
-  return tools.flatMap((t) => toBring(dir, key, t, t.since).flatMap((f) => {
-    const file = path.join(ownDir(t.data, key), 'memories', f);
-    try { return findSecrets(fs.readFileSync(file, 'utf8'), { envValues: storeSecrets(root), kinds: CERTAIN }).length ? [{ file, why: 'it holds a secret' }] : []; } catch { return [{ file, why: "it can't be read" }]; }
-  }));
+  return tools.flatMap((t) => {
+    const from = path.join(ownDir(t.data, key), 'memories');
+    try { return (t.since ? toBring(dir, key, t, t.since) : idsIn(from)).map((f) => path.join(from, f)); } catch { return [from]; }
+  }).flatMap((file) => {
+    try { if (fs.lstatSync(file).isSymbolicLink()) return [{ file, why: 'it is a link' }]; return findSecrets(fs.readFileSync(file, 'utf8'), { envValues: storeSecrets(root), kinds: CERTAIN }).length ? [{ file, why: 'it holds a secret' }] : []; } catch { return [{ file, why: "it can't be read" }]; }
+  });
 }
 // Copied into the place, each copy read back and compared; then `save` (from here on they are read there). The
 // originals stay where they are, with one more rule beside them, which only a version from before this ever reads (one
@@ -136,8 +143,6 @@ const noteText = ({ host, since = '' }) => serialize({ format: FORMAT, id: NOTE,
 /** @param {string} dir @param {Project} project @param {Tool[]} tools @param {PlaceFile} was @param {() => void} save */
 function bringIn(dir, project, tools, was, save) {
   const { key } = project, to = path.join(dir, 'memories');
-  // was: read just now, so that they never shared is certain (what can't be read never gets here); a note says otherwise.
-  if (!was.joined && !tools.some((t) => fs.existsSync(noteFile(t.data, key)))) removeDir(to);
   privateDir(to);
   /** @type {(i: number, fn: () => void) => void} */
   const locked = (i, fn) => { if (i === tools.length) fn(); else dirLock(path.join(ownDir(tools[i].data, key), '.lock'), () => locked(i + 1, fn)); };
@@ -146,9 +151,12 @@ function bringIn(dir, project, tools, was, save) {
     for (const t of tools) {
       const from = path.join(ownDir(t.data, key), 'memories'), since = was.tools.find((o) => o.data === t.data)?.since;
       const no = held(dir, project, [{ ...t, since }]).map((h) => h.file);
+      if (no.includes(from)) continue;
       const before = active(to), names = toBring(dir, key, t, since).filter((f) => !no.includes(path.join(from, f)));
-      // Two different rules with one id: the second gets an id of its own.
-      const twins = since ? [] : active(from).filter((m) => rulesIn(to).some((o) => o.meta.id === m.meta.id && sameness(o) !== sameness(m)));
+      // Two different rules with one id: the second gets an id of its own. The same one, ended in the first: it holds on.
+      const both = since ? [] : active(from).flatMap((m) => rulesIn(to).filter((o) => o.meta.id === m.meta.id).map((o) => ({ m, o, same: sameness(o) === sameness(m) })));
+      for (const { m, o, same } of both) if (same && o.meta.status === 'ended') writeChecked(path.join(to, `${m.meta.id}.md`), serialize(m.meta, m.body), storeSecrets(project.root), CERTAIN);
+      const twins = both.filter((b) => !b.same).map((b) => b.m);
       for (const f of names) copyKept(path.join(from, f), path.join(to, f));
       for (const { meta, body } of twins) { const id = newId(); writeChecked(path.join(to, `${id}.md`), serialize({ ...meta, id }, body), storeSecrets(project.root), CERTAIN); names.push(`${id}.md`); }
       mergeSame(to, before, active(to).filter((m) => names.includes(`${m.meta.id}.md`)));
@@ -162,7 +170,7 @@ function bringIn(dir, project, tools, was, save) {
 /** @param {string} file @returns {Record<string, any>} */
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
 /** @param {string} dir @returns {Memory[]} */
-const rulesIn = (dir) => idsIn(dir).flatMap((f) => { try { const m = parse(fs.readFileSync(path.join(dir, f), 'utf8')); return m.meta.format > FORMAT || m.meta.id === NOTE ? [] : [m]; } catch { return []; } });
+const rulesIn = (dir) => idsIn(dir).flatMap((f) => { try { const m = parse(fs.readFileSync(path.join(dir, f), 'utf8')); return m.meta.format > FORMAT ? [] : [m]; } catch { return []; } });
 const active = (/** @type {string} */ dir) => rulesIn(dir).filter((m) => m.meta.status === 'active');
 
 // The very same rule kept in both, word for word and with the same reach, is one rule: the stricter one stays, else
