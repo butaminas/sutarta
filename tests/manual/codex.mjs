@@ -231,8 +231,9 @@ function needLogin(lab) {
 
 // --- the plan's limits --------------------------------------------------------------------------
 
-// Percent left of the 5-hour window, or null when Codex doesn't show it. Asking sends no message.
-function leftOfWindow(lab) {
+// Percent left of the 5-hour window (10080 minutes: of the week), or null when Codex doesn't show it. Asking
+// sends no message.
+function leftOfWindow(lab, minutes = 300) {
   return new Promise((resolve) => {
     const p = spawn('codex', ['app-server'], { env: labEnv(lab), cwd: path.join(lab, 'person'), stdio: ['pipe', 'pipe', 'ignore'] });
     let buf = '', over = false;
@@ -250,30 +251,31 @@ function leftOfWindow(lab) {
         let m;
         try { m = JSON.parse(l); } catch { continue; }
         if (m.id === 1) { if (m.error) return end(null); send({ method: 'initialized' }); send({ id: 2, method: 'account/rateLimits/read' }); }
-        if (m.id === 2) return end(shortWindowLeft(m.result));
+        if (m.id === 2) return end(windowLeft(m.result, minutes));
       }
     });
     send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'codex-lab', title: 'Codex lab', version: '1' } } });
   });
 }
-function shortWindowLeft(result) {
+function windowLeft(result, minutes) {
   const all = [result?.rateLimits, ...Object.values(result?.rateLimitsByLimitId || {})].flatMap((s) => [s?.primary, s?.secondary]);
-  // 300 minutes; the server may round it.
-  const short = all.filter((w) => typeof w?.usedPercent === 'number' && Math.abs(w.windowDurationMins - 300) <= 5);
-  return short.length ? Math.min(...short.map((w) => 100 - w.usedPercent)) : null;
+  // The server may round it.
+  const mine = all.filter((w) => typeof w?.usedPercent === 'number' && Math.abs(w.windowDurationMins - minutes) <= 5);
+  return mine.length ? Math.min(...mine.map((w) => 100 - w.usedPercent)) : null;
 }
 
-const sent = (lab) => fs.readdirSync(path.join(lab, 'messages')).length;
+// box: the folder the messages are counted in.
+const sent = (lab, box = 'messages') => fs.readdirSync(path.join(lab, box)).length;
 // Taken before the message is sent, one file per message, so two runs at once can't share one.
-function takeMessage(lab, label) {
+function takeMessage(lab, label, box = 'messages') {
   for (let n = 1; n <= MAX_MESSAGES; n += 1) {
-    try { fs.writeFileSync(path.join(lab, 'messages', String(n)), `${new Date().toISOString()} ${label}\n`, { flag: 'wx' }); return n; } catch (e) { if (/** @type {any} */ (e).code !== 'EEXIST') throw e; }
+    try { fs.writeFileSync(path.join(lab, box, String(n)), `${new Date().toISOString()} ${label}\n`, { flag: 'wx' }); return n; } catch (e) { if (/** @type {any} */ (e).code !== 'EEXIST') throw e; }
   }
   throw new Stop(`${MAX_MESSAGES} messages have been sent from this lab: that is the limit`);
 }
 
-async function mayGoOn(lab, unseenOk) {
-  if (sent(lab) >= MAX_MESSAGES) throw new Stop(`${MAX_MESSAGES} messages have been sent from this lab: that is the limit`);
+async function mayGoOn(lab, unseenOk, box = 'messages') {
+  if (sent(lab, box) >= MAX_MESSAGES) throw new Stop(`${MAX_MESSAGES} messages have been sent from this lab: that is the limit`);
   const left = await leftOfWindow(lab);
   if (left === null) {
     if (!unseenOk) throw new Stop("Codex doesn't show how much of the 5-hour window is left. Look at /status in Codex; if at least half is left, start again with --limit-not-shown-ok");
@@ -286,6 +288,21 @@ async function mayGoOn(lab, unseenOk) {
 
 // --- a session ----------------------------------------------------------------------------------
 
+// One message, in a session of its own. What Codex prints goes to files in dir. Gives the exit code, or what went wrong.
+async function runCodex(lab, dir, repo, prompt) {
+  const events = fs.openSync(path.join(dir, 'events.jsonl'), 'w'), errors = fs.openSync(path.join(dir, 'stderr.txt'), 'w');
+  // The hooks are this repo's, so there is nothing to review; helper agents would cost more of the plan.
+  const args = ['exec', '--json', '--no-subagents', '--dangerously-bypass-hook-trust', '-m', MODEL, '-s', 'workspace-write', '-C', repo, '-o', path.join(dir, 'last.txt'), prompt];
+  const ended = await new Promise((resolve) => {
+    const p = spawn('codex', args, { env: labEnv(lab), cwd: repo, stdio: ['ignore', events, errors], detached: true });
+    const timer = setTimeout(() => { try { process.kill(-/** @type {number} */ (p.pid), 'SIGTERM'); } catch { /* over */ } }, SESSION_MS);
+    p.on('error', (err) => { clearTimeout(timer); resolve(err.message); });
+    p.on('exit', (code, signal) => { clearTimeout(timer); resolve(signal ? `stopped (${signal})` : code); });
+  });
+  fs.closeSync(events); fs.closeSync(errors);
+  return ended;
+}
+
 async function session(lab, id, name) {
   const n = takeMessage(lab, `experiment ${id}, ${name}`);
   const dir = path.join(lab, 'runs', `${n}-exp${id}-${name}`);
@@ -297,16 +314,7 @@ async function session(lab, id, name) {
   fs.writeFileSync(path.join(lab, 'home/hooks.json'), JSON.stringify({ hooks: e.hooks(run) }, null, 2));
   console.log(`message ${n} of at most ${MAX_MESSAGES}: experiment ${id}, ${name}`);
 
-  const events = fs.openSync(path.join(dir, 'events.jsonl'), 'w'), errors = fs.openSync(path.join(dir, 'stderr.txt'), 'w');
-  // The hooks are this file, so there is nothing to review; helper agents would cost more of the plan.
-  const args = ['exec', '--json', '--no-subagents', '--dangerously-bypass-hook-trust', '-m', MODEL, '-s', 'workspace-write', '-C', run.repo, '-o', path.join(dir, 'last.txt'), e.prompt(run)];
-  const ended = await new Promise((resolve) => {
-    const p = spawn('codex', args, { env: labEnv(lab), cwd: run.repo, stdio: ['ignore', events, errors], detached: true });
-    const timer = setTimeout(() => { try { process.kill(-/** @type {number} */ (p.pid), 'SIGTERM'); } catch { /* over */ } }, SESSION_MS);
-    p.on('error', (err) => { clearTimeout(timer); resolve(err.message); });
-    p.on('exit', (code, signal) => { clearTimeout(timer); resolve(signal ? `stopped (${signal})` : code); });
-  });
-  fs.closeSync(events); fs.closeSync(errors);
+  const ended = await runCodex(lab, dir, run.repo, e.prompt(run));
   fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ id, name, ended }));
   const calls = readJsonl(path.join(dir, 'hook.jsonl'));
   // Kept for the adapter's test driver, which has to imitate this file.
@@ -358,7 +366,7 @@ async function main(argv) {
 }
 
 const args = process.argv.slice(2);
-if (args[0] === 'hook') await asHook(args[1], args[2]);
+if (real(process.argv[1] || '') !== real(SELF)) { /* codex-sessions.mjs uses what is exported below */ } else if (args[0] === 'hook') await asHook(args[1], args[2]);
 else {
   try { await main(args); } catch (e) {
     if (!(e instanceof Stop)) throw e;
@@ -366,3 +374,5 @@ else {
     process.exitCode = 1;
   }
 }
+
+export { MAX_MESSAGES, MODEL, Stop, labEnv, labFolder, leftOfWindow, loginCommand, mayGoOn, needLogin, prepare, runCodex, sent, takeMessage };

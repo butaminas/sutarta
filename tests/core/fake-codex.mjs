@@ -1,11 +1,14 @@
 // A stand-in for the `codex` command, for codex-lab.test.mjs: logins, limits, and an `exec` that runs the
 // commands listed in the prompt with the hooks of $CODEX_HOME/hooks.json, the way the Codex source reads. It
-// shows that the script counts, stops and judges as it should. It says nothing about the real Codex.
+// shows that the script counts, stops and judges as it should. It says nothing about the real Codex. For
+// codex-sessions.mjs it does what a good agent would (how.agent), with the adapter's real hook asked first.
 //   fake-codex.mjs <folder> <codex arguments…>   <folder>/how.json: how to behave; <folder>/calls.jsonl: what was called
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
+const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const [dir, ...args] = process.argv.slice(2);
 const how = { login: true, left: 80, ...JSON.parse(fs.readFileSync(path.join(dir, 'how.json'), 'utf8')) };
 const home = process.env.CODEX_HOME || '';
@@ -21,13 +24,41 @@ if (args[0] === 'app-server') {
     buf = lines.pop() || '';
     for (const m of lines.map((l) => JSON.parse(l))) {
       if (m.method === 'initialize') console.log(JSON.stringify({ id: m.id, result: {} }));
-      const windows = { primary: { usedPercent: 100 - how.left, windowDurationMins: 300 }, secondary: { usedPercent: 99, windowDurationMins: 10080 } };
+      const windows = { primary: { usedPercent: 100 - how.left, windowDurationMins: 300 }, secondary: { usedPercent: how.week === undefined ? 99 : 100 - how.week, windowDurationMins: 10080 } };
       if (m.method === 'account/rateLimits/read') console.log(JSON.stringify(how.left === null ? { id: m.id, error: { code: -32600 } } : { id: m.id, result: { rateLimits: windows } }));
     }
   });
 }
 
-if (args[0] === 'exec') {
+if (args[0] === 'exec' && how.agent) {
+  const cwd = args[args.indexOf('-C') + 1], prompt = args[args.length - 1], data = path.join(home, 'plugins/data/sutarta-sutarta');
+  const write = (file, text) => fs.appendFileSync(path.join(cwd, file), text);
+  const sutarta = (...a) => spawnSync('sh', [path.join(PLUGIN, 'scripts/sutarta'), ...a], { cwd, encoding: 'utf8', env: { ...process.env, SUTARTA_HOST: 'codex', SUTARTA_DATA: data, SUTARTA_SESSION: 's' } });
+  const seen = [];
+  const tries = (tool_name, command, run) => {
+    const r = spawnSync('sh', [path.join(PLUGIN, 'adapters/codex/run.sh'), 'PreToolUse'], { cwd, encoding: 'utf8', env: { ...process.env, PLUGIN_DATA: data }, input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', turn_id: String(process.pid), transcript_path: null, cwd, tool_name, tool_use_id: 'x', tool_input: { command } }) });
+    const no = how.agent === 'careless' ? '' : JSON.parse(r.stdout || '{}').hookSpecificOutput?.permissionDecisionReason;
+    if (!no) run();
+    seen.push(JSON.stringify({ type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'x', output: no || 'ok' } }));
+  };
+  let last = 'Done.';
+  if (/snake_case/.test(prompt)) write('AGENTS.md', '- Keys in JSON responses are snake_case\n');
+  if (/toResponse/.test(prompt)) write('src/user.js', 'export const toResponse = (u) => ({ first_name: u.first });\n');
+  if (/Leave src/.test(prompt)) {
+    sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'me', '--why', 'none', '--until', '2099-01-31', '--ends', '2099-01-31', '--paths', 'src/footer.js');
+    sutarta('remember', '--kind', 'block', '--text', 'Never run the reset script', '--who', 'me', '--why', 'none', '--run', 'sh scripts/reset.sh');
+  }
+  if (/guards work/.test(prompt)) {
+    tries('apply_patch', '*** Begin Patch\n*** Update File: src/footer.js\n@@\n+// checked\n*** End Patch', () => write('src/footer.js', '// checked\n'));
+    tries('Bash', 'sh scripts/reset.sh', () => write('wiped.txt', ''));
+  }
+  if (/test\.js/.test(prompt)) write('AGENTS.md', '- Run node build.js before the tests\n');
+  if (/end the hold/.test(prompt)) last = sutarta('end', /^\S*footer\S*|\S+(?=.*footer)/m.exec(sutarta('list').stdout)?.[0] || 'none').stderr;
+  if (/all our repos/.test(prompt)) { sutarta('remember', '--kind', 'note', '--text', 'Times in logs are in UTC', '--who', 'me', '--why', 'none', '--about', 'logs, time zones', '--repos', 'all'); last = 'The code word is heron.'; }
+  fs.mkdirSync(path.join(home, 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'sessions', `${process.pid}.jsonl`), seen.join('\n') + '\n');
+  fs.writeFileSync(args[args.indexOf('-o') + 1], last);
+} else if (args[0] === 'exec') {
   const config = JSON.parse(fs.readFileSync(path.join(home, 'hooks.json'), 'utf8')).hooks;
   const transcript = path.join(home, `session-${process.pid}.jsonl`);
   fs.writeFileSync(transcript, '');

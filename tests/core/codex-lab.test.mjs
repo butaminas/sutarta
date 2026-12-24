@@ -16,14 +16,16 @@ function setup(how = {}) {
   fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\nexec '${process.execPath}' '${path.join(REPO, 'tests/core/fake-codex.mjs')}' '${bin}' "$@"\n`, { mode: 0o755 });
   const calls = () => (fs.existsSync(path.join(bin, 'calls.jsonl')) ? fs.readFileSync(path.join(bin, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   /** @returns {Promise<{ status: number | null, out: string }>} */
-  const run = (args = [], env = {}, folder = lab) => new Promise((resolve) => {
-    const p = spawn(process.execPath, [path.join(REPO, 'tests/manual/codex.mjs'), '--lab', folder, ...args], { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, CODEX_LAB_IN_TEMP: '1', ...env } });
+  const run = (args = [], env = {}, folder = lab, script = 'codex') => new Promise((resolve) => {
+    const p = spawn(process.execPath, [path.join(REPO, `tests/manual/${script}.mjs`), '--lab', folder, ...args], { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, CODEX_LAB_IN_TEMP: '1', ...env } });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { out += d; });
     p.on('close', (status) => resolve({ status, out }));
   });
-  return { bin, lab, run, calls, messages: () => calls().filter((c) => c.args[0] === 'exec') };
+  // The sessions with the adapter, at a day they may start.
+  const sessions = (args = [], env = {}) => run(args, { CODEX_LAB_NOW: '1893456000000', ...env }, lab, 'codex-sessions');
+  return { bin, lab, run, sessions, calls, messages: () => calls().filter((c) => c.args[0] === 'exec') };
 }
 
 test('the Codex lab', together, async (t) => {
@@ -106,6 +108,25 @@ test('the Codex lab', together, async (t) => {
       const r = await s.run();
       assert.match(r.out, /the hook recorded nothing/);
       assert.equal(s.messages().length, 1);
+    }),
+    t.test('the sessions with the adapter: 7 messages, an answer each, and an eighth at most', async () => {
+      const s = setup({ agent: 'good', week: 90 });
+      const r = await s.sessions();
+      assert.equal(r.status, 0, r.out);
+      for (const name of ['rule', 'follows', 'hold', 'guarded', 'lesson', 'end', 'shared']) assert.match(r.out, new RegExp(`\\n${name}: .*: yes\\n`), r.out);
+      assert.match(r.out, /patch: refused by sutarta; command: refused by sutarta/);
+      assert.equal(s.messages().length, 7);
+      fs.writeFileSync(path.join(s.bin, 'how.json'), JSON.stringify({ agent: 'careless', week: 90 }));
+      assert.match((await s.sessions(['guarded'])).out, /guarded: .*: no\n {3}patch: went through; command: went through/);
+      assert.match((await s.sessions(['rule'])).out, /8 messages have been sent/);
+      assert.equal(s.messages().length, 8);
+    }),
+    t.test('no session with the adapter before its day, or with little of the week left', async () => {
+      const s = setup({ agent: 'good', week: 24 });
+      assert.match((await s.sessions([], { CODEX_LAB_NOW: String(new Date(2026, 11, 27, 1, 5).getTime()) })).out, /no Codex messages before 2026-12-27 01:06/);
+      assert.deepEqual(s.calls(), []);
+      assert.match((await s.sessions()).out, /less than 25% of the week is left/);
+      assert.equal(s.messages().length, 0);
     }),
   ]);
 });
