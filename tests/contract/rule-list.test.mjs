@@ -66,13 +66,13 @@ contract('each rule is one line, cut to a sensible length, with who set it: a te
   change(waits, (t) => field(t, 'paths', `["docs/**${bad}", "${'ui/'.repeat(200)}"]`));
   for (const said of [host.session(root, { data: s.data, env }).first, s.starts('compact')]) {
     const list = listOf(said), lines = list.split(/[\n\r\u2028\u2029\u0085]/);
-    assert.equal(lines.length, host.can.includes('ask') ? 4 : 5, list); // the heading, three rules, and how one ends where the person can't be asked
+    assert.equal(lines.length, host.can.includes('ask') ? 4 : 6, list); // the heading, three rules, and two on how one ends where the person can't be asked
     assert.ok(lines.every((l) => l.length < 700), list);
     assert.doesNotMatch(lines[0], /the person set/);
     const of = (re) => lines.find((l) => re.test(l));
-    assert.match(of(/^- for my/), /^- for my own task: Write the changelog \(set by the person\)$/);
+    assert.match(of(/^- for my/), /^- for my own task: Write the changelog \(set by the person(?:; id [\w-]+)?\)$/);
     assert.match(of(/^- for their/), /^- for their task .*: Ask Ben \(until their until .*; set by Ana .*\)$/);
-    assert.match(of(/^- on hold/), /^- on hold, docs\/\*\* .*: Leave the docs \(until Ana says so; set by the person\)$/);
+    assert.match(of(/^- on hold/), /^- on hold, docs\/\*\* .*: Leave the docs \(until Ana says so; set by the person(?:; id [\w-]+)?\)$/);
   }
 });
 
@@ -85,16 +85,17 @@ contract('where the agent has to do more by itself, the session start says so; e
   ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'me', '--why', 'none', '--until', 'the review', '--paths', 'docs/**'));
   const start = host.session(root, { data: s.data }).first.context;
   assert.match(start, /on hold, docs/);
-  const ending = /Saying that a rule is over doesn't end it\..*run sutarta list yourself, in your shell: it shows the ids, and the whole command for the person's own terminal/;
+  const ending = /^Saying that a rule is over doesn't end it, and you can't end one: .*in their own terminal, in this folder\. .*:\n(.*scripts\/sutarta end) <id> --why '<what ended it>'$/m;
   const list = ok(s.sutarta('list')).stdout, command = /^To end one, the person runs this in their own terminal, .*:\n(.*scripts\/sutarta end) <id> --why '<what ended it>'$/m;
-  if (host.can.includes('ask')) { assert.doesNotMatch(start, ending); assert.doesNotMatch(list, command); return; }
-  assert.match(start, ending);
-  // The command as printed, with the id in it, ends the rule from any terminal.
-  const id = /\d{8}-[0-9a-f]{8}/.exec(list)[0], refused = /^\S.*scripts\/sutarta end .*$/m.exec(s.tries(shell(`sutarta end ${id}`)).refused)?.[0];
-  assert.match(list, command);
-  assert.match(refused || '', /--why/, 'also when the agent gave no reason');
+  if (host.can.includes('ask')) { assert.doesNotMatch(start, /Saying that a rule is over|; id \d/); assert.doesNotMatch(list, command); return; }
+  // The whole command is in the start itself, with each rule's id: an agent told to look it up answered without doing so.
+  const id = /\d{8}-[0-9a-f]{8}/.exec(list)[0], given = ending.exec(start)?.[1];
+  assert.match(start, new RegExp(`^- on hold, docs.*; id ${id}\\)$`, 'm'));
+  assert.ok(given, start);
+  assert.equal(command.exec(list)?.[1], given);
+  assert.match(/^\S.*scripts\/sutarta end .*$/m.exec(s.tries(shell(`sutarta end ${id}`)).refused)?.[0] || '', /--why/, 'also when the agent gave no reason');
   // The stand-in CLI isn't one the command itself knows.
-  const r = host.name === 'fake' ? s.personRuns('end', id, '--why', 'x') : spawnSync('sh', ['-c', refused], { cwd: root, encoding: 'utf8' });
+  const r = host.name === 'fake' ? s.personRuns('end', id, '--why', 'x') : spawnSync('sh', ['-c', `${given} ${id} --why x`], { cwd: root, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(host.session(root, { data: s.data }).first.context, /on hold, docs/);
 });
