@@ -1,6 +1,6 @@
 # Sutarta reference
 
-The details behind the [README](../README.md): what each kind of rule does, shared spaces, what is written where, network use, the `sutarta` command, the architecture and how the numbers were measured.
+The details behind the [README](../README.md): what each kind of rule does, shared spaces, what is written where, network use, the `sutarta` command and how the numbers were measured. How the code is laid out: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## What it does
 
@@ -224,7 +224,9 @@ These take a protection away or change how the repo works, so when Claude is abo
 - **Your own terminal and `!` never ask.** After `!` the command looks the same to `sutarta` as one Claude runs, so it checks that the last prompt you typed, in Claude Code's own prompt history, holds this very command. Write it out in full: with a variable in it, or when that history can't be read, it is refused, and you run it in your terminal.
 - **What it doesn't stop.** It guards against Claude acting on its own, not against a script written to get around it: one that takes the session out of the environment (`env -u CLAUDECODE -u SUTARTA_SESSION …`) looks like your own terminal, and one that adds a line with the present time to Claude Code's prompt history looks like you typing after `!`. Either way its command runs without a prompt.
 
-## Codex (experimental)
+<a id="codex-experimental"></a>
+
+## Codex
 
 Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small model `gpt-6-luna`, macOS): [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
 
@@ -240,77 +242,11 @@ Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small mo
 ## Requirements
 
 - Claude Code. Setting up a shared space by talking needs 2.1.285 or newer (older: one `/plugin configure sutarta@sutarta` step); the options are rows in `/config` from 2.1.269.
-- Or Codex, as an experiment (0.179 or newer is what was looked at).
+- Or Codex (0.179 or newer is what was looked at). How far each agent is supported: [README](../README.md#agents).
 - Node.js 22 or newer. The hooks look for it on `PATH` and in the usual Homebrew, nvm, fnm, asdf, mise and Volta locations. If none is found, the plugin stays out of the way and says so once a day at session start; set `SUTARTA_NODE` to a Node path to choose one.
 - git.
 
 Plain JavaScript on Node built-ins: no dependencies, no build step.
-
-## Architecture
-
-Sutarta is split into a host-agnostic core and one adapter per agent host: Claude Code, and Codex as an experiment.
-
-```
-core/                    what sutarta does, whatever the agent
-  session.js             the session engine: session start, prompt, before and after a tool call, turn end
-  cli.js                 the sutarta command
-  guards.js, enforce.js  write checks, holds, blocks, moment and task rules
-  secrets.js             the secret filter: what is certain, and what only may be a secret
-  sweep.js, guess.js     what the agent added to instruction files: what is certain taken out, the rest left to the agent to judge
-  shell.js, strict.js    what a command runs; the strict reading two guards need to let a line go
-  place.js, learn.js     where a rule goes; lessons and stale lines
-  store.js, team.js      the store on disk; the shared spaces a repo is listed in
-  route.js               the repo a file or command reaches (links, submodules, --prefix, -C, cd);
-                         which shared space a rule for other repos goes to
-  project.js, repos.js   which repo a file belongs to (nearest git root, and the ones around it) and
-                         what it is called across machines (its origin; its first commit only without one)
-  transports/            where a shared space is kept: index.js (the interface), git.js (clone,
-                         fetch, merge, commit, push), folder.js (a folder on this machine)
-  host.js                the host interface (documentation only)
-  entry.cjs              the Node entry point for hooks and the command
-adapters/
-  index.js, cli.js       the known hosts; the command's front, which picks one from SUTARTA_HOST
-  claude-code/
-    host.js              the Claude Code host object
-    hook.js, run.sh      hook input to engine calls, results to hook JSON; finding Node
-    hooks.json           the hook registrations (plugin.json points here)
-    tools.js             Claude Code's tools as read, write and shell calls
-    files.js             CLAUDE.md, AGENTS.md and .claude/rules: which files load, where a rule goes
-    knowledge.js         auto memory and the files in Claude Code's config folder
-    transcript.js        the person's words, from the session transcript
-    setting.js           the shared space option: reading it, saving it, and the guard on it
-    scoped.js            folder rules handed over when the shell works there
-    skills/remember/     the skill
-  codex/
-    host.js, files.js    the Codex host object; AGENTS.md and which files Codex loads
-    hook.js, run.sh      hook input to engine calls, results to hook JSON; finding Node
-    hooks.json           the hook registrations (.codex-plugin/plugin.json points here)
-    patch.js             apply_patch: the files it changes, before and after
-    command.js           runs the sutarta command for the agent, outside Codex's sandbox
-    transcript.js        how a command ended, and the person's words, from the session file
-    skills/remember/     the skill
-scripts/find-node.sh     where Node may be
-scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cjs cli
-.claude-plugin/          plugin.json and the marketplace entry
-.codex-plugin/           plugin.json for Codex
-```
-
-**The host interface** (`core/host.js`) is a plain object the adapter builds and passes to core:
-
-- `dataRoot` and `env`: where the store lives, and the settings core reads (`SUTARTA_SHARED`), already mapped from the host's own.
-- `files`: the host's instruction files. Which ones it loads, what kind a path is, the main file, and how a rule is scoped to one folder.
-- `writeKind`, `isAgentMemory`, `knowledgeFiles`, `writesKnowledge`: what a write touches, and which files the sweep checks.
-- `heard`, `texts`: the person's words and messages this session, so a recorded reason is one they gave, and the person is asked about a shared space they didn't name.
-- `personSet`, `saveShared`, `guardSetting`: the shared space the person saved in the host's own setting, saving one, and refusing any other change to it.
-- `attended`: whether a person is at the session (no greeting without one).
-- `handOff`: at session start, give the `sutarta` command what it needs in the agent's shell.
-- `words`: host wording in core's messages (how to edit, how to record, the help title).
-- Optional: `asks` (the CLI can put a question to the person; without it core refuses and gives them the command), `scoped` (folder rules the shell would miss) and `sizeNotice` (a long main file).
-
-The engine sees a tool call as `{ kind: 'read' | 'write' | 'shell' | 'other', file, edit, text, command, output, error }` and answers with `{ deny }`, `{ allow }`, `{ context }` or `{ notice }`. The adapter turns these into what its host reads.
-
-**A new host** ([adapters.md](adapters.md) is the full contract) gets a folder under `adapters/` with a `host.js` exporting `createHost({ env, transcriptPath })`, an entry in `adapters/index.js`, and whatever wires the host's events to the engine (for Claude Code, `hook.js` and `hooks.json`). Its session start writes `SUTARTA_HOST` so the command builds the same host. Core does not change: a static test fails if `core/` names Claude Code, its tools, its hook events or its menus.
-
 
 ## Benchmarks and proof
 
@@ -503,18 +439,6 @@ security add-generic-password -a "$USER" -s sutarta-test-token -w       # asks f
 The harness reads it from the Keychain at each run (`security find-generic-password -s sutarta-test-token -w`) and keeps it in the environment of that run only: never in a file, never printed. Without the item it stops and says how to add it. To take it out: `security delete-generic-password -s sutarta-test-token`. On other systems, set `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` for the run.
 
 Each run writes its sessions, trace, replay timings and verdict to `tests/.runs/<time>/`.
-
-## Running tests
-
-```
-node --test tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs
-tests/selftest.sh
-pnpm install && pnpm typecheck
-```
-
-The unit tests (`tests/core/` for the core modules, `tests/contract/` for what core promises on every host, `tests/adapters/claude-code/` for the hooks and the CLI driven the way Claude Code does) run without a model. The self-test checks the scenario checks against a fake `claude`. The scenario suite (`tests/run-all.sh`) runs real Claude sessions and costs tokens. `tests/update.sh` installs the version before this one in a throwaway profile with a real Claude Code, updates it to this checkout and checks that what was saved still works and that no package manager is started (no model).
-
-The code is plain JavaScript with its types in comments: the shapes of what is stored are in `core/types.js`, the host's in `core/host.js`. `pnpm typecheck` runs `tsc --noEmit` on `core/` and `adapters/` with full `strict`, and builds nothing. TypeScript and `@types/node` are dev dependencies for that check only: the plugin runs with nothing installed, and so do the unit tests. See [tests/README.md](../tests/README.md).
 
 ## Rules for future releases
 

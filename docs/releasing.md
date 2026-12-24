@@ -17,7 +17,9 @@ It writes the version into `.claude-plugin/plugin.json`, `.claude-plugin/marketp
 
 **CI guards** (`.github/workflows/release-checks.yml`, no model calls): the version is the same in every file; a runtime change has an Unreleased line (or is a new version with its CHANGELOG section); a pushed tag matches the manifests.
 
-**Contributions** come as pull requests (main requires them; admins bypass). A PR that changes runtime files adds its Unreleased line; the maintainer releases.
+**After a release,** point `BASELINE` in `tests/lib/differential.mjs` at the new tag and empty the list in `tests/lib/intended.mjs`: those differences are released now.
+
+**Contributions** come as pull requests (main requires them; admins bypass): [what one needs](../CONTRIBUTING.md#a-pull-request). The maintainer releases.
 
 **Updating an install** (and testing an update): never uninstall, which deletes the data folder with the holds, blocks and notes. In a terminal:
 
