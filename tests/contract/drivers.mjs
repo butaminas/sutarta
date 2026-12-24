@@ -71,8 +71,15 @@ export const idIn = (r) => /\d{8}-[0-9a-f]{8}/.exec(r.stdout)[0];
 export const put = (root, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
 export const add = (root, rel, text) => fs.appendFileSync(path.join(root, rel), text);
 export const get = (root, rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-/** The files in the data folder, with their text. */
-export const kept = (data) => fs.readdirSync(data, { recursive: true }).map((f) => path.join(data, String(f))).filter((f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile()).map((file) => ({ file, text: fs.readFileSync(file, 'utf8') }));
+/** The files in the data folder, with their text. Read again when one goes meanwhile: the background check takes locks. */
+export const kept = (data, tries = 50) => {
+  try {
+    return fs.readdirSync(data, { recursive: true }).map((f) => path.join(data, String(f))).filter((f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile()).map((file) => ({ file, text: fs.readFileSync(file, 'utf8') }));
+  } catch (e) {
+    if (e.code !== 'ENOENT' || !tries) throw e;
+    return kept(data, tries - 1);
+  }
+};
 const who = { GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid' };
 export const git = (root, ...a) => execFileSync('git', a, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...who } }).toString();
 

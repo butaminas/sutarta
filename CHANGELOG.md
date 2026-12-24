@@ -8,6 +8,16 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **Blocks and notes can end by themselves**, on a day or when a branch is merged, as holds, task rules and moment rules do: "for six months", "until the release branch is merged". `sutarta list` shows the end. To lift a block before its end you still approve it.
 
+### Fixed
+
+- **An end said for a block or a note was lost without a word.** Claude was told that the rule was saved, and the rule stayed for good. If you gave a block or a note an end before this version, look at `sutarta list`: it has none, so say it again. Teammates need this version too: an older one keeps a rule in force past its end, until a session on this version marks it as ended.
+- **A text of more than 600 characters was cut, and Claude was told all was well.** Now it is refused, with its length and the limit, and Claude says it shorter. A rule cut by an earlier version ends with "…" in `sutarta list`.
+- **Whatever can't be kept as it was given is refused, with the reason, and nothing is saved.** Before, these were dropped: an option the kind of rule doesn't use, an end for a decision or convention, words outside the quotes, the first of an option given twice, a `--written` file that doesn't exist, `--audience shared` without a shared space. A line break no longer hides the rest of a text, and a comma inside quotes no longer splits a blocked command in two.
+- The list at the start of a session says when a rule goes on past the 200 characters it shows.
+- `sutarta list` no longer shows a rule as in force after its end when no session has started since.
+
+## [0.6.0] - 2026-12-24
+
 ### Changed
 
 - **Claude is no longer sent back at the end of a turn to save or skip what you said, and you no longer see "Stop hook says" or "Not saved: …".** Something you said that may be meant to last and wasn't saved is kept as a draft on this machine, and Claude gets it once more, out of your sight, with your next message, or in the next session in the project if you close this one. If it should last, Claude saves it; if not, it says nothing. `sutarta list` still shows what was left. In Codex too.
@@ -17,11 +27,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- **An end said for a block or a note was lost without a word.** Claude was told that the rule was saved, and the rule stayed for good. If you gave a block or a note an end before this version, look at `sutarta list`: it has none, so say it again. Teammates need this version too: an older one keeps a rule in force past its end, until a session on this version marks it as ended.
-- **A text of more than 600 characters was cut, and Claude was told all was well.** Now it is refused, with its length and the limit, and Claude says it shorter. A rule cut by an earlier version ends with "…" in `sutarta list`.
-- **Whatever can't be kept as it was given is refused, with the reason, and nothing is saved.** Before, these were dropped: an option the kind of rule doesn't use, an end for a decision or convention, words outside the quotes, the first of an option given twice, a `--written` file that doesn't exist, `--audience shared` without a shared space. A line break no longer hides the rest of a text, and a comma inside quotes no longer splits a blocked command in two.
-- The list at the start of a session says when a rule goes on past the 200 characters it shows.
-- `sutarta list` no longer shows a rule as in force after its end when no session has started since.
+- With a background check command of your own (`SUTARTA_JUDGE`), an answer given before the command had read the whole question was sometimes thrown away. Now it counts.
 
 ## [0.5.0] - 2026-12-24
 
@@ -281,7 +287,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/butaminas/sutarta/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/butaminas/sutarta/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/butaminas/sutarta/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/butaminas/sutarta/compare/v0.3.8...v0.3.9
