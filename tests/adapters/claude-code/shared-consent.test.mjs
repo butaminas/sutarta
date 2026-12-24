@@ -1,5 +1,5 @@
 // Sending a project's memory to a git repo takes it off the machine: never approved silently, and
-// put to the person when they didn't name it. A folder stays on the machine.
+// put to the person unless the place is in their setting or they approved it before (tests/contract/sharing.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,27 +14,29 @@ const decision = (o) => o?.hookSpecificOutput?.permissionDecision || null;
 const room = () => { const bare = path.join(tmpdir(), 'room.git'); execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]); return `file://${bare}`; };
 const web = () => { const root = project(); git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git'); return root; };
 
-test('connect: a git repo the person did not name is put to them; one they named goes to the usual permission prompt; a folder is approved', () => {
+test('connect: a place that only comes from the environment is put to them; one they approved goes to the usual permission prompt', () => {
   const url = room(), folder = path.join(tmpdir(), 'mem'), t = path.join(tmpdir(), 'transcript.jsonl');
   const s = session(web(), tmpdir(), { SUTARTA_SHARED: `${url} ${folder}`, SUTARTA_TRANSCRIPT: t });
   const connect = ['team', 'connect', '--team', url], ask = () => s.pre('Bash', { command: commandOf(connect) });
-  // Words about sharing, or a yes, in any language name no place: the prompt decides, not the words.
-  for (const text of ['Fix the login button.', 'Yes, share it with the team.', 'Taip, dalinkis su komanda.']) {
+  // Words about sharing, a yes in any language, the address itself: the prompt decides, not the words.
+  for (const text of ['Fix the login button.', 'Yes, share it with the team.', 'Taip, dalinkis su komanda.', `Dalinkis taisyklėmis per ${url}.`]) {
     fs.appendFileSync(t, user(text));
     const o = ask();
     assert.equal(decision(o), 'ask', text);
-    assert.match(o.hookSpecificOutput.permissionDecisionReason, /shares this project's rules in file:\/\/\S*room\.git, a place not named in the person's own messages \(everyone who can read that git repo reads them\)/);
+    assert.match(o.hookSpecificOutput.permissionDecisionReason, /shares this project's rules, and those of every other project it lists, in file:\/\/\S*room\.git, a place that isn't in the setting the person saved and that they haven't approved before \(everyone who can read that git repo reads them\)/);
     assert.equal(s.bare(connect).status, 4, 'nothing without the yes');
   }
   assert.equal(s.bare(connect, { SUTARTA_TOKEN: tokenOf(ask().hookSpecificOutput) }).stderr, '', 'approved');
 
-  const t2 = path.join(tmpdir(), 'transcript.jsonl'), named = session(web(), tmpdir(), { SUTARTA_SHARED: `${url} ${folder}`, SUTARTA_TRANSCRIPT: t2 });
-  fs.mkdirSync(path.dirname(named.base.transcript_path), { recursive: true });
-  for (const f of [t2, named.base.transcript_path]) fs.writeFileSync(f, user(`Dalinkis taisyklėmis per ${url}.`)); // as the command and the hook read it
-  assert.equal(decision(named.pre('Bash', { command: commandOf(connect) })), null, 'not approved silently');
-  assert.equal(named.bare(connect).status, 0);
-  assert.equal(decision(named.pre('Bash', { command: `sutarta team connect --team ${folder}` })), 'allow');
-  assert.equal(decision(named.pre('Bash', { command: 'sutarta remember --kind hold --text x' })), 'allow');
+  // Approved once: that place isn't asked about again, but never approved silently either.
+  assert.equal(decision(ask()), null);
+  assert.equal(s.bare(connect).status, 0);
+  // A folder from the environment is no more theirs than a URL is.
+  const other = ['team', 'connect', '--team', folder];
+  const o = s.pre('Bash', { command: commandOf(other) });
+  assert.equal(decision(o), 'ask');
+  assert.match(o.hookSpecificOutput.permissionDecisionReason, /a folder: every agent and person who can open it reads them/);
+  assert.equal(decision(s.pre('Bash', { command: 'sutarta remember --kind hold --text x' })), 'allow');
 });
 
 test('where nobody can answer a prompt, sharing with a place nobody named is refused', () => {
@@ -44,7 +46,7 @@ test('where nobody can answer a prompt, sharing with a place nobody named is ref
   for (const args of [['shared', 'use', space], ['shared', 'connect'], ['shared', 'cover', 'github.com/acme/*']]) {
     const o = s.pre('Bash', { command: commandOf(args) });
     assert.equal(decision(o), 'deny', args.join(' '));
-    assert.match(o.hookSpecificOutput.permissionDecisionReason, /they can't be asked here.*Ask them, in a plain message, to write it themselves/s);
+    assert.match(o.hookSpecificOutput.permissionDecisionReason, /they can't be asked here.*Ask them, in a plain message, to write [a-z ]+ themselves/s);
     const r = s.bare(args);
     assert.equal(r.status, 4);
     assert.match(r.stderr, /they can't be asked here/);

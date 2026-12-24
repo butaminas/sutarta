@@ -10,7 +10,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - **A rule ends on the day or branch Claude gives, and sutarta checks only that it is a real one.** You can say when in any language. "After the demo, not on Friday" used to end on Friday; now it stays until you end it. Rules you already have keep the end they had.
 - **Claude now decides which of your messages a task rule or a hold is about.** Each session starts with a short list of them; before, sutarta looked for the rule's English words in your message and missed other wordings and languages. A hold still stops the edit itself, and a rule with a command is still brought up when that command is about to run, now also when Claude knew the rule.
 - **A rule is no longer refused for a word such as "temporary", "until" or "every release".** Claude judges whether a rule is lasting, ends, or is for one task or moment. A task or moment rule kept without an end now says so.
-- **Sharing rules with a place you didn't name yourself now brings the approval prompt.** It names the folder, git repo or owner and who can read the rules there. Before, Claude was refused, or an English "yes" or "share" in your last message was enough to send this project's rules to a git space. A place you wrote in your own message still needs no prompt. In a headless session it is refused.
+- **Sharing rules with a place you didn't name yourself now brings the approval prompt.** It names the folder, git repo or owner and who can read the rules there. Before, Claude was refused, or an English "yes" or "share" in your last message was enough to send this project's rules to a git space. A place you wrote in your own message still needs no prompt when you set it up. In a headless session it is refused.
+- **Sharing with a space that is not your own setting always asks you first.** A shared space can also come from an environment variable, which a cloned repo's settings can set. `connect`, `accept` and `cover` now show its address and who reads it, once per space, unless it is in your setting or you approved it before; writing the address in a message used to be enough, and `cover` didn't name it at all. For `accept` the prompt says that your yes covers every project the space lists.
 
 ### Removed
 
@@ -20,6 +21,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
+- A shared space address that can't be read as a plain one (such as `host:a@b/rules.git`) is refused with the reason.
 - An `awk` command with an `END` part and a `$`, in a folder with "sutarta" in its path, was refused as if it could lift a block.
 
 ## [0.3.9] - 2026-12-23

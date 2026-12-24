@@ -88,11 +88,11 @@ When they ask to share rules with other repos, or mention another repo of theirs
    It saves their setting (next to what is already set) and puts this repo in it. Never change the setting or Claude Code's settings file any other way.
 3. Tell them in one line what it printed. If it prints a step for them to do (an older Claude Code), give them that step as it stands.
 
-When the person asks to share this project's memory and a shared space is already set: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). Only the person can remove a shared space.
+When the person asks to share this project's memory and a shared space is already set: `sutarta shared connect` (`--team <url>` when `sutarta shared status` lists several). They get a prompt to approve it when the place is not in their setting and they haven't approved it before; an address in a message is not enough. Only the person can remove a shared space.
 
 When they ask to cover every repo of an owner ("cover all our repos in acme", "every repo in github.com/acme", "all my repos") and a shared space is set:
 
-1. The owner must be in their own words. "All my repos" names none: ask which owner (their GitHub user or organisation), in a plain message.
+1. "All my repos" names no owner: ask which one (their GitHub user or organisation), in a plain message. For an owner they didn't write themselves they get a prompt to approve it.
 2. Say this one line back first, with their owner: "Every repo in github.com/<owner> now shares rules here, including their own holds and blocks, visible to everyone with access to the space."
 3. Then run `sutarta shared cover github.com/<owner>/*` (the host their repos are on; `--team <url>` when several shared spaces are set). It adds the pattern to `repos.json`, commits and pushes. A repo listed on its own keeps its entry. Never edit `repos.json` yourself.
 

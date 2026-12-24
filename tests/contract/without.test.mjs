@@ -99,7 +99,7 @@ const ROWS = {
     const b = start({ env: { SUTARTA_SHARED: `file://${bare}` } }, root).s;
     const connects = b.agentRuns(['shared', 'connect']);
     assert.equal(connects.status, 4);
-    assert.match(own(connects.stderr), /what the person writes can't be read here .*needs the person's approval/);
+    assert.match(own(connects.stderr), /isn't in the setting the person saved.*needs the person's approval/);
     ok(inTheirTerminal(root, connects.stderr));
   },
   personSet() {

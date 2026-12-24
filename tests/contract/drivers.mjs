@@ -26,6 +26,7 @@
 //     agentShell(line)        a line as the agent's shell runs it, whoever was asked
 //     agentRuns(args, approved)  the sutarta command from the agent's shell (approved: the person said yes to it in the last tries)
 //     personRuns(...args)     the sutarta command from the person's own terminal, in the project, with SUTARTA_HOST and SUTARTA_DATA only
+//     transcript              the file the hooks read the person's messages from, on a host that has one
 //     root, data              the project, and sutarta's data folder
 // Each of the first seven answers { refused, asks, allowed, context, notice, sentBack }, '' for what wasn't said.
 // Anything else the engine or the CLI's hook gives is an error: a driver never drops it.

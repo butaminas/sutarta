@@ -45,6 +45,7 @@ export default {
     const by = (helper) => (helper ? { agent_id: helper, agent_type: 'general-purpose' } : {});
     return {
       root, data, first: said(s.first),
+      transcript: s.base.transcript_path, // where the hooks read the person's messages
       starts: (source = 'startup') => said(hook('SessionStart', { ...s.base, source }, s.env)),
       says: (text) => said(s.prompt(text)),
       tries(call, helper) {

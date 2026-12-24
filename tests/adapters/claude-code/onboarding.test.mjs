@@ -128,9 +128,9 @@ test('consent: connecting a repo to a git shared space the person saved needs no
   git(root, 'remote', 'add', 'origin', 'git@example.invalid:acme/web.git');
   const cfg = tmpdir();
   const s = session(root, tmpdir(), { CLAUDE_PLUGIN_OPTION_SHARED_SPACE: url, CLAUDE_CONFIG_DIR: tmpdir() });
-  const no = s.sutarta('shared', 'connect');
-  assert.equal(no.status, 4, 'not saved by the person, nor named by them');
-  assert.match(no.stderr, /not named in the person's own messages .*needs the person's approval/);
+  const no = s.bare(['shared', 'connect']);
+  assert.equal(no.status, 4, 'not saved by the person');
+  assert.match(no.stderr, /a place that isn't in the setting the person saved and that they haven't approved before .*needs the person's approval/);
   saved(cfg, url);
   const yes = session(root, tmpdir(), { CLAUDE_PLUGIN_OPTION_SHARED_SPACE: url, CLAUDE_CONFIG_DIR: cfg });
   const r = yes.sutarta('shared', 'connect');

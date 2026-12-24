@@ -241,7 +241,7 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   const no = hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**');
   assert.equal(no.status, 2);
   assert.match(no.stderr, /sends it off this machine, and the person hasn't said yes to that here\. Ask them; on their yes: sutarta shared accept team/);
-  assert.equal(a.sutarta('shared', 'accept', 'team').status, 4, 'not without their yes');
+  assert.equal(a.bare(['shared', 'accept', 'team']).status, 4, 'not without their yes');
   fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: `Yes, share it with the team in file://${bare}` } }) + '\n');
   ok(a.sutarta('shared', 'accept', 'team'));
   const outp = ok(hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**'));

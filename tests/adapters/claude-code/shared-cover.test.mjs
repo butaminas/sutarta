@@ -22,15 +22,15 @@ test('cover: only an owner the person named; one pattern entry; the exact entry 
   assert.deepEqual(repos(mem).api.match, ['example.invalid/acme/api']);
 
   said(t, 'Cover all my repos.');
-  const no = api.sutarta('shared', 'cover', 'example.invalid/acme/*');
+  const no = api.bare(['shared', 'cover', 'example.invalid/acme/*']);
   assert.equal(no.status, 4);
   assert.match(no.stderr, /"acme" isn't named in the person's own messages/);
   assert.equal(Object.keys(repos(mem)).length, 1, 'nothing written');
 
   said(t, 'Cover all our repos in acme.');
-  assert.equal(api.sutarta('shared', 'cover', 'example.invalid/globex/*').status, 4, 'another owner');
+  assert.equal(api.bare(['shared', 'cover', 'example.invalid/globex/*']).status, 4, 'another owner');
   assert.equal(api.sutarta('shared', 'cover', 'example.invalid/*/*').status, 2, 'every owner');
-  const yes = api.sutarta('shared', 'cover', 'https://example.invalid/acme');
+  const yes = api.bare(['shared', 'cover', 'https://example.invalid/acme']); // the space was approved at the connect
   assert.equal(yes.status, 0, yes.stderr);
   assert.ok(yes.stdout.includes(LINE), yes.stdout);
   assert.deepEqual(repos(mem), { api: { match: ['example.invalid/acme/api'] }, 'acme-all': { match: ['example.invalid/acme/*'] } });

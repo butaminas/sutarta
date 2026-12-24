@@ -66,6 +66,6 @@ export function unusedLine(store, host) {
   if (!m) return '';
   const { id, kind } = m.meta;
   store.updateState('unused', (cur) => { cur.told = [...new Set([...(cur.told || []), id])]; }, /** @type {Unused} */ ({}));
-  const how = kind === 'block' ? `They lift a block in their own words ("remove the block on …"); then: sutarta end ${id} --why '<their words>'` : `Only on their yes: sutarta end ${id} --why '<their words>'`;
+  const how = kind === 'block' ? `Only the person lifts a block. If they want that: sutarta end ${id} --why '<their words>', which waits for their approval` : `Only on their yes: sutarta end ${id} --why '<their words>'`;
   return `sutarta: a ${kind === 'note' ? 'note' : `${kind} rule`} kept for this project hasn't come up in the last ${n - up[id]} sessions: "${m.body.split('\n')[0]}" (${attribution(m.meta, { me: whoami(store.project.root) })}${m.meta.until ? `; until: ${m.meta.until}` : ''}). Mention it once, in one line at the end of your first reply, and ask whether to keep or retire it. Don't advise either way: it may be quiet because everybody keeps to it. ${how}. Otherwise it stays, and this isn't said again.`;
 }

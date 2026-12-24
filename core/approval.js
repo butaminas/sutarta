@@ -12,7 +12,7 @@ import { findInRooms, rooms } from './route.js';
 import { commands } from './shell.js';
 import { sutartaSafe } from './guards.js';
 import { ID_RE, roomYes, shortHash } from './store.js';
-import { connectsTo, coverPattern, ownerSaid, parseLocations, placeOf, repoKey, saidLocation, teamConfig, unhidden } from './team.js';
+import { connectsTo, coverPattern, ownerSaid, parseLocations, pickTeam, placeOf, repoKey, saidLocation, teamConfig, unhidden } from './team.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env, Host } from './host.js' */
@@ -20,7 +20,7 @@ import { connectsTo, coverPattern, ownerSaid, parseLocations, placeOf, repoKey, 
 /** @import { Store } from './store.js' */
 /** @import { Project } from './types.js' */
 /** does: as the person reads it in the prompt; why: the reason it is on the list; here: the person runs it inside the session where the host has a way (words.typedHere), not in their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, here?: boolean }} Sensitive */
-/** Sharing with a place the person didn't name (place). @typedef {{ does: string, place: string, here?: undefined }} Unnamed */
+/** Sharing with a place the person didn't choose, or for an owner they didn't name (either is what they have to write). @typedef {{ does: string, place: string|null, owner?: string, here?: undefined }} Unnamed */
 /** Where a command would run. @typedef {{ host: Host, project: () => Project }} At */
 
 /** @type {Sensitive[]} */
@@ -43,33 +43,45 @@ export function sensitive(argv, at) {
   return SENSITIVE.find((x) => x.is(args)) || (at && unnamed(args, at)) || undefined;
 }
 
-// Sharing rules needs a place, or an owner, that stands in the person's own messages (or in the setting
-// they saved, or that they said yes to before). For any other the prompt asks them, naming it and who
-// reads the rules there. null: nothing to ask. What can't be shared at all, the command itself refuses.
+// Sharing rules with a place needs the person's choice of it. `use` is that choice when the place stands in
+// their own messages. The other commands act on what is set, which may come from an environment variable or a
+// repo's settings: a place in the setting the person saved, or one they said yes to before, is theirs; an
+// address merely mentioned is not. For any other the prompt asks them, naming it and who reads the rules
+// there. null: nothing to ask, or the command itself refuses it, with the same reading of the setting.
 /** @param {Args} args @param {At} at @returns {Unnamed|null} */
 function unnamed({ pos: [name, sub, what], opt }, { host, project }) {
   if (!/^(?:shared|team)$/.test(name) || !/^(?:use|cover|connect|accept)$/.test(sub)) return null;
   const dataRoot = host.dataRoot || '', texts = host.texts ? host.texts() : null;
-  const ask = (/** @type {string} */ place, /** @type {string} */ shares, /** @type {boolean} */ folder) => ({
-    place, does: unhidden(`shares ${shares}${host.texts ? ", a place not named in the person's own messages" : ", and what the person writes can't be read here"} (${folder ? 'a folder: every agent and person who can open it reads them' : 'everyone who can read that git repo reads them'})`),
-  });
+  const readers = (/** @type {boolean} */ folder) => (folder ? 'a folder: every agent and person who can open it reads them' : 'everyone who can read that git repo reads them');
+  const unread = "what the person writes can't be read here";
   if (sub === 'use') {
     const loc = placeOf(what, { dataRoot });
-    return loc.no !== undefined || saidLocation(texts, what, { dataRoot }) ? null : ask(what, `this project's rules in ${loc.url}`, loc.kind === 'folder');
+    return loc.no !== undefined || saidLocation(texts, what, { dataRoot }) ? null
+      : { place: what, does: unhidden(`shares this project's rules in ${loc.url}${host.texts ? ", a place not named in the person's own messages" : `, and ${unread}`} (${readers(loc.kind === 'folder')})`) };
   }
   const cfg = teamConfig(host.env, { dataRoot });
   if (!cfg || cfg.error !== undefined) return null;
-  if (sub === 'cover') {
-    const c = coverPattern(what);
-    if (c.error !== undefined || ownerSaid(texts, c.owner)) return null;
-    return { place: c.owner, does: `shares the rules of every repo in ${c.pattern}, their own holds and blocks too, with everyone who can read the shared space, and ${host.texts ? `"${c.owner}" isn't named in the person's own messages` : "what the person writes can't be read here"}` };
-  }
-  const room = sub === 'accept' ? roomOf(rooms(dataRoot, host.env), what) : null, key = sub === 'connect' ? repoKey(project()) : null;
-  const url = room ? room.url : key ? connectsTo(dataRoot, cfg, key, typeof opt.team === 'string' ? opt.team : null).team?.url : null;
-  const loc = url ? placeOf(url, { dataRoot }) : null;
-  if (!loc || loc.no !== undefined || loc.kind === 'folder' || roomYes(dataRoot, loc.id)) return null;
   const chosen = parseLocations(host.personSet ? host.personSet() : '', { dataRoot })?.locations || [];
-  return chosen.some((l) => l.id === loc.id) || saidLocation(texts, loc.url, { dataRoot }) ? null : ask(loc.url, `this project's rules in ${loc.url}`, false);
+  const theirs = (/** @type {{ id: string }} */ l) => chosen.some((c) => c.id === l.id) || roomYes(dataRoot, l.id);
+  const from = "a place that isn't in the setting the person saved and that they haven't approved before";
+  const want = typeof opt.team === 'string' ? opt.team : null;
+  if (sub === 'cover') {
+    const c = coverPattern(what), team = pickTeam(cfg, want).team;
+    if (c.error !== undefined || !team) return null;
+    const named = ownerSaid(texts, c.owner), known = theirs(team);
+    if (named && known) return null;
+    const why = [...(known ? [] : [`that is ${from}`]), ...(named ? [] : [host.texts ? `"${c.owner}" isn't named in the person's own messages` : unread])];
+    return { place: known ? null : team.url, ...(named ? {} : { owner: c.owner }), does: unhidden(`shares the rules of every repo in ${c.pattern}, their own holds and blocks too, in ${team.url} (${readers(team.kind === 'folder')}), and ${why.join(', and ')}`) };
+  }
+  if (sub === 'accept') {
+    const room = roomOf(rooms(dataRoot, host.env), what);
+    if (!room || !room.transport.leavesMachine || theirs(room)) return null; // a folder needs no yes: it does nothing
+    return { place: room.url, does: unhidden(`shares the rules of every project ${room.url} lists, now or later, not only this one, with that space, ${from} (${readers(false)})`) };
+  }
+  const key = repoKey(project()), team = key ? connectsTo(dataRoot, cfg, key, want).team : null;
+  if (!team || theirs(team)) return null;
+  const folder = team.kind === 'folder';
+  return { place: team.url, does: unhidden(`shares this project's rules${folder ? '' : ', and those of every other project it lists,'} in ${team.url}, ${from} (${readers(folder)})`) };
 }
 
 // The rule `end`, `move` or `place --from` acts on, and the shared space it was found in (null: this
@@ -124,9 +136,13 @@ export function leftToThem(host, argv) {
   if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
   return `Tell the person what it does; they can run it themselves, in their own terminal, in this folder:\n${inTerminal(host, argv)}`;
 }
-/** The same, for sharing with a place they didn't name. @param {Host} host @param {Unnamed} s @param {string[]} argv */
-export const nameIt = (host, { place }, argv) => (host.texts ? 'Ask them, in a plain message, to write it themselves if they want it (a yes to a suggestion doesn\'t name it), then run this again.'
-  : argv[1] === 'use' && !host.saveShared ? host.words.setByHand(place) : leftToThem(host, argv));
+/** The same, for sharing with a place they didn't choose. @param {Host} host @param {Unnamed} s @param {string[]} argv */
+export function nameIt(host, { place, owner }, argv) {
+  if (!host.texts) return argv[1] === 'use' && place && !host.saveShared ? host.words.setByHand(place) : leftToThem(host, argv);
+  const what = [...(place ? ['the address of the place'] : []), ...(owner ? ['the owner'] : [])].join(' and ');
+  const first = place && argv[1] !== 'use' ? `run ${['sutarta', 'shared', 'use', place].map(word).join(' ')}, which saves it as their choice, and then this again` : 'run this again';
+  return `Ask them, in a plain message, to write ${what} themselves if they want it (a yes to a suggestion doesn't name it), then ${first}.`;
+}
 /** What the agent does next, when the command can't be asked about as it stands: run it alone, written out. argv: null when it can't be read. @param {string[]|null} argv */
 export function nextStep(argv) {
   const words = ['sutarta', ...(argv || [])].map(word).join(' ');

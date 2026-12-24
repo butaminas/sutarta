@@ -39,6 +39,11 @@ export { teamRoot, clonePath, ensureClone, pull, commit, push, syncLater, cloneL
 // with a space in it goes in double quotes. What can't be used is left out with a warning.
 const SCHEMES = new Set(['ssh', 'git+ssh', 'ssh+git', 'git', 'http', 'https', 'file']);
 const CREDENTIAL = 'a shared space URL holds a password or token, which would be kept on disk, so it is left out. Give the URL without it; git uses your credential helper or ssh key.';
+// What git reads as an address, written plainly: a scheme with a host (file:// needs none), or host:path.
+// Anything else (a second @, ext::, an odd host) is refused, so what a person is asked about is what git opens.
+const HOST_PART = '(?:[a-z0-9_](?:[a-z0-9._-]*[a-z0-9_])?|\\[[^\\]\\s@/]+\\])';
+const ADDRESS = new RegExp(`^(?:file://${HOST_PART}?/|[a-z][a-z0-9+.-]*://(?:[^\\s/@:]+@)?${HOST_PART}(?::\\d+)?(?:/|$)|(?:[^\\s/@:]+@)?${HOST_PART}:(?!:|//)[^/@]*(?:/|$))`, 'i');
+const UNREAD = "a location in the Shared space setting can't be read as a plain address (it may hold a password), so it is left out. Give a folder, https://host/owner/repo or git@host:owner/repo.";
 /** @param {string|null|undefined} raw */
 export function splitLocations(raw) {
   return [...String(raw || '').matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] ?? m[2]).trim()).filter(Boolean);
@@ -47,6 +52,7 @@ export function splitLocations(raw) {
 /** @typedef {{ dataRoot?: string|null, home?: string }} LocationOptions */
 /** @param {string} x @param {LocationOptions} [opts] @returns {Location|BadLocation} */
 export function parseLocation(x, { dataRoot = null, home = os.homedir() } = {}) {
+  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(x)) return { warning: UNREAD }; // a line break or a hidden character: not what it looks like
   if (x.startsWith('/') || x.startsWith('~/')) {
     const p = path.resolve(x.startsWith('~/') ? path.join(home, x.slice(2)) : x);
     if (findSecrets(p).length) return { warning: 'a folder in the Shared space setting looks like it holds a password or token, so it is left out.' };
@@ -56,7 +62,7 @@ export function parseLocation(x, { dataRoot = null, home = os.homedir() } = {}) 
     return { kind: 'folder', location: x, url: x, path: p, id: shortHash('folder:' + p, 12) };
   }
   /** @returns {Location|BadLocation} */
-  const git = () => (credentialed(x) || findSecrets(x).length ? { warning: CREDENTIAL } : { kind: 'git', url: x, id: shortHash(normaliseRemote(x) || x, 12) });
+  const git = () => (credentialed(x) || findSecrets(x).length ? { warning: CREDENTIAL } : holdsCredential(x) || !ADDRESS.test(x) ? { warning: UNREAD } : { kind: 'git', url: x, id: shortHash(normaliseRemote(x) || x, 12) });
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(x);
   if (scheme) {
     if (!SCHEMES.has(scheme[1].toLowerCase())) return { warning: `"${scheme[1]}://" in the Shared space setting is not a kind of location sutarta knows (a folder, or a git URL over ssh, https, git or file), so it is left out.` };
@@ -88,7 +94,7 @@ export function parseLocations(raw, opts = {}) {
 export const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
 
 // A location that holds a password or token (also in a shape that is no location at all).
-/** @param {string} x */
+/** @param {string} x @returns {boolean} */
 export const holdsCredential = (x) => credentialed(x) || findSecrets(x).length > 0 || /^[^/\s]*:[^/\s]*@/.test(x.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''));
 
 // Does what stands before a name take it back ("not ~/x", "every repo except acme")?
@@ -175,15 +181,12 @@ export function manifest(dir) {
     /** @type {ReposEntry} */
     const entry = { ...rest, match: match.filter((x) => typeof x === 'string' && x.length <= 200).map(String).slice(0, 50) };
     // abouts: on a pattern entry, one line per repo it covers ({ "github.com/acme/api": "…" }).
-    if (plain(abouts)) entry.abouts = Object.fromEntries(Object.entries(abouts).filter(([k, v]) => k.length <= 200 && typeof v === 'string').slice(0, 1000).map(([k, v]) => [k, oneLine(String(v))]));
-    if (typeof about === 'string') entry.about = oneLine(about);
+    if (plain(abouts)) entry.abouts = Object.fromEntries(Object.entries(abouts).filter(([k, v]) => k.length <= 200 && typeof v === 'string').slice(0, 1000).map(([k, v]) => [k, oneLine(v, 120)]));
+    if (typeof about === 'string') entry.about = oneLine(about, 120);
     out.repos[name] = entry;
   }
   return out;
 }
-
-/** @param {string} v */
-const oneLine = (v) => unhidden(v).replace(/\s+/g, ' ').trim().slice(0, 120);
 
 // How well one match entry fits a project key, or null. An exact repo beats any pattern; a pattern
 // with more fixed path parts beats a looser one. Patterns go part by part (no regex: repos.json is
@@ -627,6 +630,8 @@ const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/
 // A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
 /** @param {unknown} v */
 export const unhidden = (v) => (typeof v === 'string' ? v.replace(HIDDEN, '') : '');
+/** A stored text on one line, at most n characters: no line break or hidden character in a field gets through. @param {unknown} v @param {number} n */
+export const oneLine = (v, n) => { const s = unhidden(String(v ?? '')).replace(/[\s\p{Cc}]+/gu, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
 /** @param {{ meta: Meta, body: string }} m @param {EnvValue[]} [envValues] @returns {Memory|null} */
 export function sanitize(m, envValues = []) {
   const meta = /** @type {Record<string, unknown>} */ ({ ...m.meta }); // nothing here is known to be what Meta says yet
