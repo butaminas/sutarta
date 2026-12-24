@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- An adapter for another agent CLI says in its `folders.js` where that CLI keeps sutarta's data, so that the agents beside it leave it alone ([docs/adapters.md](docs/adapters.md)). Nothing changes in Claude Code or Codex.
+
 ## [0.9.1] - 2026-12-25
 
 ### Fixed

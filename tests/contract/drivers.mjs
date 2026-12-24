@@ -125,3 +125,5 @@ const hostOf = (d) => ({
 
 /** One test with two CLIs on one machine. fn gets the host, and another one beside it: each adapter with the next, the fake one with the first. */
 export const twoClis = (title, fn) => contract(title, (host) => fn(host, hostOf(drivers.find((d) => d.name !== host.name && d !== fake))));
+/** One test with every CLI on one machine: fn gets them all. */
+export const allClis = (title, fn) => test(`all: ${title}`, () => fn([fake, ...drivers.filter((d) => d !== fake && d !== asking)].map(hostOf)));
