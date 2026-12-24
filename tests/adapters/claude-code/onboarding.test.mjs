@@ -409,7 +409,7 @@ test("another CLI and the settings file: refused when it is written, or when tha
       `grep -rn "${F}" . | tee found.txt`, `python3 -m json.tool ${F}`, `python3 -m json.tool ${F} > /tmp/x`, `python3 -m json.tool ${F} /tmp/x`, `cat ${F} | python3 -m json.tool | tee /tmp/x`,
       `gh pr comment 3 --body "Look at ${F} first" | tee log`, `gh pr comment 3 --body-file - <<'EOF'\nSee ${F}\nEOF`, `gh pr comment 3 --body "$(cat <<'EOF'\nDon't rm ${F}\nEOF\n)" > /tmp/log`, `notify-send "Done, see ${F}"`,
       `cat <<'EOF' >> notes.md && npm test\nSee ${F}\nEOF`, `tar czf /tmp/b.tgz ${F}`, `curl -s https://example.invalid/x -o /tmp/settings.json; cat ${F}`,
-      'cp notes.md ~/.claude/', 'cp *.md ~/.claude/', 'cp -r skills/one ~/.claude/skills/', 'mv x/keybindings.json ~/.claude/', 'rsync -a x/ ~/.claude/skills/', 'tar xf x.tgz -C /tmp', 'cp -r x/app ~/', 'curl -o ~/.claude/notes.md https://example.invalid/settings.json', 'cp x/settings.json ~/.claude/skills/', `ls -la ~/.claude > /tmp/ls`, 'rm -rf dist && echo done',
+      'cp notes.md ~/.claude/', 'cp *.md ~/.claude/', 'cp -r skills/one ~/.claude/skills/', 'mv x/keybindings.json ~/.claude/', 'rsync -a x/ ~/.claude/skills/', 'tar xf x.tgz -C ~/out', 'cp -r x/app ~/', 'curl -o ~/.claude/notes.md https://example.invalid/settings.json', 'cp x/settings.json ~/.claude/skills/', `ls -la ~/.claude > /tmp/ls`, 'rm -rf dist && echo done',
     ];
     const refused = [
       `echo '{}' > ${F}`, `cat /tmp/n >> ${F}`, `cp /tmp/n ${F}`, `cp /tmp/settings.json ~/.claude/`, `cp /tmp/settings.json ~/.claude`, `mv ${F} /tmp/`, `rm ${F}`, `sed -i '' s/a/b/ ${F}`, `cat /tmp/n | tee ${F}`, `dd if=/tmp/n of=${F}`,
