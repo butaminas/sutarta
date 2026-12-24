@@ -1,5 +1,5 @@
 // @ts-check
-// What the person actually said in this session, to check a recorded reason against: a reason they
+// What the person actually said, in this session or in a draft kept from an earlier one (remarks.js), to check a recorded reason against: a reason they
 // never gave is worse than none ("why?" would get a guess back as their reason). The words come from
 // the host (host.heard: the person's messages this session, as text.js tokens), read in memory;
 // nothing is kept.

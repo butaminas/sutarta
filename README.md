@@ -33,13 +33,13 @@ You talk to Claude as usual. Claude runs sutarta for you.
 | "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md`, with who said it, the date and the reason. An old line on the same subject is edited, not duplicated. |
 | "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a package script, or spelled differently. Only you can lift it: when you ask Claude to, Claude Code shows you the command to approve first. |
 | In `backend`: "The API moves to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your **shared space** for `frontend` and `deploy`. The next session in each gets it, with who decided it and why. |
-| In passing: "Prices are kept in cents everywhere in this shop." | Before the turn ends, Claude has to **save it or skip it**, and say which. Said again after a skip, it is asked again. |
+| In passing: "Prices are kept in cents everywhere in this shop." | Claude saves it if it should last. If it didn't, it gets the remark **once more, quietly**, with your next message, or in the next session here. You are asked nothing. |
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
 
 Saving a rule never asks you anything. When Claude is about to end a rule, take one out of a shared space, drop one another repo asked this repo to follow, remove a shared space, install or remove the commit check, turn usage stats off, or share rules in a place you didn't choose, Claude Code shows you the command to approve first.
 
-Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is asked whether that is a lesson to keep.
+Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is reminded, there and then, that it may be a lesson to keep.
 
 <p align="center">
   <img src="./assets/readme/edit-hold.png" width="755" alt="Claude leaves the footer unchanged and names the hold, who is working on it and the branch that ends it."><br>
@@ -59,11 +59,6 @@ Rules can also be for a task ("when we cut a release, update the changelog first
 <p align="center">
   <img src="./assets/readme/backend-to-frontend.png" width="755" alt="In frontend, Claude adds loadInvoices, writes the backend decision to move to /api/v2 into this repo's CLAUDE.md with who and when, and says the client still calls v1."><br>
   <sub>Decided in <code>backend</code>, arrived in <code>frontend</code> without anyone mentioning it there.</sub>
-</p>
-
-<p align="center">
-  <img src="./assets/readme/save-or-skip.png" width="755" alt="Asked for a formatPrice helper, with a remark in passing that prices are kept in cents. At the end of the turn sutarta asks Claude to decide, save or skip; Claude saves the convention to CLAUDE.md."><br>
-  <sub>A remark in passing: Claude has to decide, save or skip. Here it saves.</sub>
 </p>
 
 <p align="center">
@@ -124,7 +119,7 @@ claude plugin update sutarta@sutarta
 
 Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
 
-Five optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
+Five optional settings in `/config` (search "sutarta"): the shared space, the reminder of unsaved rules, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
 
 ### Codex (experimental)
 
@@ -150,7 +145,7 @@ Then start `codex`. It says that hooks need your review: choose "Trust all and c
 | Lessons from failed commands | yes, when Codex's session file shows how the command ended |
 | Shared space | the same one as in Claude Code: rules cross over both ways |
 | Ending a rule, a shared space, usage stats | sutarta refuses and prints a command that **you** run in your own terminal. A "yes" in the chat isn't enough: Codex doesn't tell sutarta whether you or an agent wrote it |
-| Rules said vaguely in passing | can be missed: only clear wordings such as "from now on" are asked about at the end of a turn. For the rest Codex is told to judge by itself, and in one of three sessions it did |
+| Rules said vaguely in passing | can be missed: only clear wordings such as "from now on" come up again when they weren't saved. For the rest Codex is told to judge by itself, and in one of three sessions it did |
 | Files changed by a script, text typed into a program that is already running | not seen |
 
 Codex and Claude Code each keep their own holds, blocks and notes; installing or removing one doesn't touch the other's. A rule in `CLAUDE.md` isn't read by Codex: use `AGENTS.md` for both, with `@AGENTS.md` as the first line of `CLAUDE.md`. [What else differs](docs/reference.md#codex-experimental).

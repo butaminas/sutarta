@@ -23,8 +23,10 @@ contract('saving and listing run without a permission prompt; no other call does
 contract('a rule in a message: the agent is told what to record it with, by the name it knows', (host) => {
   const s = host.session(host.project());
   assert.ok(s.says('From now on, always run the linter before you commit.').context.includes(host.remember));
-  assert.ok(s.ends().sentBack.includes(host.remember), 'and at the end, when it did not');
-  quiet(s.says('What does server/index.js do?'));
+  quiet(s.ends());
+  assert.ok(s.says('What does server/index.js do?').context.includes(host.remember), 'and once more, when it did not');
+  quiet(s.ends());
+  quiet(s.says('And server/app.js?'));
 });
 
 contract('ending a rule: the person sees which one, also when the reason holds a $ as text', (host) => {

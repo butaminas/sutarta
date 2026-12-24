@@ -29,7 +29,7 @@ import { checkStaged, hookState, installHook, removeHook, hookLine } from './che
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
-import { known, quoted as quotedRemark } from './remarks.js';
+import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
 /** @import { Host } from './host.js' */
@@ -139,7 +139,7 @@ function projectHere(env = process.env) {
 function markTurn(store, patch) {
   const sid = process.env.SUTARTA_SESSION;
   if (!sid) return;
-  try { store.updateSession(sid, (cur) => { cur.turn = { ...(cur.turn || {}), ...patch }; }); } catch { /* best effort */ }
+  try { store.updateSession(sid, (cur) => { cur.turn = { ...(cur.turn || {}), ...patch }; }); if (patch.recorded) settleRemarks(store, sid); } catch { /* best effort */ }
 }
 
 // Before a rule is kept: a text with a secret in it is refused (secrets.js, CERTAIN). One that may hold one is given
@@ -498,7 +498,7 @@ const commands = {
     const project = projectHere();
     const store = open(project, { push: 'none' });
     /** @type {() => Set<string>|null} */
-    let heard = () => host.heard();
+    let heard = () => withDrafts(store, host.heard());
     usedByPlace(opt);
     noComments('sutarta place', placed(opt));
     if (typeof opt.text === 'string') opt.text = opt.text.replace(/\s*[\r\n]+\s*/g, ' ');
@@ -512,7 +512,7 @@ const commands = {
       const pend = found && Array.isArray(found.m.meta.pending) ? found.m.meta.pending : [];
       if (!found || !['convention', 'decision'].includes(found.m.meta.kind) || !(pend.includes('*') || pend.some((n) => mine.includes(n)))) throw new Refusal(2, `sutarta place: --from ${from} is not a convention or decision kept for this repo (the session start names them).`);
       if (opt.decline !== undefined) {
-        if (opt.decline === true || unsaidWords(String(opt.decline), heard).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
+        if (opt.decline === true || unsaidWords(String(opt.decline), () => host.heard()).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
         const words = String(opt.decline).trim();
         if (words.length > 200) throw new Refusal(2, `sutarta place: --decline is ${words.length} characters, and at most 200 are kept. Nothing was done. Give the part of their words that says why not.`);
         if (!roomAccepted(dataRoot, found.room)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
@@ -599,7 +599,7 @@ const commands = {
     noComments('sutarta remember', Object.entries(opt).map(([k, v]) => [`--${k}`, v]));
     if (!who || typeof who !== 'string') throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
-    if (unsaidWords(why, () => host.heard()).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
+    if (unsaidWords(why, () => withDrafts(store, host.heard())).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
     if (opt.until === undefined && opt.ends !== undefined) opt.until = opt.ends;
     if (KEPT[kind].need.some((k) => !opt[k] || opt[k] === true)) throw new Refusal(2, KEPT[kind].msg);
     if (kind === 'block' && typeof opt.run !== 'string' && typeof opt.paths !== 'string') throw new Refusal(2, KEPT.block.msg);
@@ -1039,7 +1039,7 @@ const commands = {
     }
     if (!opt.all) items.splice(0, items.length, ...items.filter((m) => !past.has(m.meta.id)));
     const native = kind ? [] : provenanceLines(project.root, host.files);
-    // Remarks that seemed to hold a rule and were neither saved nor skipped (remarks.js); --all: the skipped too.
+    // Remarks that seemed to hold a rule and weren't saved (remarks.js); --all: also those skipped in 0.4.0 and before.
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
     if (about && !items.some((m) => isAbout(m.meta))) { out(`No task rule here matches '${oneLine(asked, 200)}'. All of them: sutarta list --kind task`); return 0; }
     if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }

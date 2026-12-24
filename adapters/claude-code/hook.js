@@ -30,14 +30,12 @@ import { noteTime } from '../../core/stats.js';
  * @property {ToolResponse|null} [tool_response]
  * @property {string} [error]              PostToolUseFailure
  * @property {boolean} [is_interrupt]
- * @property {boolean} [stop_hook_active]  Stop: already sent back once
  * @property {string} [permission_mode]
- * @property {string} [last_assistant_message]  Stop
  * @property {{ prompt?: string }[]} [session_crons]  Stop: what this session scheduled (a /loop too)
  * @property {string} [agent_type]         SubagentStart
  * @property {string} [agent_id]           a tool call made by a subagent
  */
-/** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow'|'ask', permissionDecisionReason?: string, updatedInput?: ToolInput } }} HookOutput */
+/** What a hook prints. @typedef {{ systemMessage?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow'|'ask', permissionDecisionReason?: string, updatedInput?: ToolInput } }} HookOutput */
 
 async function readStdin() {
   /** @type {Buffer[]} */
@@ -65,10 +63,6 @@ function render(event, r, input) {
   // Claude Code shows its permission prompt in every mode, bypassPermissions too; with no one to ask (claude -p) it refuses the call.
   if (r.ask) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: r.ask, updatedInput: { ...input.tool_input, command: r.command }, ...(r.context ? { additionalContext: r.context } : {}) } };
   if (r.allow) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'allow', permissionDecisionReason: r.allow } };
-  // Stop: non-error feedback ("Stop hook says: …"); Claude keeps working and gets the text. A
-  // decision: "block" would show as "Stop hook reported a problem".
-  if (r.block && event === 'Stop') return { ...extra(event, r.block), ...(r.notice ? { systemMessage: r.notice } : {}) };
-  if (r.block) return { decision: 'block', reason: r.block, ...(r.notice ? { systemMessage: r.notice } : {}) };
   /** @type {HookOutput} */
   const out = {};
   if (r.notice) out.systemMessage = r.notice;
@@ -79,11 +73,11 @@ function render(event, r, input) {
 /** @type {Record<string, (ctx: Ctx, input: HookInput) => Result|null>} */
 export const handlers = {
   SessionStart: (ctx, input) => engine.sessionStart(ctx, { source: input.source || null }),
-  UserPromptSubmit: (ctx, input) => engine.prompt(ctx, input.prompt || ''),
+  UserPromptSubmit: (ctx, input) => engine.prompt(ctx, input.prompt || '', { planning: input.permission_mode === 'plan' }),
   PreToolUse: (ctx, input) => engine.beforeTool(ctx, beforeCall(input.tool_name, input.tool_input || {}, (f) => path.resolve(ctx.cwd, f))),
   PostToolUse: (ctx, input) => engine.afterTool(ctx, afterCall(input.tool_name, input.tool_input || {}, input.tool_response)),
   PostToolUseFailure: (ctx, input) => engine.toolFailed(ctx, failedCall(input.tool_name, input.tool_input || {}, input.error, input.is_interrupt)),
-  Stop: (ctx, input) => engine.turnEnd(ctx, { quiet: input.stop_hook_active === true || input.permission_mode === 'plan', reply: input.last_assistant_message, scheduled: (input.session_crons || []).flatMap((c) => (c && c.prompt ? [c.prompt] : [])) }),
+  Stop: (ctx, input) => engine.turnEnd(ctx, { scheduled: (input.session_crons || []).flatMap((c) => (c && c.prompt ? [c.prompt] : [])) }),
   // Explore and Plan agents start without CLAUDE.md (Claude Code's docs, sub-agents).
   SubagentStart: (ctx, input) => engine.helperStart(ctx, { loads: !/^(?:Explore|Plan)$/.test(input.agent_type || '') }),
 };
@@ -127,10 +121,10 @@ function trace(event, input, out, ms) {
     const env = process.env;
     let rooms = 0;
     try { const c = teamConfig(coreEnv(env, input.transcript_path || null), { dataRoot: dataRoot(env) }); rooms = c && c.error === undefined ? c.teams.length : 0; } catch { /* none */ }
-    const ctx = (out?.hookSpecificOutput?.additionalContext || '').length + (out?.systemMessage || '').length + (out?.reason || '').length + (out?.hookSpecificOutput?.permissionDecisionReason || '').length;
+    const ctx = (out?.hookSpecificOutput?.additionalContext || '').length + (out?.systemMessage || '').length + (out?.hookSpecificOutput?.permissionDecisionReason || '').length;
     appendTrace(env.SUTARTA_TRACE || '', {
       at: new Date().toISOString(), event, tool: input.tool_name || null, source: input.source || null, session: input.session_id || null,
-      ms: Math.round(ms * 10) / 10, rooms, ctx, decision: out?.hookSpecificOutput?.permissionDecision || (out?.decision === 'block' ? 'block' : null),
+      ms: Math.round(ms * 10) / 10, rooms, ctx, decision: out?.hookSpecificOutput?.permissionDecision || null,
       // Why run.sh started Node after a tool call (it skips Node when nothing needs it).
       ...(event === 'PostToolUse' ? { why: env.SUTARTA_AFTER_WHY || null } : {}),
       cwd: input.cwd || null, input: { ...input, transcript_path: undefined, tool_use_id: undefined },

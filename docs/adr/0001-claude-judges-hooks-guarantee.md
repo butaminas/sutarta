@@ -14,13 +14,13 @@ that run on every event and can't ask a follow-up question.
 2. **Claude decides, unaided.** Rely on CLAUDE.md instructions alone. Claude often finishes the task and
    forgets to record; nothing enforces what was recorded.
 3. **Claude decides, hooks guarantee** (chosen). Claude decides what a rule is, its kind and wording,
-   through the `sutarta` command. Hooks only make sure the question is asked (the end-of-turn save or
-   skip, once per turn) and enforce what was already recorded (a hold refuses an edit, a block stops a
+   through the `sutarta` command. Hooks only make sure Claude sees again, once and quietly, what it was told and
+   didn't record, and enforce what was already recorded (a hold refuses an edit, a block stops a
    command).
 
 ## Decision
 Option 3. A hook never creates, widens or lifts a rule. Signals a hook computes (precise wordings, the
-background judge's verdict, a failed command got round) only decide *whether Claude is asked*. Blocks
+background judge's verdict, a failed command got round) only decide *whether Claude is told*. Blocks
 are lifted only on the person's yes: Claude judges whether they asked for it, in whatever language, and
 the approval prompt decides. Where no person can be asked, the refusal stays.
 

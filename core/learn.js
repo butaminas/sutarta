@@ -110,7 +110,7 @@ const lineHash = (line) => shortHash(String(line).replace(/\s+/g, ' ').trim(), 1
 /** @param {Turn} turn @param {string} command @param {string|undefined} error @param {boolean} interrupted */
 export function noteFailure(turn, command, error, interrupted) {
   const code = exitCode(error);
-  // For the question at the end of the turn (save or skip), any failure counts that another command can
+  // For the note that another command worked, any failure counts that another command can
   // get round, also a program that isn't there (127); a stop or a kill doesn't.
   if (!interrupted && code !== null && code !== 130 && code !== 137 && code !== 143) turn.failed = deeds(command) || turn.failed;
   // No exit code (a timeout, a stop), interrupted, not found, not runnable, killed: not a lesson.
@@ -178,7 +178,7 @@ export function maskedFailure(command, output) {
 export const lessonLine = (words, sure = true) => (sure
   ? 'A command failed, then worked once run differently: a lesson for the next session?'
   : 'A command failed and a different one worked: a lesson for the next session?')
-  + ' If so, give the cause you saw as its reason. Skip only if the project\'s instruction files or sutarta already say it; the fix sitting in the code or a script doesn\'t count.';
+  + ` If so, record it before you finish, with the ${words.remember} and the cause you saw as its reason; the fix sitting in the code or a script is no record. If not, or the project's instruction files or sutarta say it already, go on and say nothing about it.`;
 
 // sutarta's own commands (and a line that runs one) never count as a failure or a fix: their
 // refusals and retries are setup, not how the project works.

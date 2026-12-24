@@ -8,6 +8,13 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **Blocks and notes can end by themselves**, on a day or when a branch is merged, as holds, task rules and moment rules do: "for six months", "until the release branch is merged". `sutarta list` shows the end. To lift a block before its end you still approve it.
 
+### Changed
+
+- **Claude is no longer sent back at the end of a turn to save or skip what you said, and you no longer see "Stop hook says" or "Not saved: …".** Something you said that may be meant to last and wasn't saved is kept as a draft on this machine, and Claude gets it once more, out of your sight, with your next message, or in the next session in the project if you close this one. If it should last, Claude saves it; if not, it says nothing. `sutarta list` still shows what was left. In Codex too.
+- A lesson from a failed command is brought up right after the command that worked, not at the end of the turn.
+- The setting for this is now called "Remind Claude of rules it didn't record". What you chose stays: off means nothing is brought up again and no background check runs.
+- `sutarta stats` and `sutarta report` count drafts brought up again and drafts not saved, in place of the decisions asked, saved, skipped and waved off.
+
 ### Fixed
 
 - **An end said for a block or a note was lost without a word.** Claude was told that the rule was saved, and the rule stayed for good. If you gave a block or a note an end before this version, look at `sutarta list`: it has none, so say it again. Teammates need this version too: an older one keeps a rule in force past its end, until a session on this version marks it as ended.

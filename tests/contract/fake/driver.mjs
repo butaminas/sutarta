@@ -11,10 +11,10 @@ const BIN = path.join(REPO, 'tests/contract/fake/bin'); // where the agent's she
 const node = (args, opts) => spawnSync(process.execPath, [RUN, ...args], { encoding: 'utf8', ...opts });
 
 // The engine's own answer, in the words the tests use. One they have no word for is an error, not silence.
-function said({ deny = '', ask = '', command, allow = '', context = '', notice = '', block = '', ...rest }) {
+function said({ deny = '', ask = '', command, allow = '', context = '', notice = '', ...rest }) {
   assert.deepEqual(rest, {}, 'an answer the contract has no word for');
   assert.equal(command !== undefined, !!ask, 'the call is changed only for the approval to go with it');
-  return { refused: deny, asks: ask, allowed: allow, context, notice, sentBack: block };
+  return { refused: deny, asks: ask, allowed: allow, context, notice, sentBack: '' };
 }
 
 // What this CLI's tools would report for a call. (noBefore: a CLI that doesn't give a file's text before and after.)
@@ -56,7 +56,7 @@ const fake = {
       tries: (call, helper = null) => send('before', { call: native(root, call, noBefore), helper }),
       did: (call, output = '', helper = null) => send('after', { call: { ...native(root, call, noBefore), output }, helper }),
       failed: (command, error) => send('failed', { call: { kind: 'shell', command, error } }),
-      ends: ({ again = false, reply = null, scheduled = [] } = {}) => send('end', { again, reply, scheduled }),
+      ends: ({ scheduled = [] } = {}) => send('end', { scheduled }),
       approval: () => approval,
       handed,
       agentRuns: (args, approved) => (approved ? agentShell(approval) : node(['cli', ...args], { cwd: root, env: inShell() })),

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session, denied, reasonOf, asked } from './flow.mjs';
+import { project, session, denied, reasonOf } from './flow.mjs';
 import { cue } from '../../../core/text.js';
 import { classify } from '../../../adapters/claude-code/files.js';
 

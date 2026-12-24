@@ -13,7 +13,7 @@ Record it now, in this turn, without asking first: the person sees it and can un
 
 Never record a secret (a key, token, password or `.env` value), even when the person says it. Tell them the value isn't kept; record the rest only if it still says something useful, naming the secret instead ("the staging DB password"). If sutarta says part of a text may be a secret, run the same command again when you know it is harmless (an id, a hash, a link); otherwise leave the value out. If it says so about a file, say nothing about a harmless value; take out a real one, or ask the person, naming the file and line, never the value.
 
-If it only matters for the task at hand, or is recorded already, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is a hold with that end.
+If it only matters for the task at hand, or is recorded already, record nothing. A remark that holds for a time ("just for today", "until Friday") is a hold with that end.
 
 `--why` is the reason the person gave, in their words; if they gave none, `--why none`. Never supply one yourself. A lesson is the exception: its reason is the cause the failure showed.
 
@@ -71,9 +71,9 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 
 A line on the same topic exists: change that line. A rule is reversed: the old line goes. A rule is repeated: change nothing. Don't copy a rule to a second place. When asked why something is done a certain way, answer from the recorded line: who decided it, when and why.
 
-## When sutarta asks you to save or skip
+## When sutarta brings up something said or seen
 
-Decide, then answer in one line: what you saved, or "Not saved: <why>". Save only what the person said or the failure showed. Skip what only concerned this task, what is recorded already, a typing mistake, and a failure that no longer happens because you changed the code.
+A note in your context may say that something the person said wasn't recorded, or that a command failed and another way worked. The person doesn't see it. Record only what they said or the failure showed. Not what only concerned its task, what is recorded already, a typing mistake, or a failure that no longer happens because you changed the code: go on and say nothing about it. What you agreed to record later ("once this is merged"), record then, once, with everything said about it since.
 
 ## Shared space: rules across repos
 

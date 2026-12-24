@@ -7,7 +7,7 @@
 //   beforeTool(ctx, call)           →  { deny } | { allow } | { context } | { ask, command }
 //   afterTool(ctx, call)            →  { context }
 //   toolFailed(ctx, call)           →  { context }
-//   turnEnd(ctx, { quiet })         →  { block }
+//   turnEnd(ctx, { scheduled })     →  { notice }
 // Any of them may return null (nothing to say). `call` is a tool call as host.js describes it.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,9 +20,9 @@ import { walkSession, freshWalks } from './walk.js';
 import { endsPlainly, onlyAwkEnd, onlyWritesText } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { later, toTell, judgeLine, markOf } from './guess.js';
-import { jobFor, start, verdictOn, WAIT } from './judge.js';
+import { jobFor, start } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
-import { cleanSaid, known, flagged, keepRemark, skipRemark, dropRemark, skipSaid, quoted } from './remarks.js';
+import { cleanSaid, keepRemark, dropRemarks, settleRemarks, takeRemarks, quoted } from './remarks.js';
 import { cue, statements, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
@@ -74,33 +74,19 @@ const P = 'sutarta: ';
 // lock file, cp .env.example .env, a build output): only these rule a failure out as a lesson.
 const SETUP_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|composer\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|\.env(?:\.[\w.-]+)?|\.envrc)$|(?:^|\/)(?:node_modules|vendor|dist|build|\.venv|venv|target|data|tmp|\.cache)(?:\/|$)/;
 const codeEdit = (/** @type {string} */ p) => p !== '.' && !p.startsWith(':') && !SETUP_FILE.test(p);
-const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing.`;
+const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing and say nothing about it.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
-// The end of a turn with a likely candidate: the agent is sent back once, to decide. It judges; the
-// hook only makes sure that the question is asked. parts: what there is to decide on.
-const RULE_PART = {
-  strong: 'The last message reads like a rule meant to outlast this task, and nothing was recorded.',
-  said: 'Part of the last message may hold beyond this task, and nothing was recorded.',
-};
-const RETURNING = (/** @type {import('./remarks.js').Remark} */ r) => `The person said this before and it wasn't saved (${quoted(r)}).`;
-const DRAFT = (/** @type {import('./remarks.js').Remark} */ r) => `An earlier message was neither saved nor skipped (${quoted(r)}).`;
-// Two or three short lines: what to decide on, and how to answer. How to record it is in the skill.
-const decideLine = (/** @type {string[]} */ parts, /** @type {Host} */ host) => `${P}before you finish, decide: save or skip. ${parts.join(' ')}
-Save it with the ${host.words.remember}, or add one short line: "Not saved: <why>". Don't repeat your answer.`;
-const stopPlaced = (/** @type {string} */ file) => `${P}sutarta place gave a line for ${file} that wasn't written in this turn. Write it as printed, or say in one line why not.`;
+// Drafts (remarks.js), once more. The agent judges; the person sees nothing of it.
+/** @param {import('./remarks.js').Remark[]} list @param {string} sid @param {Host['words']} w */
+const draftLines = (list, sid, w) => `${P}said before, maybe meant to last, and not recorded then:
+${list.map((r) => `- ${quoted(r)}${r.sid === sid ? '' : ' (in another session)'}`).join('\n')}
+If one should hold beyond its task and isn't recorded yet, record it now with the ${w.remember}, once and complete, with what was said about it since. If it was only for its task, or you are to record it later (after a merge), do nothing about it now. Then do what the person asks. Don't mention this note, or that something isn't saved.`;
 // "Why can't I touch the footer?", "who locked package.json?"
 const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not allowed|mustn'?t|may not|won'?t let|block(?:s|ed|ing)?|lock(?:s|ed)|frozen|froze|on hold|off[- ]limits|protected|stop(?:s|ped|ping)? (?:me|us|you))\b|\b(?:which|what|any) rules?\b[^.?!\n]{0,40}\b(?:apply|applies|for|about|on|cover)\b/i;
 const WHY_PATH = `${P}for a question about a file or folder (why it can't be changed, which rules it has), run sutarta why <path>: it gives every rule there, with who, when and why. Answer from that.`;
 // The person asks for a check before commits: the one sutarta has is named, since nothing else says so.
 const COMMIT_CHECK = `${P}for a check before commits: sutarta hook install puts sutarta's pre-commit hook in this checkout. It stops a commit whose staged files break a hold or a block, with the rule, who and why; sutarta hook status says whether it is there, sutarta check runs it by hand. Install it only because the person asked.`;
 const SECRET_LINE = `${P}this message holds a password, key or token. Whatever you record from it must leave the value out: tell the person the value isn't kept, and record the rest only if it still says something useful without it.`;
-const YES = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
-// An answer with nothing of its own: it agrees, or asks to save ("yes, save it", "save it anyway").
-const ONLY_AGREES = /^(?:[^\p{L}\p{N}]|\b(?:yes|yep|yeah|ok|okay|sure|go ahead|sounds good|do|please|save|record|remember|keep|add|note|down|it|that|this|one|as|a|the|rule|for me|too|anyway|then|just|now|thanks|thank you)\b)+$/iu;
-// Where or how to save it adds nothing of its own either ("in NOTES.md", "as a rule for the api folder").
-const WHERE = /\b(?:in|into|to|under|for|as)\s+(?:(?:the|this|that|a|an|our|your)\s+)?(?:[\w./-]*\.md\b|(?:[\w./-]+\s+)?(?:memory|rules?|repo(?:sitory)?|project|folder|directory|convention|decision|lesson)\b)/giu;
-const agrees = (/** @type {string} */ s) => s.length < 80 && ONLY_AGREES.test(s.replace(WHERE, ' ')) && (YES.test(s) || /\b(?:save|record|remember|keep)\b/i.test(s));
-
 /** @param {SessionState} session @param {string|null} turnId @returns {Turn} */
 const turnOf = (session, turnId) => {
   const t = session.turn || {};
@@ -633,6 +619,9 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (source === 'compact' || source === 'clear') {
     if (sessionId && !store.readOnly) { try { store.updateSession(sessionId, (cur) => { for (const k of /** @type {const} */ (['notes', 'scoped', 'pending', 'endedTold'])) delete cur[k]; }); } catch { /* optional */ } }
   }
+  if (source === 'compact' && sessionId && !store.readOnly && !nudgeOff(host)) {
+    try { const mine = takeRemarks(store, (r) => r.sid === sessionId, { again: true }); if (mine.length) lines.push(draftLines(mine, sessionId, host.words)); } catch { /* listed */ }
+  }
   // Blocks and moment rules speak up at their command, so a start leaves them out; a summary may have lost why.
   try { lines.push(inForceLines(ctx, { kinds: source === 'compact' ? undefined : ['task', 'hold'], beside: lines.filter(Boolean).join('\n').length })); } catch { /* each still comes up where it applies */ }
   const text = lines.filter(Boolean).join('\n');
@@ -663,8 +652,8 @@ function whose({ host, store, sessionId: sid }, text) {
 const spaceDirs = (store) => { try { return (store.rooms || []).filter((r) => r.inFolder && r.dir).map((r) => r.dir); } catch { return []; } };
 
 // The person sends a message.
-/** @param {Ctx} ctx @param {string} text @returns {Result|null} */
-export function prompt(ctx, text) {
+/** planning: the agent can't record now. @param {Ctx} ctx @param {string} text @param {{ planning?: boolean }} [opts] @returns {Result|null} */
+export function prompt(ctx, text, { planning = false } = {}) {
   const { host, store, project, sessionId: sid, turnId } = ctx;
   const prompt = String(text || '');
   // Only what a person typed teaches: a background agent's report, another session's message, a
@@ -672,7 +661,7 @@ export function prompt(ctx, text) {
   // could record or count one.
   const { typed, mine } = whose(ctx, prompt);
   if (sid) { try { dropUnused(store, sid); } catch { /* the command still checks */ } }
-  let level = mine ? cue(mine) : 'none';
+  const level = mine ? cue(mine) : 'none';
   // Edits made between turns are the person's: take them as the baseline. If the last turn never
   // reached its end (interrupted), sweep what it left first.
   /** @type {ReturnType<typeof sweep>} */
@@ -683,53 +672,22 @@ export function prompt(ctx, text) {
       swept = sweep(ctx, t && !t.stopped ? 'sweep' : 'baseline');
     } catch { /* the guards still apply */ }
   }
+  /** @type {import('./remarks.js').Remark[]} */
+  let drafts = [];
   if (sid && turnId && !store.readOnly) {
-    const p = shortHash(turnId);
-    const held = store.getSession(sid);
-    const last = (held.turn && held.turn.typed === false ? held.last : held.turn) || {};
-    // "OK, use Biome" while a remark is still open may answer it or be its own: both are read as one, once.
-    // One with rule wording of its own ("OK, exports must …") is its own.
-    const joined = mine.length < 80 && YES.test(mine) && !agrees(mine) && cue(mine) === 'none'
-      && last.cue === 'strong' && !!last.said && !last.recorded && !last.settled && !last.asked && !last.carried && !last.joined;
-    const read = joined ? `${String(last.said).slice(0, 299 - mine.length)}\n${mine}` : mine;
-    if (joined) level = 'strong';
-    // Judged with no earlier remarks: the one it may repeat is in it, with words that must not go.
-    const job = read && !nudgeOff(host) ? jobFor(ctx, read, p) : null;
-    if (job && joined) job.joined = true;
-    const said = read ? cleanSaid(store, read).slice(0, 400) : '';
-    /** @type {{ text: string, id: string|null }|null} */
-    let undecided = null;
-    let waved = false;
+    const p = shortHash(turnId), off = nudgeOff(host), { started = 0 } = store.getSession(sid);
+    // What this session left open, and what those before it did.
+    if (mine && !off && !planning) { try { drafts = takeRemarks(store, (r) => r.sid === sid || Date.parse(r.at) < started); } catch { /* listed */ } }
+    /** @type {string|null} */
+    let remark = null;
+    if (level === 'strong') { try { remark = keepRemark(store, mine, sid); } catch { /* not kept */ } }
+    const job = mine && !off ? jobFor(ctx, mine, p) : null;
     store.updateSession(sid, (cur) => {
-      // Turns nobody typed don't come between a question and the person's answer.
-      const prev = (cur.turn && cur.turn.typed === false ? cur.last : cur.turn) || {};
-      if (!mine) {
-        cur.last = prev;
-        cur.turn = { p, typed: false, cue: 'none', recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
-        return;
-      }
-      delete cur.last;
-      // "Yes" or "save it" after a remark that wasn't recorded carries it, once: a carried turn never
-      // carries. Nothing with words of its own does, so those are never replaced.
-      let carried = false;
-      if (prev.cue === 'strong' && !prev.recorded && !prev.carried && (!prev.joined || prev.settled) && agrees(mine)) { level = 'strong'; carried = true; }
-      // The answer to a question the agent asked about what was to be recorded (which repos, which
-      // shared space) carries the remark: it still has to be recorded.
-      if (level === 'none' && prev.asked && prev.cue === 'strong' && !prev.recorded && !prev.carried && mine.length < 300) { level = 'strong'; carried = true; }
-      // Asked something for sutarta, and the answer was no.
-      if (prev.asked && !prev.recorded && !carried && /^\s*(?:no\b|nope|nah|never ?mind|don['’]?t (?:bother|save|record|keep)|skip|forget it|leave it)/i.test(mine)) waved = true;
-      cur.prev = { ...(prev.p ? { p: prev.p } : {}), cue: prev.cue || 'none', recorded: !!prev.recorded, blocked: !!prev.blocked };
-      // The last turn held a remark and ended without the question (stopped by the person, a planning
-      // turn): it is kept as a draft, asked about at the end of this one.
-      if (!prev.recorded && !prev.blocked && prev.said && mayHoldRule(prev)) undecided = { text: prev.said, id: prev.verdict?.id || null };
-      cur.turn = { p, cue: level, carried, said: carried ? prev.said : said, remark: carried ? prev.remark : null, ...(job && !carried ? { judged: Date.now() } : {}), ...(joined ? { joined: true, ...(prev.remark ? { also: prev.remark } : {}) } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null, blocked: false };
+      if (cur.turn && cur.turn.typed !== false) cur.prev = cur.turn; // turns nobody typed don't come between
+      cur.turn = { p, ...(mine ? { said: cleanSaid(store, mine) } : { typed: false }), cue: level, remark, open: [...drafts.map((r) => r.id), ...(remark ? [remark] : [])], ...(job ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null };
     });
-    if (job && store.getSession(sid).turn?.judged) start(job);
-    if (waved) bump(store, 'wavedOff');
-    const u = /** @type {{ text: string, id: string|null }|null} */ (undecided); if (u) { try {
-      const id = keepRemark(store, { text: u.text, id: u.id, sid });
-      if (joined && id) store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.also = id; });
-    } catch { /* not kept */ } }
+    if (job) start(job);
+    if (drafts.length) bump(store, 'given', drafts.length);
   }
   if (typed && sid && !store.readOnly && !store.getSession(sid).counted) {
     try { countSession(store, host); store.updateSession(sid, (cur) => { cur.counted = true; }); bump(store, 'sessions'); } catch { /* not counted */ }
@@ -754,6 +712,7 @@ export function prompt(ctx, text) {
   if (notes) lines.push(notes);
   if (CANT.test(prompt)) lines.push(WHY_PATH);
   if (COMMIT_ASK.test(prompt)) lines.push(COMMIT_CHECK);
+  if (drafts.length) lines.push(draftLines(drafts, sid || '', host.words));
   if (level !== 'none') lines.push(CUE_LINE(host.words));
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: CERTAIN }).length) lines.push(SECRET_LINE);
@@ -770,6 +729,24 @@ export function prompt(ctx, text) {
 // in every repo the call reaches (fileRoutes, shellRoutes).
 /** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
 export function beforeTool(ctx, call) {
+  const r = checkCall(ctx, call);
+  const late = r && (r.deny || r.allow || r.ask) ? null : lateHint(ctx);
+  return late ? contextOut([r?.context, late].filter(Boolean).join('\n')) : r;
+}
+// The background check found something meant to last once the agent was at work: it gets the hint that
+// clear wording gets with the message itself.
+/** @param {Ctx} ctx */
+function lateHint({ host, store, sessionId: sid, turnId, helper }) {
+  if (!sid || helper || store.readOnly) return null;
+  const due = (/** @type {Turn} */ t) => t.verdict?.v === 'lesson' && t.cue === 'none' && !t.hinted && !t.recorded;
+  try {
+    if (!due(turnOf(store.getSession(sid), turnId))) return null;
+    store.updateSession(sid, (cur) => { if (cur.turn) cur.turn.hinted = true; });
+    return CUE_LINE(host.words);
+  } catch { return null; }
+}
+/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
+function checkCall(ctx, call) {
   const { host, sessionId: sid } = ctx;
   const data = host.dataRoot || null;
   const { store, project } = ctx;
@@ -1070,14 +1047,14 @@ export function afterTool(ctx, call) {
   if (store.readOnly) return swept || judge ? { ...(judge ? contextOut(judge) : {}), ...(swept ? { notice: swept } : {}) } : null;
   const shell = call.kind === 'shell';
   const p = ctx.turnId ? shortHash(ctx.turnId) : null;
-  // recorded: anything kept (turnEnd reads it); inProject: kept in the project's files or the store,
+  // recorded: anything kept; saves: rules written without the sutarta command, which counts its own; inProject: kept in the project's files or the store,
   // which makes a second copy in the agent's own memory a drift.
-  let recorded = false, inProject = false, edited = false, masked = false, learned = false, wrote = false;
+  let recorded = false, inProject = false, edited = false, masked = false, learned = false, wrote = false, saves = 0;
   const c = String(call.command || '');
   if (call.kind === 'write' && call.notebook) edited = true;
   else if (call.kind === 'write' && call.file) {
     const abs = path.resolve(ctx.cwd || project.root, call.file);
-    if (host.isAgentMemory(abs)) { recorded = true; learned = true; } // what it is about can't be told
+    if (host.isAgentMemory(abs)) { recorded = true; learned = true; saves = 1; } // what it is about can't be told
     else {
       const r = relPath(project.root, abs);
       if (r && ['always', 'scoped', 'knowledge'].includes(host.files.kind(r, null)) && !/(^|\/)settings(\.local)?\.json$/.test(r)) {
@@ -1086,7 +1063,8 @@ export function afterTool(ctx, call) {
         const prov = String(call.text || '').split('\n').filter((l) => PROV.test(l));
         if (prov.length) {
           const t = turnOf(store.getSession(sid), ctx.turnId);
-          recorded = true; learned = /\blearned when\b/.test(call.text || '') || !mayHoldRule(t);
+          recorded = true; learned = /\blearned when\b/.test(call.text || '') || !t.open?.length;
+          saves = prov.filter((l) => !/\blearned when\b/.test(l)).length;
           // Counted as saved once: sutarta place counted the line it gave; another line counts here.
           wrote = prov.some((l) => !t || !t.placed_line || shortHash(normLine(l)) !== t.placed_line);
         }
@@ -1097,7 +1075,7 @@ export function afterTool(ctx, call) {
     }
   } else if (shell) {
     if (host.writesKnowledge.test(c) || /\bsutarta\s+remember\b.*--(?:failed\b|kind[= ]+['"]?lesson)/s.test(c)) learned = true;
-    if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; }
+    if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; if (host.writesKnowledge.test(c)) saves = 1; }
     else { try { if (bashWrites(c, { root: project.root, cwd: ctx.cwd }).some(codeEdit)) edited = true; } catch { /* not parsed */ } } // sed -i fixes count as edits
     const output = String(call.output || '');
     masked = !edited && maskedFailure(c, output);
@@ -1113,10 +1091,10 @@ export function afterTool(ctx, call) {
   for (const r of rs) {
     try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, parts: r.parts, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
   }
-  let settled = null, also = null;
+  let lesson = '';
   store.updateSession(sid, (cur) => {
     const turn = p && cur.turn && cur.turn.p === p ? cur.turn : null;
-    if (turn && recorded) { turn.recorded = true; settled = turn.remark || turn.verdict?.id || null; also = turn.also || null; }
+    if (turn && recorded) turn.recorded = true;
     if (turn && inProject) turn.recorded_project = true;
     if (turn && learned) turn.learned = true;
     if (turn && edited) noteEdit(turn);
@@ -1125,12 +1103,14 @@ export function afterTool(ctx, call) {
     if (shell && OWN.test(c)) { /* sutarta's own: neither a failure nor a fix */ }
     else if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length || turn.failed) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
+    const sure = turn?.lesson ? 2 : turn?.retry ? 1 : 0; // the same command working says more than another one did, so it is told after that too
+    if (turn && sure > (turn.lessonTold || 0) && !turn.learned && !turn.setup && !ctx.helper && !nudgeOff(host)) { turn.lessonTold = sure; lesson = `${P}${lessonLine(host.words, !!turn.lesson)}`; }
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
   });
-  for (const id of [settled, also]) { try { dropRemark(store, id); } catch { /* listed a while longer */ } }
+  if (saves) { try { settleRemarks(store, sid, saves); } catch { /* listed a while longer */ } }
   if (wrote) bumpSaved(store, 'line');
   /** @type {Result} */
-  const out = judge ? contextOut(judge) : {};
+  const out = judge || lesson ? contextOut([judge, lesson].filter(Boolean).join('\n')) : {};
   if (swept) out.notice = swept;
   return Object.keys(out).length ? out : null;
 }
@@ -1150,16 +1130,11 @@ export function toolFailed(ctx, call) {
   return null;
 }
 
-// Does this turn's message seem to hold a rule? The judge's verdict says; without one, precise wording does.
-/** @param {Turn} t */
-const mayHoldRule = (t) => t.typed !== false && (!!t.carried || (t.verdict && t.verdict.v !== 'no answer' ? flagged(t.verdict) : t.cue === 'strong'));
-
-// The agent ends its turn. { block } sends it back once with the text (the host shows it as feedback, not an error). quiet: the host says not to
-// (already sent back once, or a planning mode). reply: its last message; scheduled: the prompts this
-// session has scheduled.
-/** @param {Ctx} ctx @param {{ quiet?: boolean, reply?: string|null, scheduled?: string[] }} [opts] @returns {Result|null} */
-export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {}) {
-  const { host, store, project, sessionId: sid, turnId } = ctx;
+// The agent ends its turn. It is never sent back: what is still open is kept, and comes up again (remarks.js).
+// scheduled: the prompts this session has scheduled.
+/** @param {Ctx} ctx @param {{ scheduled?: string[] }} [opts] @returns {Result|null} */
+export function turnEnd(ctx, { scheduled = [] } = {}) {
+  const { host, store, sessionId: sid, turnId } = ctx;
   if (!sid) return null;
   /** @type {string|null} */
   let swept = null;
@@ -1168,81 +1143,25 @@ export function turnEnd(ctx, { quiet = false, reply = null, scheduled = [] } = {
     swept = s.notice;
     if (!store.readOnly) later(store, sid, s.guesses); // the turn is over: no question of its own
   } catch { /* best effort */ }
-  const said = (/** @type {Result|null} */ r) => (swept ? { ...(r || {}), notice: swept } : r);
-  if (store.readOnly) return said(null);
+  const said = swept ? { notice: swept } : null;
+  if (store.readOnly) return said;
   try { settleWritten(store, sid); } catch { /* looked at next time */ }
   listRules(ctx);
-  if (turnId) {
-    const p0 = shortHash(turnId);
-    // wt: an answer that comes by then is read here (below), not kept by the background check as a late one.
-    const reads = (/** @type {Turn} */ t) => !!t.judged && !quiet && !nudgeOff(host) && !t.blocked && !t.asked && !t.recorded && !t.placed;
-    try { store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p0) { cur.turn.stopped = true; if (reads(cur.turn)) cur.turn.wt = (cur.turn.judged || 0) + WAIT; } if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim())); }); } catch { /* optional */ }
-    try { settleRemark(store, sid, turnOf(store.getSession(sid), turnId), reply); } catch { /* it stays a draft */ }
-    // Asked to decide, and it saved: counted once per turn.
-    let savedAfterAsk = false;
-    try { store.updateSession(sid, (cur) => { const t = cur.turn; if (t && t.p === p0 && t.blocked && (t.recorded || t.learned) && !t.savedAfterAsk) { t.savedAfterAsk = true; savedAfterAsk = true; } }); } catch { /* not counted */ }
-    if (savedAfterAsk) bump(store, 'askedSaved');
-  }
-  // SUTARTA_STOP_NUDGE=off: never sent back (headless runs, agents other tools start).
-  if (quiet || !turnId || nudgeOff(host)) return said(null);
-  const p = shortHash(turnId);
-  const back = { text: '' }; // what sends it back
-  let returning = false;
-  const now = turnOf(store.getSession(sid), turnId);
-  let holds = false;
-  /** @type {import('./remarks.js').Remark|undefined} */
-  let before;
-  /** @type {import('./remarks.js').Remark|undefined} */
-  let late;
-  if (!now.blocked && !now.asked && !now.recorded && !now.placed) {
-    const v = now.typed === false || now.carried ? null : verdictOn(ctx, p); // may wait a moment, so outside the lock
-    const t = v ? { ...now, verdict: v } : now;
+  if (!turnId) return said;
+  try {
+    const t = turnOf(store.getSession(sid), turnId);
+    // sutarta place gave a line that wasn't written, or the person is being asked which repos it is for.
+    const unwritten = !t.recorded && !t.remark && (t.placed || t.asked) && t.said;
     // Looked up only now: the host's own record says whether a person typed it.
-    holds = mayHoldRule(t) && !(host.typedTurn && host.typedTurn(turnId) === false);
-    const all = known(store);
-    if (holds && v && v.v === 'returning') before = all.find((r) => r.id === v.id && r.s !== 'skipped');
-    if (now.typed !== false) late = all.find((r) => r.s === 'draft' && !r.asked && r.sid === sid && r.id !== before?.id && !(holds && r.id === now.also));
-  }
-  store.updateSession(sid, (cur) => {
-    const t = cur.turn;
-    // t.asked: sutarta refused and said to ask the person (which repos, which shared space): the turn
-    // ends with that question, and their answer carries the remark to the next turn.
-    if (!t || t.p !== p || t.blocked || t.asked) return;
-    if (t.placed && !t.recorded) back.text = stopPlaced(t.placed);
-    else {
-      /** @type {string[]} */
-      const parts = [];
-      // Something was kept: the message has had its answer. A failure still needs its own.
-      if (holds && !t.recorded) { parts.push(before ? RETURNING(before) : t.cue === 'strong' ? RULE_PART.strong : RULE_PART.said); if (before) returning = true; }
-      if (late && !t.recorded) parts.push(DRAFT(late));
-      if ((t.lesson || t.retry) && !t.learned && !t.setup) parts.push(lessonLine(host.words, !!t.lesson));
-      if (parts.length) back.text = decideLine(parts, host);
-    }
-    if (back.text) t.blocked = true;
-  });
-  if (back.text) bump(store, 'asked');
-  if (back.text && returning) bump(store, 'returning');
-  // Kept until it is recorded or skipped: an interrupted turn leaves it as a draft.
-  if (back.text && (holds || late)) {
-    try {
-      const id = holds ? now.remark || keepRemark(store, { text: now.said || '', id: before?.id, sid, asked: true }) : null;
-      if (late) keepRemark(store, { text: late.text, id: late.id, asked: true });
-      store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === p) cur.turn.remark = id || late?.id || null; });
-    } catch { /* not kept */ }
-  }
-  return said(back.text ? { block: back.text } : null);
-}
-// After the agent was asked: recorded, skipped in so many words, or still open.
-/** @param {Store} store @param {string} sid @param {Turn} t @param {string|null} reply */
-function settleRemark(store, sid, t, reply) {
-  // t.also: the remark read together with this turn's answer. What settles the turn settles it too.
-  if (t.recorded) dropRemark(store, t.also);
-  if (t.remark && t.recorded) { dropRemark(store, t.remark); return; }
-  const why = t.blocked && !t.recorded && !t.learned && !t.settled ? skipSaid(reply) : null;
-  if (why === null) return;
-  for (const id of [t.remark, t.also]) if (id) skipRemark(store, id, why);
-  bump(store, 'skipped');
-  store.updateSession(sid, (cur) => { if (cur.turn && cur.turn.p === t.p) cur.turn.settled = true; });
+    const typed = !(t.remark || unwritten || (t.judged && !t.verdict)) || !host.typedTurn || host.typedTurn(turnId) !== false;
+    if (!typed && t.remark) dropRemarks(store, [t.remark]);
+    if (typed && unwritten) keepRemark(store, unwritten, sid);
+    store.updateSession(sid, (cur) => {
+      if (cur.turn && cur.turn.p === t.p) { cur.turn.stopped = true; if (!typed) cur.turn.typed = false; }
+      if (scheduled.length || cur.crons) cur.crons = scheduled.slice(0, 50).map((s) => shortHash(String(s).trim()));
+    });
+  } catch { /* optional */ }
+  return said;
 }
 
 // --- rules for an agent that wasn't there --------------------------------------------------------------

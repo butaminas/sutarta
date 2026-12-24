@@ -8,45 +8,36 @@ const place = (s, text, { kind = 'convention', who = 'me', why = 'none', where =
 const HEADING = '## Conventions\n';
 const adds = (host, line) => edit(host.mainFile, HEADING, `${HEADING}\n- ${line}\n`);
 
-contract('a remark meant to last is asked about once at the turn\'s end; recording it answers that', (host) => {
+contract('a remark meant to last is noticed with the message; written down, nothing more is said of it', (host) => {
   const s = host.session(host.project());
   assert.match(s.says('Thanks. Oh, and Ana and I agreed yesterday: no new axios calls in the UI.').context, /may be meant to outlast the current task/);
-  const { sentBack } = s.ends();
-  assert.match(sentBack, /a rule meant to outlast this task.*save or skip|save or skip.*a rule meant to outlast this task/);
-  assert.match(sentBack, /Not saved: <why>/);
-  quiet(s.ends({ again: true }), 'never twice');
-  quiet(s.ends(), 'once per turn, whatever the host says');
-
-  s.says('From now on, tests sit next to the code they test.');
   s.did(edit(host.mainFile, 'x', '- Use fetch — Ana, 2026-12-06: audit'));
-  quiet(s.ends(), 'recorded, so nothing to ask');
-
-  quiet(s.says('Run the full test suite.'));
+  quiet(s.ends());
+  quiet(s.says('Run the full test suite.'), 'recorded, so nothing comes up again');
   quiet(s.ends());
   quiet(s.says('Why did you do the request that way?'), 'no recorded lines yet');
 });
 
-contract('a yes, with or without words of its own, carries an unrecorded remark, once', (host) => {
+contract('a yes, with or without words of its own, comes with the remark it may answer, once', (host) => {
   for (const yes of ['Yes, go ahead with what you proposed.', 'Yes, go ahead.', 'Yes, save it.']) {
     const s = host.session(host.project());
     s.says('We agreed to stop using axios in the UI.');
-    s.ends(); s.ends({ again: true });
-    s.says(yes);
-    assert.ok(s.ends().sentBack, yes);
-    s.ends({ again: true });
-    s.says('Yes.');
-    quiet(s.ends(), `${yes} and one more yes`);
+    quiet(s.ends());
+    assert.match(s.says(yes).context, /not recorded then:\n- .*stop using axios/, yes);
+    quiet(s.ends());
+    quiet(s.says('Yes.'), `${yes} and one more yes`);
   }
 });
 
-contract('sutarta place and remember mark the turn', (host) => {
+contract('recorded with sutarta remember it is done; a line sutarta place gave that is not written comes up again', (host) => {
   const s = host.session(host.project());
   s.says('We agreed: leave the footer alone until the redesign branch is merged.');
   ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'Ana', '--why', 'she is rewriting it', '--until', 'redesign branch merged', '--paths', 'ui/src/components/footer/**'));
   quiet(s.ends());
-  s.says('From now on, every API change bumps the revision counter.');
+  assert.doesNotMatch(s.says('From now on, every API change bumps the revision counter.').context, /footer/);
   ok(place(s, 'Every API change bumps the revision counter', { where: 'server' }));
-  assert.match(s.ends().sentBack, /sutarta place gave a line for .* that wasn't written/);
+  quiet(s.ends());
+  assert.match(s.says('Fix the typo.').context, /not recorded then:\n- .*every API change bumps the revision counter/);
 });
 
 contract('place gives the exact line and file; written there, it is a rule with who, when and why', (host) => {
