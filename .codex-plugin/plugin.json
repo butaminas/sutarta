@@ -1,0 +1,13 @@
+{
+  "name": "sutarta",
+  "version": "0.4.0",
+  "description": "Project memory for Codex (experimental): what you decided is kept, comes back when it matters, and stops what you said to leave alone.",
+  "author": {
+    "name": "Mindaugas Kristutis"
+  },
+  "homepage": "https://github.com/butaminas/sutarta",
+  "repository": "https://github.com/butaminas/sutarta",
+  "license": "MIT",
+  "skills": "./adapters/codex/skills/",
+  "hooks": "./adapters/codex/hooks.json"
+}

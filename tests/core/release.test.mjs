@@ -26,6 +26,8 @@ function sandbox({ unreleased = '', ci = 'success' } = {}) {
   fs.mkdirSync(path.join(dir, '.claude-plugin'));
   fs.writeFileSync(path.join(dir, '.claude-plugin/plugin.json'), '{\n  "name": "sutarta",\n  "version": "1.2.3"\n}\n');
   fs.writeFileSync(path.join(dir, '.claude-plugin/marketplace.json'), '{\n  "plugins": [\n    { "name": "sutarta", "version": "1.2.3" }\n  ]\n}\n');
+  fs.mkdirSync(path.join(dir, '.codex-plugin'));
+  fs.writeFileSync(path.join(dir, '.codex-plugin/plugin.json'), '{\n  "name": "sutarta",\n  "version": "1.2.3"\n}\n');
   fs.writeFileSync(path.join(dir, 'package.json'), '{\n  "name": "sutarta",\n  "version": "1.2.3",\n  "type": "module"\n}\n');
   fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), CHANGELOG(unreleased));
   fs.mkdirSync(path.join(dir, 'core'));
@@ -42,7 +44,7 @@ function sandbox({ unreleased = '', ci = 'success' } = {}) {
   return dir;
 }
 
-test('the version is the same in plugin.json, marketplace.json and package.json', () => {
+test('the version is the same in both plugin.json files, marketplace.json and package.json', () => {
   const r = run(REPO, 'check', 'versions');
   assert.equal(r.status, 0, r.stderr);
   const v = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin/plugin.json'), 'utf8')).version;
@@ -50,7 +52,7 @@ test('the version is the same in plugin.json, marketplace.json and package.json'
 });
 
 test('runtime files: what users run, not the release tooling', () => {
-  for (const f of ['core/session.js', 'adapters/claude-code/hooks.json', 'adapters/claude-code/skills/remember/SKILL.md', 'scripts/sutarta', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json']) assert.ok(isRuntime(f), f);
+  for (const f of ['core/session.js', 'adapters/claude-code/hooks.json', 'adapters/claude-code/skills/remember/SKILL.md', 'scripts/sutarta', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json']) assert.ok(isRuntime(f), f);
   for (const f of ['README.md', 'CHANGELOG.md', 'docs/reference.md', 'tests/core/x.test.mjs', '.github/workflows/test.yml', 'scripts/release', 'scripts/release.mjs', 'package.json']) assert.ok(!isRuntime(f), f);
 });
 
@@ -121,7 +123,7 @@ test('release: versions bumped everywhere, CHANGELOG moved, committed, tagged an
   fs.writeFileSync(path.join(dir, '.bin/gh'), `#!/bin/sh\n[ "$1 $2" = "run list" ] && echo '[{"name":"unit tests","status":"completed","conclusion":"success"}]' && exit 0\n[ "$1 $2" = "release create" ] && echo "$@" > "${dir}/.bin/created" && exit 0\nexit 9\n`, { mode: 0o755 });
   const r = run(dir, 'patch');
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(run(dir, 'check', 'versions').stdout.trim(), 'version 1.2.4 in .claude-plugin/plugin.json, .claude-plugin/marketplace.json, package.json');
+  assert.equal(run(dir, 'check', 'versions').stdout.trim(), 'version 1.2.4 in .claude-plugin/plugin.json, .claude-plugin/marketplace.json, .codex-plugin/plugin.json, package.json');
   const log = fs.readFileSync(path.join(dir, 'CHANGELOG.md'), 'utf8');
   assert.match(log, /## \[Unreleased\]\n\n## \[1\.2\.4\] - \d{4}-\d{2}-\d{2}\n\n### Fixed\n\n- A fix\.\n\n## \[1\.2\.3\]/);
   assert.match(log, /\[Unreleased\]: \S+\/compare\/v1\.2\.4\.\.\.HEAD\n\[1\.2\.4\]: \S+\/compare\/v1\.2\.3\.\.\.v1\.2\.4\n/);

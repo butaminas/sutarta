@@ -13,6 +13,8 @@ sutarta keeps a project's rules (holds, blocks, tasks, "before X, do Y", convent
 | `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
 | `tests/adapters/<name>/driver.mjs` | plays the CLI for the contract tests; the header of `tests/contract/drivers.mjs` says what it gives |
 
+If your adapter asks git something, use `git()` in `core/git.js`: a repo's config can name programs for git to start, and a hook may run outside the CLI's sandbox.
+
 Nothing in `core/` changes, and no list of names anywhere else. Set `SUTARTA_HOST=<name>` for the `sutarta` command in the agent's shell (`handOff`, below); without it the command takes the default, `claude-code`.
 
 ## What the CLI must be able to do
@@ -31,7 +33,7 @@ For each event, build a context with `engine.context(host, { cwd, sessionId, tur
 | the agent ends its turn | `turnEnd(ctx, { quiet, reply, scheduled })` | required, and the CLI must be able to send the agent back to work once; `quiet: true` the second time. `scheduled`: the prompts the agent has set for later, so that they don't count as the person's when they come back; leave it out if the CLI has none or doesn't say |
 | a helper agent starts | `helperStart(ctx, { loads })` | optional: helpers aren't told the rules at their start, but their calls are still checked. Without `helper` in the context, a note meant for whoever wrote what may be a secret can go to another agent |
 
-`call` is a `ToolCall` (end of `core/host.js`): `read`, `write`, `shell` or `other`, with the file, the text or the command. A write should carry the file's text before and after (`edit`). Without them all the text you give counts as added, and a rule written into an instruction file isn't checked for a duplicate; the secret checks still run.
+`call` is a `ToolCall` (end of `core/host.js`): `read`, `write`, `shell` or `other`, with the file, the text or the command. A CLI whose agent reads files only through the shell never sends `read`. A call that changes several files is one `write` for each; when one is refused, refuse the whole call. A write should carry the file's text before and after (`edit`). Without them all the text you give counts as added, and a rule written into an instruction file isn't checked for a duplicate; the secret checks still run.
 
 **A failed command must not be reported as one that worked.** "Run the tests before you push" would then be met by tests that failed, and no lesson would ever be offered. If the CLI doesn't say how a command ended, call neither function for it. A rule that waits for a command then stays unmet. But a block that is only watched (a rule nobody has broken yet) never becomes a firm one: it refuses the command once in each turn, and lets it run the second time.
 
@@ -46,6 +48,8 @@ Each call returns nothing, or an object with one or more of these:
 | `ask`, `command` | (only with `asks`, below) put this text to the person; on a yes, run `command` in place of the original. **On anything else, don't run the call** |
 | `allow` | optional: run the call without the CLI's own permission prompt |
 
+**Try a refusal on the real CLI.** An answer it doesn't support can let the call run: Codex does that with `ask`. And where the CLI can do it, a hook that crashes or hangs before a tool call must refuse the call.
+
 An adapter that asks must also take the approval back out of a command (`withoutToken` in `core/approval.js`) before it reports that the command ran.
 
 ## What `createHost` must give
@@ -58,7 +62,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 - `writeKind`, `knowledgeFiles`, `writesKnowledge`: is a write aimed at an instruction file; which files to check at the end of a turn for secrets and duplicates; which shell commands write into one.
 - `isAgentMemory`, `memoryIndex`: the CLI's own memory. If it has none: `() => false` and `''`.
 - `heard`: the words the person said this session, or `null` if the adapter can't read them. With `null`, the reason given for a rule isn't checked against what the person said.
-- `handOff`: at session start, give the agent's shell what the `sutarta` command needs: `SUTARTA_HOST`, `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`. Hand over `SUTARTA_SHARED` too, empty when there is none and it came from another CLI (`fromAnother`). The person's own terminal has none of these. Where core leaves a command to them, it writes it out with `SUTARTA_HOST` and `SUTARTA_DATA` in front (and `SUTARTA_SHARED`, if set), and they run it in the project's folder: `createHost` must work from that alone.
+- `handOff`: by the time the `sutarta` command runs, give the agent's shell what the `sutarta` command needs: `SUTARTA_HOST`, `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`. Hand over `SUTARTA_SHARED` too, empty when there is none and it came from another CLI (`fromAnother`). The person's own terminal has none of these. Where core leaves a command to them, it writes it out with `SUTARTA_HOST` and `SUTARTA_DATA` in front (and `SUTARTA_SHARED`, if set), and they run it in the project's folder: `createHost` must work from that alone.
 - `words`: the CLI's names for things, used in core's messages.
 
 ## What it may leave out
@@ -66,7 +70,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | Member | Without it |
 |---|---|
 | `asks` | what needs the person's approval (ending a rule, the commit check, …) is refused, and the agent gets the whole command for the person to run in their own terminal. Set `true` only if the CLI can put a question to the person and run another command in place of the original |
-| `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are asked about at the turn's end |
+| `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are asked about at the turn's end. The session start tells the agent to judge the rest itself |
 | `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
 | `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
 | `attended` | the session counts as attended. Set `false` where nobody is there |
@@ -81,4 +85,4 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | `pluginDir` | `sutarta hook install` refuses: it can't set up the commit check |
 | `version` | left out of `sutarta report` |
 
-A driver lists in `can` which of five optional parts its CLI has. With `ask` (`asks`), `sweep` (`isSwept`) and `allow` (it can run a call without its own permission prompt), the same tests expect another answer: a question instead of a refusal, a check of files outside the project, an approval instead of nothing. Tests about `judge` (`judges`) and `helpers` (helper agents) run only for a CLI that has them, as there is nothing to test without. No other contract test is skipped. `tests/contract/without.test.mjs` checks each row of this table on the fake CLI, which has none of it. What an adapter adds beyond this page (reading the CLI's transcript, its settings, its output format) gets tests of its own in `tests/adapters/<name>/`.
+A driver lists in `can` which of six optional parts its CLI has. With `ask` (`asks`), `sweep` (`isSwept`) and `allow` (it can run a call without its own permission prompt), the same tests expect another answer: a question instead of a refusal, a check of files outside the project, an approval instead of nothing. Tests about `judge` (`judges`) and `helpers` (helper agents) run only for a CLI that has them, as there is nothing to test without; the note a hold gives when a file is read is expected only with `read`. No other contract test is skipped. **What a CLI can't do at all** goes into the driver's `cannot`: the exact title of the test, and the reason. That test must then fail; when it passes, the entry has to go. Codex has two. `tests/contract/without.test.mjs` checks each row of this table on the fake CLI, which has none of it. What an adapter adds beyond this page (reading the CLI's transcript, its settings, its output format) gets tests of its own in `tests/adapters/<name>/`.

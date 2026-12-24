@@ -607,6 +607,8 @@ export function sessionStart(ctx, { source = null } = {}) {
     } catch { /* shown next time */ }
   }
   const lines = [staleLines(project.root, host.files.list)];
+  // No model reads the messages for this host, and the wordings core knows are few.
+  if (!host.judges && !store.readOnly) lines.push(`${P}only wordings such as "from now on" are noticed in what the person writes. Read each message for the rest: when part of it holds beyond the task ("for all our repos: …", "we use …"), answering "noted" keeps nothing, and the next session won't know it. Record it with the ${host.words.remember} before you answer; sutarta is a command for your shell.`);
   if ((source === 'startup' || source == null) && host.attended !== false) { try { lines.push(greeting(data, team, host.env)); } catch { /* next session */ } }
   if (team) {
     try { const all = pendingFor(store, project.root, host); if (all.length) lines.push(...pendingLines(all.slice(0, PENDING_SHOWN), all.length - PENDING_SHOWN)); } catch { /* next session */ }
@@ -817,7 +819,7 @@ export function beforeTool(ctx, call) {
     afterNeeded(ctx, rs, session);
     /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string, parts?: import('./route.js').Part[] }) => T|null) => T|null} */
     const each = (fn) => { for (const r of rs) { try { const x = fn({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, parts: r.parts, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
-    const bl = each((a) => checkBlock({ ...a, session, turnKey }));
+    const bl = each((a) => checkBlock({ ...a, session, turnKey, asks: !!host.asks }));
     if (bl) {
       remember(bl.keys);
       bump(store, bl.keys && bl.keys.length ? 'heldBack' : 'blocked');
@@ -858,7 +860,7 @@ export function beforeTool(ctx, call) {
   for (const r of rs) {
     try {
       const a = { rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo };
-      const bl = checkBlock({ ...a, session, turnKey });
+      const bl = checkBlock({ ...a, session, turnKey, asks: !!host.asks });
       if (bl) { remember(bl.keys); bump(store, bl.keys && bl.keys.length ? 'heldBack' : 'blocked'); return bl.out; }
       const held = checkHoldWrite(a);
       if (held) return held;
@@ -1271,12 +1273,15 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   const seen = new Set(); // one for several repos is listed once
   const all = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
     const at = s.repo ? `in ${oneLine(s.repo, 40)}, ` : '', until = m.meta.until ? `until ${oneLine(m.meta.until, 80).replace(/^until\s+/i, '')}; ` : '';
-    return { only: k === 'task' && !m.meta.trigger, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)})` };
+    return { only: k === 'task' && !m.meta.trigger, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
   })));
   const only = all.filter((r) => r.only), others = all.filter((r) => !r.only);
   const files = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${oneLine(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
   if (!all.length && !files.length) return '';
-  let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700; // 700: the fixed sentences
+  // Where the person can't be asked, an agent that isn't told how a rule ends may just say that it has; and one that
+  // has to look the command up may answer without doing so. So the whole command is here, and each rule's id.
+  const ending = host.asks ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder. When they want one ended, put this command in your answer, whole, with the id of that rule in it; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
+  let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700 - ending.length; // 700: the fixed sentences
   /** @type {string[]} */
   const out = [], names = [];
   let later = only.reduce((n, r) => n + r.name.length + 2, 0);
@@ -1295,7 +1300,7 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   const cutRules = fill(others.map((r) => r.line)), cutFiles = fill(files);
   if (cutRules) out.push(`(${cutRules} more, which come up at their command or edit: sutarta list)`);
   if (cutFiles) out.push(`(${cutFiles} more lines are recorded in the project's instruction files)`);
-  return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:\n${out.join('\n')}`;
+  return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:\n${out.join('\n')}${ending}`;
 }
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {

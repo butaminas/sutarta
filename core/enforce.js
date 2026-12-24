@@ -6,11 +6,11 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, runsBlocked, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
-import { partsBlocked, namesPackage } from './route.js';
+import { partsBlocked, namesPackage, scriptBlocked } from './route.js';
 import { unhidden } from './team.js';
 import { cameUp } from './unused.js';
 
@@ -219,7 +219,9 @@ function blockHit({ rules, root, cwd, command, parts, file }) {
     const runs = runsOf(b);
     const paths = (b.meta.paths || []).filter((g) => typeof g === 'string' && !EVERYTHING.test(g.trim()));
     if (command) {
-      const r = runs.length ? runsBlocked(command, parts ? runs.filter((x) => !namesPackage(x, root)) : runs, root) || partsBlocked(parts || [], runs, root) : null;
+      const r = runs.length ? scriptBlocked(parts || [{ dir: cwd || root, text: command }], runs, root)
+        || runsBlocked(command, parts ? runs.filter((x) => !namesPackage(x, root) || runsScript(x, root)) : runs, root)
+        || partsBlocked(parts || [], runs.filter((x) => !runsScript(x, root)), root) : null;
       if (r) return { b, what: `\`${r}\`` };
       for (const p of bashWrites(command, { root, cwd })) { const g = hitsPath(p, paths, root); if (g) return { b, what: p.startsWith(':') || p === '.' ? `this command (it would change ${g})` : p }; }
     }
@@ -231,17 +233,18 @@ function blockHit({ rules, root, cwd, command, parts, file }) {
   return null;
 }
 
-/** @param {Memory} b @param {string} root @param {string} what @param {string|null|undefined} repo */
-const blockedText = (b, root, what, repo) => `${P}stopped before it ran: ${what} breaks ${b.meta.start === 'strict' ? 'a rule of' : 'a rule that was broken before in'} ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')${b.meta.audience === 'team' ? '; that lifts it for everyone who shares it' : ''}.`;
+// asks: can the CLI put a question to the person? If not, they end a block in their own terminal.
+/** @param {Memory} b @param {string} root @param {string} what @param {string|null|undefined} repo @param {boolean} asks */
+const blockedText = (b, root, what, repo, asks) => `${P}stopped before it ran: ${what} breaks ${b.meta.start === 'strict' ? 'a rule of' : 'a rule that was broken before in'} ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, ${asks ? `by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')` : `in their own terminal. If they want that, run sutarta end ${b.meta.id} --why '<their words>' here: it is refused, and prints the whole command to give them`}${b.meta.audience === 'team' ? '; that lifts it for everyone who shares it' : ''}.`;
 /** @param {Memory} b @param {string} root @param {string} what @param {string|null|undefined} repo */
 const watchText = (b, root, what, repo) => `${P}held back: ${what} would break a rule recorded for ${repo || 'this project'}: ${said(b, root)}. Tell the person. If they have changed the rule, record that (sutarta end ${b.meta.id}); running it anyway counts as breaking it again, and from then on it is blocked.`;
 
-/** @param {Where & { command?: string|null, parts?: Part[], file?: string|null, session: SessionState, turnKey: string }} input @returns {Refused|null} */
-export function checkBlock({ rules, root, cwd, command, parts, file, session, turnKey, repo = null }) {
+/** @param {Where & { command?: string|null, parts?: Part[], file?: string|null, session: SessionState, turnKey: string, asks?: boolean }} input @returns {Refused|null} */
+export function checkBlock({ rules, root, cwd, command, parts, file, session, turnKey, repo = null, asks = true }) {
   if (!rules.block.length) return null;
   const hit = blockHit({ rules, root, cwd, command, parts, file });
   if (!hit) return null;
-  if (hit.b.meta.state === 'active') return { out: denyOut(blockedText(hit.b, root, hit.what, repo)) };
+  if (hit.b.meta.state === 'active') return { out: denyOut(blockedText(hit.b, root, hit.what, repo, asks)) };
   const key = `b:${turnKey}:${hit.b.meta.id}`;
   if ((session.refused || []).includes(key)) return null;
   return { out: denyOut(watchText(hit.b, root, hit.what, repo)), keys: [key] };

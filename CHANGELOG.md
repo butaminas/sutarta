@@ -4,7 +4,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- **Codex, as an experiment.** Sutarta can be installed in OpenAI's Codex: rules go into `AGENTS.md`, holds and blocks stop commands and patches, failed commands leave lessons, and a shared space works from both. You approve its hooks when you install it and after each update. Ending a rule or choosing a shared space is a command you run in your own terminal there. It has been tried in 18 short sessions with Codex 0.179; what worked, what didn't and what is untried is in the [README](README.md#codex-experimental).
+
 ### Fixed
+
+- **A block on a script now covers the script, in every usual way to start it.** "Never run `scripts/reset.sh`" was refused as too broad, or, saved as `sh scripts/reset.sh`, let `./scripts/reset.sh`, `bash scripts/reset.sh` and `source scripts/reset.sh` through. Now all of these are stopped, also from another folder, in a git worktree, through a symlink, or with a variable in the path (`"$ROOT"/scripts/reset.sh`). A block on `npm run dev` also covers the script it runs, when that is a single command. Another script of the same name in another folder still runs, and so do tools in `node_modules` and `vendor`; `bash -n`, which only checks the syntax, does too. Blocks you already have work this way too. Still not seen: a script fed to a shell (`cat x.sh | sh`, `sh < x.sh`), a copy of it, one that another script, a makefile, `find -exec` or `ssh` starts, and one whose whole name is in a variable or a glob.
+- **Looking at a repo no longer runs programs that its git config names.** Git can start a program of the repo's choosing when it is asked for the status or a diff (`core.fsmonitor`, clean filters, hooks, diff and signature programs), and sutarta asks git from its hooks, which can run outside an agent's sandbox. None of these run for sutarta now. With git-lfs, a held file that was touched but not changed can count as changed, so `git stash` or `git checkout .` may be stopped once more than needed.
+- **The line sutarta gives you for a pre-commit hook of your own now really checks.** It didn't say where your rules are kept, so from a terminal the check found none and let every commit through. If you added the line before, ask Claude to run `sutarta hook install` again and replace it with the new one. A hook that sutarta installed itself was never affected.
 
 - **In a shared space, a rule that another agent keeps for itself only is out of Claude's reach.** Claude was never told such a rule, but could still name it by its id: the prompt showed its text, and a yes ended it for the other agent. Now it isn't found. A rule you kept for another agent from Claude Code (`--for codex`) can still be ended there.
 - Claude Code started from another agent's shell keeps its own rules, session and shared space, instead of taking over those of the agent around it.

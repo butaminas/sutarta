@@ -27,9 +27,9 @@ import { teamConfig, manifest, repoMatch, repoKey, inReach } from './team.js';
 /** tie: the person has to say which room. @typedef {{ error: string, rooms: string[], tie?: boolean }} NoPlan */
 /** A piece of a command line and the folder it runs in. every: in every package there. @typedef {{ dir: string, text: string, every?: boolean }} Part */
 import { transportFor } from './transports/index.js';
-import { repoChain, chainOf, identityOf, submodules, realish } from './repos.js';
-import { splitCommands, simple, expand, scriptName } from './shell.js';
-import { canonical, covers, spellings } from './rules.js';
+import { repoChain, chainOf, identityOf, submodules, realish, gitDirs } from './repos.js';
+import { commands, splitCommands, simple, expand, scriptName } from './shell.js';
+import { asScript, fileAt, UNKNOWN, canonical, covers, spellings } from './rules.js';
 import { Store, roomYes, messageOf } from './store.js';
 import { parse } from './frontmatter.js';
 import { walkScope } from './walk.js';
@@ -232,6 +232,37 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
 export function namesPackage(run, root) {
   const top = realish(root), parts = partsOf(run, top);
   return parts.length > 0 && parts.every((p) => { const d = realish(p.dir); return !p.every && d !== top && chainOf(d)[0] === top; });
+}
+// Is the file at this path the project's `file`: that file, also by a symlink; the same one in another checkout of
+// the repo (a worktree); or one that isn't there yet and would be it in a checkout the same line makes?
+/** @param {string} at @param {string} file @param {string} root */
+function sameFile(at, file, root) {
+  const id = (/** @type {string} */ p) => { try { const s = fs.statSync(p); return `${s.dev}:${s.ino}`; } catch { return ''; } };
+  const it = id(at), mine = path.join(root, file);
+  if (!it) return at.endsWith(`/${file}`);
+  if (it === id(mine)) return true;
+  if (path.basename(at) !== path.basename(file)) return false;
+  const dir = realish(path.dirname(at)), top = chainOf(dir)[0];
+  const common = (/** @type {string} */ r) => { const d = gitDirs(r); return d && realish(d.common); };
+  return !!top && path.relative(top, path.join(dir, path.basename(at))) === file && !!common(root) && common(top) === common(root);
+}
+// A block on a file of the project covers that file, from whichever folder it is started. Only a path known to be
+// another file goes free: with a variable in it, or in a folder that isn't known, a file of that name counts.
+/** @param {Part[]} parts @param {string[]} runs @param {string} root */
+export function scriptBlocked(parts, runs, root) {
+  const top = realish(root);
+  const have = parts.flatMap((p) => { const dir = realish(p.dir); return expand(p.text, dir).flatMap((c) => {
+    const i = fileAt(c.argv), at = c.argv[i];
+    if (i < 0) return [];
+    const unknown = UNKNOWN.test(at) || (!!p.every && !/^[~/]/.test(at));
+    return [{ at: unknown ? at : path.resolve(dir, at.replace(/^~(?=\/)/, os.homedir())), unknown, args: c.argv.slice(i + 1) }];
+  }); });
+  return runs.find((r) => {
+    // The file itself, or the one a package script of one command runs.
+    const own = commands(r), all = own.length === 1 ? expand(r, top) : [];
+    const want = all.length && all.length < 3 ? asScript(all[all.length - 1].argv, top) : null;
+    return want && have.some((h) => covers(['sh', want[1], ...h.args], want) && (h.unknown ? path.basename(h.at) === path.basename(want[1]) : sameFile(h.at, want[1], top)));
+  }) || null;
 }
 /** @param {Part[]} parts @param {string[]} runs @param {string} root */
 export function partsBlocked(parts, runs, root) {

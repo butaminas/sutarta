@@ -1,6 +1,8 @@
 // Blocks: commands and files a rule forbids. Only the person lifts one.
 import assert from 'node:assert/strict';
-import { contract, shell, write, quiet, ok, idIn } from './drivers.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { contract, shell, write, quiet, ok, idIn, put, git } from './drivers.mjs';
 
 const RUNS = 'npm run db:fresh, node scripts/db.mjs fresh, node scripts/db.mjs wipe';
 const block = (s, ...extra) => s.sutarta('remember', '--kind', 'block', '--text', 'Never wipe the local database', '--who', 'me', '--why', 'it holds an hour of test data', '--run', RUNS, '--paths', 'data/app.sqlite', ...extra);
@@ -141,4 +143,50 @@ contract('a script that ends its own things lifts no block', (host) => {
   assert.equal(s.tries(shell("awk '{ n += $1 } END { print n }' ~/code/sutarta/sizes.txt")).refused, '');
   assert.equal(s.tries(shell("cat ~/code/sutarta/sizes.txt | awk '{ n += $1 } END { print n }'")).refused, '');
   assert.equal(s.tries(shell("cd ~/code/sutarta && awk -F, 'NR > 1 || /x/ { n += $2 } END { print n }' \"$FILE\" | sort -n")).refused, '');
+});
+
+contract('a block on a script covers that file, however it is started, and no other file or tool of its name', (host) => {
+  for (const [run, stopped, runs] of [
+    ['bash scripts/wipe.sh, sh scripts/wipe.sh, ./scripts/wipe.sh', ['./scripts/wipe.sh'], ['cat scripts/wipe.sh']],
+    ['sh scripts/wipe.sh', ['./scripts/wipe.sh', 'bash scripts/wipe.sh', 'cd scripts && ./wipe.sh', '. scripts/wipe.sh', 'source scripts/wipe.sh'], ['source server/scripts/wipe.sh', 'cd server && sh scripts/wipe.sh', './server/scripts/wipe.sh', 'node_modules/.bin/wipe.sh']],
+  ]) {
+    const root = host.project(), s = host.session(root);
+    for (const f of ['scripts/wipe.sh', 'server/scripts/wipe.sh', 'node_modules/.bin/wipe.sh']) put(root, f, 'true\n');
+    s.says('Never run scripts/wipe.sh, it wipes the data.');
+    ok(s.sutarta('remember', '--kind', 'block', '--text', 'Never run scripts/wipe.sh', '--who', 'me', '--why', 'it wipes the data', '--run', run, '--start', 'strict'));
+    for (const c of stopped) assert.match(s.tries(shell(c)).refused, /Never run scripts\/wipe\.sh/, `${run} | ${c}`);
+    for (const c of runs) assert.equal(s.tries(shell(c)).refused, '', `${run} | ${c}`);
+  }
+});
+
+contract('a block on a tool of the project holds where the path has something unknown in it, and in a worktree', (host) => {
+  const root = host.project(), s = host.session(root);
+  put(root, 'bin/tool', 'true\n'); put(root, 'scripts/reset.sh', 'true\n'); put(root, 'server/bin/tool', 'true\n');
+  git(root, 'add', '-A'); git(root, 'commit', '-qm', 'tool'); git(root, 'worktree', 'add', '-q', '.claude/worktrees/x');
+  fs.symlinkSync('scripts/reset.sh', path.join(root, 'again'));
+  s.says('Never run bin/tool sub or scripts/reset.sh.');
+  ok(s.sutarta('remember', '--kind', 'block', '--text', 'Never reset', '--who', 'me', '--why', 'none', '--run', 'bin/tool sub, scripts/reset.sh', '--start', 'strict'));
+  for (const c of ['"$CLAUDE_PROJECT_DIR"/bin/tool sub', '$PWD/bin/tool sub', '"$(git rev-parse --show-toplevel)/bin/tool" sub', '.claude/worktrees/x/bin/tool sub', 'sh "$ROOT/scripts/reset.sh"', './again']) assert.match(s.tries(shell(c)).refused, /Never reset/, c);
+  for (const c of ['server/bin/tool sub', 'bin/tool other', 'bash -n scripts/reset.sh', '"$ROOT/bin/other" sub']) assert.equal(s.tries(shell(c)).refused, '', c);
+});
+
+contract('a block on a script: its arguments count, also through a package script, and a tool of the project stays too broad', (host) => {
+  const root = host.project(), s = host.session(root), pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  put(root, 'scripts/data.sh', 'true\n'); put(root, 'server/data.sh', 'true\n');
+  put(root, 'package.json', JSON.stringify({ ...pkg, scripts: { ...pkg.scripts, wipe: './scripts/data.sh wipe', list: './scripts/data.sh list' } }));
+  s.says('Never run scripts/data.sh wipe.');
+  const block = (run) => s.sutarta('remember', '--kind', 'block', '--text', 'Never wipe', '--who', 'me', '--why', 'none', '--run', run, '--start', 'strict');
+  ok(block('./scripts/data.sh wipe'));
+  for (const c of ['sh scripts/data.sh wipe', 'scripts/data.sh --now wipe', 'npm run wipe']) assert.match(s.tries(shell(c)).refused, /Never wipe/, c);
+  for (const c of ['./scripts/data.sh list', 'npm run list', './server/data.sh wipe']) assert.equal(s.tries(shell(c)).refused, '', c);
+  for (const tool of ['node_modules/.bin/jest', './vendor/bin/sail', 'git']) assert.match(block(tool).stderr, /would stop every use of that program/, tool);
+});
+
+contract('a refusal says how the person lifts the block in this CLI', (host) => {
+  const s = host.session(host.project());
+  s.says('Never wipe the local database.');
+  const id = idIn(ok(block(s, '--start', 'strict'))), no = s.tries(shell('npm run db:fresh')).refused;
+  if (host.can.includes('ask')) return assert.match(no, new RegExp(`by saying so in their own message \\(then: sutarta end ${id} --why '<their words>'\\)`));
+  assert.match(no, new RegExp(`in their own terminal\\. If they want that, run sutarta end ${id} --why '<their words>' here: it is refused, and prints the whole command`));
+  assert.match(s.sutarta('end', id, '--why', 'done').stderr, new RegExp(`scripts/sutarta end ${id}|sutarta.* end ${id}`));
 });

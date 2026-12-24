@@ -10,8 +10,11 @@
 //                'judge'    it can have a message read in the background (host.judges)
 //                'sweep'    it says which files the sweep checks (host.isSwept)
 //                'helpers'  it has helper agents, and says which one made a call
+//                'read'     it has a tool of its own that reads a file (without it the agent uses its shell)
 //   remember   how the agent records something, by the name it knows (host.words.remember)
 //   mainFile   the instruction file a project-wide rule goes in
+//   cannot     the tests its CLI can't pass, by their exact title, each with the reason. Such a test still runs, and has
+//              to fail: one that passes is taken off the list
 //   session(root, { data, env, judge })   a session starts in the project (judge: the shell command that
 //                reads messages in the background; without it nobody does); it gives:
 //     first                   what its start said
@@ -94,7 +97,9 @@ export function project(mainFile) {
 export function contract(title, fn, { needs = '', on = chosen } = {}) {
   for (const d of on) {
     if (needs && !d.can.includes(needs)) continue;
-    test(`${d.name}: ${title}`, () => fn(hostOf(d)));
+    const why = d.cannot?.[title];
+    if (why) test(`${d.name} can't: ${title} (${why})`, () => assert.rejects(async () => fn(hostOf(d)), undefined, `it can: take it off the list in ${d.name}'s driver`));
+    else test(`${d.name}: ${title}`, () => fn(hostOf(d)));
   }
 }
 const hostOf = (d) => ({

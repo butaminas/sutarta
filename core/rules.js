@@ -9,7 +9,7 @@ import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
 import { matches, globToRegExp, expandBraces } from './glob.js';
-import { commands, expand, normalise, scriptName, words } from './shell.js';
+import { commands, expand, isShell, normalise, scriptName, words } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
 
@@ -593,10 +593,41 @@ const inRepo = (root) => (/** @type {string} */ x, /** @type {number} */ i) => {
   if (path.isAbsolute(x)) return root && (x === root || x.startsWith(root + '/')) ? path.relative(root, x) || '.' : x;
   return path.normalize(x);
 };
+// What runs the file named after it: a shell, or this shell itself (. x.sh, source x.sh).
+const startsFile = (/** @type {string} */ program) => isShell(program) || program === '.' || program === 'source';
+// What can't be known before the shell runs: a variable, what a command prints, a glob, another person's home.
+export const UNKNOWN = /[$`*?[{]|^~[^/]/;
+// Which argument names the file a command runs. -1: none (bash -c runs its text); -2: it is only read (bash -n).
+/** @param {string[]} argv */
+export function fileAt(argv) {
+  let i = 0;
+  if (startsFile(argv[0] || '')) {
+    for (i = 1; /^[-+]/.test(argv[i] || ''); i += /o$/.test(argv[i]) ? 2 : 1) { // -o pipefail
+      const [, c, n] = (isShell(argv[0]) && /^-[a-zA-Z]*?(?:(c)|(n))/.exec(argv[i])) || [];
+      if (c || n) return n ? -2 : -1;
+    }
+  }
+  return argv[i] && (i || argv[i].includes('/')) ? i : -1;
+}
+// A file of the project that is run by its path is one command however it is started: ./x.sh, sh x.sh, bash x.sh, its
+// whole path, or from another folder. As [sh, the file from the root, its arguments]; null for anything else, also for
+// a program that a package manager put in the project, and a path that isn't known.
+/** @param {string[]} argv @param {string} root @returns {string[]|null} */
+export function asScript(argv, root) {
+  const i = fileAt(argv), file = i < 0 || UNKNOWN.test(argv[i]) ? null : toRel(root, root, argv[i]);
+  return !file || /(?:^|\/)(?:node_modules|vendor)\//.test(file) ? null : ['sh', file, ...argv.slice(i + 1)];
+}
+/** Is a block's command such a file? @param {string} run @param {string} root */
+export const runsScript = (run, root) => { const top = commands(run); return top.length === 1 && !!asScript(top[0].argv, root); };
+// Does a command name a known file to run? Then only the file itself tells whether it is the blocked one (scriptBlocked
+// in ./route.js), not its name. With anything unknown in the path, the name still counts.
+const namesFile = (/** @type {string[]} */ argv) => { const i = fileAt(argv); return i === -2 || (i >= 0 && !UNKNOWN.test(argv[i]) && canonical(argv)[0] === path.basename(argv[0])); };
 /** @param {string} line @param {string[]} runs @param {string} root */
 export function runsBlocked(line, runs, root) {
-  const have = expand(line, root).map((c) => canonical(c.argv.map(inRepo(root))));
+  const all = expand(line, root), as = (/** @type {{ argv: string[] }[]} */ cs) => cs.map((c) => canonical(c.argv.map(inRepo(root))));
+  const every = as(all), unnamed = as(all.filter((c) => !namesFile(c.argv)));
   for (const r of runs) {
+    const have = runsScript(r, root) ? unnamed : every;
     for (const want of spellings(r, root)) {
       if (want.length && have.some((h) => covers(h, want))) return r;
     }

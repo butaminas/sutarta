@@ -16,7 +16,7 @@ import { asked, markOf } from './guess.js';
 import { PROV, rulePart, normLine } from './text.js';
 import { endsOn, conditionMet, noteTopics } from './rules.js';
 import { commands as shellCommands } from './shell.js';
-import { canonical, tooBroad } from './rules.js';
+import { canonical, asScript, tooBroad } from './rules.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, parseRepos, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
 import { markRoomAccepted, yesAddress, removeDir, removeFile, moveDir, markHere } from './store.js';
@@ -28,7 +28,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
-import { leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
+import { inTerminal, leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
 import { known, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -632,7 +632,7 @@ const commands = {
     if (kind === 'block') {
       const runs = run !== undefined ? list(run).map((r) => (plan ? runIn(r, project.root) : r)) : [];
       meta.run = runs;
-      const broad = runs.find((r) => { const c = shellCommands(r); return c.length === 1 && tooBroad(canonical(c[0].argv)); });
+      const broad = runs.find((r) => { const c = shellCommands(r); return c.length === 1 && tooBroad(canonical(c[0].argv)) && !asScript(c[0].argv, project.root); });
       if (broad) throw new Refusal(2, `sutarta remember: --run '${broad}' would stop every use of that program. Give the command that breaks the rule, with its arguments (e.g. '${broad} <what it was run with>').`);
       meta.paths = paths !== undefined ? rebased(splitGlobs(paths), '--paths') : [];
       // A rule that was already written down was the reminder, and it failed: it blocks at once.
@@ -645,7 +645,7 @@ const commands = {
       meta.breaches = 1;
       if (strict && !written) meta.start = 'strict';
       ends = strict
-        ? ' It is in force now: what it covers is stopped before it runs. Only the person can lift it, by approving that.'
+        ? ' It is in force now: what it covers is stopped before it runs. Only the person can lift it, ' + (host.asks ? 'by approving that.' : 'in their own terminal.')
         : ' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.';
     }
     if (plan) {
@@ -894,9 +894,10 @@ const commands = {
       return 0;
     }
     if (!plugin) throw new Refusal(1, 'sutarta hook: the folder sutarta runs from is not known here, so the commit check can\'t be set up. Nothing was written.');
-    if (s.state === 'other') throw new Refusal(2, `sutarta hook: there is a pre-commit hook already (${at}), and it was left as it is. To run the check from it too, add this line to it (ask the person first):\n  ${hookLine(plugin)}`);
-    if (s.set) throw new Refusal(2, `sutarta hook: this repo keeps its hooks in a folder of its own (core.hooksPath = ${s.set}), which others may share. Nothing was written. To run the check there, add this line to its pre-commit (ask the person first):\n  ${hookLine(plugin)}`);
-    installHook(root, { plugin, data: dataRoot || null, host: host.name });
+    const from = { plugin, data: dataRoot || null, host: host.name };
+    if (s.state === 'other') throw new Refusal(2, `sutarta hook: there is a pre-commit hook already (${at}), and it was left as it is. To run the check from it too, add this line to it (ask the person first):\n  ${hookLine(from)}`);
+    if (s.set) throw new Refusal(2, `sutarta hook: this repo keeps its hooks in a folder of its own (core.hooksPath = ${s.set}), which others may share. Nothing was written. To run the check there, add this line to its pre-commit (ask the person first):\n  ${hookLine(from)}`);
+    installHook(root, from);
     out(`Installed: ${at}. Before each commit in this checkout, what is staged is checked against the holds and blocks; a commit that breaks one is stopped, with the rule, who and why. git doesn't share hooks: a teammate installs it on their machine with\n  sh <plugin folder>/scripts/sutarta hook install\n(it needs Node 22 or newer and the plugin folder, not ${host.words.agent}). Skip it once: git commit --no-verify.`);
     return 0;
   },
@@ -980,6 +981,8 @@ const commands = {
       const scope = where.has(meta.id) ? `  (in ${where.get(meta.id)})` : Array.isArray(meta.repos) ? `  (applies in ${meta.repos.join(', ')})` : '';
       out(`${meta.id}  ${meta.kind}${meta.status === 'ended' ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
     }
+    // An agent that has only the id makes up the rest of a command that it can't run itself.
+    if (!host.asks && host.env.SUTARTA_SESSION && items.some(({ meta }) => meta.status !== 'ended' && meta.kind !== 'note')) out(`To end one, the person runs this in their own terminal, in this folder, with its id from above:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`);
     if (native.length) {
       out('Recorded in project files:');
       for (const n of native) {

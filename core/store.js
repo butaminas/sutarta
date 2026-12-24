@@ -43,6 +43,18 @@ function atomicWrite(file, text) {
   fs.renameSync(tmp, file);
 }
 
+// The person's settings for sutarta, for a host whose plugins have none of their own (settings.json in the data folder).
+/** @typedef {{ shared_space?: string, usage_stats?: boolean }} Settings */
+const settingsFile = (/** @type {string} */ data) => path.join(data, 'settings.json');
+/** null: there, but it can't be read. @param {string} data @returns {Settings|null} */
+export const readSettings = (data) => (fs.existsSync(settingsFile(data)) ? readJson(settingsFile(data), null) : {});
+/** @param {string|null} data @param {Settings} change @returns {import('./host.js').SaveResult} */
+export function saveSettings(data, change) {
+  const now = data && readSettings(data);
+  if (!data || !now) return { error: "sutarta's settings file can't be read" };
+  try { atomicWrite(settingsFile(data), JSON.stringify({ ...now, ...change }, null, 2) + '\n'); return { ok: true }; } catch (e) { return { error: messageOf(e) }; }
+}
+
 /** What a file of our own holds: its shape is the caller's word for it. @template T @param {string} file @param {T} fallback @returns {T} */
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
