@@ -106,9 +106,9 @@ None of these calls a model. Run them from the repo's root.
 | What core does or says | `TEST_HOST=fake node --test tests/contract/*.test.mjs` | 3 minutes of tests, run side by side |
 | An adapter | `TEST_HOST=codex node --test tests/contract/*.test.mjs` (or `claude-code`) and `tests/adapters/<name>/` | the same |
 | Any text or behaviour in Claude Code | `node --test tests/adapters/claude-code/differential.test.mjs` | 2 minutes |
-| Only docs | `node --test tests/core/tracked-files.test.mjs` | seconds |
+| Only docs | `node --test tests/core/tracked-files.test.mjs`; for `docs/adapters.md` also `tests/contract/drivers.test.mjs` and `without.test.mjs`, which read it | seconds |
 
-CI runs everything, on four Node versions; its longest job takes 4 to 7 minutes ([runs of 2026-12-24](https://github.com/butaminas/sutarta/actions/workflows/test.yml)). A busy laptop can take several times that; `node --test --test-concurrency=3 …` leaves room for other work.
+CI runs everything, on four Node versions, with a job for each host; its longest job takes 3 to 4 minutes ([runs of 2026-12-25](https://github.com/butaminas/sutarta/actions/workflows/test.yml)). A busy laptop can take several times that; `node --test --test-concurrency=3 …` leaves room for other work.
 
 To find the test for a message, search `tests/` for a few of its words. Most messages are tested in `tests/contract/`, and a change to one usually shows in the differential test too. The full suite, the self-test and the scenarios with real sessions, which cost tokens: [tests/README.md](tests/README.md).
 
@@ -175,7 +175,7 @@ First see whether a field on a kind that exists would do. A new kind touches man
 
 ## Add an agent
 
-[docs/adapters.md](docs/adapters.md) takes over here: what the CLI must be able to do, the files you write, and the contract tests that decide when it is done. Read `tests/contract/fake/` with it, the smallest adapter that passes. Which CLIs were looked at, and what each lacks: [roadmap](docs/roadmap.md#more-agents).
+[docs/adapters.md](docs/adapters.md) takes over here: what the CLI must be able to do, the files you write, and the contract tests that decide when it is done. Read `tests/contract/fake/` with it, the smallest adapter that passes, and `adapters/codex/`, the smaller of the two real ones. Which CLIs were looked at, and what each lacks: [roadmap](docs/roadmap.md#more-agents).
 
 ## A pull request
 

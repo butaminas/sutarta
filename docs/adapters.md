@@ -21,17 +21,23 @@ Which CLIs were looked at for a next adapter, and what each lacks: [roadmap](roa
 | `adapters/<name>/hook.js` | `main([event])`: reads the CLI's event, calls core, prints the answer. The CLI runs it as `node core/entry.cjs hook <name> <event>` |
 | `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
 | `adapters/<name>/folders.js` | where the CLI keeps sutarta's data, with its line in `FOLDERS` in `adapters/others.js`: the agents beside it leave that alone, also before the CLI was ever started |
+| `adapters/<name>/skills/remember/SKILL.md` | what the agent is told about recording a rule. Start from Codex's |
+| the CLI's manifest | what the CLI reads to find the hooks and the skill, such as `.codex-plugin/plugin.json`. `scripts/release.mjs` lists the files with a version, and those whose change needs a changelog line |
 | `tests/adapters/<name>/driver.mjs` | plays the CLI for the contract tests; the header of `tests/contract/drivers.mjs` says what it gives |
+
+Before that, write down what the CLI offers and what you saw it do: [the pi design](design/pi-adapter.md) is an example, two pages long.
+
+**How the CLI starts the hook.** Its own Node may be too old or missing, so go through a `run.sh` like Codex's, with `scripts/find-node.sh`. A CLI that loads extensions into its own process gets a thin one, which starts a process for each event and turns the answer into what the CLI wants. Core is never imported there.
 
 If your adapter asks git something, use `git()` in `core/git.js`: a repo's config can name programs for git to start, and a hook may run outside the CLI's sandbox.
 
-Nothing in `core/` changes, and no list of names anywhere else. Set `SUTARTA_HOST=<name>` for the `sutarta` command in the agent's shell (`handOff`, below); without it the command takes the default, `claude-code`.
+Nothing in `core/` changes. Outside it, one more place knows the CLIs by name: `unloaded` and `offer` in each adapter's `files.js` (instruction files of the others). Set `SUTARTA_HOST=<name>` for the `sutarta` command in the agent's shell (`handOff`, below); without it the command takes the default, `claude-code`.
 
 ## What the CLI must be able to do
 
 For each event, build a context with `engine.context(host, { cwd, sessionId, turnId, helper })` (`helper`: the id of the helper agent that makes the call, if it isn't the main one), call one function of `core/session.js`, then `engine.after(ctx)`. **Use a new process per event**: core keeps what it has read in memory for one event only.
 
-`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in and keep it for the session, in a file under `dataRoot`. Without it core remembers nothing about a turn: a rule in the message doesn't come up again, and a failed command teaches nothing.
+`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in, also one sent while the agent works, and keep it for the session: in a file under `dataRoot`, or in the extension, if yours lives as long as the session. Without it core remembers nothing about a turn: a rule in the message doesn't come up again, and a failed command teaches nothing.
 
 | When | Call | Without it |
 |---|---|---|
@@ -52,12 +58,12 @@ Each call returns nothing, or an object with one or more of these:
 | Field | What the CLI must do |
 |---|---|
 | `deny` | not run the call, and give the agent this text |
-| `context` | give the agent this text |
+| `context` | give the agent this text. If the CLI can't do that before a call without refusing it, add it to the call's result |
 | `notice` | show the person this text |
 | `ask`, `command` | (only with `asks`, below) put this text to the person; on a yes, run `command` in place of the original. **On anything else, don't run the call** |
 | `allow` | optional: run the call without the CLI's own permission prompt |
 
-**Try a refusal on the real CLI.** An answer it doesn't support can let the call run: Codex does that with `ask`. And where the CLI can do it, a hook that crashes or hangs before a tool call must refuse the call.
+**Try a refusal on the real CLI.** An answer it doesn't support can let the call run: Codex does that with `ask`. Often this needs no login: point the CLI at a local script that answers like a model, with the calls you want to see. And where the CLI can do it, a hook that crashes or hangs before a tool call must refuse the call.
 
 An adapter that asks must also take the approval back out of a command (`withoutToken` in `core/approval.js`) before it reports that the command ran.
 
@@ -66,7 +72,7 @@ An adapter that asks must also take the approval back out of a command (`without
 Types and details are in `core/host.js`; `pnpm typecheck` fails when a required member is missing.
 
 - `name`: the adapter's folder name. `env`: the environment, with the CLI's own settings mapped to `SUTARTA_*`. Start from `ownEnv(env, name)` in `adapters/index.js`: a CLI can be started from another one's shell, and that one's session, data folder and shared space are in the environment then.
-- `dataRoot`: the folder sutarta keeps its data in, or null when unknown. It must outlive sessions and updates, and be this CLI's alone: rules, sessions, stats and the person's yes to a shared space are all kept there. Take `dataFolder(env, name)` from `adapters/index.js` first (it reads `SUTARTA_DATA`), then the folder the CLI gives. With null there is no sutarta: every call in the table above throws `the data folder is unknown`, nothing is held back, and the `sutarta` command stops with `words.noData`. Catch it at the session start and show it to the person.
+- `dataRoot`: the folder sutarta keeps its data in, or null when unknown. It must outlive sessions and updates, and be this CLI's alone: rules, sessions, stats and the person's yes to a shared space are all kept there. Take `dataFolder(env, name)` from `adapters/index.js` first (it reads `SUTARTA_DATA`), then the folder the CLI gives, or, if it gives plugins none, one of sutarta's own in the CLI's config folder. With null there is no sutarta: every call in the table above throws `the data folder is unknown`, nothing is held back, and the `sutarta` command stops with `words.noData`. Catch it at the session start and show it to the person.
 - `files`: the CLI's instruction files: which there are, what kind each is, where a project-wide line goes, where a rule for one folder goes. `kind` must say `env` for the project's `.env` files (`.env`, `.env.local`, `.env.example`): with another kind, an edit that puts a key where it belongs is refused.
 - `writeKind`, `knowledgeFiles`, `writesKnowledge`: is a write aimed at an instruction file; which files to check at the end of a turn for secrets and duplicates; which shell commands write into one.
 - `isAgentMemory`, `memoryIndex`: the CLI's own memory. If it has none: `() => false` and `''`.
@@ -78,7 +84,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 
 | Member | Without it |
 |---|---|
-| `asks` | what needs the person's approval (ending a rule, the commit check, …) is refused, and the agent gets the whole command for the person to run in their own terminal. Set `true` only if the CLI can put a question to the person and run another command in place of the original |
+| `asks` | what needs the person's approval (ending a rule, the commit check, …) is refused, and the agent gets the whole command for the person to run in their own terminal. Set `true` only if the CLI can put a question to the person and run another command in place of the original, and only in sessions where no program can answer for them |
 | `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are noticed, and come up once more when they weren't recorded. The session start tells the agent to judge the rest itself |
 | `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
 | `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
@@ -97,4 +103,4 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | `givenData` | the project's rules are never shared with the person's other agents on the machine (`core/together.js`). Give the data folder only when the CLI itself named it, never one from `SUTARTA_DATA`: a repo can set a variable |
 | `mains`, `unloaded`, `offer` (in `files`) | `sutarta place` replaces an earlier version only in the main file; recorded lines in instruction files of other agents that this one doesn't load aren't given to it; nobody offers to connect the files |
 
-A driver lists in `can` which of six optional parts its CLI has. With `ask` (`asks`), `sweep` (`isSwept`) and `allow` (it can run a call without its own permission prompt), the same tests expect another answer: a question instead of a refusal, a check of files outside the project, an approval instead of nothing. Tests about `judge` (`judges`) and `helpers` (helper agents) run only for a CLI that has them, as there is nothing to test without; the note a hold gives when a file is read is expected only with `read`. No other contract test is skipped. **What a CLI can't do at all** goes into the driver's `cannot`: the exact title of the test, and the reason. That test must then fail; when it passes, the entry has to go. Codex has two. `tests/contract/without.test.mjs` checks each row of this table on the fake CLI, which has none of it. What an adapter adds beyond this page (reading the CLI's transcript, its settings, its output format) gets tests of its own in `tests/adapters/<name>/`.
+A driver's calls are synchronous: each returns what was said, so start the hook with `spawnSync`. It lists in `can` which of six optional parts its CLI has. With `ask` (`asks`), `sweep` (`isSwept`) and `allow` (it can run a call without its own permission prompt), the same tests expect another answer: a question instead of a refusal, a check of files outside the project, an approval instead of nothing. Tests about `judge` (`judges`) and `helpers` (helper agents) run only for a CLI that has them, as there is nothing to test without; the note a hold gives when a file is read is expected only with `read`. No other contract test is skipped. **What a CLI can't do at all** goes into the driver's `cannot`: the exact title of the test, and the reason. That test must then fail; when it passes, the entry has to go. Codex has two. `tests/contract/without.test.mjs` checks each row of this table on the fake CLI, which has none of it. The tests run in a home folder of their own. For what you try by hand a temp `HOME` isn't enough, as the place for shared rules comes from the system's user record: import `tests/helpers.mjs` first. What an adapter adds beyond this page (reading the CLI's transcript, its settings, its output format) gets tests of its own in `tests/adapters/<name>/`.
