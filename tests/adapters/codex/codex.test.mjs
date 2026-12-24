@@ -202,7 +202,8 @@ test("a folder's own instructions are given before work there, by shell or patch
 test("a helper agent's instructions are not the person's words", () => {
   const s = start();
   s.hook('UserPromptSubmit', { prompt: 'From now on we always deploy on Fridays.', agent_id: 'a', agent_type: 'default' });
-  assert.equal(s.ends().sentBack, '');
+  s.ends();
+  assert.doesNotMatch(s.sutarta('list').stdout, /Fridays/);
   s.says('From now on we always deploy on Fridays.');
-  assert.match(s.ends().sentBack, /save or skip/);
+  assert.match(s.sutarta('list').stdout, /Fridays/);
 });

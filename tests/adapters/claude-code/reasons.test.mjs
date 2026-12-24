@@ -32,6 +32,17 @@ test('a reason the person never said is refused; theirs, or none, is kept', () =
   assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', "Don't touch the footer", '--who', 'me', '--why', 'the redesign branch is not merged yet', '--until', 'the redesign branch is merged', '--paths', 'ui/src/components/footer/**').status, 0);
 });
 
+test('recorded in the next session, a rule keeps the reason given with it in the one before', () => {
+  const root = project(), data = tmpdir();
+  session(root, data).prompt('From now on we squash merges, because the auditors read the history.');
+  const t = path.join(tmpdir(), 'transcript.jsonl');
+  fs.writeFileSync(t, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Add a tooltip to the header.' } }) + '\n');
+  const s = session(root, data, { SUTARTA_TRANSCRIPT: t });
+  const save = (why) => s.sutarta('place', '--kind', 'convention', '--text', 'Squash merges', '--who', 'me', '--why', why, '--where', 'all');
+  assert.equal(save('releases were slow on Mondays').status, 2);
+  assert.match(save('the auditors read the history').stdout, /: the auditors read the history/);
+});
+
 test('session start hands sutarta the transcript path, so the reason check runs in a real session', () => {
   const root = project();
   const s = session(root);

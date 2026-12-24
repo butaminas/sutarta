@@ -1,6 +1,6 @@
 # Can a Codex adapter meet the contract?
 
-**Built, in `adapters/codex/`,** as an experiment. This page is the research it was built from; [what was built](#what-was-built) says where it went another way, and [real sessions](#real-sessions) what works.
+**Built, in `adapters/codex/`,** as an experiment. This page is the research it was built from; [what was built](#what-was-built) says where it went another way, and [real sessions](#real-sessions) what works. Since then sutarta no longer sends the agent back at the end of a turn, on any CLI: `quiet`, `reply` and `block` below are gone.
 
 **Yes.** Every required row of [the contract](../adapters.md) is supported, four of them only with a workaround (`afterTool`, `toolFailed`, `handOff`, `env`). Nothing required has to become optional. The weakest point is how a shell command ended: Codex doesn't tell the hook, and the workaround reads a file whose format Codex doesn't promise to keep.
 

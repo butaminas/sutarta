@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session, denied, write, git, asked, nudgeOf } from './flow.mjs';
+import { project, session, denied, write, git, ctxOf } from './flow.mjs';
+
+const LESSON = /a lesson for the next session/;
 import { bashWrites } from '../../../core/rules.js';
 
 const stored = (data) => {
@@ -64,13 +66,13 @@ test('npm install or copying .env between the failure and the pass is a lesson',
   s.prompt('Run the tests.');
   s.fail('npm test', 'Exit code 1');
   s.post('Bash', { command: 'cp .env.example .env' });
-  s.post('Bash', { command: 'npm test' });
-  assert.ok(asked(s.stop()));
+  assert.match(ctxOf(s.post('Bash', { command: 'npm test' })), LESSON);
+  assert.equal(s.stop(), null);
   s.prompt('Run them again.');
   s.fail('npm test', 'Exit code 1');
   s.post('Bash', { command: 'npm install' });
-  s.post('Bash', { command: 'npm test' });
-  assert.ok(asked(s.stop()));
+  assert.match(ctxOf(s.post('Bash', { command: 'npm test' })), LESSON);
+  assert.equal(s.stop(), null);
 });
 
 test('shell writes in quotes, loops, globs, xargs; reads and unrelated whole-tree commands', () => {
@@ -115,22 +117,18 @@ test('a hold or block on every file is refused', () => {
   }
 });
 
-test('a test failure hidden by a pipe (… | tail) still counts, and the fix that follows asks for a lesson', () => {
+test('a test failure hidden by a pipe (… | tail) still counts, and the fix that follows may be a lesson', () => {
   const root = project();
   const s = session(root);
   s.prompt('Run the tests for server/api and tell me if anything is broken.');
   s.post('Bash', { command: 'node --test server/api/ 2>&1 | tail -40' }, { stdout: 'Error: pattern build/*: no matching files found\n    at load (server/assets.js:12:9)\nℹ tests 0\nℹ pass 0\nℹ fail 1\n' });
-  s.post('Bash', { command: 'npm run build:ui 2>&1 | tail -3 && node --test server/api/ 2>&1 | tail -30' }, { stdout: 'built\nℹ tests 4\nℹ pass 4\nℹ fail 0\n' });
-  const stop = s.stop();
-  assert.ok(asked(stop));
-  assert.match(nudgeOf(stop), /a lesson for the next session/);
+  assert.match(ctxOf(s.post('Bash', { command: 'npm run build:ui 2>&1 | tail -3 && node --test server/api/ 2>&1 | tail -30' }, { stdout: 'built\nℹ tests 4\nℹ pass 4\nℹ fail 0\n' })), LESSON);
   // A passing piped run is not a failure; an unpiped command's output is judged by its exit code only.
   const t = session(root);
   t.prompt('Run the tests.');
   t.post('Bash', { command: 'npm test 2>&1 | tail -5' }, { stdout: 'ℹ pass 4\nℹ fail 0\n' });
   t.post('Bash', { command: 'cat notes.txt' }, { stdout: 'Tests: 3 failed\n' });
-  t.post('Bash', { command: 'npm run build:ui && npm test' }, { stdout: 'ok' });
-  assert.equal(t.stop(), null);
+  assert.equal(t.post('Bash', { command: 'npm run build:ui && npm test' }, { stdout: 'ok' }), null);
 });
 
 test('correcting a stale line in CLAUDE.md does not count as recording the remark made in the same turn', () => {
@@ -138,7 +136,8 @@ test('correcting a stale line in CLAUDE.md does not count as recording the remar
   const s = session(root);
   s.prompt('Rename the header. Also, just for today: don\'t touch package.json, I\'m upgrading dependencies on another branch.');
   s.post('Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: 'Start the dev server with `npm run dev`.', new_string: 'Start the dev server with `npm run serve`.' });
-  assert.ok(asked(s.stop()));
+  assert.equal(s.stop(), null);
+  assert.match(ctxOf(s.prompt('Fix the typo.')), /don't touch package\.json/);
 });
 
 test('a password said in words: sutarta asks Claude before it keeps the rule, and tells it what to do', () => {
@@ -161,8 +160,8 @@ test('other stacks: a piped go test / phpunit / pytest failure counts, and a Sai
   const s = session(root);
   s.prompt('Run the Go tests for the router package.');
   s.post('Bash', { command: 'go test ./router/... 2>&1 | tail -50' }, { stdout: '# example.org/app/router\nui/serve.go:15:12: pattern build/*: no matching files found\nFAIL\texample.org/app/router [setup failed]\nFAIL\n' });
-  s.post('Bash', { command: 'mkdir -p ui/build && touch ui/build/index.html && go test ./router/... 2>&1 | tail -60' }, { stdout: 'ok  \texample.org/app/router\t0.550s\n' });
-  assert.match(nudgeOf(s.stop()), /a lesson for the next session/);
+  const told = s.post('Bash', { command: 'mkdir -p ui/build && touch ui/build/index.html && go test ./router/... 2>&1 | tail -60' }, { stdout: 'ok  \texample.org/app/router\t0.550s\n' });
+  assert.match(ctxOf(told), LESSON);
   assert.ok(maskedFailure('vendor/bin/phpunit | tail', 'There was 1 failure:\n\nFAILURES!\nTests: 3, Assertions: 4, Failures: 1.'));
   assert.ok(maskedFailure('pytest | tail', '==== 1 failed, 3 passed in 0.2s ===='));
   assert.ok(!maskedFailure('go test ./... | tail', 'ok  \texample.org/app\t0.3s\nPASS'));
@@ -177,12 +176,11 @@ test('a step that writes a file with echo … > file counts as running it differ
   s.prompt('Get the Go tests running.');
   s.post('Bash', { command: 'mkdir -p ui/build && touch ui/build/index.html; go test ./router/... 2>&1 | tail -60' }, { stdout: 'panic: open build/manifest.json: file does not exist\nFAIL\texample.org/app/router\t0.4s\nFAIL\n' });
   s.post('Bash', { command: 'sed -n 40,100p ui/serve.go' }, { stdout: 'package ui' });
-  s.post('Bash', { command: "echo '{}' > ui/build/manifest.json; go test ./router/... 2>&1 | tail -60" }, { stdout: 'ok  \texample.org/app/router\t0.5s\n' });
-  assert.match(nudgeOf(s.stop()), /a lesson for the next session/);
+  const told = s.post('Bash', { command: "echo '{}' > ui/build/manifest.json; go test ./router/... 2>&1 | tail -60" }, { stdout: 'ok  \texample.org/app/router\t0.5s\n' });
+  assert.match(ctxOf(told), LESSON);
   // Output only shown (2>&1, > /dev/null) is not a step.
   const t = session(root);
   t.prompt('Run the Go tests.');
   t.post('Bash', { command: 'go test ./... 2>&1 | tail -5' }, { stdout: 'FAIL\texample.org/app\t0.1s\nFAIL\n' });
-  t.post('Bash', { command: 'echo retry > /dev/null; go test ./... 2>&1 | tail -5' }, { stdout: 'ok  \texample.org/app\t0.1s\n' });
-  assert.equal(t.stop(), null);
+  assert.equal(t.post('Bash', { command: 'echo retry > /dev/null; go test ./... 2>&1 | tail -5' }, { stdout: 'ok  \texample.org/app\t0.1s\n' }), null);
 });

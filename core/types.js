@@ -86,13 +86,11 @@
  * @typedef {object} Turn
  * @property {string} [p]                a hash of the host's id for it
  * @property {'strong'|'soft'|'none'} [cue]
- * @property {boolean} [carried]         the cue came from the message before
  * @property {boolean} [recorded]
  * @property {boolean} [recorded_project]
  * @property {string|null} [placed]      the file sutarta place named
  * @property {string|null} [placed_line] a hash of the line it printed
  * @property {string} [placed_from]      the kept convention it was for
- * @property {boolean} [blocked]         the agent was sent back once
  * @property {boolean} [unblock]         the person asked to lift a block
  * @property {boolean} [asked]           sutarta said to ask the person
  * @property {boolean} [stopped]
@@ -103,24 +101,22 @@
  * @property {boolean} [learned]         a lesson from a failure was recorded
  * @property {boolean} [setup]           a shared space was set up or joined in this turn: no lesson is asked about
  * @property {boolean} [typed]           false: nobody typed this turn's message (a background agent's report, another session, a schedule)
- * @property {string} [said]             the start of the message, secrets taken out (remarks.js)
+ * @property {string} [said]             the message, secrets taken out and cut short (remarks.js)
  * @property {number} [judged]           when the background check of the message began (judge.js)
  * @property {Verdict} [verdict]
- * @property {string|null} [remark]      the remark kept for this turn (remarks.js)
- * @property {boolean} [joined]          the message was read together with the remark before it
- * @property {string} [also]            the remark it was read with: saved or skipped along with it
- * @property {number} [wt]                the turn's end reads an answer that comes by this time
- * @property {boolean} [settled]         the agent's skip was counted (stats.js)
- * @property {boolean} [savedAfterAsk]   asked to decide, it saved: counted (stats.js)
+ * @property {string|null} [remark]      the draft kept of this message (remarks.js)
+ * @property {string[]} [open]           the drafts the agent has to judge in this turn: that one, and those it was given
+ * @property {number} [saves]            rules recorded in this turn that settled no draft yet
+ * @property {boolean} [hinted]          the agent was told of a verdict that came while it worked
+ * @property {number} [lessonTold]       the agent was told that a failure may hold a lesson: 1 another command worked, 2 the same one did
  */
-/** What a judge said of a message: some of it should last, none of it, or it says remark `id` again. confidence: 0 to 1, from a judge that gives one; by: which judge; ms: how long it took. @typedef {{ v: 'lesson'|'none'|'returning'|'no answer', id?: string, confidence?: number, by?: string, ms?: number }} Verdict */
+/** What a judge said of a message: some of it should last, or none of it. confidence: 0 to 1, from a judge that gives one; by: which judge; ms: how long it took. @typedef {{ v: 'lesson'|'none'|'no answer', confidence?: number, by?: string, ms?: number }} Verdict */
 /** A failed command, as hashes. @typedef {{ k: string[], h: string, edited: boolean, steps: boolean }} Failure */
 /**
  * @typedef {object} SessionState
  * @property {number} [started]
  * @property {Turn} [turn]
- * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean }} [prev]
- * @property {Turn} [last]               the last typed turn, while turns nobody typed come after it
+ * @property {Turn} [prev]               the person's turn before this one
  * @property {string[]} [crons]          hashes of the prompts this session has scheduled
  * @property {string[]} [refused]        refuse-once keys
  * @property {string[]} [notes]          ids of notes given

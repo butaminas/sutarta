@@ -29,10 +29,8 @@ import { exitCode } from './transcript.js';
  * @property {string} [tool_use_id]
  * @property {boolean} [tool_target_is_remote]  its files are on another machine
  * @property {boolean} [review_only]       nothing runs: Codex only looks at the call
- * @property {boolean} [stop_hook_active]  Stop: already sent back once
- * @property {string|null} [last_assistant_message]  Stop
  */
-/** What a hook prints. @typedef {{ systemMessage?: string, decision?: 'block', reason?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow', permissionDecisionReason?: string, updatedInput?: { command: string } } }} HookOutput */
+/** What a hook prints. @typedef {{ systemMessage?: string, hookSpecificOutput?: { hookEventName: string, additionalContext?: string, permissionDecision?: 'deny'|'allow', permissionDecisionReason?: string, updatedInput?: { command: string } } }} HookOutput */
 
 const TIMED_OUT = 124; // what Codex writes down for a command it stopped
 /** @param {(string|null|undefined)[]} texts */
@@ -77,7 +75,7 @@ const handlers = {
   UserPromptSubmit: (ctx, input) => (input.agent_id ? null : engine.prompt(ctx, input.prompt || '')),
   PreToolUse: (ctx, input) => (input.tool_name === 'apply_patch' ? beforePatch(ctx, input.tool_input?.command || '') : engine.beforeTool(ctx, { kind: 'shell', command: input.tool_input?.command || '' })),
   PostToolUse: afterCall,
-  Stop: (ctx, input) => engine.turnEnd(ctx, { quiet: input.stop_hook_active === true, reply: input.last_assistant_message }),
+  Stop: (ctx, input) => engine.turnEnd(ctx),
   SubagentStart: (ctx) => engine.helperStart(ctx, { loads: true }),
 };
 
@@ -87,7 +85,6 @@ function render(event, r, instead) {
   // `ask` must never be sent: Codex doesn't know it, and runs the call.
   if (r?.deny || r?.ask) return of({ permissionDecision: 'deny', permissionDecisionReason: r.deny || r.ask });
   const notice = r?.notice ? { systemMessage: r.notice } : {};
-  if (r?.block) return { decision: 'block', reason: r.block, ...notice };
   const more = { ...(r?.context ? { additionalContext: r.context } : {}), ...(instead ? { permissionDecision: 'allow', updatedInput: { command: instead } } : {}) };
   return Object.keys(more).length ? { ...of(more), ...notice } : r?.notice ? notice : null;
 }

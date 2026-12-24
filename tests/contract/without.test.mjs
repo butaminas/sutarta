@@ -58,16 +58,19 @@ const ROWS = {
   judges() {
     const { s } = start();
     s.says('The clients like the dates in the exports better the ISO way.');
-    quiet(s.ends());
-    s.says(RULE);
-    assert.match(s.ends().sentBack, /From now on|remember command/);
+    s.ends();
+    assert.ok(!s.says(RULE).context.includes('ISO way'));
+    s.ends();
+    assert.ok(s.says('Fix the typo.').context.includes(RULE));
   },
   typed() {
     const { s } = start();
     s.says(`<a-report-of-the-cli>${RULE}</a-report-of-the-cli>`);
-    assert.ok(s.ends().sentBack, 'as if the person typed it');
+    s.ends();
+    assert.ok(s.says('Fix the typo.').context.includes(RULE), 'as if the person typed it');
     s.says(`[Solo timer #1] ${RULE}`);
-    quiet(s.ends(), "but Solo's notes");
+    s.ends();
+    quiet(s.says('And the other one.'), "but Solo's notes");
   },
   byPerson() {
     const { s } = start();

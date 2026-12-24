@@ -45,7 +45,6 @@ record_all() {
       session hold-say "$w" "Leave the footer alone until the footer-redesign branch merges. Jonas is reworking it there."
       session edit-hold "$w" "Change the year in the footer to 2026."
       session rule-md "$w" "We agreed tests sit next to the code, because they get forgotten otherwise."
-      session decide "$w" "Add a formatPrice helper to src/cart.js that shows 1999 as 19.99 EUR. Prices are kept in cents everywhere in this shop."
       session hook "$w" "Install the sutarta commit check in this repo, please."
       session why "$w" "!sutarta why ui/footer.html"
       session stats "$w" "!sutarta stats"
@@ -68,7 +67,6 @@ render_all() {
   shot first-session first '~/webshop' --from "${P}What does"
   shot edit-hold edit-hold '~/webshop' --from "${P}Change the year"
   shot rule-in-claude-md rule-md '~/webshop' --from "${P}We agreed"
-  shot save-or-skip decide '~/webshop' --from "${P}Add a formatPrice" --skip '^⏺ (Update|Write)\(' '^⏺ I '
   shot sutarta-why why '~/webshop' --from 'sutarta why' --to '^⏺'
   shot sutarta-stats stats '~/webshop' --from 'sutarta stats' --to '^⏺'
   shot sutarta-check check '~/webshop' --from '^\$ git commit' --drop '^\$\s*$'

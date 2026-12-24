@@ -30,9 +30,9 @@
     },
     "stop_nudge": {
       "type": "boolean",
-      "title": "Remind Claude to record rules at end of turn",
+      "title": "Remind Claude of rules it didn't record",
       "default": true,
-      "description": "On: when something you said seems to hold a rule, or a failed command was got round by another one, and nothing was saved, Claude has to decide before it ends: save it, or skip it and say why. At most once per turn. Off: never asked."
+      "description": "On: when something you said may be a rule, or a failed command was got round by another one, Claude gets a quiet note, and once more with your next message (or in the next session) if it wasn't saved. You are never asked. Off: no notes, and your messages aren't checked in the background."
     },
     "judge": {
       "type": "string",

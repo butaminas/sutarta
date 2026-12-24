@@ -5,6 +5,7 @@ What the README's numbers come from, and the details it leaves out. How each che
 - [0.2.8.md](0.2.8.md): the comparison on 0.2.8 (out of the box, sutarta, by hand), every failure, and the blind set.
 - [0.2.7.md](0.2.7.md): the comparison on 0.2.7 (by hand, sutarta).
 - [pending.md](pending.md): runs on code that changed after these were measured.
+- [quiet-reminder.md](quiet-reminder.md): bringing an unsaved rule up again quietly, against sending Claude back.
 
 ## The comparison, with the by-hand arm
 
