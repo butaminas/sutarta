@@ -156,18 +156,6 @@ around them by accident, not on purpose.
 Each needs a failing case in the guard tests first, then the reading of the line in core/shell.js or
 core/strict.js widened to it.
 
-## Known: a copy of Claude Code's own settings file is refused in Claude Code
-
-Claude Code's check on the settings file of its own session is stricter than the one on another tool's or
-profile's. It also refuses commands that only read or name the file:
-
-- `jq '.env' ~/.claude/settings.json > /tmp/x.json`
-- `cp ~/.claude/settings.json /tmp/backup.json`
-- `echo "see ~/.claude/settings.json" >> README.md`
-
-It has been so since before 0.7.0. The check for the other files (`guardOther` in adapters/claude-code/setting.js)
-lets these three pass; the step is to use its reading here too, with the cases of both in one table.
-
 ## Known: slow patterns on very long unbroken text
 All 597 patterns in `core/` and `adapters/` were tried with repeated pieces (0.3.5). None takes exponential time any
 more. Some take time that grows with the square of the length. It shows only on text no one writes by hand:

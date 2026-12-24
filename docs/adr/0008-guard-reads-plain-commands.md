@@ -14,7 +14,7 @@ shell command has to be read.
 3. **Read plain commands** (chosen).
 
 ## Decision
-Option 3, in `writesInto` (core/guards.js) and `guardOther` (adapters/claude-code/setting.js). It is there to stop an
+Option 3, in `writesInto` (core/guards.js) and `shellChanges` (adapters/claude-code/setting.js). It is there to stop an
 agent that takes a short way on its own, not one that wants to get around it. It is no sandbox.
 
 - **Refused:** a write, copy, move, link, unpack or download that lands on such a path, and a whole folder or an
@@ -28,4 +28,5 @@ agent that takes a short way on its own, not one that wants to get around it. It
   tests/adapters/claude-code/onboarding.test.mjs.
 - If a yes ever has to be safe from an agent that means to plant one, keep it where the agent can't write. Don't make this
   reading longer.
-- Claude Code's check on its own session's `settings.json` is older and stricter ([roadmap](../roadmap.md)).
+- Claude Code's check on its own session's `settings.json` is the same reading with one thing more: next to a line that
+  names the file, the other commands must also plainly have nothing to do with it.

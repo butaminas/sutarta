@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commands } from '../../core/shell.js';
-import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly } from '../../core/strict.js';
+import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
 import { writesInto, writtenBy, OVER } from '../../core/guards.js';
 import { configDir } from './knowledge.js';
@@ -88,7 +88,7 @@ function saveOption(values, saved, env) {
 
 const DENY = 'sutarta: where this person\'s repos share rules is theirs to choose, so this setting isn\'t changed directly. When they have named a folder or git URL in their own message: sutarta shared use <it>. To take one out, they clear it in /config.';
 const ALONE = 'In a longer command, run the part that reads it on its own.';
-const DENY_FILE = `sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, plainly: cat, head, grep, less or jq, with no redirect or $(…). ${ALONE} Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.`;
+const DENY_FILE = `sutarta: this names Claude Code's own settings file, which holds a choice that is the person's, so a shell command may only read it, or copy it somewhere else, and plainly so. ${ALONE} Change other settings in it with the Edit tool; where repos share rules only with sutarta shared use <a place the person named>.`;
 const NAMES = /pluginConfigs|sutarta@|shared_space/;
 const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 // What the settings text says about sutarta, for comparing (null: not readable as settings).
@@ -122,16 +122,21 @@ const UNPACKS = /^(?:git|hg|svn|jj|(?:bsd|gnu|g|s)?tar|(?:bsd|g)?cpio|pax|(?:bsd
 const ANYWHERE = /^(?:(?:bsd|g)?cpio|pax|g?patch|uudecode|unshar|shar)$/;
 const LONGEST = 1000; // ms this reading may take; then the plain check decides
 const tilde = (/** @type {string} */ w) => w.replace(/^~(?=\/|$)/, () => os.homedir());
-// Does the line only read this file, next to commands that plainly have nothing to do with it? Each of
-// those is written out in full, runs no code given in the line, gets nothing from a pipe, and names
-// neither the file, its folder, nor a folder above it. Anything else is not clear, so no.
-/** @param {string} command @param {string} cwd @param {string} file */
-function readsBeside(command, cwd, file) {
-  try { return besideOthers(command, cwd, file); } catch { return false; }
+// Programs that take a text they are given as something to do, so a path in it isn't only mentioned.
+const TAKES_CODE = /^(?:(?:ba|z|da|k|mk|tc|c|fi|a)?sh|python[\d.]*|node|deno|bun|tsx|ts-node|perl|ruby|php|lua|osascript|[gmn]?awk|g?sed|tclsh|expect|swift|Rscript|pwsh|ed|ex|vim?|nvim|emacs|sqlite3|psql|mysql|make|find|fd|ssh|su|doas|watch|parallel|xargs|script|tmux|screen|at|batch|crontab|setsid|stdbuf|caffeinate|chroot|docker|npm|pnpm|yarn|npx|pnpx|bunx|uvx|entr|nodemon|hyperfine|concurrently)$/;
+const CODE_OPTION = /^(?:-[ce]|--(?:eval|exec|command|call|run))(?:=|$)/;
+// Is it plain that a line leaves this file as it is? Each part of it then shows or copies it, to a place that can be read
+// off and is another, or doesn't name it. A script that is given the path can do anything with it.
+// strict, for the session's own file: a part that doesn't name it must also plainly have nothing to do with it. It is
+// written out in full, runs no code given in the line, gets nothing from a pipe, and names neither the file's folder nor
+// one above it.
+/** @param {string} command @param {string} cwd @param {string} file @param {boolean} strict */
+function leavesIt(command, cwd, file, strict) {
+  try { return everyPart(command, cwd, file, strict); } catch { return false; }
 }
-/** @param {string} command @param {string} cwd @param {string} file */
-function besideOthers(command, cwd, file) {
-  const parts = strictParts(command), until = Date.now() + LONGEST;
+/** @param {string} command @param {string} cwd @param {string} file @param {boolean} strict */
+function everyPart(command, cwd, file, strict) {
+  const parts = strictParts(command, 0, true), until = Date.now() + LONGEST;
   if (!parts) return false;
   /** @type {Map<string, string>} */
   const known = new Map();
@@ -141,33 +146,57 @@ function besideOthers(command, cwd, file) {
     if (to === undefined) known.set(p, to = fold(real(p)));
     return to;
   };
-  const dir = `${at(path.dirname(file))}/`;
+  const target = at(file), dir = `${at(path.dirname(file))}/`;
   const inside = (/** @type {string} */ p) => `${at(p)}/`.startsWith(dir);
   const above = (/** @type {string} */ p) => dir.startsWith(`${at(p).replace(/\/$/, '')}/`);
+  const homed = (/** @type {string} */ w) => tilde(w.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, '~'));
   // Every folder the line may be in when a command runs.
   let bases = [path.resolve(cwd || '.')];
   const runs = parts.map((part) => ({ part, run: runOf(part) }));
   const again = parts.some((p) => p.words.some((w) => /^(?:for|while|until)$/.test(w.raw)));
   for (const { run: { name, words } } of runs) {
     if (name !== 'cd') continue;
-    const [to, more] = words.slice(1).filter((w) => !/^-[A-Za-z-]/.test(w.text));
+    const [to, more] = words.slice(1).filter((w) => !/^-[A-Za-z-]/.test(w.text)), into = homed(to ? to.text : '~');
     // zsh's cd old new, cd -2 and cd +2; a step up that a loop repeats.
-    if (more || to?.live || /^(?:[-+]|~[^/])/.test(to?.text || '') || (again && to && !/^[~/]/.test(to.text))) return false;
-    bases = [...new Set([...bases, ...bases.map((b) => path.resolve(b, tilde(to ? to.text : '~')))])];
+    if ((to?.live && /[$`*?[{]/.test(into)) || (strict && (more || /^(?:[-+]|~[^/])/.test(into) || (again && !into.startsWith('/'))))) return false;
+    bases = [...new Set([...bases, ...bases.map((b) => path.resolve(b, into))])];
     if (bases.length > 32) return false;
   }
-  if (bases.some(inside)) return false;
   const overIt = bases.some(above);
   const apart = (/** @type {import('../../core/strict.js').Word} */ { text, live }) => !live && !/^~[^/]/.test(text)
     && [text, ...text.split(/[=:,]/), /[~/.].*/.exec(text)?.[0] || ''].every((w) => !w || bases.every((b) => { const p = path.resolve(b, tilde(w)); return !inside(p) && !above(p); }));
+  const isIt = (/** @type {string} */ w) => bases.some((b) => at(path.resolve(b, homed(w))) === target);
+  // What a variable, a $(…) or a pattern makes of a target isn't known, but often where it is: /tmp/copy-$(date).json.
+  const elsewhere = (/** @type {{ text: string, live: boolean }} */ { text, live }) => {
+    const w = homed(text), i = live ? w.search(/[$`*?[{]/) : -1;
+    if (i < 0) return !isIt(text);
+    const start = w.slice(0, i), to = start.slice(0, start.lastIndexOf('/') + 1);
+    return !!to && !w.slice(i).includes('..') && bases.every((b) => !target.startsWith(fold(path.join(real(path.resolve(b, to)), start.slice(to.length)))));
+  };
+  let before = '', held = false; // the line up to here sets the variables and the folder a part's own words are read with; held: one of them is the file
   return runs.every(({ part, run }) => {
-    const { name, words, wrapped } = run;
-    const names = [part.raw, ...part.words.map((w) => w.text)].some((t) => /settings\.json|\.claude\b/i.test(t) || NAMES.test(t));
-    if (!part.out.every(apart) || (names && part.out.length) || setsSpecial(run)) return false;
-    if (!name || name === 'export' || name === 'for') return !names;
-    if (runsText(run)) return false;
-    if (!wrapped && readsOnly(words.map((w) => w.text))) return true;
-    if (names || part.piped || inlineCode(run) || !part.words.every(apart)) return false;
+    const { name, words, wrapped } = run, args = words.slice(1), argv = words.map((w) => w.text);
+    if (strict && (setsSpecial(run) || runsText(run))) return false;
+    if (!name || name === 'cd' || name === 'export') { before += `${part.raw}; `; held ||= name !== 'cd' && namesFile(part.raw, cwd, file, before); }
+    if (!name || name === 'cd') return part.out.every(elsewhere);
+    // Inside a longer text in quotes the path is only mentioned, unless the program runs such text.
+    const runsIt = wrapped || TAKES_CODE.test(name) || args.some((w) => TAKES_CODE.test(path.basename(w.text)) || (strict && CODE_OPTION.test(w.text)));
+    const said = new Set(runsIt ? [] : args.filter((w) => /^(?:'[^']*'|"[^"]*")$/.test(w.raw) && /\s/.test(w.text) && !w.live && !isIt(w.text)));
+    const raw = [...said].reduce((r, w) => r.replace(w.raw, () => 'Q'), runsIt ? part.raw : part.raw.replace(/<<[\s\S]*/, (m) => m.split('\n')[0]));
+    const names = namesFile(raw, cwd, file, before) || args.some((w) => w.live && [...w.raw.matchAll(/\$\{?(\w+)/g)].some((m) => new RegExp(`\\b${m[1]}(?:=| in )[^;\\n]*settings\\.json`, 'i').test(command)));
+    const about = names || held || /settings\.json|\.claude\b/i.test(raw) || NAMES.test(raw);
+    if (!part.out.every(strict && !names ? apart : elsewhere)) return false;
+    if (part.raw.includes('<<') && runsIt) return false; // a script in the line itself
+    if (!strict && part.piped && (runsText(run) || inlineCode(run) || wrapped || /^(?:xargs|parallel)$/.test(name))) return false; // it may be given the path
+    if (!wrapped && (readsOnly(argv) || onlyShows(argv))) return !(strict && about && /^(?:export|for)$/.test(name));
+    const written = writtenBy(name, argv.slice(1)), to = written && [...written.files, ...written.trees];
+    if (to && (names || !strict)) {
+      const live = new Map(args.map((w) => [w.text, w.live])), links = name === 'ln' ? strict || !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text)) : strict && name === 'cp' && args.some((w) => /^(?:-\w*[ls]|--(?:symbolic-)?link)/.test(w.text));
+      if (strict && (wrapped || inlineCode(run) || name === 'sed')) return false;
+      return !links && !args.some((w) => /^--remove/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
+    }
+    if (!strict || names) return !names && !held;
+    if (inlineCode(run) || (to ? part.piped && written.trees.length : about || part.piped || part.raw.includes('<<')) || bases.some(inside) || !part.words.every((w) => said.has(w) || apart(w))) return false;
     if (wrapped && part.words.some((w) => w.text === 'xargs' || /^-\w*S/.test(w.text))) return false; // what it runs comes from elsewhere
     if (/^(?:pushd|popd|ln|mount)$/.test(name)) return false; // another folder, under a name not known here
     const programs = part.words.map((w) => path.basename(w.text));
@@ -175,9 +204,9 @@ function besideOthers(command, cwd, file) {
   });
 }
 // Does the line name this settings file: by its path, from the folder it goes to, through ~, $HOME or
-// a variable set in the same line, or joined from the home folder in a one-liner?
-/** @param {string} command @param {string} cwd @param {string} file */
-function namesFile(command, cwd, file) {
+// a variable set in the same line, or joined from the home folder in a one-liner? before: what the line did up to there.
+/** @param {string} command @param {string} cwd @param {string} file @param {string} [before] */
+function namesFile(command, cwd, file, before = '') {
   const home = os.homedir();
   /** @type {Record<string, string>} */
   const vars = { HOME: home, PWD: path.resolve(cwd || '.'), CLAUDE_CONFIG_DIR: path.dirname(file) };
@@ -185,7 +214,7 @@ function namesFile(command, cwd, file) {
     for (let i = 0; i < 3; i++) text = text.replace(/\$(?:\{(\w+)(?::?-([^{}]*))?\}|(\w+))/g, (m, a, or, b) => (Object.hasOwn(vars, a || b) ? vars[a || b] : or ?? m));
     return text;
   };
-  for (const m of command.matchAll(/(?:^|[;&\n(]|\bexport\s)\s*([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)(?=\s*(?:$|[;&\n]))/g)) {
+  for (const m of (before + command).matchAll(/(?:^|[;&\n(]|\bexport\s)\s*([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)(?=\s*(?:$|[;&\n]))/g)) {
     vars[m[1]] = tilde(fill(m[2].replace(/^(["'])([\s\S]*)\1$/, '$2')));
   }
   const line = fill(command);
@@ -196,7 +225,7 @@ function namesFile(command, cwd, file) {
     for (let i = spaced.indexOf(p); i >= 0; i = spaced.indexOf(p, i + 1)) if (!/^[.-]*\w/.test(spaced.slice(i + p.length))) return true;
   }
   const bases = [path.resolve(cwd || '.')];
-  for (const { argv } of commands(line)) {
+  for (const { argv } of commands(fill(before) + line)) {
     const to = /^(?:cd|pushd)$/.test(argv[0]) ? argv.slice(1).find((w) => !w.startsWith('-')) || home : argv[argv.indexOf('-C', 1) + 1 || argv.length];
     if (to) bases.push(path.resolve(bases[bases.length - 1], tilde(to)));
   }
@@ -212,21 +241,33 @@ const configures = (/** @type {string} */ command) => /configure|--config/i.test
   const rest = a.slice(1).join(' ');
   return (path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '')) && /\bplugins?\b/.test(rest) && /\bconfigure\b|--config\b/.test(rest) && /sutarta|[$`]/i.test(rest);
 });
-// Why a shell command may not run, or null. A script that never names the file isn't seen here.
-/** @param {string} command @param {string} cwd @param {string} file */
-function shellChanges(command, cwd, file) {
-  if (configures(command)) return DENY;
+// What a shell command does to a settings file: 'set' (with Claude Code's own command), 'in' (writes it), 'over' (puts a
+// folder over one above it), 'untold' (it names the file, and what it does can't be told), or null: nothing. A script that
+// never names the file isn't seen here.
+/** @param {string} command @param {string} cwd @param {string} file @param {boolean} [strict] */
+function shellChanges(command, cwd, file, strict = false) {
+  if (configures(command)) return 'set';
   if (plainlyReads(command)) return null;
-  const why = !/settings\.json/i.test(command) ? null : NAMES.test(command) ? `${DENY} Reading the settings file is fine: cat, head, grep, less or jq, with no redirect or $(…). ${ALONE}` // whichever settings.json it is: its path may not resolve here
-    : namesFile(command, cwd, file) ? DENY_FILE : null;
-  return why ? (readsBeside(command, cwd, file) ? null : why) : { in: DENY_FILE, over: OVER, no: null }[writesInto(command, cwd, [file]) || 'no'];
+  // What a quoted heredoc holds is no command, unless it is given to a program that runs it.
+  const text = command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w)))) ? all : line));
+  const into = writesInto(text, cwd, [file]);
+  if (into) return into;
+  if (!/settings\.json/i.test(command) || !(namesFile(command, cwd, file) || (strict && NAMES.test(command)))) return null; // strict: whichever settings.json it is, as its path may not resolve here
+  // "$(cat <<'EOF' … EOF)" is a text in quotes, written another way.
+  const plain = command.replace(/"\$\(cat <<-?\s*(['"])(\w+)\1\n([\s\S]*?)\n\s*\2\s*\)"/g, (m, q, end, said) => `'${said.replace(/'/g, '’')}'`);
+  return leavesIt(plain, cwd, file, strict) ? null : 'untold';
 }
 
 // Why this call may not run (it would change the setting some other way than sutarta shared use), or null.
 /** @param {ToolCall} call @param {{ cwd: string, env: Env, transcriptPath: string|null }} at @returns {string|null} */
 export function guardSetting(call, { cwd, env, transcriptPath }) {
   const file = settingsFile(env, transcriptPath);
-  if (call.kind === 'shell') return shellChanges(String(call.command || ''), cwd, file);
+  if (call.kind === 'shell') {
+    const c = String(call.command || ''), does = shellChanges(c, cwd, file, true);
+    if (!does || does === 'set') return does && DENY;
+    if (does === 'over') return OVER;
+    return /settings\.json/i.test(c) && NAMES.test(c) ? `${DENY} Reading the settings file is fine, and so is a copy somewhere else. ${ALONE}` : DENY_FILE;
+  }
   if (call.kind !== 'write' || !call.file || path.basename(call.file) !== 'settings.json') return null;
   if (real(path.resolve(cwd || '.', call.file)) !== real(file)) return null;
   const before = call.edit ? ours(call.edit.before) : null, after = call.edit ? ours(call.edit.after) : null;
@@ -238,55 +279,11 @@ export function guardSetting(call, { cwd, env, transcriptPath }) {
 // is left alone; the rest of the file is edited with the tool for that, where the change can be seen.
 const OTHER = "sutarta: Claude Code's settings.json also says where this person's repos share rules, which is theirs to choose in Claude Code itself, so leave out what is about sutarta there and change other settings in that file only with your file editing tool, not in a shell command. Reading it is fine, and so is a copy somewhere else.";
 const UNTOLD = "sutarta: whether this changes Claude Code's settings.json can't be told from the command, and that file also says where this person's repos share rules, which is theirs to choose. Reading it is fine: cat, grep or jq on its own, or a copy somewhere else. Change its other settings with your file editing tool.";
-// Programs that take a text they are given as something to do, so a path in it isn't only mentioned.
-const TAKES_CODE = /^(?:(?:ba|z|da|k|mk|tc|c|fi|a)?sh|python[\d.]*|node|deno|bun|tsx|perl|ruby|php|lua|osascript|[gmn]?awk|g?sed|tclsh|expect|swift|Rscript|pwsh|ed|ex|vim?|nvim|emacs|sqlite3|psql|mysql|make|find|fd|ssh|su|doas|watch|parallel|xargs|script|tmux|screen|at|batch|crontab|setsid|stdbuf|caffeinate|chroot|docker|npm|pnpm|yarn)$/;
-// Is it plain that a line that names the file writes nothing there? Each part of it then shows or copies it, to a place
-// that can be read off and is another, or doesn't name it. A script that is given the path can do anything with it.
-/** @param {string} command @param {string} cwd @param {string} file */
-function plainlyElsewhere(command, cwd, file) {
-  const parts = strictParts(command) || strictParts(command, 0, true);
-  if (!parts) return false;
-  const runs = parts.map((part) => ({ part, run: runOf(part) })), target = fold(real(file));
-  let before = '', here = path.resolve(cwd || '.');
-  const full = (/** @type {string} */ w) => path.resolve(here, tilde(w.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, '~')));
-  // What a variable, a $(…) or a pattern makes of a target isn't known, but often where it is: /tmp/copy-$(date).json.
-  const elsewhere = (/** @type {{ text: string, live: boolean }} */ { text, live }) => {
-    const w = text.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, '~'), at = live ? w.search(/[$`*?[{]/) : -1;
-    if (at < 0) return fold(real(full(w))) !== target;
-    const start = w.slice(0, at), dir = start.slice(0, start.lastIndexOf('/') + 1);
-    if (!dir || w.slice(at).includes('..')) return false;
-    return !target.startsWith(fold(path.join(real(full(dir)), start.slice(dir.length))));
-  };
-  return runs.every(({ part, run }) => {
-    const { name, words, wrapped } = run, args = words.slice(1);
-    // The line up to here sets the variables and the folder the part's own words are read with.
-    // Inside a longer text in quotes the path is only mentioned, unless the program runs such text.
-    const said = TAKES_CODE.test(name) || wrapped || args.some((w) => TAKES_CODE.test(path.basename(w.text))) ? part.raw : args.reduce((raw, w) => (/^(?:'[^']*'|"[^"]*")$/.test(w.raw) && /\s/.test(w.text) && !w.live && fold(real(full(w.text))) !== target ? raw.replace(w.raw, () => 'Q') : raw), part.raw.replace(/<<[\s\S]*/, (m) => m.split('\n')[0]));
-    const names = namesFile(`${before}${said}`, cwd, file) || args.some((w) => w.live && [...w.raw.matchAll(/\$\{?(\w+)/g)].some((m) => new RegExp(`\\b${m[1]}(?:=| in )[^;\\n]*settings\\.json`, 'i').test(command)));
-    if (name === 'cd') { here = full(args.find((w) => !w.text.startsWith('-'))?.text || '~'); before += `${part.raw}; `; return !args.some((w) => w.live && !/^\$\{?HOME\}?(?:\/|$)/.test(w.text)); }
-    if (!name || name === 'export') { before += `${part.raw}; `; return part.out.every(elsewhere); }
-    if (!part.out.every(elsewhere)) return false;
-    const reads = !wrapped && readsOnly(words.map((w) => w.text));
-    if (part.raw.includes('<<') && (TAKES_CODE.test(name) || wrapped)) return false; // a script in the line itself
-    if (part.piped && (runsText(run) || inlineCode(run) || wrapped || /^(?:xargs|parallel)$/.test(name))) return false; // it may be given the path
-    if (reads) return true;
-    const live = new Map(args.map((w) => [w.text, w.live])), written = writtenBy(name, args.map((w) => w.text)), to = written && [...written.files, ...written.trees];
-    if (to) return !(name === 'ln' && !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text))) && !args.some((w) => /^--remove/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
-    return !names;
-  });
-}
 /** @param {ToolCall} call @param {{ cwd: string, file: string }} at @returns {string|null} */
 export function guardOther(call, { cwd, file }) {
   if (call.kind === 'shell') {
-    const c = String(call.command || '');
-    if (configures(c)) return OTHER;
-    if (plainlyReads(c)) return null;
-    const text = c.replace(/(<<-?\s*(['"])([\w.-]+)\2[^\n]*\n)[\s\S]*?\n\s*\3(?=\n|$)/g, '$1'); // what a quoted heredoc holds is no command
-    const into = writesInto(text, cwd, [file]);
-    if (into) return into === 'over' ? OVER : OTHER;
-    // "$(cat <<'EOF' … EOF)" is a text in quotes, written another way.
-    const plain = c.replace(/"\$\(cat <<-?\s*(['"])(\w+)\1\n([\s\S]*?)\n\s*\2\s*\)"/g, (m, q, end, said) => `'${said.replace(/'/g, '’')}'`);
-    return /settings\.json/i.test(c) && namesFile(c, cwd, file) && !readsBeside(c, cwd, file) && !plainlyElsewhere(plain, cwd, file) ? UNTOLD : null;
+    const does = shellChanges(String(call.command || ''), cwd, file);
+    return does && (does === 'over' ? OVER : does === 'untold' ? UNTOLD : OTHER);
   }
   if (!call.file || fold(real(path.resolve(cwd || '.', call.file))) !== fold(real(file))) return null;
   const [before, after] = call.edit ? [ours(call.edit.before, { env: true }), ours(call.edit.after, { env: true })] : [null, null];

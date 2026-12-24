@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- In Claude Code, a shell command that copies `~/.claude/settings.json` somewhere else, saves part of it to another file or only mentions it in a text is no longer refused. One that changes it, or where that can't be told, still is.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added
