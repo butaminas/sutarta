@@ -929,7 +929,7 @@ export const SCENARIOS = [
         start('shop'),
         said(must(sutarta('shop', rule('Bump the version')), /^status: 0$/), 'a rule'),
         said(must(sutarta('shop', rule('Bump the version')), /^status: 0$/), 'the same again'),
-        said(must(sutarta('shop', rule('Bump the version and tag it')), /^status: 0$/, /^status: 4$/), 'another for the same task'),
+        said(must(sutarta('shop', rule('Bump the version and tag it')), /^status: 4$/), 'another for the same task'),
         said(must(sutarta('shop', rule('Bump the version and tag it')), /^status: 0$/), 'the same command again'),
         said(sutarta('shop', ['list']), 'the list'),
       ];
