@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Added
 
 - **Codex, as an experiment.** Sutarta can be installed in OpenAI's Codex: rules go into `AGENTS.md`, holds and blocks stop commands and patches, failed commands leave lessons, and a shared space works from both. You approve its hooks when you install it and after each update. Ending a rule or choosing a shared space is a command you run in your own terminal there. It has been tried in 18 short sessions with Codex 0.179; what worked, what didn't and what is untried is in the [README](README.md#codex-experimental).
@@ -260,7 +262,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/butaminas/sutarta/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/butaminas/sutarta/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/butaminas/sutarta/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/butaminas/sutarta/compare/v0.3.7...v0.3.8
