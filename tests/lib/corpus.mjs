@@ -910,7 +910,6 @@ export const SCENARIOS = [
       const said = (step, label) => ({ ...step, label: `shop: ${label}` });
       return [
         start('shop'),
-        prompt('shop', 'Never run make reset until 24 June 2099.'),
         said(must(sutarta('shop', rule('block', 'Never run make reset', '--run', 'make reset', '--start', 'strict', '--until', '24 June', '--ends', '2099-06-24')), /^status: 0$/), 'a block with an end'),
         said(sutarta('shop', ['list']), 'the list'),
         must(bash('shop', 'make reset'), /^permissionDecision: deny$/),
