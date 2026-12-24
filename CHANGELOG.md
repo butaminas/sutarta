@@ -7,17 +7,13 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Added
 
 - **Claude Code and Codex in one project: a rule you say in one holds in the other.** With sutarta in both, there is nothing to set up. Once each has been used in a project, its holds, blocks, task and moment rules and notes are shared, on your machine only, and each tells you once which rules came from the other. Rules from before come along; the originals stay where they were. "Only for Claude" and "only for Codex" still keep a rule in one. [How it works](docs/reference.md#claude-code-and-codex-in-one-project)
-  - Update both. With 0.5.0 in one, nothing is shared. If you go back to 0.5.0 in one of them later, it doesn't know the holds and blocks said after sharing began, and tells you so.
+  - Update both. With 0.6.0 or older in one, nothing is shared. If you go back to such a version in one of them later, it doesn't know the holds and blocks said after sharing began, and tells you so.
   - Two profiles of one tool, such as work and personal, are not mixed.
   - A shared space you saved in one is used in the other too.
 - Each of the two is given the recorded rules in instruction files that it doesn't load: Codex those in `CLAUDE.md` and `.claude/rules/`, Claude Code those in an `AGENTS.md` that `CLAUDE.md` doesn't import. Claude offers once to connect the two files.
 
 ### Changed
 
-- **Claude is no longer sent back at the end of a turn to save or skip what you said, and you no longer see "Stop hook says" or "Not saved: …".** Something you said that may be meant to last and wasn't saved is kept as a draft on this machine, and Claude gets it once more, out of your sight, with your next message, or in the next session in the project if you close this one. If it should last, Claude saves it; if not, it says nothing. `sutarta list` still shows what was left. In Codex too.
-- A lesson from a failed command is brought up right after the command that worked, not at the end of the turn.
-- The setting for this is now called "Remind Claude of rules it didn't record". What you chose stays: off means nothing is brought up again and no background check runs.
-- `sutarta stats` and `sutarta report` count drafts brought up again and drafts not saved, in place of the decisions asked, saved, skipped and waved off.
 - When Claude Code reads your `AGENTS.md` (imported in `CLAUDE.md`, linked, or without a `CLAUDE.md`), new project rules go there, where other agents read them too. An earlier version of a rule is replaced in the file it stands in.
 - A shared folder inside the project that only an environment variable names, as a cloned repo's settings can do, is no longer used until you name it yourself. You are told once. Before, its rules applied without a word.
 - For a shared folder, sutarta now suggests `~/.local/share/sutarta-space` instead of a folder in plain sight in your home folder. One you have stays where it is.
@@ -26,6 +22,19 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - When a newer version wrote a project's memory, `sutarta remember` said "Recorded" and kept nothing. Now it says that nothing was saved, and why.
 - In Codex, a rule wasn't saved when the agent called sutarta by its full path ("Operation not permitted"). Now it is.
+
+## [0.6.0] - 2026-12-24
+
+### Changed
+
+- **Claude is no longer sent back at the end of a turn to save or skip what you said, and you no longer see "Stop hook says" or "Not saved: …".** Something you said that may be meant to last and wasn't saved is kept as a draft on this machine, and Claude gets it once more, out of your sight, with your next message, or in the next session in the project if you close this one. If it should last, Claude saves it; if not, it says nothing. `sutarta list` still shows what was left. In Codex too.
+- A lesson from a failed command is brought up right after the command that worked, not at the end of the turn.
+- The setting for this is now called "Remind Claude of rules it didn't record". What you chose stays: off means nothing is brought up again and no background check runs.
+- `sutarta stats` and `sutarta report` count drafts brought up again and drafts not saved, in place of the decisions asked, saved, skipped and waved off.
+
+### Fixed
+
+- With a background check command of your own (`SUTARTA_JUDGE`), an answer given before the command had read the whole question was sometimes thrown away. Now it counts.
 
 ## [0.5.0] - 2026-12-24
 
@@ -285,7 +294,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/butaminas/sutarta/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/butaminas/sutarta/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/butaminas/sutarta/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/butaminas/sutarta/compare/v0.3.8...v0.3.9

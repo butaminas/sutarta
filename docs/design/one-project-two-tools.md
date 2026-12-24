@@ -24,13 +24,13 @@ One person uses Claude Code and Codex in the same project, with sutarta in both.
 |---|---|
 | Both write at once | One lock for the place, files replaced whole, as today. |
 | One tool is uninstalled | The rules stay in the place, and the other tool goes on. |
-| One tool has an older version | It doesn't note itself, so nothing joins and nothing is taken from it. One set back to 0.5.0 after joining goes on with the originals. A rule left beside them makes it say that it doesn't know the later ones. What it records comes along at the next update. A hold it ended holds again then. |
+| One tool has an older version | It doesn't note itself, so nothing joins and nothing is taken from it. One set back to 0.5.0 or 0.6.0 after joining goes on with the originals. A rule left beside them makes it say that it doesn't know the later ones. What it records comes along at the next update. A hold it ended holds again then. |
 | A newer version changed the format | The older one reads and refuses to write, in so many words. |
-| The place can't be used (rights, a link) | Each tool keeps its own rules, as in 0.5.0. `sutarta status` says why. |
+| The place can't be used (rights, a link) | Each tool keeps its own rules, as before. `sutarta status` says why. |
 
 ## What gives way
 
-- 0.5.0 kept each CLI's rules apart in one project. Now only `--for` does.
+- Before, sutarta kept each CLI's rules apart in one project. Now only `--for` does.
 - Uninstalling the last tool leaves the joined rules on disk. The docs say where, and how to delete them.
 
 With one yes instead: the same, but joining waits for an approval prompt in Claude Code. It protects someone who wants the tools apart by default, and leaves Codex without the rules until then.

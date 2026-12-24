@@ -52,6 +52,11 @@ test('who judges: Haiku with no tools, settings or MCP by default; off; or the p
   assert.equal(coreEnv({ CLAUDE_PLUGIN_OPTION_JUDGE: 'haiku', SUTARTA_JUDGE: 'x' }).SUTARTA_JUDGE, 'x');
 });
 
+test('a judge that answers without reading the question has answered', () => {
+  // More than a pipe holds, so writing it always fails.
+  assert.equal(judge([{ shell: 'echo NONE', by: 'own' }], 'a rule '.repeat(100000))?.v, 'none');
+});
+
 test('judges are asked in order until one answers; a failing or silent one is passed over', () => {
   const v = judge([{ by: 'broken', shell: 'exit 3' }, { by: 'mute', shell: 'echo hmm' }, { by: 'ok', shell: 'cat >/dev/null; echo "LESSON 0.9"' }], 'We squash.');
   assert.deepEqual(v, { v: 'lesson', confidence: 0.9, by: 'ok' });

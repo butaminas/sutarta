@@ -1,5 +1,5 @@
-// The person's two CLIs with different versions of sutarta: 0.5.0, which knows nothing of the place they share, in
-// one of them. It never works on silently without the rules it had.
+// The person's two CLIs with different versions of sutarta: in one of them 0.5.0 or 0.6.0, which know nothing of the
+// place they share. It never works on silently without the rules it had.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -10,8 +10,8 @@ import { PLUGIN, cliData, tmpdir } from '../helpers.mjs';
 import { unpackBaseline } from '../lib/differential.mjs';
 import { project } from './drivers.mjs';
 
-const old = unpackBaseline('v0.5.0');
-test.after(() => old.remove());
+const OLD = ['v0.5.0', 'v0.6.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
+test.after(() => { for (const o of OLD) o.remove(); });
 
 /** A session of one CLI, with the sutarta in this folder. */
 function open(cli, plugin, root, data) {
@@ -35,8 +35,8 @@ const block = (s, text, run) => { const r = s.run('remember', '--kind', 'hold', 
 const OLDER = /this version of sutarta is older than/;
 const TOUCH = (dir) => `echo x > ${dir}/x.js`;
 
-for (const [back, other] of [['codex', 'claude-code'], ['claude-code', 'codex']]) {
-  test(`${back} never had more than 0.5.0: nothing is shared, and both keep their rules`, () => {
+for (const old of OLD) for (const [back, other] of [['codex', 'claude-code'], ['claude-code', 'codex']]) {
+  test(`${back} never had more than ${old.tag}: nothing is shared, and both keep their rules`, () => {
     const root = project('CLAUDE.md'), dataA = cliData(), dataB = cliData();
     block(open(back, old.dir, root, dataA), 'Leave the server alone', 'server/**');
     const b = open(other, PLUGIN, root, dataB);
@@ -48,7 +48,7 @@ for (const [back, other] of [['codex', 'claude-code'], ['claude-code', 'codex']]
     assert.equal(b.stops(TOUCH('server')), '');
   });
 
-  test(`${back} is set back to 0.5.0 after they shared: it says so, holds to the rules it had, and keeps new ones; updated again it has all`, () => {
+  test(`${back} is set back to ${old.tag} after they shared: it says so, holds to the rules it had, and keeps new ones; updated again it has all`, () => {
     const root = project('CLAUDE.md'), dataA = cliData(), dataB = cliData();
     block(open(back, PLUGIN, root, dataA), 'Leave the server alone', 'server/**');
     const b = open(other, PLUGIN, root, dataB);
@@ -68,7 +68,7 @@ for (const [back, other] of [['codex', 'claude-code'], ['claude-code', 'codex']]
     for (const [dir, text] of [['server', /Leave the server alone/], ['ui', /Leave the ui alone/]]) assert.match(again.stops(TOUCH(dir)), text);
   });
 
-  test(`${back} was joined from the other side and had no rules yet: set back, it says so too`, () => {
+  test(`${back} was joined from the other side and had no rules yet: set back to ${old.tag}, it says so too`, () => {
     const root = project('CLAUDE.md'), dataA = cliData(), dataB = cliData();
     open(back, PLUGIN, root, dataA);
     open(other, PLUGIN, root, dataB);
