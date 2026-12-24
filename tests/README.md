@@ -8,7 +8,7 @@ Run everything from the repo root.
 node --test tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs
 ```
 
-Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` command the way Claude Code does, against throwaway git repos, without a model. No network, no tokens. Needs Node 22+ and git.
+Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` command the way Claude Code does, against throwaway git repos, without a model. No network, no tokens. Needs Node 22+ and git 2.34+.
 
 `core/` tests the host-agnostic modules, and checks that `core/` names no host (no Claude Code names, tool names, hook events or menus) and imports nothing from `adapters/`. `contract/` tests what core promises (holds, blocks, tasks, moments, conventions, lessons, what waits for the person, secrets, what was said and not recorded, two CLIs on one machine), once, on every host: a made-up CLI with little more than what an adapter must have (`contract/fake/`), and each adapter that has a `driver.mjs`. `TEST_HOST=<name>` runs one of them. A test there says what the person says and the agent does, never how a CLI reports it; a new test of a rule belongs there. [docs/adapters.md](../docs/adapters.md) is the contract. `adapters/claude-code/` tests the Claude Code adapter end to end: `flow.mjs` feeds hook JSON to `adapters/claude-code/run.sh` and runs `scripts/sutarta`. Shared helpers are in `helpers.mjs`; every test file imports it, directly or through another helper.
 

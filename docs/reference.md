@@ -281,7 +281,7 @@ With sutarta in both, on one machine, a project's rules are shared as soon as ea
 - Claude Code. Setting up a shared space by talking needs 2.1.285 or newer (older: one `/plugin configure sutarta@sutarta` step); the options are rows in `/config` from 2.1.269.
 - Or Codex (0.179 or newer is what was looked at). How far each agent is supported: [README](../README.md#agents).
 - Node.js 22 or newer. The hooks look for it on `PATH` and in the usual Homebrew, nvm, fnm, asdf, mise and Volta locations. If none is found, the plugin stays out of the way and says so once a day at session start; set `SUTARTA_NODE` to a Node path to choose one.
-- git.
+- git 2.34 or newer (Ubuntu 22.04 has 2.34.1). CI runs the tests on that one, on 2.43 and on a newer one.
 
 Plain JavaScript on Node built-ins: no dependencies, no build step.
 
