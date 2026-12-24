@@ -270,8 +270,8 @@ function plainlyElsewhere(command, cwd, file) {
     if (part.raw.includes('<<') && (TAKES_CODE.test(name) || wrapped)) return false; // a script in the line itself
     if (part.piped && (runsText(run) || inlineCode(run) || wrapped || /^(?:xargs|parallel)$/.test(name))) return false; // it may be given the path
     if (reads) return true;
-    const live = new Map(args.map((w) => [w.text, w.live])), written = writtenBy(name, args.map((w) => w.text)), to = written && [...written.files, ...written.trees];
-    if (to) return !(name === 'ln' && !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text))) && !args.some((w) => /^--remove/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
+    const live = new Map(args.map((w) => [w.text, w.live])), written = name === 'find' ? null : writtenBy(name, args.map((w) => w.text)), to = written && [...written.files, ...written.trees];
+    if (to) return !(name === 'ln' && !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text))) && !args.some((w) => /^--rem/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
     return !names;
   });
 }

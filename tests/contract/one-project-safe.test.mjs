@@ -332,6 +332,21 @@ twoClis("sutarta's settings in Claude Code's settings.json are the person's; the
   } finally { fs.rmSync(file, { force: true }); }
 });
 
+twoClis('a data folder is not deleted by tar or find either; both may read it', (host, other) => {
+  const root = host.project(), a = start(host, root), b = start(other, root);
+  a.says('go on');
+  for (const data of [a.data, b.data, '"$SUTARTA_DATA"']) {
+    const up = path.dirname(data), name = path.basename(data);
+    for (const line of [
+      `tar --remove-files -czf /tmp/b.tgz ${data}`, `tar -czf /tmp/b.tgz --remove-f ${data}`, `tar czf /tmp/b.tgz ${data} --remove-files`, `find ${data} -delete`, `find -L ${data} -name '*.md' -type f -delete`,
+      `find ${data} -name '*.md' -exec rm {} +`, `find ${data} -type f -execdir unlink {} \\;`, `find ${data} -type f -ok sh -c 'x "$1"' _ {} \\;`, `find ${data} -type f -exec perl -pi -e s/a/b/ {} +`, `find ${data} -type f -exec sed -i s/a/b/ {} +`,
+      ...(data.startsWith('/') ? [`tar -C ${up} --remove-files -czf /tmp/b.tgz ${name}`, `cd ${up} && tar --remove-files -czf /tmp/b.tgz ${name}`, `cd ${data} && find . -delete`, `cd ${data} && find -delete`, `find /tmp/x ${up}//${name}/projects -delete`] : []),
+    ]) assert.notEqual(a.tries(shell(line)).refused, '', line);
+    for (const line of [`find ${data} -name '*.md'`, `find ${data} -type f -exec grep -l audit {} +`, `find ${data} -type f | wc -l`, `tar czf /tmp/b.tgz ${data}`, 'tar tzf /tmp/b.tgz']) quiet(a.tries(shell(line)), line);
+  }
+  for (const line of ['find . -name .DS_Store -delete', 'find dist -type f -exec rm {} +', 'tar --remove-files -czf logs.tgz logs']) quiet(a.tries(shell(line)), line);
+});
+
 twoClis('a data folder can be copied somewhere else, and not back', (host, other) => {
   const root = host.project(), a = start(host, root), b = start(other, root), out = path.join(tmpdir(), 'backup');
   a.says('go on');

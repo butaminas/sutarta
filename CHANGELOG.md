@@ -8,6 +8,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - When Claude Code and Codex begin to share a project's rules and several of them are about the same thing, each is brought up once, not twice with different advice.
 - Copying sutarta's data folder somewhere else, as a backup, is no longer refused.
+- An agent could delete it with `tar --remove-files` or `find … -delete`. Now that is refused, as `rm` is.
 
 ## [0.9.0] - 2026-12-25
 
