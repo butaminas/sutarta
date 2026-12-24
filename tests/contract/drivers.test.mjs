@@ -37,4 +37,6 @@ test('every registered adapter has a hook, a host by its own name, and a driver 
     assert.deepEqual(made.knownHosts, KNOWN_HOSTS, `${name}: --for takes every known agent`);
     assert.ok(drivers.some((d) => d.name === name), `tests/adapters/${name}/driver.mjs`);
   }
+  const ci = fs.readFileSync(path.join(REPO, '.github/workflows/test.yml'), 'utf8');
+  for (const { name } of drivers) assert.match(ci, new RegExp(`tests: \\[.*contract ${name}\\b`), `CI runs them on ${name}`);
 });

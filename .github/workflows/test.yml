@@ -12,16 +12,17 @@ on:
 permissions:
   contents: read
 jobs:
-  # The comparison with the last release takes about as long as all the other tests: a job of its own.
-  unit:
+  # Three quarters of the time goes to the contract tests, which run every case on every host: a job for each host
+  # (TEST_HOST). It is processor time, so more files at once or a disk in memory make no difference.
+  tests:
     name: ${{ matrix.tests }} (${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # they take 7 to 11 on a shared runner
+    timeout-minutes: 15 # they take 2 to 5 on a shared runner
     strategy:
       fail-fast: false
       matrix:
         node: ['22.0.0', '22', '24', '26']
-        tests: [unit, differential]
+        tests: [core and adapters, contract fake, contract claude-code, contract codex, differential]
     steps:
       # The differential test compares with the last release's tag.
       - uses: actions/checkout@v7
@@ -31,7 +32,27 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
-      - run: node --version && node --test $(ls tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs | grep ${{ matrix.tests == 'unit' && '-v' || '' }} /differential)
+      - env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          case "$TESTS" in
+            core*) files=$(ls tests/core/*.test.mjs tests/adapters/*/*.test.mjs | grep -v /differential) ;;
+            contract*) files=$(ls tests/contract/*.test.mjs); export TEST_HOST="${TESTS#contract }" ;;
+            *) files=$(ls tests/adapters/*/differential.test.mjs) ;;
+          esac
+          node --version && node --test $files
+  # The names main's ruleset asks for. Each passes when all of the above passed.
+  unit:
+    name: unit (${{ matrix.node }})
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        node: ['22.0.0', '22', '24', '26']
+    steps:
+      - run: test "${{ needs.tests.result }}" = success
   # The runners have a new git. The oldest one the README names is Ubuntu 22.04's (2.34.1); 24.04 has 2.43.0.
   # As root, and with git-lfs in /etc/gitconfig, as such machines often are.
   older-git:
