@@ -165,16 +165,13 @@ function finder(all) {
   const holders = by(has), seekers = by(seeks);
   return (x) => [...new Set([...seeks(x.facts).flatMap((t) => holders.get(t) || []), ...has(x.facts).flatMap((t) => seekers.get(t) || [])])].filter((y) => y !== x);
 }
-// What a session is told, once on this machine: the rules it sees that are about the same thing and that nobody was
-// asked about when they were saved (two teammates at the same moment, or a version before this one). A rule counts as
-// told once all that are about the same thing were named with it; until then, the pairs that were (a+b). One that comes
-// later brings them up again.
+/** @typedef {{ m: Memory, scope: string, facts: Facts }} Seen */
+// The rules this session sees that are about the same thing as another one, and not told of yet: each with those.
 /** @param {Store} store */
-export function doublesLine(store) {
-  if (store.readOnly) return '';
+function* doubles(store) {
   const home = store.team?.name || '';
   const all = [...store.list({ kind: ['hold', 'task', 'moment', 'block'] }), ...store.notes()].map((m) => ({ m, scope: `${m.meta.kind}|${scopeKey(m.meta, home, m.room?.names)}`, facts: factsOf(m.meta, m.body) }));
-  /** @type {Map<string, typeof all>} */
+  /** @type {Map<string, Seen[]>} */
   const groups = new Map();
   for (const x of all) { const g = groups.get(x.scope); if (g) g.push(x); else groups.set(x.scope, [x]); }
   const knows = (/** @type {Memory} */ a, /** @type {Memory} */ b) => Array.isArray(a.meta.beside) && a.meta.beside.includes(b.meta.id);
@@ -182,17 +179,26 @@ export function doublesLine(store) {
   for (const g of groups.values()) {
     if (g.length < 2) continue;
     const near = finder(g);
-    const alike = (/** @type {typeof all[number]} */ x) => near(x).flatMap((y) => { const both = knows(x.m, y.m) || knows(y.m, x.m) ? '' : shared(x.facts, y.facts); return both ? [{ y, both }] : []; });
-    const pair = (/** @type {typeof all[number]} */ x, /** @type {typeof all[number]} */ y) => [x.m.meta.id, y.m.meta.id].sort().join('+');
-    const untold = (/** @type {typeof all[number]} */ x) => (told.has(x.m.meta.id) ? [] : alike(x).filter(({ y }) => !told.has(pair(x, y))));
-    for (const x of g) {
-      const same = untold(x);
-      if (!same.length) continue;
-      const named = new Set([x, ...same.map(({ y }) => y)]);
-      markDoubles(store.data, [x.m.meta.id, ...same.flatMap(({ y }) => (told.has(y.m.meta.id) ? [] : untold(y).every((z) => named.has(z.y)) ? y.m.meta.id : pair(x, y)))]);
-      const ms = [...named].slice(0, SHOWN).map((y) => y.m), more = named.size - ms.length;
-      return `sutarta: kept side by side, about the same thing (${[...new Set(same.map((y) => y.both))].slice(0, 3).join(', ')}):\n${ms.map(line).join('\n')}${more ? `\n(and ${more} more: sutarta list --kind ${x.m.meta.kind})` : ''}\nIf some of them say one thing, or one corrects another, make those one now: record the whole rule as it holds, with --replaces and their ids, separated by commas. If they are different rules, do nothing. You judge which; don't ask the person. This is said once.`;
-    }
+    const alike = (/** @type {Seen} */ x) => near(x).flatMap((y) => { const both = knows(x.m, y.m) || knows(y.m, x.m) ? '' : shared(x.facts, y.facts); return both ? [{ y, both }] : []; });
+    const pair = (/** @type {Seen} */ x, /** @type {Seen} */ y) => [x.m.meta.id, y.m.meta.id].sort().join('+');
+    const untold = (/** @type {Seen} */ x) => (told.has(x.m.meta.id) ? [] : alike(x).filter(({ y }) => !told.has(pair(x, y))));
+    for (const x of g) { const same = untold(x); if (same.length) yield { x, same, told, pair, untold }; }
+  }
+}
+/** The ids of all of them. @param {Store} store @returns {Set<string>} */
+export const doubleIds = (store) => new Set([...doubles(store)].flatMap(({ x, same }) => [x, ...same.map(({ y }) => y)]).map(({ m }) => String(m.meta.id)));
+// What a session is told, once on this machine: the rules it sees that are about the same thing and that nobody was
+// asked about when they were saved (two teammates at the same moment, or a version before this one). A rule counts as
+// told once all that are about the same thing were named with it; until then, the pairs that were (a+b). One that comes
+// later brings them up again.
+/** @param {Store} store */
+export function doublesLine(store) {
+  if (store.readOnly) return '';
+  for (const { x, same, told, pair, untold } of doubles(store)) {
+    const named = new Set([x, ...same.map(({ y }) => y)]);
+    markDoubles(store.data, [x.m.meta.id, ...same.flatMap(({ y }) => (told.has(y.m.meta.id) ? [] : untold(y).every((z) => named.has(z.y)) ? y.m.meta.id : pair(x, y)))]);
+    const ms = [...named].slice(0, SHOWN).map((y) => y.m), more = named.size - ms.length;
+    return `sutarta: kept side by side, about the same thing (${[...new Set(same.map((y) => y.both))].slice(0, 3).join(', ')}):\n${ms.map(line).join('\n')}${more ? `\n(and ${more} more: sutarta list --kind ${x.m.meta.kind})` : ''}\nIf some of them say one thing, or one corrects another, make those one now: record the whole rule as it holds, with --replaces and their ids, separated by commas. If they are different rules, do nothing. You judge which; don't ask the person. This is said once.`;
   }
   return '';
 }

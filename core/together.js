@@ -229,9 +229,9 @@ const agents = (tools) => and([...new Set(tools.map((t) => oneLine(t.agent, 40))
 
 // Once per agent and project, when a person is there: from now on the other agent's rules hold here too. The person
 // hears which came with it, and the agent gets them, to see whether two of them mean the same.
-// twice: what is said about rules on the same thing (replace.js); one it names isn't named here again.
-/** @param {Store} store @param {Host} host @param {() => string} [twice] @returns {{ notice: string, line: string }|null} */
-export function joinedNews(store, host, twice = () => '') {
+// doubled: the rules about the same thing as another one. They come up as such (replace.js), so they aren't named here.
+/** @param {Store} store @param {Host} host @param {() => Set<string>} [doubled] @returns {{ notice: string, line: string }|null} */
+export function joinedNews(store, host, doubled = () => new Set()) {
   const others = store.joined?.others || [];
   if (!others.length || store.readOnly || host.attended === false) return null;
   const said = store.getState('together', /** @type {Said} */ ({}));
@@ -242,7 +242,7 @@ export function joinedNews(store, host, twice = () => '') {
   const theirs = store.list().filter((m) => !m.room && fresh.some((t) => t.host === (m.meta.host || host.knownHosts?.[0])));
   if (!theirs.length) return null;
   const text = (/** @type {Memory} */ m) => `"${oneLine(m.body.split('\n')[0], 120)}"`;
-  const doubles = twice(), rest = theirs.filter((m) => !doubles.includes(m.meta.id));
+  const doubles = doubled(), rest = theirs.filter((m) => !doubles.has(String(m.meta.id)));
   const more = theirs.length > 5 ? ` and ${theirs.length - 5} more (sutarta list)` : '';
   return {
     notice: `sutarta: ${agents([{ host: host.name, agent: host.words.agent, data: '' }, ...fresh])} now share the rules of this project, on this machine only: what you agree on with one holds in the other. From ${agents(fresh)}: ${theirs.slice(0, 5).map(text).join('; ')}${more}.`,

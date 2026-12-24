@@ -23,6 +23,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - When a newer version wrote a project's memory, `sutarta remember` said "Recorded" and kept nothing. Now it says that nothing was saved, and why. The same for `sutarta end`, which said "Ended" while the rule stayed.
 - In Codex, a rule wasn't saved when the agent called sutarta by its full path ("Operation not permitted"). Now it is.
+- When Claude Code and Codex begin to share a project's rules and several of them are about the same thing, each is brought up once, not twice with different advice.
+- Copying sutarta's data folder somewhere else, as a backup, is no longer refused.
 
 ## [0.8.0] - 2026-12-24
 

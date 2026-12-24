@@ -244,12 +244,19 @@ export function writesInto(command, cwd, dirs, inner = []) {
 }
 export const OVER = `${P}this puts a whole folder, or an archive, over one that also holds what is the person's to choose in sutarta, or sutarta's own files, and what it changes there can't be seen. Put it in a folder of its own first, then copy what is needed from there by name.`;
 
+// Does a line that names one of these folders only copy it somewhere else? Then every part is a copy, or makes, lists or
+// goes to a folder. A variable other than $HOME and $SUTARTA_DATA, or a $(...) other than a date, isn't read.
+/** @param {string} c @param {string|undefined} cwd @param {string|null} data @param {string[]} dirs */
+function copiesOut(c, cwd, data, dirs) {
+  const line = c.replace(/\$\(date(?: [^()$`]*)?\)/g, 'DATE').replace(/\$(?:SUTARTA_DATA\b|\{SUTARTA_DATA\})/g, (m) => data || m);
+  return !/`|\$(?!HOME\b|\{HOME\})|\bxargs\b|--remove/.test(line) && commands(line).every(({ argv }) => /^(?:cp|rsync|ditto|tar|mkdir|cd|ls)$/.test(argv[0])) && !writesInto(line, cwd, [data, ...dirs]);
+}
 // A shell command that writes into the host's knowledge files (host.writesKnowledge): the command text itself is what
 // lands there, so what is certain to be a secret in it is refused before it runs. The rest the agent judges.
 /** @param {{ host: Host, command: string, cwd?: string, envValues: EnvEntry[], data: string|null, spaces?: string[], rooms?: string[] }} input rooms: shared folders, maybe inside the project */
 export function checkBash({ host, command, cwd, envValues, data, spaces = [], rooms = [] }) {
   const c = String(command || '');
-  const into = !(data || spaces.length || rooms.length) ? null : STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(c) || BRINGS.test(c) ? writesInto(c, cwd, [data, ...spaces], rooms) : null;
+  const into = !(data || spaces.length || rooms.length) ? null : STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces, ...rooms]) && !copiesOut(c, cwd, data, [...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(c) || BRINGS.test(c) ? writesInto(c, cwd, [data, ...spaces], rooms) : null;
   if (into) {
     return deny(into === 'over' ? OVER : P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }

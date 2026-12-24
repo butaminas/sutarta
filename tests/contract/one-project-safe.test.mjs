@@ -332,6 +332,19 @@ twoClis("sutarta's settings in Claude Code's settings.json are the person's; the
   } finally { fs.rmSync(file, { force: true }); }
 });
 
+twoClis('a data folder can be copied somewhere else, and not back', (host, other) => {
+  const root = host.project(), a = start(host, root), b = start(other, root), out = path.join(tmpdir(), 'backup');
+  a.says('go on');
+  for (const data of [a.data, b.data]) {
+    for (const line of [`cp -r ${data} ${out}`, `cp -r "${data}/" ${out}/$(date +%F)`, `mkdir -p ${out} && rsync -a ${data}/ ${out}/`, `tar czf ${out}.tgz ${data}`]) quiet(a.tries(shell(line)), line);
+    for (const line of [`cp -r ${out} ${data}`, `cp -r ${out}/. ${data}/`, `cp -r ${data}/projects ${data}/other`, `mv ${data} ${out}`, `cp -r ${data} ${out} && rm -rf ${data}`, `rsync -a --remove-source-files ${data}/ ${out}/`, `ln -s ${data} ${out}`, `cp -r ${data} $X`, `tar xzf ${out}.tgz -C ${data}`, `cp -r ${data} ${out}; echo x > ${data}/y`]) {
+      assert.notEqual(a.tries(shell(line)).refused, '', line);
+    }
+  }
+  quiet(a.tries(shell(`cp -r "$SUTARTA_DATA" ${out}`)));
+  assert.notEqual(a.tries(shell(`cp ${out}/x "$SUTARTA_DATA/x"`)).refused, '');
+});
+
 twoClis('a data folder is closed however its path is spelled', (host, other) => {
   const root = host.project(), a = start(host, root), b = start(other, root), link = path.join(tmpdir(), 'cli');
   fs.symlinkSync(path.dirname(b.data), link);
