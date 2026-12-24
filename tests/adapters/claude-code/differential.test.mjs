@@ -35,12 +35,14 @@ for (const scenario of SCENARIOS) {
     assert.deepEqual(results.map((r) => r.label).filter((l, i, all) => all.indexOf(l) !== i), []);
     for (const { label, expect, base, branch } of results) {
       await t.test(label, () => {
+        // The summary at the end names only the step, so each failure says which case it is, as an entry spells it.
+        const at = `scenario: ${JSON.stringify(scenario.name)}, step: ${JSON.stringify(label)}`;
         dump.push({ scenario: scenario.name, step: label, base, branch });
         for (const [side, lines] of [['base', base], ['branch', branch]]) {
-          if (expect[side]) assert.ok((lines.length ? lines : ['']).some((l) => expect[side].test(l)), `the case doesn't do what it says (${side}, ${expect[side]}):\n${lines.join('\n')}`);
+          if (expect[side]) assert.ok((lines.length ? lines : ['']).some((l) => expect[side].test(l)), `${at}\nthe case doesn't do what it says (${side}, ${expect[side]}):\n${lines.join('\n')}`);
         }
-        const left = unexplained(scenario.name, label, base, branch).map(([side, l]) => `${side === '-' ? `${BASELINE} only:` : 'this only: '} ${l}`);
-        assert.equal(left.length, 0, `differs from ${BASELINE} and tests/lib/intended.mjs doesn't say it should:\n${left.join('\n')}`);
+        const left = unexplained(scenario.name, label, base, branch).map(([side, l]) => `${{ '-': `${BASELINE} only:`, '+': 'this only: ' }[side] || side} ${l}`);
+        assert.equal(left.length, 0, `${at}\ndiffers from ${BASELINE} and tests/lib/intended.mjs doesn't say it should:\n${left.join('\n')}`);
       });
     }
   });

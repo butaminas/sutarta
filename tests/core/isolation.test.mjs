@@ -63,6 +63,6 @@ test('every test file and every script that starts a session goes through one of
   for (const f of ['adapters/claude-code/flow.mjs', 'contract/drivers.mjs', 'lib/differential.mjs']) assert.match(read(f), /from '[./]*helpers\.mjs'/, f);
   assert.deepEqual(own.filter((f) => !/(?:from|import) '[./\w-]*\/(?:helpers|flow|drivers|differential)\.mjs'/.test(read(f))), [], "add: import '../helpers.mjs';");
   for (const f of ['lib/harness.sh', 'update.sh', 'manual/lib.sh', 'shots/record.sh']) assert.match(read(f), /^(?:source|\.) .*clean-env\.sh"$/m, f);
-  for (const f of ['sutarta.sh', 'try.sh', 'team.sh']) assert.match(read(`manual/${f}`), /^\. .*\/lib\.sh"$/m, f);
+  for (const f of ['sutarta.sh', 'try.sh', 'try-codex.sh', 'team.sh']) assert.match(read(`manual/${f}`), /^\. .*\/lib\.sh"$/m, f);
   assert.deepEqual(files.filter((f) => /^scenarios\/[^/]*\.sh$/.test(f) && !/^source .*lib\/harness\.sh"$/m.test(read(f))), []);
 });
