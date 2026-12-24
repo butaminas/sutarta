@@ -107,7 +107,7 @@ contract('a hold stops an edit', (host) => {
 
 The header of `tests/contract/drivers.mjs` lists what `s` can do. A new promise gets its test here. Only what is special to one CLI is tested in `tests/adapters/<name>/`.
 
-**The differential test** runs the same steps (`tests/lib/corpus.mjs`) with the last release and with your checkout, and compares what the agent is told, what is stopped and what is written. Each difference must be meant. It needs the release's tag: `git fetch --tags` if your clone has none.
+**The differential test** runs the same steps (`tests/lib/corpus.mjs`) with an earlier release (`BASELINE` in `tests/lib/differential.mjs`, normally the last one) and with your checkout, and compares what the agent is told, what is stopped and what is written. Each difference must be meant. It needs the release's tag: `git fetch --tags` if your clone has none.
 
 If it fails and the change is meant, add an entry to `INTENDED` in `tests/lib/intended.mjs`:
 
