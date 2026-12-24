@@ -13,6 +13,8 @@ sutarta keeps a project's rules (holds, blocks, tasks, "before X, do Y", convent
 | `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
 | `tests/adapters/<name>/driver.mjs` | plays the CLI for the contract tests; the header of `tests/contract/drivers.mjs` says what it gives |
 
+If your adapter asks git something, use `git()` in `core/git.js`: a repo's config can name programs for git to start, and a hook may run outside the CLI's sandbox.
+
 Nothing in `core/` changes, and no list of names anywhere else. Set `SUTARTA_HOST=<name>` for the `sutarta` command in the agent's shell (`handOff`, below); without it the command takes the default, `claude-code`.
 
 ## What the CLI must be able to do

@@ -38,10 +38,11 @@ test('every way to start it is stopped, however the block was written', () => {
 });
 
 test('another file of that name, and a tool of that name, run', () => {
-  const root = project();
+  const root = project(), other = project();
+  fs.cpSync(other, path.join(root, '.claude/other'), { recursive: true }); // another repo, inside this one
   const others = [
     'server/scripts/wipe.sh', 'sh server/scripts/wipe.sh', 'cd server && ./scripts/wipe.sh', 'cd server && sh scripts/wipe.sh', './server/wipe.sh', 'cd server && ./wipe.sh', 'node_modules/.bin/wipe.sh', './vendor/bin/wipe.sh',
-    '/opt/other/scripts/wipe.sh', 'sh /opt/other/scripts/wipe.sh', 'npm run other', 'cat scripts/wipe.sh', 'ls scripts', 'bash -n', 'sh', '. server/scripts/wipe.sh', 'cd server && source scripts/wipe.sh', 'source .env', '.',
+    `${other}/scripts/wipe.sh`, `sh ${other}/scripts/wipe.sh`, `./.claude/other/scripts/wipe.sh`, 'bash -n scripts/wipe.sh', 'sh -xn ./scripts/wipe.sh', 'bash -c "cat scripts/wipe.sh"', 'npm run other', 'cat scripts/wipe.sh', 'ls scripts', 'bash -n', 'sh', '. server/scripts/wipe.sh', 'cd server && source scripts/wipe.sh', 'source .env', '.',
   ];
   for (const run of ['./scripts/wipe.sh', 'sh scripts/wipe.sh']) for (const c of others) assert.equal(stops(root, run, c), false, `${run} | ${c}`);
   // Also with arguments, which used to make the bare name enough.
@@ -57,4 +58,31 @@ test('arguments count, and a block on a program still covers it by its name', ()
   for (const c of ['rails db:drop', 'bin/rails db:drop']) assert.equal(stops(root, 'bin/rails db:drop', c), true, c);
   assert.equal(stops(root, 'node_modules/.bin/jest --all', './node_modules/.bin/jest --all'), true);
   assert.equal(stops(root, 'sh scripts/wipe.sh', 'docker compose exec app sh scripts/wipe.sh'), true, 'in a container');
+});
+
+// Only a path known to be another file goes free. A tool of the project, blocked with an argument, was stopped by its
+// name before blocks looked at files: with something unknown in the path it still is.
+test('with something unknown in the path, a file of that name is stopped', () => {
+  const root = project();
+  for (const [run, name] of [['bin/tool sub', 'bin/tool'], ['./scripts/wipe.sh', 'scripts/wipe.sh'], ['sh scripts/wipe.sh', 'scripts/wipe.sh']]) {
+    const end = run.startsWith('bin') ? ' sub' : '';
+    for (const c of [`"$CLAUDE_PROJECT_DIR"/${name}`, `$PWD/${name}`, `"$(git rev-parse --show-toplevel)/${name}"`, `$(git rev-parse --show-toplevel)/${name}`, `"\`pwd\`/${name}"`, `sh "$ROOT/${name}"`,
+      `. "\${ROOT}/${name}"`, `cd "$ROOT" && ./${name}`, `cd "$ROOT/x" && ./${path.basename(name)}`, `./*/${path.basename(name)}`, `bash -eu "$ROOT"/${name}`]) assert.equal(stops(root, run, c + end), true, `${run} | ${c}${end}`);
+    for (const c of ['"$TOOL"', '"$ROOT/bin/other"', 'sh "$ROOT/scripts/other.sh"', `cat "$ROOT/${name}"`, `bash -n "$ROOT/${name}"`, `bash -c 'cat "$ROOT/${name}"'`]) assert.equal(stops(root, run, c + end), false, `${run} | ${c}${end}`);
+  }
+  assert.equal(stops(root, 'bin/tool sub', '"$ROOT"/bin/tool other'), false, 'another argument');
+});
+
+test('the same file in a worktree, by a symlink, or in a checkout made in the same line is stopped', () => {
+  const root = project(), out = path.join(fs.realpathSync(tmpdir()), 'wt');
+  const git = (...a) => assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { cwd: root }).status, 0);
+  git('add', '-A', '-f'); git('commit', '-qm', 'x');
+  git('worktree', 'add', '-q', '.claude/worktrees/x'); git('worktree', 'add', '-q', out);
+  fs.symlinkSync('scripts/wipe.sh', path.join(root, 'w'));
+  for (const run of ['./scripts/wipe.sh all', 'sh scripts/wipe.sh']) {
+    for (const c of ['.claude/worktrees/x/scripts/wipe.sh', 'sh ./.claude/worktrees/x/scripts/wipe.sh', 'cd .claude/worktrees/x && ./scripts/wipe.sh', `${out}/scripts/wipe.sh`, `cd ${out}/scripts && sh wipe.sh`, './w', 'bash w',
+      'git worktree add .claude/worktrees/y && .claude/worktrees/y/scripts/wipe.sh']) assert.equal(stops(root, run, `${c} all`), true, `${run} | ${c}`);
+    for (const c of ['.claude/worktrees/x/server/scripts/wipe.sh', `cd ${out}/server && ./scripts/wipe.sh`]) assert.equal(stops(root, run, `${c} all`), false, `${run} | ${c}`);
+    assert.equal(stops(out, run, `${root}/scripts/wipe.sh all`), true, 'from a worktree, the main checkout');
+  }
 });

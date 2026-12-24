@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { contract, shell, write, quiet, ok, idIn, put } from './drivers.mjs';
+import { contract, shell, write, quiet, ok, idIn, put, git } from './drivers.mjs';
 
 const RUNS = 'npm run db:fresh, node scripts/db.mjs fresh, node scripts/db.mjs wipe';
 const block = (s, ...extra) => s.sutarta('remember', '--kind', 'block', '--text', 'Never wipe the local database', '--who', 'me', '--why', 'it holds an hour of test data', '--run', RUNS, '--paths', 'data/app.sqlite', ...extra);
@@ -157,6 +157,17 @@ contract('a block on a script covers that file, however it is started, and no ot
     for (const c of stopped) assert.match(s.tries(shell(c)).refused, /Never run scripts\/wipe\.sh/, `${run} | ${c}`);
     for (const c of runs) assert.equal(s.tries(shell(c)).refused, '', `${run} | ${c}`);
   }
+});
+
+contract('a block on a tool of the project holds where the path has something unknown in it, and in a worktree', (host) => {
+  const root = host.project(), s = host.session(root);
+  put(root, 'bin/tool', 'true\n'); put(root, 'scripts/reset.sh', 'true\n'); put(root, 'server/bin/tool', 'true\n');
+  git(root, 'add', '-A'); git(root, 'commit', '-qm', 'tool'); git(root, 'worktree', 'add', '-q', '.claude/worktrees/x');
+  fs.symlinkSync('scripts/reset.sh', path.join(root, 'again'));
+  s.says('Never run bin/tool sub or scripts/reset.sh.');
+  ok(s.sutarta('remember', '--kind', 'block', '--text', 'Never reset', '--who', 'me', '--why', 'none', '--run', 'bin/tool sub, scripts/reset.sh', '--start', 'strict'));
+  for (const c of ['"$CLAUDE_PROJECT_DIR"/bin/tool sub', '$PWD/bin/tool sub', '"$(git rev-parse --show-toplevel)/bin/tool" sub', '.claude/worktrees/x/bin/tool sub', 'sh "$ROOT/scripts/reset.sh"', './again']) assert.match(s.tries(shell(c)).refused, /Never reset/, c);
+  for (const c of ['server/bin/tool sub', 'bin/tool other', 'bash -n scripts/reset.sh', '"$ROOT/bin/other" sub']) assert.equal(s.tries(shell(c)).refused, '', c);
 });
 
 contract('a block on a script: its arguments count, also through a package script, and a tool of the project stays too broad', (host) => {

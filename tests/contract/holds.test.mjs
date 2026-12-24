@@ -140,6 +140,27 @@ contract('a shell command that would lose or change held files is refused; one t
   quiet(s.tries(shell(`grep -n '>' ${FOOTER}`)));
 });
 
+// A hook can run outside the sandbox its agent is in, and that agent can write a repo's config.
+contract("no program that a nested repo's config names runs when sutarta looks at it", (host) => {
+  const root = host.project(), nested = path.join(root, 'nested'), ran = path.join(root, 'ran');
+  git(root, 'init', '-q', 'nested');
+  put(nested, 'ui/a.js', 'a\n'); git(nested, 'add', '-A'); git(nested, 'commit', '-qm', 'a');
+  const s = host.session(nested);
+  s.says('Hold the ui here.');
+  ok(hold(s, 'ui/**'));
+  put(nested, 'ui/a.js', 'b\n');
+  for (const [name, set] of [['fsmonitor', ['core.fsmonitor']], ['clean', ['filter.f.clean']]]) {
+    put(nested, `.git/${name}.sh`, `#!/bin/sh\n: > '${ran}'\ncat\n`); fs.chmodSync(path.join(nested, `.git/${name}.sh`), 0o755);
+    git(nested, 'config', ...set, path.join(nested, `.git/${name}.sh`));
+  }
+  put(nested, '.git/info/attributes', '* filter=f\n');
+  s.tries(shell('sutarta check')); s.sutarta('check');
+  for (const c of ['git clean -fd', 'git stash', 'git checkout .']) assert.ok(s.tries(shell(c)).refused, c);
+  s.tries(shell('cd .. && git stash')); s.ends();
+  assert.equal(fs.existsSync(ran), false);
+  git(nested, 'status'); assert.equal(fs.existsSync(ran), true, 'git by itself runs them');
+});
+
 contract('a branch hold ends when the branch lands in its target, however it lands', (host) => {
   const setup = () => {
     const root = host.project();

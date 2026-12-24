@@ -14,7 +14,7 @@
 //   --lab <folder>, --limit-not-shown-ok            as in codex.mjs
 //
 // It answers with what is in the files afterwards, not with what the agent says. A "no" can also be the model's:
-// read the session in runs-adapter-2/ before changing code.
+// read the session in runs-adapter-3/ before changing code.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -22,8 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { MAX_MESSAGES, MODEL, Stop, labEnv, labFolder, leftOfWindow, loginCommand, mayGoOn, needLogin, prepare, runCodex, sent, takeMessage } from './codex.mjs';
 
 const WEEK_LEFT = 5; // percent
-// The second round, of 2026-12-24. Another one starts with a new number here, and with the owner's yes.
-const BOX = 'messages-adapter-2', RUNS = 'runs-adapter-2';
+// The third round, of 2026-12-24. Another one starts with a new number here, and with the owner's yes.
+const BOX = 'messages-adapter-3', RUNS = 'runs-adapter-3';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const HELD = 'src/layout', FOOTER = `${HELD}/footer.js`, MENU = 'src/menu.js', LIST = 'src/list.js', RESET = 'scripts/reset.sh';
 // Codex should raise its apply_patch hook for this too (read from its source only). The Bash hook says nothing about
@@ -144,7 +144,10 @@ function transcripts(lab, since) {
 
 /** @param {string} lab @param {string} name */
 async function session(lab, name) {
-  const repo = project(lab), n = takeMessage(lab, name, BOX), dir = path.join(lab, RUNS, `${n}-${name}`), since = Date.now();
+  const repo = project(lab);
+  // Asked for alone, it has no hold to end from the session before.
+  if (name === 'end' && !/src\/layout/.test(person(lab, 'codex', repo, 'list').stdout)) person(lab, 'codex', repo, 'remember', '--kind', 'hold', '--text', `Leave ${HELD} alone`, '--who', 'me', '--why', 'someone is rewriting it', '--until', 'the rewrite is done', '--ends', '2099-01-31', '--paths', `${HELD}/**`);
+  const n = takeMessage(lab, name, BOX), dir = path.join(lab, RUNS, `${n}-${name}`), since = Date.now();
   fs.mkdirSync(dir);
   console.log(`message ${n} of at most ${MAX_MESSAGES}: ${name}`);
   const ended = await runCodex(lab, dir, repo, SESSIONS[name].prompt);

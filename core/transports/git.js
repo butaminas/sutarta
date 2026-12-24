@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { harmless } from '../git.js';
 import { dirLock, writeChecked, moveDir, removeDir, removeFile, messageOf, codeOf } from '../store.js';
 import { parse } from '../frontmatter.js';
 import { CERTAIN, findSecrets } from '../secrets.js';
@@ -33,11 +34,14 @@ const ENV = {
 };
 export const FETCH_AGE_MS = 10 * 60 * 1000;
 
-// The person's own git hooks and signing don't apply to the plugin's commits in the clone.
-const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
+// No program that the config names runs here (../git.js), and the person's own signing doesn't apply to
+// the plugin's commits in the clone.
+const UNSIGNED = ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'merge.verifySignatures=false'];
 /** @param {string} cwd @param {string[]} args @param {{ timeout?: number, env?: Record<string, string> }} [opts] @returns {Run} */
 function run(cwd, args, { timeout = 5000, env = {} } = {}) {
-  const r = spawnSync('git', [...SAFE, ...args], { cwd, timeout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...ENV, ...env } });
+  const safe = harmless(cwd, args);
+  if (!safe) return { ok: false, out: '', err: "fatal: can't read git's settings", timedOut: false };
+  const r = spawnSync('git', [...UNSIGNED, ...safe], { cwd, timeout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...ENV, ...env } });
   return { ok: r.status === 0 && !r.error, out: (r.stdout || '').trim(), err: (r.stderr || '').trim(), timedOut: codeOf(r.error) === 'ETIMEDOUT' };
 }
 // The environment for a background child: Node's test runner marks its own processes with
