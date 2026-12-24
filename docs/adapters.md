@@ -21,7 +21,7 @@ Nothing in `core/` changes, and no list of names anywhere else. Set `SUTARTA_HOS
 
 For each event, build a context with `engine.context(host, { cwd, sessionId, turnId, helper })` (`helper`: the id of the helper agent that makes the call, if it isn't the main one), call one function of `core/session.js`, then `engine.after(ctx)`. **Use a new process per event**: core keeps what it has read in memory for one event only.
 
-`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in and keep it for the session, in a file under `dataRoot`. Without it core remembers nothing about a turn: a rule in the message isn't asked about at the end, and a failed command teaches nothing.
+`turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in and keep it for the session, in a file under `dataRoot`. Without it core remembers nothing about a turn: a rule in the message doesn't come up again, and a failed command teaches nothing.
 
 | When | Call | Without it |
 |---|---|---|
@@ -30,7 +30,7 @@ For each event, build a context with `engine.context(host, { cwd, sessionId, tur
 | before a tool call | `beforeTool(ctx, call)` | required, and the CLI must be able to refuse the call |
 | after a call that worked | `afterTool(ctx, call)` | required |
 | after a shell command that failed | `toolFailed(ctx, call)` | required: see below |
-| the agent ends its turn | `turnEnd(ctx, { quiet, reply, scheduled })` | required, and the CLI must be able to send the agent back to work once; `quiet: true` the second time. `scheduled`: the prompts the agent has set for later, so that they don't count as the person's when they come back; leave it out if the CLI has none or doesn't say |
+| the agent ends its turn | `turnEnd(ctx, { scheduled })` | required. The agent is never sent back to work. `scheduled`: the prompts the agent has set for later, so that they don't count as the person's when they come back; leave it out if the CLI has none or doesn't say |
 | a helper agent starts | `helperStart(ctx, { loads })` | optional: helpers aren't told the rules at their start, but their calls are still checked. Without `helper` in the context, a note meant for whoever wrote what may be a secret can go to another agent |
 
 `call` is a `ToolCall` (end of `core/host.js`): `read`, `write`, `shell` or `other`, with the file, the text or the command. A CLI whose agent reads files only through the shell never sends `read`. A call that changes several files is one `write` for each; when one is refused, refuse the whole call. A write should carry the file's text before and after (`edit`). Without them all the text you give counts as added, and a rule written into an instruction file isn't checked for a duplicate; the secret checks still run.
@@ -44,7 +44,6 @@ Each call returns nothing, or an object with one or more of these:
 | `deny` | not run the call, and give the agent this text |
 | `context` | give the agent this text |
 | `notice` | show the person this text |
-| `block` | (turn end) keep the agent working, with this text to answer |
 | `ask`, `command` | (only with `asks`, below) put this text to the person; on a yes, run `command` in place of the original. **On anything else, don't run the call** |
 | `allow` | optional: run the call without the CLI's own permission prompt |
 
@@ -70,7 +69,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | Member | Without it |
 |---|---|
 | `asks` | what needs the person's approval (ending a rule, the commit check, …) is refused, and the agent gets the whole command for the person to run in their own terminal. Set `true` only if the CLI can put a question to the person and run another command in place of the original |
-| `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are asked about at the turn's end. The session start tells the agent to judge the rest itself |
+| `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are noticed, and come up once more when they weren't recorded. The session start tells the agent to judge the rest itself |
 | `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
 | `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
 | `attended` | the session counts as attended. Set `false` where nobody is there |

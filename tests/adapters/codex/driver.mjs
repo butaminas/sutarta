@@ -103,7 +103,7 @@ export default {
       tries: before,
       did: (c, printed = '', helper = null) => after(c, 0, printed, helper),
       failed: (command, error) => after({ shell: command }, /^Command timed out/.test(error) ? 124 : Number(/^Exit code (\d+)/.exec(error)?.[1] || 1), error.replace(/^Exit code \d+\n?/, '')),
-      ends: ({ again = false, reply = null } = {}) => said(hook('Stop', { stop_hook_active: again, last_assistant_message: reply })),
+      ends: () => said(hook('Stop', { stop_hook_active: false, last_assistant_message: null })),
       approval: () => null,
       handed() {
         return Object.fromEntries([...inFront().matchAll(/\b(SUTARTA_\w+)='([^']*)'/g)].map((m) => [m[1], m[2]]));

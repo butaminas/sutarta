@@ -29,7 +29,7 @@ import { checkStaged, hookState, installHook, removeHook, hookLine } from './che
 import { whyPath } from './why.js';
 import { parseArgs } from './args.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
-import { known, quoted as quotedRemark } from './remarks.js';
+import { known, settleRemarks, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
 /** @import { Host } from './host.js' */
@@ -138,7 +138,7 @@ function projectHere(env = process.env) {
 function markTurn(store, patch) {
   const sid = process.env.SUTARTA_SESSION;
   if (!sid) return;
-  try { store.updateSession(sid, (cur) => { cur.turn = { ...(cur.turn || {}), ...patch }; }); } catch { /* best effort */ }
+  try { store.updateSession(sid, (cur) => { cur.turn = { ...(cur.turn || {}), ...patch }; }); if (patch.recorded) settleRemarks(store, sid); } catch { /* best effort */ }
 }
 
 // Before a rule is kept: a text with a secret in it is refused (secrets.js, CERTAIN). One that may hold one is given
@@ -964,7 +964,7 @@ const commands = {
       } catch { /* the next repo */ }
     }
     const native = kind ? [] : provenanceLines(project.root, host.files);
-    // Remarks that seemed to hold a rule and were neither saved nor skipped (remarks.js); --all: the skipped too.
+    // Remarks that seemed to hold a rule and weren't saved (remarks.js); --all: also those skipped in 0.4.0 and before.
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
     if (about && !items.some((m) => isAbout(m.meta))) { out(`No task rule here matches '${oneLine(asked, 200)}'. All of them: sutarta list --kind task`); return 0; }
     if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }

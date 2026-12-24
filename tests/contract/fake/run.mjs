@@ -13,7 +13,7 @@ import { createHost } from './host.mjs';
 /** @import { Ctx } from '../../../core/session.js' */
 /** @import { Result } from '../../../core/enforce.js' */
 /** @import { ToolCall } from '../../../core/host.js' */
-/** @typedef {{ event: string, cwd: string, session: string, turn: string|null, helper: string|null, source: string, text: string, call: ToolCall, again: boolean, reply: string|null, scheduled: string[] }} FakeEvent */
+/** @typedef {{ event: string, cwd: string, session: string, turn: string|null, helper: string|null, source: string, text: string, call: ToolCall, scheduled: string[] }} FakeEvent */
 
 /** @type {Record<string, (ctx: Ctx, e: FakeEvent) => Result|null>} */
 const events = {
@@ -22,7 +22,7 @@ const events = {
   before: (ctx, e) => engine.beforeTool(ctx, e.call),
   after: (ctx, e) => engine.afterTool(ctx, e.call),
   failed: (ctx, e) => engine.toolFailed(ctx, e.call),
-  end: (ctx, e) => engine.turnEnd(ctx, { quiet: e.again, reply: e.reply, scheduled: e.scheduled }),
+  end: (ctx, e) => engine.turnEnd(ctx, { scheduled: e.scheduled }),
 };
 
 const [mode, ...args] = process.argv.slice(2);

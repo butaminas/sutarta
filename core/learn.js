@@ -178,7 +178,7 @@ export function maskedFailure(command, output) {
 export const lessonLine = (words, sure = true) => (sure
   ? 'A command failed, then worked once run differently: a lesson for the next session?'
   : 'A command failed and a different one worked: a lesson for the next session?')
-  + ' If so, give the cause you saw as its reason. Skip only if the project\'s instruction files or sutarta already say it; the fix sitting in the code or a script doesn\'t count.';
+  + ` If so, record it before you finish, with the ${words.remember} and the cause you saw as its reason; the fix sitting in the code or a script is no record. If not, or the project's instruction files or sutarta say it already, go on and say nothing about it.`;
 
 // sutarta's own commands (and a line that runs one) never count as a failure or a fix: their
 // refusals and retries are setup, not how the project works.

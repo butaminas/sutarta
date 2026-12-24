@@ -56,7 +56,7 @@ export default {
       },
       did: (call, output = '', helper = null) => said(s.post(...native(root, call), call.shell === undefined ? {} : { stdout: output, stderr: '' }, by(helper))),
       failed: (command, error) => said(s.fail(command, error)),
-      ends: ({ again = false, reply, scheduled = [] } = {}) => said(s.stop(again, reply, scheduled.length ? { session_crons: scheduled.map((prompt) => ({ prompt })) } : {})),
+      ends: ({ scheduled = [] } = {}) => said(s.stop(scheduled.length ? { session_crons: scheduled.map((prompt) => ({ prompt })) } : {})),
       approval: () => approval,
       // What Claude Code's Bash tool gets from the file the session start wrote.
       handed,

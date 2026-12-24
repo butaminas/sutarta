@@ -19,8 +19,8 @@ import { localDate } from './render.js';
 import { shows } from './unused.js';
 
 /** @import { Memory } from './types.js' */
-/** A count's name: saved, saved.<kind>, asked, askedSaved, skipped, verdict.<v>, returning,
- * sessions, blocked, heldBack, blockLifted, wavedOff, retired. @typedef {string} Stat */
+/** A count's name: saved, saved.<kind>, given, verdict.<v>,
+ * sessions, blocked, heldBack, blockLifted, retired. @typedef {string} Stat */
 /** @typedef {Record<string, number|string|Record<string, Record<string, number>>> & { since?: string, days?: Record<string, Record<string, number>> }} Stats */
 
 const KEEP_DAYS = 400;
@@ -195,15 +195,13 @@ function rows({ counts: c, holdsEnded, drafts, neverCameUp }) {
   return [
     ['sessions', String(n('sessions'))],
     ['rules saved', `${n('saved')}${sum(kinds) ? ` (${list(kinds)})` : ''}`],
-    ['asked to save or skip', `${n('asked')} (saved ${n('askedSaved')}, skipped ${n('skipped')})`],
     ['background check', sum(verdicts) ? list(Object.fromEntries(Object.entries(verdicts).map(([k, v]) => [k === 'noAnswer' ? 'no answer' : k, v]))) : 'none'],
-    ['remarks said again (returning)', String(n('returning'))],
-    ['drafts left undecided', String(drafts)],
+    ['drafts brought up again', String(n('given'))],
+    ['drafts not saved', String(drafts)],
     ['blocks hit', `${n('blocked')}${n('heldBack') ? ` (and held back once: ${n('heldBack')})` : ''}`],
     ['blocks lifted by you', String(n('blockLifted'))],
     ['holds started', String(n('saved.hold'))],
     ['holds ended', `${sum(holdsEnded)}${sum(holdsEnded) ? ` (${list(holdsEnded)})` : ''}`],
-    ['asks you waved off', String(n('wavedOff'))],
     ['rules retired', String(n('retired'))],
     ['rules that never came up', String(neverCameUp)],
   ];
