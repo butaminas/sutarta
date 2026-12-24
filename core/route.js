@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { teamConfig, manifest, repoMatch, repoKey } from './team.js';
+import { teamConfig, manifest, repoMatch, repoKey, inReach } from './team.js';
 
 /** @import { EnvEntry, EnvValue, Memory, Project, ReachedRepo, RepoFacts, ReposEntry } from './types.js' */
 /** @import { Env } from './host.js' */
@@ -524,13 +524,15 @@ export function runIn(cmd, root) {
   return parts.length === 1 && away.length === 1 ? away[0].text : cmd;
 }
 
-// A memory by id in any room this machine reads: { room, m } or null.
-/** @param {string|null} data @param {Env} env @param {string} id @returns {{ room: ReadableRoom, m: Memory }|null} */
-export function findInRooms(data, env, id) {
+// A memory by id in any room this machine reads: { room, m }, or null (also for one kept for other agents only).
+/** @param {string|null} data @param {Env} env @param {string} id @param {string|null} hostName @returns {{ room: ReadableRoom, m: Memory }|null} */
+export function findInRooms(data, env, id, hostName) {
   for (const r of rooms(data, env)) {
     try {
       const f = path.join(r.dir, 'memories', `${id}.md`);
-      if (fs.existsSync(f)) return { room: r, m: parse(fs.readFileSync(f, 'utf8')) };
+      if (!fs.existsSync(f)) continue;
+      const m = parse(fs.readFileSync(f, 'utf8'));
+      if (inReach(m.meta, hostName)) return { room: r, m };
     } catch { /* the next room */ }
   }
   return null;

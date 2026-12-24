@@ -217,10 +217,11 @@ test('rooms: a note with --files reaches the files it names in the repos it is f
   const broad = m.sutarta('remember', '--kind', 'note', '--text', 'x', '--who', 'Bo', '--why', 'none', '--about', 'invoice numbering', '--files', '**/*.js', '--repos', 'submodule-b');
   assert.equal(broad.status, 2);
   assert.match(broad.stderr, /covers every file/);
-  ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Only for the other agent', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'src/user/**', '--repos', 'submodule-b', '--for', 'codex'));
+  const codex = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Only for the other agent', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'src/user/**', '--repos', 'submodule-b', '--for', 'codex'));
   const b = session(w.b, data, w.env);
   b.prompt('Edit the profile.');
   assert.ok(!denied(edit(b, path.join(w.b, 'src/user/profile.js'))), 'kept for codex: not applied here');
+  assert.match(ok(m.sutarta('end', /\d{8}-[0-9a-f]{8}/.exec(codex)[0], '--why', 'wrong one')), /^Ended /, 'recorded here, so it can be taken back here');
   assert.equal(m.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'src/**', '--for', 'someone').status, 2);
 });
 

@@ -31,7 +31,7 @@ const ROWS = {
   helperStart() {
     const { root, s } = start();
     ok(s.agentRuns(['remember', '--kind', 'block', '--text', 'Never run db:fresh', '--who', 'me', '--why', 'none', '--run', 'npm run db:fresh', '--start', 'strict']));
-    const ctx = engine.context(createHost({ env: { SUTARTA_DATA: s.data } }), { cwd: root, sessionId: 'x', turnId: 'y', helper: 'z' });
+    const ctx = engine.context(createHost({ env: { FAKE_DATA: s.data } }), { cwd: root, sessionId: 'x', turnId: 'y', helper: 'z' });
     assert.ok(engine.beforeTool(ctx, { kind: 'shell', command: 'npm run db:fresh' })?.deny, "a helper's call is checked");
   },
   asks() {

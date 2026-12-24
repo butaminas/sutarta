@@ -859,4 +859,44 @@ export const SCENARIOS = [
       ];
     },
   },
+  // --- a space that another agent on the machine reads too -----------------------------------------------
+  {
+    name: 'rules kept for one agent',
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      await remember(run, 'shop', 'hold', 'The header waits', ['--until', 'the audit is over', '--paths', 'src/**', '--for', 'claude-code']);
+      await remember(run, 'shop', 'hold', 'The schema waits', ['--until', 'the audit is over', '--paths', 'db/**', '--for', 'codex']);
+    },
+    steps: (w) => [
+      start('shop'),
+      must(edit('shop', 'src/header.js', 'export default 1;\n'), /^permissionDecision: deny$/),
+      edit('shop', 'db/schema.sql', 'create table b(id int);\n'),
+      sutarta('shop', ['list', '--all']),
+      sutarta('shop', ['shared', 'show']),
+      must(sutarta('shop', ['end', idOf(w, 'schema waits'), '--why', 'It is over'], ' (the schema hold)'), /^out: Ended /),
+      must(sutarta('web', ['end', idOf(w, 'header waits'), '--why', 'It is over'], ' (the header hold)'), /^out: Ended /),
+      sutarta('shop', ['list', '--all'], ' at the end'),
+    ],
+  },
+  {
+    name: 'rules another agent recorded for itself',
+    async setup(w) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      const its = { host: 'codex', for: ['codex'], audience: 'team', repo: 'shop' };
+      w.memory('spaces/team', id('a'), { ...its, kind: 'hold', paths: ['src/**'], until: 'the audit is over' }, 'The header waits for Codex');
+      w.memory('spaces/team', id('b'), { ...its, kind: 'block', run: ['npm run reset'] }, 'Codex never resets the data');
+    },
+    steps: () => [
+      start('shop'),
+      edit('shop', 'src/header.js', 'export default 1;\n'),
+      bash('shop', 'npm run reset'),
+      sutarta('shop', ['list', '--all']),
+      sutarta('shop', ['shared', 'show']),
+      sutarta('shop', ['end', id('a'), '--why', 'It is over']),
+      sutarta('web', ['end', id('b'), '--why', 'It is over']),
+      sutarta('shop', ['move', id('a'), '--to', 'me']),
+    ],
+  },
 ];

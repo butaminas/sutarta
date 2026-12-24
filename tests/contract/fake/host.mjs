@@ -5,10 +5,11 @@
 // unless a test says so (run.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
+import { dataFolder, ownEnv } from '../../../adapters/index.js';
 
 /** @import { Env, FileKind, Host, HostFiles } from '../../../core/host.js' */
 
-const MAIN = 'AGENTS.md';
+const NAME = 'fake', MAIN = 'AGENTS.md';
 const real = (/** @type {string} */ f) => { try { return fs.realpathSync(f); } catch { return f; } };
 
 /** @type {(rel: string) => FileKind} */
@@ -54,10 +55,11 @@ const words = {
 };
 
 /** @param {{ env: Env }} from @returns {Host} */
-export function createHost({ env }) {
+export function createHost({ env: given }) {
+  const env = ownEnv(given, NAME), data = dataFolder(env, NAME) || env.FAKE_DATA || null;
   return {
-    name: 'fake',
-    dataRoot: env.SUTARTA_DATA || null,
+    name: NAME,
+    dataRoot: data,
     env,
     files,
     writeKind(abs, root) {
@@ -71,7 +73,7 @@ export function createHost({ env }) {
     heard: () => null, // it can't look up what the person said
     // What the sutarta command gets in the agent's shell: this CLI hands it over in a file.
     handOff({ project, sessionId }) {
-      fs.writeFileSync(String(env.FAKE_HANDOFF), JSON.stringify({ SUTARTA_HOST: 'fake', SUTARTA_DATA: env.SUTARTA_DATA, SUTARTA_PROJECT_ROOT: project.root, SUTARTA_SESSION: sessionId }));
+      fs.writeFileSync(String(env.FAKE_HANDOFF), JSON.stringify({ SUTARTA_HOST: NAME, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: project.root, SUTARTA_SESSION: sessionId, SUTARTA_SHARED: env.SUTARTA_SHARED || '' }));
     },
     words,
   };

@@ -13,7 +13,7 @@ import { serialize } from '../../core/frontmatter.js';
 import { REPO, tmpdir } from '../helpers.mjs';
 
 // The release this branch is compared with. A tag, not origin/main: after the merge, main is this code.
-export const BASELINE = 'v0.3.9';
+export const BASELINE = 'v0.4.0';
 
 const DATE = '2026-12-01T10:00:00Z';
 // No housekeeping in the background: it repacks a repo while the folder is being copied.
@@ -31,14 +31,14 @@ export function checkoutBaseline() {
     return { dir, remove: () => git(REPO, 'worktree', 'remove', '--force', dir) };
   } catch {
     // A repo that can't be written to (tests/node-matrix.sh mounts it read-only).
-    return unpackBaseline(dir);
+    return unpackBaseline(BASELINE, dir);
   }
 }
 
-/** The release's files alone, without touching the repo: several tests can do it at once. */
-export function unpackBaseline(dir = path.join(tmpdir('sutarta-baseline-'), 'tree')) {
+/** A release's files alone, without touching the repo: several tests can do it at once. */
+export function unpackBaseline(tag = BASELINE, dir = path.join(tmpdir('sutarta-baseline-'), 'tree')) {
   fs.mkdirSync(dir, { recursive: true });
-  git(REPO, 'archive', '--output', `${dir}.tar`, BASELINE);
+  git(REPO, 'archive', '--output', `${dir}.tar`, tag);
   execFileSync('tar', ['-xf', `${dir}.tar`, '-C', dir]);
   return { dir, remove: () => fs.rmSync(path.dirname(dir), { recursive: true, force: true }) };
 }

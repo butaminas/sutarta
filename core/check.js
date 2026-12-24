@@ -68,8 +68,8 @@ function hooksAt(root) {
 // It looks for the plugin where it was installed from, then for another version next to it (an update
 // puts each version in a folder of its own). Without the plugin or Node it lets the commit through and
 // says so: a missing tool must not stop anyone's work. Only a broken rule (exit code 5) does.
-/** @param {string} plugin @param {string|null} data */
-const script = (plugin, data) => `#!/bin/sh
+/** @param {string} plugin @param {string|null} data @param {string} host whose rules these are */
+const script = (plugin, data, host) => `#!/bin/sh
 ${MARK}: stops a commit that changes a file a rule of this repo protects.
 # Taken out with: sutarta hook remove. Skipped once with: git commit --no-verify.
 dir=\${SUTARTA_DIR:-${q(plugin)}}
@@ -83,7 +83,7 @@ fi
   echo "sutarta check skipped: its folder is gone (set SUTARTA_DIR, or install the hook again)." >&2
   exit 0
 fi
-${data ? `[ -n "\${SUTARTA_DATA:-}" ] || { SUTARTA_DATA=${q(data)}; export SUTARTA_DATA; }\n` : ''}sh "$dir/scripts/sutarta" check
+${data ? `[ -n "\${SUTARTA_DATA:-}" ] || { SUTARTA_DATA=${q(data)} SUTARTA_HOST=${q(host)}; export SUTARTA_DATA SUTARTA_HOST; }\n` : ''}sh "$dir/scripts/sutarta" check
 [ $? -eq 5 ] && exit 1
 exit 0
 `;
@@ -96,10 +96,10 @@ export function hookState(root) {
   try { text = fs.readFileSync(at.file, 'utf8'); } catch { /* none */ }
   return { ...at, state: text === null ? 'none' : text.includes(MARK) && text.startsWith('#!/bin/sh\n' + MARK) ? 'ours' : 'other' };
 }
-/** @param {string} root @param {{ plugin: string, data: string|null }} from */
-export function installHook(root, { plugin, data }) {
+/** @param {string} root @param {{ plugin: string, data: string|null, host: string }} from */
+export function installHook(root, { plugin, data, host }) {
   const s = hookState(root);
-  if (s && s.state !== 'other') writeScript(s.file, script(plugin, data));
+  if (s && s.state !== 'other') writeScript(s.file, script(plugin, data, host));
   return s;
 }
 /** @param {string} root */

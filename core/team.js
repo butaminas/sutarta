@@ -324,6 +324,9 @@ export function pathsFor(paths, names) {
 // A memory recorded for some agents only (`for`) is left out for the others.
 /** @param {Meta} meta @param {string|null} host */
 export const forHost = (meta, host) => !Array.isArray(meta.for) || !host || meta.for.includes(host);
+// What an agent can name by its id: also what it kept for another one itself, so that can be taken back where it was said.
+/** @param {Meta} meta @param {string|null} host */
+export const inReach = (meta, host) => forHost(meta, host) || !meta.host || meta.host === host;
 
 
 // Session start: every shared space syncs at once (what teammates pushed comes in; what waits goes

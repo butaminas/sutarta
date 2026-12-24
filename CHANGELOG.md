@@ -4,6 +4,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- **In a shared space, a rule that another agent keeps for itself only is out of Claude's reach.** Claude was never told such a rule, but could still name it by its id: the prompt showed its text, and a yes ended it for the other agent. Now it isn't found. A rule you kept for another agent from Claude Code (`--for codex`) can still be ended there.
+- Claude Code started from another agent's shell keeps its own rules, session and shared space, instead of taking over those of the agent around it.
+
 ## [0.4.0] - 2026-12-24
 
 ### Changed

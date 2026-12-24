@@ -94,18 +94,22 @@ export function project(mainFile) {
 export function contract(title, fn, { needs = '', on = chosen } = {}) {
   for (const d of on) {
     if (needs && !d.can.includes(needs)) continue;
-    test(`${d.name}: ${title}`, () => fn({
-      name: d.name, can: d.can, mainFile: d.mainFile, remember: d.remember,
-      project: () => project(d.mainFile),
-      session(root, opts) {
-        const s = d.session(root, opts);
-        // The agent runs a sutarta command. One that waits for the person is put to them first, and they say yes.
-        s.sutarta = (...args) => {
-          const said = sensitive(args) ? s.tries(shell(commandOf(args))) : null;
-          return said?.refused ? { status: 4, stdout: '', stderr: said.refused } : s.agentRuns(args, !!said?.asks);
-        };
-        return s;
-      },
-    }));
+    test(`${d.name}: ${title}`, () => fn(hostOf(d)));
   }
 }
+const hostOf = (d) => ({
+  name: d.name, can: d.can, mainFile: d.mainFile, remember: d.remember,
+  project: () => project(d.mainFile),
+  session(root, opts) {
+    const s = d.session(root, opts);
+    // The agent runs a sutarta command. One that waits for the person is put to them first, and they say yes.
+    s.sutarta = (...args) => {
+      const said = sensitive(args) ? s.tries(shell(commandOf(args))) : null;
+      return said?.refused ? { status: 4, stdout: '', stderr: said.refused } : s.agentRuns(args, !!said?.asks);
+    };
+    return s;
+  },
+});
+
+/** One test with two CLIs on one machine. fn gets the host, and another one beside it. */
+export const twoClis = (title, fn) => contract(title, (host) => fn(host, hostOf(drivers.find((d) => d.name !== host.name))));

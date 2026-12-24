@@ -977,7 +977,7 @@ function liftsBlock(ctx, command) {
   const find = (/** @type {string} */ id) => {
     let m = null, file = null;
     try { m = ctx.store.read(id); if (m) file = ctx.store.memoryFile(id); } catch { /* not here */ }
-    if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
+    if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id, ctx.host.name); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
     return { m, file };
   };
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
