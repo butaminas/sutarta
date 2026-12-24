@@ -11,6 +11,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - The setting for this is now called "Remind Claude of rules it didn't record". What you chose stays: off means nothing is brought up again and no background check runs.
 - `sutarta stats` and `sutarta report` count drafts brought up again and drafts not saved, in place of the decisions asked, saved, skipped and waved off.
 
+### Fixed
+
+- With a background check command of your own (`SUTARTA_JUDGE`), an answer given before the command had read the whole question was sometimes thrown away. Now it counts.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added
