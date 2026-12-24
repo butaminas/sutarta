@@ -8,7 +8,7 @@ For a developer who hasn't seen this repo and wants to fix a bug or add an agent
 
 ## Set up
 
-You need git and Node.js 22 or newer. The plugin has no dependencies and no build step. pnpm is only for the type check.
+You need git 2.34 or newer and Node.js 22 or newer. The plugin has no dependencies and no build step. pnpm is only for the type check.
 
 ```
 git clone https://github.com/butaminas/sutarta.git

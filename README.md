@@ -99,7 +99,7 @@ Then it has to stay right. Where an instruction went out of date, the hand-writt
 
 ## Install
 
-Requires Claude Code, Node.js 22+ and git. For Codex, see [below](#codex).
+Requires Claude Code, Node.js 22+ and git 2.34+. For Codex, see [below](#codex).
 
 **For yourself.** In Claude Code:
 
@@ -146,7 +146,7 @@ Sutarta also runs in OpenAI's Codex. **It has been tried in only 18 short sessio
 - **Worked only after changes:** asked to end a hold, Codex claimed it was done, made up a command, or named one it didn't show (four sessions). Since a session starts with the whole command, it gave the right one, in two of two.
 - **Not tried:** the Codex app itself, approving the hooks in it, an update, larger models, long sessions.
 
-It needs Node.js 22+ and git, like the Claude Code plugin. To install it, in a terminal:
+It needs Node.js 22+ and git 2.34+, like the Claude Code plugin. To install it, in a terminal:
 
 ```
 codex plugin marketplace add butaminas/sutarta
