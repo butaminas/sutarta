@@ -99,7 +99,7 @@ export function judge(judges, message) {
       const [cmd, args] = j.shell ? ['/bin/sh', ['-c', j.shell]] : [(j.command || [])[0], (j.command || []).slice(1)];
       if (!cmd) continue;
       const r = spawnSync(cmd, args, { input: question(message), encoding: 'utf8', timeout: j.timeout || TIMEOUT, killSignal: 'SIGKILL', cwd: os.tmpdir(), env: envFor(j), stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 });
-      const v = !r.error && r.status === 0 ? readVerdict(r.stdout) : null;
+      const v = r.status === 0 ? readVerdict(r.stdout) : null; // also with r.error: it may answer before it has read the question
       if (v) return { ...v, by: j.by };
     } catch { /* the next judge */ }
   }

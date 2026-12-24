@@ -9,7 +9,7 @@
       "name": "sutarta",
       "source": "./",
       "description": "Project memory for Claude Code: remembers the rules you agree on, brings each up where it applies, and ends it when it stops applying. You just talk.",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "author": {
         "name": "Mindaugas Kristutis"
       },
