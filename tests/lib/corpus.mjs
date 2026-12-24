@@ -899,4 +899,25 @@ export const SCENARIOS = [
       sutarta('shop', ['move', id('a'), '--to', 'me']),
     ],
   },
+  {
+    name: 'ends, long texts and options that were dropped',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'task', `Every release ${'names what changed for the people who use it, '.repeat(5)}and why`, ['--task', 'release']);
+    },
+    steps: () => {
+      const rule = (kind, text, ...more) => ['remember', '--kind', kind, '--text', text, '--who', 'me', '--why', 'none', ...more];
+      const said = (step, label) => ({ ...step, label: `shop: ${label}` });
+      return [
+        start('shop'),
+        prompt('shop', 'Never run make reset until 24 June 2099.'),
+        said(must(sutarta('shop', rule('block', 'Never run make reset', '--run', 'make reset', '--start', 'strict', '--until', '24 June', '--ends', '2099-06-24')), /^status: 0$/), 'a block with an end'),
+        said(sutarta('shop', ['list']), 'the list'),
+        must(bash('shop', 'make reset'), /^permissionDecision: deny$/),
+        said(must(sutarta('shop', rule('task', `Long: ${'x'.repeat(640)}`, '--task', 'deploy')), /^status: 0$/, /^status: 2$/), 'a text that is too long'),
+        said(must(sutarta('shop', rule('hold', 'Leave the app', '--until', 'the launch', '--paths', 'src/app.js', '--trigger', 'git push')), /^status: 0$/, /^status: 2$/), 'a hold with a trigger'),
+        said(must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Use tabs', '--who', 'me', '--why', 'none', '--where', 'all', '--until', '2099-06-24']), /^status: 2$/), 'a line with an end'),
+      ];
+    },
+  },
 ];

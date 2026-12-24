@@ -14,7 +14,7 @@ import { localDate } from './render.js';
 import { STOP } from './text.js';
 
 /** @import { Command, Memory, Meta } from './types.js' */
-/** The last answer for a hold's branch, by the memory's id: a hash of the tips, why it is over, the last tip. @typedef {Record<string, { k: string, r: string|null, t: string }>} BranchCache */
+/** The last answer for a rule's branch, by the memory's id: a hash of the tips, why it is over, the last tip. @typedef {Record<string, { k: string, r: string|null, t: string }>} BranchCache */
 
 // --- conditions ---------------------------------------------------------------------------------
 
@@ -55,14 +55,16 @@ const validDay = (d) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; cons
 
 /** When a rule ends. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'>} End */
 // What ends a rule, as the agent gives it: its last day (YYYY-MM-DD), a branch (once it is merged into the
-// default one, or "<branch> into <other>"), or both with a comma. null: one of them is no real day, or no branch here.
+// default one, or "<branch> into <other>"), or both with a comma. null: one of them is no real day or no branch here, or
+// there are two days or two branches.
 /** @param {string} ends @param {{ root: string }} at @returns {End|null} */
 export function endsOn(ends, { root }) {
   /** @type {End} */
   const out = {};
-  const names = branchRefs(root);
+  const names = branchRefs(root), parts = ends.split(',').map((x) => x.trim());
+  if (parts.filter(validDay).length > 1 || parts.filter((x) => !validDay(x)).length > 1) return null; // two days: only one would count
   const tipOf = (/** @type {string|null} */ b) => { const ref = b && names.get(b); return ref ? git(root, ['rev-parse', '--verify', '-q', ref]) : null; };
-  for (const part of ends.split(',').map((x) => x.trim())) {
+  for (const part of parts) {
     if (validDay(part)) { out.last_day = part; continue; }
     const [branch, into = defaultBranch(root, names)] = part.split(/\s+into\s+/);
     const tip = tipOf(branch), intoTip = into !== branch ? tipOf(into) : null;
@@ -133,9 +135,19 @@ function branchMerged(meta, root, cache) {
 // answer per hold for the same branch tips, so an unchanged repo costs one git call.
 /** @param {Partial<Meta>} meta @param {{ root: string, now?: Date, cache?: BranchCache|null }} opts */
 export function conditionMet(meta, { root, now = new Date(), cache = null }) {
-  if (meta.last_day && localDate(now) > meta.last_day) return `the day it was for (${meta.last_day}) is over`;
+  if (dayOver(meta, now)) return `the day it was for (${meta.last_day}) is over`;
   if (meta.branch) return branchMerged({ ...meta, branch: meta.branch }, root, cache);
   return null;
+}
+/** Its last day has passed: the part of an end that every repo can tell. @param {Partial<Meta>} meta @param {Date} [now] */
+export const dayOver = (meta, now = new Date()) => !!meta.last_day && localDate(now) > meta.last_day;
+
+// The same for a rule of any kind as a repo reads it (home: this repo's name in its shared space). A branch lives
+// in one repo (ends_in): elsewhere only the day counts, and the rule ends there once that repo sees the merge.
+/** @param {Memory} m @param {{ root: string, home?: string, now?: Date, cache?: BranchCache|null }} at */
+export function over(m, { root, home = '', ...at }) {
+  const away = m.meta.branch && m.meta.ends_in && !(m.room ? m.room.names : [home]).includes(m.meta.ends_in);
+  return conditionMet(away ? { ...m.meta, branch: null } : m.meta, { root, ...at });
 }
 
 // --- holds ----------------------------------------------------------------------------------------

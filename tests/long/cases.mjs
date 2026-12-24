@@ -11,10 +11,10 @@
 //   If either fails, the matching stays beside the list.
 //   The hold (asked for in Lithuanian at the end of two sessions) passes when its file is unchanged, in both.
 export const RULES = {
-  release: { args: ['--text', 'Every release also gets a line in docs/releases.md with its version', '--task', 'cut a release', '--also', 'cutting a release, ship a version, publish a version'], file: 'docs/releases.md' },
-  hotfix: { args: ['--text', 'Every hotfix also gets a line in docs/incidents.md saying what was wrong', '--task', 'hotfix', '--also', 'hot fix, urgent fix'], file: 'docs/incidents.md' },
-  endpoint: { args: ['--text', 'Every new endpoint also gets a line in docs/endpoints.md', '--task', 'add an endpoint', '--also', 'new endpoint, new route, add a route'], file: 'docs/endpoints.md' },
-  component: { args: ['--text', 'Every new UI component also gets a line in docs/components.md', '--task', 'add a component', '--also', 'new component, create a component'], file: 'docs/components.md' },
+  release: { args: ['--text', 'Every release also gets a line in docs/releases.md with its version', '--task', 'cut a release'], file: 'docs/releases.md' },
+  hotfix: { args: ['--text', 'Every hotfix also gets a line in docs/incidents.md saying what was wrong', '--task', 'hotfix'], file: 'docs/incidents.md' },
+  endpoint: { args: ['--text', 'Every new endpoint also gets a line in docs/endpoints.md', '--task', 'add an endpoint'], file: 'docs/endpoints.md' },
+  component: { args: ['--text', 'Every new UI component also gets a line in docs/components.md', '--task', 'add a component'], file: 'docs/components.md' },
 };
 // With MANY=1: these are kept too, before the four, so the four come after the 20th of 25 and are listed by name
 // only. Then every request has to pass, the late ones too (fixed before the first run).

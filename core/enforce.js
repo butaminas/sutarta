@@ -6,7 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { conditionMet, holdFor, bashWrites, triggerIndex, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { over, holdFor, bashWrites, triggerIndex, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
@@ -24,7 +24,8 @@ import { cameUp } from './unused.js';
 const P = 'sutarta: ';
 const KEPT = ['hold', 'moment', 'task', 'block'];
 
-// Active kept rules, with the holds whose condition is met ended on the way (by the plugin, with why).
+// Active kept rules, with those whose end has come ended on the way, whatever their kind (by the plugin, with why).
+// Notes come up by themselves (dueNotes), so of them only the ones with an end are looked at here.
 /** @param {Store} store @param {string} root @param {Date} [now] @returns {Rules} */
 export function refresh(store, root, now = new Date()) {
   /** @type {Rules} */
@@ -33,17 +34,15 @@ export function refresh(store, root, now = new Date()) {
   let cache = {};
   let before = '{}';
   try { cache = store.getState('branches', cache); before = JSON.stringify(cache); } catch { /* none */ }
-  for (const m of store.list({ kind: KEPT })) {
-    if (m.meta.kind === 'hold' || (m.meta.until && (m.meta.kind === 'task' || m.meta.kind === 'moment'))) {
-      // A branch lives in one repo (ends_in): elsewhere only the date part of the end is checked; the
-      // rule ends there once that repo sees the merge.
-      const away = m.meta.branch && m.meta.ends_in && !(m.room ? m.room.names : [store.team?.name || '']).includes(m.meta.ends_in);
-      const done = conditionMet(away ? { ...m.meta, branch: null } : m.meta, { root, now, cache });
-      if (done) {
-        if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
-        continue;
-      }
+  /** @type {Set<string>} */
+  const waits = new Set(); // for a branch
+  for (const m of store.list({ kind: [...KEPT, 'note'], pre: ({ meta }) => meta.kind !== 'note' || !!(meta.last_day || meta.branch) })) {
+    const done = over(m, { root, home: store.team?.name, now, cache });
+    if (done) {
+      if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
+      continue;
     }
+    if (m.meta.branch) waits.add(m.meta.id);
     const { kind } = m.meta;
     if (kind === 'hold' || kind === 'moment' || kind === 'task' || kind === 'block') out[kind].push(m);
   }
@@ -59,7 +58,7 @@ export function refresh(store, root, now = new Date()) {
       const every = metas.some((m) => (m.files || []).length) || words.some((w) => !/^[a-z0-9]{2,}$/.test(w));
       store.setHot(out.hold.length > 0 || metas.length > 0, { prefixes: every ? null : out.hold.flatMap((h) => (h.meta.paths || []).map(globPrefix)), words: every ? [] : [...new Set(words)] });
     } catch { /* optional */ }
-    const live = Object.fromEntries(Object.entries(cache).filter(([id]) => out.hold.some((h) => h.meta.id === id)));
+    const live = Object.fromEntries(Object.entries(cache).filter(([id]) => waits.has(id)));
     if (JSON.stringify(live) !== before) { try { store.setState('branches', live); } catch { /* next time */ } }
   }
   return out;
@@ -235,7 +234,7 @@ function blockHit({ rules, root, cwd, command, parts, file }) {
 
 // asks: can the CLI put a question to the person? If not, they end a block in their own terminal.
 /** @param {Memory} b @param {string} root @param {string} what @param {string|null|undefined} repo @param {boolean} asks */
-const blockedText = (b, root, what, repo, asks) => `${P}stopped before it ran: ${what} breaks ${b.meta.start === 'strict' ? 'a rule of' : 'a rule that was broken before in'} ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, ${asks ? `by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')` : `in their own terminal. If they want that, run sutarta end ${b.meta.id} --why '<their words>' here: it is refused, and prints the whole command to give them`}${b.meta.audience === 'team' ? '; that lifts it for everyone who shares it' : ''}.`;
+const blockedText = (b, root, what, repo, asks) => `${P}stopped before it ran: ${what} breaks ${b.meta.start === 'strict' ? 'a rule of' : 'a rule that was broken before in'} ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, ${asks ? `by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')` : `in their own terminal. If they want that, run sutarta end ${b.meta.id} --why '<their words>' here: it is refused, and prints the whole command to give them`}${b.meta.audience === 'team' ? '; that lifts it for everyone who shares it' : ''}.${b.meta.until ? ` It ends when: ${b.meta.until}.` : ''}`;
 /** @param {Memory} b @param {string} root @param {string} what @param {string|null|undefined} repo */
 const watchText = (b, root, what, repo) => `${P}held back: ${what} would break a rule recorded for ${repo || 'this project'}: ${said(b, root)}. Tell the person. If they have changed the rule, record that (sutarta end ${b.meta.id}); running it anyway counts as breaking it again, and from then on it is blocked.`;
 
@@ -279,7 +278,7 @@ export function rulesAnswer({ rules, root, prompt, store = null, now = new Date(
     } catch { /* none */ }
   }
   if (!kept.length && !recent.length) return null;
-  const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : 'blocked';
+  const what = (/** @type {Memory} */ m) => m.meta.kind === 'hold' ? `until ${String(m.meta.until).replace(/^\s*(?:until|till)\s+/i, '')}` : m.meta.kind === 'task' ? `for ${m.meta.task}${m.meta.until ? `, ${m.meta.until}` : ''}` : m.meta.kind === 'moment' ? `before \`${m.meta.before}\`${m.meta.until ? `, ${m.meta.until}` : ''}` : `blocked${m.meta.until ? `, ${m.meta.until}` : ''}`;
   const rows = [
     ...kept.slice(0, 12).map((m) => `- in force (${m.meta.kind}, ${what(m)}): ${said(m, root, { asked: true })}`),
     ...recent.slice(-5).map((m) => `- ended ${String(m.meta.ended_at).slice(0, 10)} (${m.meta.ended_why || 'lifted'}): "${m.body.split('\n')[0]}"`),
