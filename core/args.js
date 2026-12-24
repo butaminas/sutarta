@@ -29,3 +29,24 @@ export function parseArgs(argv) {
   }
   return twice.length ? { pos, opt, twice } : { pos, opt };
 }
+
+/** @typedef {'hold'|'task'|'moment'|'note'|'block'} KeptKind */
+// The kinds sutarta keeps itself, and what each can't do without.
+/** @param {unknown} kind @returns {kind is KeptKind} */
+export const isKept = (kind) => typeof kind === 'string' && Object.hasOwn(KEPT, kind);
+/** @type {Record<KeptKind, { need: string[], msg: string }>} */
+export const KEPT = {
+  hold: { need: ['until', 'paths'], msg: "sutarta remember: a hold needs --until '<what ends it, in their words>' --ends '<its last day as YYYY-MM-DD, or the branch whose merge ends it; none when it is neither>' and --paths '<what it covers>'" },
+  task: { need: ['task'], msg: 'sutarta remember: a task rule needs --task \'<the kind of task it is for, e.g. "cutting a version">\'' },
+  moment: { need: ['before', 'run'], msg: 'sutarta remember: a moment rule needs --before \'<the command it comes before, e.g. "git commit">\' and --run \'<the command that must run first>\'' },
+  note: { need: ['about'], msg: "sutarta remember: a note needs --about '<the topics that bring it up in the other repos, comma-separated, in the words someone working there would use: login, logout, user session>'" },
+  block: { need: [], msg: "sutarta remember: a block needs --run '<every command that breaks the rule, comma-separated, as the project spells them (package scripts too)>' and/or --paths '<the files it protects>'" },
+};
+// Comma-separated values. A comma inside quotes belongs to its value: psql -c "drop table a, b" is one command.
+export const list = (/** @type {string} */ v) => (v.match(/(?:(?<![^\s=,])(?:"[^"]*"|'[^']*')|[^,])+/g) || []).map((x) => x.trim().replace(/^\.\//, '')).filter(Boolean);
+// Is everything there that a kept rule can't do without? The command refuses one that isn't, before anything else.
+/** @param {Options} opt */
+export const complete = (opt) => {
+  const given = (/** @type {string} */ k) => typeof opt[k] === 'string' && !!String(opt[k]).trim();
+  return isKept(opt.kind) && ['text', 'who', 'why', ...KEPT[opt.kind].need].every((k) => given(k) || (k === 'until' && given('ends'))) && (opt.kind !== 'block' || given('run') || given('paths'));
+};

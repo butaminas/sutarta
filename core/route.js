@@ -407,6 +407,23 @@ export function parseRepos(spec) {
   return { names: [...new Set(names)], self: names.includes('this') };
 }
 
+// --repos and --room as given: null for this repo only (neither, or --repos this).
+/** @param {import('./place.js').Options} opt @returns {ReposSpec|{ error: string }|null} */
+export function repoSpec(opt) {
+  if (opt.repos === undefined && opt.room === undefined) return null;
+  if (opt.repos === true) return { error: '--repos needs this, all, or repo names as the shared spaces list them (the session start lists the repos you reach)' };
+  if (opt.room === true) return { error: '--room needs the name of a shared space (sutarta shared show lists them)' };
+  const spec = parseRepos(typeof opt.repos === 'string' ? opt.repos : 'this');
+  return spec.error === undefined && spec.self && !spec.names.length && opt.room === undefined ? null : spec;
+}
+// The name a repo has in the rooms this machine reads (the narrowest room's), or null.
+/** @param {string|null} data @param {Env} env @param {string|null} key @returns {string|null} */
+export function nameIn(data, env, key) {
+  if (!key) return null;
+  const hits = rooms(data, env).map((r) => repoMatch(r.dir, key)).find(Boolean);
+  return hits ? hits.name : null;
+}
+
 // The plan for keeping one memory: { parts: [{ room, names, home }], left: [names], said } | { error, rooms }.
 // home: this repo as the room knows it (its name, or its key when the room doesn't list it).
 // pick: the person's earlier choice of room for this set of repos ({ "<names>": roomName }).

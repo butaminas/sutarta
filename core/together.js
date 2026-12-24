@@ -229,8 +229,9 @@ const agents = (tools) => and([...new Set(tools.map((t) => oneLine(t.agent, 40))
 
 // Once per agent and project, when a person is there: from now on the other agent's rules hold here too. The person
 // hears which came with it, and the agent gets them, to see whether two of them mean the same.
-/** @param {Store} store @param {Host} host @returns {{ notice: string, line: string }|null} */
-export function joinedNews(store, host) {
+// twice: what is said about rules on the same thing (replace.js); one it names isn't named here again.
+/** @param {Store} store @param {Host} host @param {() => string} [twice] @returns {{ notice: string, line: string }|null} */
+export function joinedNews(store, host, twice = () => '') {
   const others = store.joined?.others || [];
   if (!others.length || store.readOnly || host.attended === false) return null;
   const said = store.getState('together', /** @type {Said} */ ({}));
@@ -241,10 +242,11 @@ export function joinedNews(store, host) {
   const theirs = store.list().filter((m) => !m.room && fresh.some((t) => t.host === (m.meta.host || host.knownHosts?.[0])));
   if (!theirs.length) return null;
   const text = (/** @type {Memory} */ m) => `"${oneLine(m.body.split('\n')[0], 120)}"`;
+  const doubles = twice(), rest = theirs.filter((m) => !doubles.includes(m.meta.id));
   const more = theirs.length > 5 ? ` and ${theirs.length - 5} more (sutarta list)` : '';
   return {
     notice: `sutarta: ${agents([{ host: host.name, agent: host.words.agent, data: '' }, ...fresh])} now share the rules of this project, on this machine only: what you agree on with one holds in the other. From ${agents(fresh)}: ${theirs.slice(0, 5).map(text).join('; ')}${more}.`,
-    line: `${P}these rules, recorded with ${agents(fresh)}, hold here from now on:\n${theirs.slice(0, 15).map((m) => `- ${m.meta.id} ${m.meta.kind} ${text(m)} (${attribution(m.meta)})`).join('\n')}${theirs.length > 15 ? `\n(and ${theirs.length - 15} more: sutarta list)` : ''}\nIf one says the same as another rule here in other words, or contradicts it, tell the person once and offer to end one of the two.`,
+    line: !rest.length ? '' : `${P}these rules, recorded with ${agents(fresh)}, hold here from now on:\n${rest.slice(0, 15).map((m) => `- ${m.meta.id} ${m.meta.kind} ${text(m)} (${attribution(m.meta)})`).join('\n')}${rest.length > 15 ? `\n(and ${rest.length - 15} more: sutarta list)` : ''}\nIf one says the same as another rule here in other words, or contradicts it, tell the person once and offer to end one of the two.`,
   };
 }
 /** At each session start, while the rules are shared. @param {Store} store @param {Host} host */

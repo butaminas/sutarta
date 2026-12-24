@@ -24,6 +24,19 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - When a newer version wrote a project's memory, `sutarta remember` said "Recorded" and kept nothing. Now it says that nothing was saved, and why. The same for `sutarta end`, which said "Ended" while the rule stayed.
 - In Codex, a rule wasn't saved when the agent called sutarta by its full path ("Operation not permitted"). Now it is.
 
+## [0.8.0] - 2026-12-24
+
+### Added
+
+- **Correct a rule, and the new one takes its place in one step.** Before, Claude had to end the old rule, which you approved, and save a new one; otherwise both stayed and came up together. Now the old one ends as "replaced by" the new one, and you are asked only when something would be lost: the new rule covers less, may end sooner, is of another kind or no longer reaches everyone it did. A task rule or a note that says something else is asked about too, since its text is all there is of it. The prompt shows the old rule and the new one. When only the wording of a hold, a block or a "run this first" rule changes, you aren't asked, and Claude tells you what it says now.
+- **Claude sees what is kept already.** When it saves a rule about the same topic, file, command or task as one there is, it is shown that one first, once, and decides whether the new rule replaces it or stands beside it. You aren't asked.
+- **Doubles are found.** When two people saved a rule about the same thing, or an earlier version kept both, the next session shows them to Claude once, and it makes them one if they say the same.
+
+### Fixed
+
+- **Saying the same rule again kept it twice**, and both came up each time. Now one is kept.
+- **A full disk, or a folder sutarta can't write to, made its commands print a stack trace.** Now they say in one sentence what is wrong.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added
@@ -309,7 +322,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/butaminas/sutarta/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/butaminas/sutarta/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/butaminas/sutarta/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/butaminas/sutarta/compare/v0.4.0...v0.5.0

@@ -1,4 +1,4 @@
-// The person's two CLIs with different versions of sutarta: in one of them 0.5.0, 0.6.0 or 0.7.0, which know nothing of the
+// The person's two CLIs with different versions of sutarta: in one of them 0.5.0, 0.6.0, 0.7.0 or 0.8.0, which know nothing of the
 // place they share. It never works on silently without the rules it had.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { unpackBaseline } from '../lib/differential.mjs';
 import { parse } from '../../core/frontmatter.js';
 import { project } from './drivers.mjs';
 
-const OLD = ['v0.5.0', 'v0.6.0', 'v0.7.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
+const OLD = ['v0.5.0', 'v0.6.0', 'v0.7.0', 'v0.8.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
 test.after(() => { for (const o of OLD) o.remove(); });
 
 /** A session of one CLI, with the sutarta in this folder. */

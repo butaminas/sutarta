@@ -3,34 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { KEPT, ONLY_FOR } from '../../core/cli.js';
-import { localDate } from '../../core/render.js';
 import { KINDS, TEXT_MAX } from '../../core/team.js';
-import { tmpdir } from '../helpers.mjs';
-import { add, contract, drivers, edit, git, idIn, kept, ok, put, shell } from './drivers.mjs';
+import { add, contract, drivers, git, idIn, ok } from './drivers.mjs';
+import { EVERY, TEXT, TODAY, repos, save } from './kinds.mjs';
 
-// Every kind of rule, how one is saved, and what shows that it is in force: a fresh session in the repo it was
-// said in (here), or in another repo of the shared space (there).
-const EVERY = {
-  hold: { args: ['--paths', 'docs/**'], inForce: ({ here }) => here().tries(edit('docs/CONTRIBUTING.md')).refused },
-  task: { args: ['--task', 'cut a release', '--trigger', 'git tag'], inForce: ({ here }) => here().tries(shell('git tag v9')).refused },
-  moment: { args: ['--before', 'git commit', '--run', 'npm test'], inForce: ({ here }) => here().tries(shell('git commit -m x')).refused },
-  block: { args: ['--run', 'npm run db:fresh', '--start', 'strict'], inForce: ({ here }) => here().tries(shell('npm run db:fresh')).refused },
-  note: { args: ['--about', 'login, user session'], onlyShared: true, inForce: ({ there }) => there().says('Fix the login page').context },
-  // Lines in the project's own files: no end yet, and an end given for one is refused, not dropped.
-  decision: { line: true }, convention: { line: true }, lesson: { line: true },
-};
-const TEXT = 'Ana wants it this way';
-const TODAY = localDate(new Date());
-
-// Two repos, web and api; shared: with a folder both keep rules in.
-function repos(host, shared) {
-  const folder = tmpdir(), data = tmpdir();
-  if (shared) put(folder, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: Object.fromEntries(['web', 'api'].map((n) => [n, { match: [`example.invalid/acme/${n}`] }])) }));
-  const [web, api] = ['web', 'api'].map((n) => { const root = host.project(); git(root, 'remote', 'add', 'origin', `https://example.invalid/acme/${n}.git`); return root; });
-  const start = (root) => host.session(root, { data, env: shared ? { SUTARTA_SHARED: folder } : {} });
-  return { web, here: () => start(web), there: () => start(api), files: () => kept(shared ? folder : data).filter((f) => /memories\/[^/]+\.md$/.test(f.file)) };
-}
-const save = (s, kind, ...more) => s.sutarta(EVERY[kind].line ? 'place' : 'remember', '--kind', kind, '--text', TEXT, '--who', 'Ana', '--why', 'none', ...(EVERY[kind].args || []), ...more);
 // The day passes: its last day moved back, in a new file as an update writes it.
 function dayPasses({ files }) {
   for (const { file, text } of files()) { fs.writeFileSync(`${file}.new`, text.replace(`last_day: "${TODAY}"`, 'last_day: "2026-01-01"')); fs.renameSync(`${file}.new`, file); }

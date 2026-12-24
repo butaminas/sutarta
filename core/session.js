@@ -39,7 +39,8 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, where, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { doublesLine, idsIn, oldAndNew } from './replace.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -599,8 +600,9 @@ export function sessionStart(ctx, { source = null } = {}) {
     } catch { /* shown next time */ }
   }
   const lines = [staleLines(project.root, host.files.list), sharedLine(store, host)];
+  let twice = '';
   try {
-    const news = joinedNews(store, host);
+    const news = joinedNews(store, host, () => (twice = doublesLine(store)));
     if (news) lines.push(news.line);
     const broken = brokenLine(store, host);
     if (broken) lines.push(broken);
@@ -638,6 +640,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (source === 'compact' && sessionId && !store.readOnly && !nudgeOff(host)) {
     try { const mine = takeRemarks(store, (r) => r.sid === sessionId, { again: true }); if (mine.length) lines.push(draftLines(mine, sessionId, host.words)); } catch { /* listed */ }
   }
+  try { lines.push(twice || doublesLine(store)); } catch { /* next session */ }
   // Blocks and moment rules speak up at their command, so a start leaves them out; a summary may have lost why.
   try { lines.push(inForceLines(ctx, { kinds: source === 'compact' ? undefined : ['task', 'hold'], beside: lines.filter(Boolean).join('\n').length })); } catch { /* each still comes up where it applies */ }
   const text = lines.filter(Boolean).join('\n');
@@ -730,7 +733,7 @@ export function prompt(ctx, text, { planning = false } = {}) {
   // Another agent began to share its rules since this session started.
   /** @type {ReturnType<typeof joinedNews>} */
   let news = null;
-  try { news = joinedNews(store, host); if (news) lines.push(news.line); } catch { /* next time */ }
+  try { let twice = ''; news = joinedNews(store, host, () => (twice = doublesLine(store))); if (news) lines.push(news.line, twice); } catch { /* next time */ }
   const notes = dueNotes(store, project.root, sid, prompt);
   if (notes) lines.push(notes);
   if (CANT.test(prompt)) lines.push(WHY_PATH);
@@ -932,8 +935,9 @@ function namesNoSpace({ host }, command) {
 }
 // What such a command acts on, for the person to see before they approve it: looked up as the command does.
 /** @param {Ctx} ctx @param {Args} args */
-function actsOn({ store, host: { dataRoot, env }, cwd }, args) {
-  const [name, , space] = args.pos;
+function actsOn({ store, host, project, cwd }, args) {
+  const [name, , space] = args.pos, { dataRoot, env } = host;
+  if (name === 'remember') return oldAndNew(args.opt, replacing(host, project, () => store));
   if (name === 'hook') { const root = rootOf(realish(cwd)); return root ? `, in ${root}` : ''; }
   if (name === 'shared') {
     const r = dataRoot && roomOf(rooms(dataRoot, env), space);
@@ -943,11 +947,13 @@ function actsOn({ store, host: { dataRoot, env }, cwd }, args) {
   const m = ruleOf(args, { store, dataRoot, env })?.m;
   return m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
 }
+/** Where such a command would run. @param {Ctx} ctx */
+const runsAt = (ctx) => ({ host: ctx.host, project: () => ctx.project, store: () => ctx.store });
 // A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
 // carries a token for that one command.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function askPerson(ctx, command) {
-  const at = { host: ctx.host, project: () => ctx.project }, found = calls(command, ctx.cwd).find((a) => sensitive(a, at));
+  const at = runsAt(ctx), found = calls(command, ctx.cwd).find((a) => sensitive(a, at));
   const s = found && sensitive(found, at);
   if (!found || !s) return null;
   const { does } = s, self = where(ctx.host, s);
@@ -955,7 +961,8 @@ function askPerson(ctx, command) {
   let which = '';
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(ctx.host, s, found)}` };
   try { if (known && !('place' in s)) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
-  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${which}, so it needs the person's approval, and they can't be asked here. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null)}` };
+  const long = which.startsWith('.'); // the old rule and the new one, in lines of their own
+  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null)}` };
   if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
 1. What stands before it, if anything, in its own call.
@@ -966,16 +973,17 @@ function askPerson(ctx, command) {
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${self}.` };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
-// `sutarta end|move <id>` on an active block: only the person lifts it, through the question askPerson puts.
+// `sutarta end|move <id>`, or a --replaces <id>, on an active block: only the person lifts it, through the question askPerson puts.
 // Every other form is refused here, before the command runs, so it holds however the command is spelled
 // around it (an emptied SUTARTA_SESSION, a subshell), and so is every form where no person can be asked.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function liftsBlock(ctx, command) {
   const names = (/** @type {RegExp} */ verb) => command.split('\n').some((l) => { const at = l.search(/\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i); return at >= 0 && verb.test(l.slice(at)); });
   // In any case: a shell can make END into end. Only awk's own END { … } is no such word.
-  if (!names(/\b(?:end|move)\b/i) || (!names(/\b(?:end|move)\b/) && onlyAwkEnd(command))) return null;
+  const swaps = names(/--replaces\b/);
+  if (!swaps && (!names(/\b(?:end|move)\b/i) || (!names(/\b(?:end|move)\b/) && onlyAwkEnd(command)))) return null;
   const asks = ctx.host.asks && ctx.host.attended !== false, found = calls(command, ctx.cwd);
-  if (plain(command) && found.length && (asks || !found.some((a) => sensitive(a)))) return null; // askPerson asks, or it lifts nothing (move --to shared)
+  if (plain(command) && found.length && (asks || !found.some((a) => sensitive(a, runsAt(ctx))))) return null; // askPerson asks, or it lifts nothing (move --to shared)
   if (onlyWritesText(command)) return null;
   const find = (/** @type {string} */ id) => {
     let m = null, file = null;
@@ -986,6 +994,9 @@ function liftsBlock(ctx, command) {
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
     const { m, file } = find(id);
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
+      const swap = found.find((a) => a[0] === 'remember' && idsIn(parseArgs(a).opt.replaces).includes(id));
+      if (swap && !asks && plain(command)) return { deny: `sutarta: ${id} is a block, and this ${sensitive(swap, runsAt(ctx))?.does || 'takes its place'}. Only the person can do that, and they can't be asked here${actsOn(ctx, parseArgs(swap))}. Nothing in this call ran. ${leftToThem(ctx.host, swap)}` };
+      if (swap) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. A rule takes its place only when the command can be read whole: run it as a call of its own, on one line, with the id and each text written out in single quotes. Whether the person has to approve it is settled then, so don't ask them first.` };
       if (asks) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. Only the person can lift it, and running something just this once is not lifting it. If they asked for it to be lifted, ${nextStep(['end', id, '--why', '<their words>'])}` };
       return { deny: `sutarta: ${id} is a block; only the person can lift it, and they can't be asked here. Tell them what it stops and why. They can delete ${file}, or run this in their own terminal, in this folder:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}` };
     }
@@ -995,7 +1006,7 @@ function liftsBlock(ctx, command) {
   // (core/strict.js), it has to be written out.
   const kindOf = (/** @type {string} */ id) => { const { m } = find(id); return m ? (m.meta.status === 'active' ? m.meta.kind : '') : null; };
   if (/[$`]|SUTARTA_SESSION/.test(command) && !endsPlainly(command, kindOf, ctx.host.ownEnv)) {
-    return { deny: "sutarta: an end or move with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that. Write the id out (sutarta list shows them) and run it plainly: they are asked then." + (/(?<!<)<<-?[ \t]*['"\\\w]/.test(command) && />|\btee\b/.test(command) ? ` If this is only text for a file, create the file ${ctx.host.words.create}, not in a shell command, and run what uses it in a call of its own.` : '') };
+    return { deny: `sutarta: ${swaps ? 'a --replaces' : 'an end or move'}` + " with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that. Write the id out (sutarta list shows them) and run it plainly: they are asked then." + (/(?<!<)<<-?[ \t]*['"\\\w]/.test(command) && />|\btee\b/.test(command) ? ` If this is only text for a file, create the file ${ctx.host.words.create}, not in a shell command, and run what uses it in a call of its own.` : '') };
   }
   return null;
 }

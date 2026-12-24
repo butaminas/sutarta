@@ -21,7 +21,8 @@ const RULE = 'Ana wants it this way';
 const all = (said) => Object.values(said).join('\n');
 const printed = (r) => r.stdout + r.stderr;
 const start = (host, root, opts = {}) => host.session(root, { data: cliData(), ...opts });
-const save = (s, kind, text = RULE) => idIn(ok(s.sutarta('remember', '--kind', kind, '--text', text, '--who', 'Ana', '--why', 'none', ...KINDS[kind].args)));
+// A second rule about the same thing is asked about once (replace.js): the same command again keeps both.
+const save = (s, kind, text = RULE) => { const run = () => s.sutarta('remember', '--kind', kind, '--text', text, '--who', 'Ana', '--why', 'none', ...KINDS[kind].args), r = run(); return idIn(ok(r.status === 4 ? run() : r)); };
 const stops = (s, kind) => { s.says('go on'); return all(s.tries(KINDS[kind].breaks)); };
 const ownDir = (data) => { const p = path.join(data, 'projects'); return path.join(p, fs.readdirSync(p)[0], 'memories'); };
 const placeOf = (root) => { const p = path.join(base(), 'projects'); return fs.readdirSync(p).map((k) => path.join(p, k)).find((d) => { try { return JSON.parse(get(d, 'project.json')).root === root; } catch { return false; } }); };

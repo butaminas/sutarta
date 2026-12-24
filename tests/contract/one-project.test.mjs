@@ -226,12 +226,13 @@ twoClis('both write at once: every rule is kept', async (host, other) => {
   const root = host.project(), a = start(host, root), b = start(other, root);
   const { spawn } = await import('node:child_process');
   const { REPO } = await import('../helpers.mjs');
-  const run = (s, name, i) => new Promise((done) => {
+  // Each about something else: a second rule for one task is asked about once.
+  const run = (s, name, task) => new Promise((done) => {
     const env = { ...process.env, SUTARTA_HOST: name, SUTARTA_DATA: s.data };
-    spawn(path.join(REPO, 'scripts/sutarta'), ['remember', '--kind', 'task', '--task', `job ${name} ${i}`, '--text', `Step ${i}`, '--who', 'Ana', '--why', 'none'], { cwd: root, env, stdio: 'ignore' }).on('close', done);
+    spawn(path.join(REPO, 'scripts/sutarta'), ['remember', '--kind', 'task', '--task', task, '--text', `Step for ${task}`, '--who', 'Ana', '--why', 'none'], { cwd: root, env, stdio: 'ignore' }).on('close', done);
   });
   const two = [[a, host.name], [b, other.name]].filter(([, n]) => n !== 'fake'); // the command itself knows the real ones only
-  const codes = await Promise.all(two.flatMap(([s, n]) => [1, 2].map((i) => run(s, n, i))));
+  const codes = await Promise.all(two.flatMap(([s, n]) => (s === a ? ['backup', 'invoices'] : ['login', 'menus']).map((task) => run(s, n, task))));
   assert.deepEqual(codes, codes.map(() => 0));
   assert.equal(memories(placeOf(root)).length, codes.length);
 });
