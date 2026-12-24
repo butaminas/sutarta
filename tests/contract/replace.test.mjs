@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
-import { commandOf, contract, drivers, git, idIn, ok, put, quiet, shell, withAsking } from './drivers.mjs';
+import { commandOf, contract, drivers, git, idIn, kept, ok, put, quiet, shell, withAsking } from './drivers.mjs';
 import { REPO, tmpdir } from '../helpers.mjs';
 import { EVERY, TEXT, TODAY, repos, rule, save } from './kinds.mjs';
 
@@ -301,6 +301,42 @@ for (const shared of [false, true]) contract(`${shared ? 'shared' : 'own'}: a di
     assert.match(r.stderr, /^sutarta remember: .*ENOSPC: no space left on device.*[Tt]ell the person.*\n$/, all);
     if (left.includes('Both in one')) for (const id of ids) assert.equal(r.stderr.includes(id), alive(at).some((f) => f.file.includes(id)), all);
   }
+}, { on: drivers.filter((d) => d.name === 'claude-code') });
+
+/** A task rule kept in two spaces, one part in each, by a person whose web and api share in different ones. */
+function inTwo(host) {
+  const at = repos(host, false), spaces = ['web', 'api'].map((n) => { const d = tmpdir(); put(d, 'repos.json', JSON.stringify({ version: 1, name: `for-${n}`, repos: { [n]: { match: [`example.invalid/acme/${n}`] } } })); return d; });
+  const s = host.session(at.web, { data: tmpdir(), env: { SUTARTA_SHARED: spaces.join('\n') } }), files = () => spaces.flatMap((d) => kept(d)).filter((f) => /memories\/[^/]+\.md$/.test(f.file));
+  const ids = ok(s.personRuns(...task(A, '--repos', 'web,api'))).stdout.match(/\d{8}-[0-9a-f]{8}/g).slice(0, 2);
+  assert.equal(new Set(ids).size, 2);
+  return { s, files, ids };
+}
+
+contract('a rule split over two spaces is replaced as a whole: its other part has ended, and is not named as one still there', (host) => {
+  for (const i of [0, 1]) {
+    const { s, files, ids } = inTwo(host), r = ok(s.personRuns(...task(B, '--repos', 'web,api', '--replaces', ids[i])));
+    assert.deepEqual(textsOf(alive({ files })), [B, B]);
+    assert.ok(!r.stdout.includes(ids[1 - i]) && !/Also about the same thing/.test(r.stdout), r.stdout);
+    for (const f of alive({ files })) assert.doesNotMatch(f.text, /^beside:/m);
+  }
+});
+
+contract('a rule split over two spaces on a full disk: what Claude is told to run again works', (host) => {
+  let beside = 0;
+  for (let n = 1, done = false; !done; n++) {
+    const { s, files, ids } = inTwo(host);
+    process.env.NODE_OPTIONS = `--require ${path.join(REPO, 'tests/lib/full-disk.cjs')}`; process.env.FULL_AT = String(n);
+    let r;
+    try { r = s.personRuns(...task(B, '--repos', 'web,api', '--replaces', ids[0])); } finally { delete process.env.NODE_OPTIONS; delete process.env.FULL_AT; }
+    done = r.status === 0;
+    const again = /run this again with --replaces ([^\n]*)\.\n$/.exec(r.stderr)?.[1];
+    if (!again) continue;
+    beside++;
+    assert.ok(alive({ files }).some((f) => f.file.includes(again)), `${n}: ${r.stderr}`);
+    ok(s.personRuns(...task(B, '--repos', 'web,api', '--replaces', again)));
+    assert.deepEqual(textsOf(alive({ files })), [B, B], String(n));
+  }
+  assert.ok(beside, 'a disk full in the middle leaves both');
 }, { on: drivers.filter((d) => d.name === 'claude-code') });
 
 contract('a task rule or a note in other words is asked about, and both are shown whole', (host) => {

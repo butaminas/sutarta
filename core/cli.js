@@ -453,7 +453,9 @@ function takePlace(project, store, olds, ids, { drop, keep, send = true }) {
     if (store.team && !send) works(() => { store.teamChanged(`undo ${ids.join(' ')}`); shareNote(store); });
     if (!all) {
       works(keep);
-      const left = olds.map((o) => o.m.meta.id).filter((id) => ruleOf({ pos: ['end', id], opt: {} }, { store, dataRoot, env: host.env })?.m.meta.status === 'active');
+      // Any part of a split rule that stands names the whole; the part that was named may be the one that ended.
+      const stands = (/** @type {string} */ id) => ruleOf({ pos: ['end', id], opt: {} }, { store, dataRoot, env: host.env })?.m.meta.status === 'active';
+      const left = [...new Set(olds.flatMap(({ m: { meta: { id, group } } }) => (stands(id) ? id : siblings(dataRoot, host.env, group, id).slice(0, 1).map((x) => x.m.meta.id))))];
       throw new Refusal(1, `sutarta remember: the new rule is saved as ${ids.join(' and ')}, but not every old one could be ended (${messageOf(e)}), so nothing is lost and ${left.join(' and ') || 'an old one'} may stand beside it: tell the person, and once that is solved run this again with --replaces ${left.join(',') || '<the old id>'}.`);
     }
     throw new Refusal(e instanceof SecretError ? 3 : 1, `sutarta remember: the old rule couldn't be ended (${messageOf(e)}), so nothing was changed: it stands as it was, and the new one isn't saved. Tell the person.`);
@@ -806,7 +808,7 @@ const commands = {
       const its = { ...opt, replaces: t.id };
       try { if (!lessens(its, () => ({ store, project, dataRoot, env: host.env }))) olds.push(...toReplace(store, its)); } catch (e) { if (!(e instanceof Refusal)) throw e; }
     }
-    const near = alike.filter(({ m }) => !olds.some((o) => o.m.meta.id === m.meta.id));
+    const near = alike.filter(({ m }) => !olds.some(({ m: { meta: o } }) => o.id === m.meta.id || (!!o.group && o.group === m.meta.group)));
     if (near.length && !olds.length) {
       const which = askWhich(near, text, store);
       if (which) throw new Refusal(4, `sutarta remember: ${which}`);

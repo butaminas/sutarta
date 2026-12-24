@@ -6,13 +6,14 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
-- **A correction takes the old rule's place in one step.** Before, Claude had to end the old rule, which you approved, and save a new one, or both stayed and came up together. Now the new one is saved and the old one ends as "replaced by" it. You are asked whenever less would hold than before, for every kind of rule: it covers less, may end sooner, is of another kind, or no longer reaches everyone it did. A task rule or a note in other words is asked about too, since its text is all there is of it. The prompt shows both. When only the wording of a hold, a block or a "run this first" rule changes, you aren't asked, and Claude tells you in a sentence what it says now.
-- **Claude is shown what is kept already.** When it saves a rule about the same topic, file, command or task as one there is, it sees that one first, once, and decides whether the new rule replaces it or stands beside it. You aren't asked.
-- **Doubles are brought up once.** When two people saved a rule about the same thing, or an earlier version kept both, the next session shows them to Claude, which makes them one if they are the same.
+- **Correct a rule, and the new one takes its place in one step.** Before, Claude had to end the old rule, which you approved, and save a new one; otherwise both stayed and came up together. Now the old one ends as "replaced by" the new one, and you are asked only when something would be lost: the new rule covers less, may end sooner, is of another kind or no longer reaches everyone it did. A task rule or a note that says something else is asked about too, since its text is all there is of it. The prompt shows the old rule and the new one. When only the wording of a hold, a block or a "run this first" rule changes, you aren't asked, and Claude tells you what it says now.
+- **Claude sees what is kept already.** When it saves a rule about the same topic, file, command or task as one there is, it is shown that one first, once, and decides whether the new rule replaces it or stands beside it. You aren't asked.
+- **Doubles are found.** When two people saved a rule about the same thing, or an earlier version kept both, the next session shows them to Claude once, and it makes them one if they say the same.
 
 ### Fixed
 
 - **Saying the same rule again kept it twice**, and both came up each time. Now one is kept.
+- **A full disk, or a folder sutarta can't write to, made its commands print a stack trace.** Now they say in one sentence what is wrong.
 
 ## [0.7.0] - 2026-12-24
 
