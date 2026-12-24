@@ -48,7 +48,7 @@ test('it is written only when a rule changes, and goes when the last rule ends',
   const at = fs.statSync(file).mtimeMs;
   s.prompt('Run the tests.'); s.stop(); s.start();
   assert.equal(fs.statSync(file).mtimeMs, at, 'a session changes nothing');
-  const b = id(hold(s, { text: 'Leave the docs alone', paths: 'docs/**' }));
+  const b = id(hold(s, { text: 'Leave the pages alone', paths: 'pages/**' }));
   assert.ok(index(s).includes(a) && index(s).includes(b));
   s.sutarta('end', b, '--why', 'done');
   assert.equal(index(s), first);
@@ -59,7 +59,7 @@ test('it is written only when a rule changes, and goes when the last rule ends',
 test('a rule with a secret in it is left out of the index', () => {
   const root = project();
   const s = session(root);
-  id(hold(s, { text: 'Leave the folder of quartz-mango-telescope-91 alone', paths: 'docs/**' }));
+  id(hold(s, { text: 'Leave the folder of quartz-mango-telescope-91 alone', paths: 'pages/**' }));
   assert.match(index(s), /quartz-mango/);
   fs.appendFileSync(path.join(root, '.env'), '\nDB_PASSWORD=quartz-mango-telescope-91\n');
   id(hold(s, { text: 'Leave the legal texts', paths: 'docs/legal/**' }));

@@ -913,9 +913,25 @@ export const SCENARIOS = [
         said(must(sutarta('shop', rule('block', 'Never run make reset', '--run', 'make reset', '--start', 'strict', '--until', '24 June', '--ends', '2099-06-24')), /^status: 0$/), 'a block with an end'),
         said(sutarta('shop', ['list']), 'the list'),
         must(bash('shop', 'make reset'), /^permissionDecision: deny$/),
-        said(must(sutarta('shop', rule('task', `Long: ${'x'.repeat(640)}`, '--task', 'deploy')), /^status: 0$/, /^status: 2$/), 'a text that is too long'),
-        said(must(sutarta('shop', rule('hold', 'Leave the app', '--until', 'the launch', '--paths', 'src/app.js', '--trigger', 'git push')), /^status: 0$/, /^status: 2$/), 'a hold with a trigger'),
+        said(must(sutarta('shop', rule('task', `Long: ${'x'.repeat(640)}`, '--task', 'deploy')), /^status: 2$/), 'a text that is too long'),
+        said(must(sutarta('shop', rule('hold', 'Leave the app', '--until', 'the launch', '--paths', 'src/app.js', '--trigger', 'git push')), /^status: 2$/), 'a hold with a trigger'),
         said(must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Use tabs', '--who', 'me', '--why', 'none', '--where', 'all', '--until', '2099-06-24']), /^status: 2$/), 'a line with an end'),
+      ];
+    },
+  },
+  {
+    name: 'the same again, and another about the same thing',
+    setup(w) { w.repo('shop'); },
+    steps: () => {
+      const rule = (text, ...more) => ['remember', '--kind', 'task', '--text', text, '--who', 'me', '--why', 'none', '--task', 'cut a release', ...more];
+      const said = (step, label) => ({ ...step, label: `shop: ${label}` });
+      return [
+        start('shop'),
+        said(must(sutarta('shop', rule('Bump the version')), /^status: 0$/), 'a rule'),
+        said(must(sutarta('shop', rule('Bump the version')), /^status: 0$/), 'the same again'),
+        said(must(sutarta('shop', rule('Bump the version and tag it')), /^status: 0$/, /^status: 4$/), 'another for the same task'),
+        said(must(sutarta('shop', rule('Bump the version and tag it')), /^status: 0$/), 'the same command again'),
+        said(sutarta('shop', ['list']), 'the list'),
       ];
     },
   },

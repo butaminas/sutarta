@@ -69,7 +69,13 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 
 ## 5. Replace, never add
 
-A line on the same topic exists: change that line. A rule is reversed: the old line goes. A rule is repeated: change nothing. Don't copy a rule to a second place. When asked why something is done a certain way, answer from the recorded line: who decided it, when and why.
+A line on the same topic exists: change that line. A rule is reversed: the old line goes. A rule is repeated: change nothing.
+
+A correction to a rule sutarta keeps (a hold, task, moment, block or note): the same `sutarta remember …` with `--replaces <id>` and, in `--text`, the whole rule as it holds now. The old one ends in the same step; `--replaces <id>,<id>` makes one of several. If less would hold than before, sutarta refuses and prints the command for the person.
+
+sutarta holds a save back once when a rule about the same topic, path, command or task is kept already, and names it. You judge: the same rule → run it again with `--replaces`; another rule → the same command again. Don't ask the person, and don't mention it.
+
+Don't copy a rule to a second place. When asked why something is done a certain way, answer from the recorded line: who decided it, when and why.
 
 ## When sutarta brings up something said or seen
 

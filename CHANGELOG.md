@@ -4,6 +4,16 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- **A correction takes the old rule's place in one step.** Before, Claude had to end the old rule, which you approved, and save a new one, or both stayed and came up together. Now the new one is saved and the old one ends as "replaced by" it. You are asked only when less would hold than before: a hold or block that covers less or may end sooner, or a rule that no longer reaches everyone it did. The prompt shows both.
+- **Claude is shown what is kept already.** When it saves a rule about the same topic, file, command or task as one there is, it sees that one first, once, and decides whether the new rule replaces it or stands beside it. You aren't asked.
+- **Doubles are brought up once.** When two people saved a rule about the same thing, or an earlier version kept both, the next session shows them to Claude, which makes them one if they are the same.
+
+### Fixed
+
+- **Saying the same rule again kept it twice**, and both came up each time. Now one is kept.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

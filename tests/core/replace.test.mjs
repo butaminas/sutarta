@@ -1,0 +1,100 @@
+// When may a new rule take the place of a hold or a block without the person's approval? Only when it covers as much
+// for as long, exactly; what can't be told is asked. Also what counts as a path covered. In one process.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from '../helpers.mjs';
+import { already, lessens, pathsCover } from '../../core/replace.js';
+import { endsOn } from '../../core/rules.js';
+import { identify } from '../../core/project.js';
+import { openStore } from '../../core/store.js';
+import { splitGlobs } from '../../core/glob.js';
+import { list } from '../../core/args.js';
+
+const root = tmpdir(), git = (...a) => execFileSync('git', ['-c', 'user.name=Dev One', '-c', 'user.email=d@x.invalid', ...a], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
+git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'init');
+for (const b of ['new-login', 'release']) { git('switch', '-q', '-c', b, 'main'); fs.writeFileSync(path.join(root, b), 'x'); git('add', '-A'); git('commit', '-qm', b); }
+git('switch', '-q', 'main');
+const project = identify(root), data = tmpdir(), store = openStore(project, { data, env: {}, hostName: 'one' });
+const at = () => ({ store, project, dataRoot: data, env: {} });
+const DAY = '2099-06-24';
+const HOLD = { kind: 'hold', paths: 'docs/**,server/api/**', until: 'the docs are out', ends: DAY };
+const BLOCK = { kind: 'block', run: 'npm run db:fresh, npm run wipe', paths: 'db/**', start: 'strict' };
+/** The old rule as the command would have kept it. */
+function keep({ kind, paths = '', run, until, ends, start, for: hosts }) {
+  const end = until === undefined || ends === 'none' ? {} : endsOn(ends ?? until, { root }) || {};
+  return store.write({ kind, decided_by: ['Ana'], paths: splitGlobs(paths), ...(kind === 'block' ? { run: list(run || ''), state: start === 'strict' ? 'active' : 'watch' } : {}), ...(until ? { until, ...end } : {}), ...(hosts ? { for: hosts.split(',') } : {}) }, 'The old one').meta.id;
+}
+const COVER = 'may not cover all that the old one covers', SOONER = 'may end sooner', ONCE = 'only reminds the first time', AGENTS = "doesn't apply everywhere the old one does";
+
+for (const [title, old, change, asked] of [
+  ['the same again', HOLD, {}, ''],
+  ['wider folders', HOLD, { paths: 'server/**,docs' }, ''],
+  ['more folders, in another order', HOLD, { paths: 'ui/**, server/api/**, ./docs/**' }, ''],
+  ['a later day', HOLD, { ends: '2099-06-25' }, ''],
+  ['until the person ends it', HOLD, { ends: 'none' }, ''],
+  ['until words nobody can check', HOLD, { ends: undefined }, ''],
+  ['a day given as --until alone', HOLD, { until: '2099-07-01', ends: undefined }, ''],
+  ['one folder less', HOLD, { paths: 'docs/**' }, COVER],
+  ['only the files right in it', HOLD, { paths: 'docs/*,server/api/**' }, COVER],
+  ['a folder whose name starts the same', HOLD, { paths: 'docs2/**,server/api/**' }, COVER],
+  ['a pattern that may or may not hold it', HOLD, { paths: '{docs,server}/**/*,x' }, COVER],
+  ['a day before', HOLD, { ends: '2099-06-23' }, SOONER],
+  ['a day before, as --until alone', HOLD, { until: '2099-06-23', ends: undefined }, SOONER],
+  ['a branch for a day', HOLD, { ends: 'new-login' }, SOONER],
+  ['a branch beside the day', HOLD, { ends: `${DAY}, new-login` }, SOONER],
+  ['the same branch', { ...HOLD, ends: 'new-login' }, {}, ''],
+  ['another branch', { ...HOLD, ends: 'new-login' }, { ends: 'release' }, SOONER],
+  ['the same branch into another one', { ...HOLD, ends: 'new-login' }, { ends: 'new-login into release' }, SOONER],
+  ['a day beside the branch', { ...HOLD, ends: 'new-login' }, { ends: `${DAY}, new-login` }, SOONER],
+  ['only the branch of a branch and a day', { ...HOLD, ends: `${DAY}, new-login` }, { ends: 'new-login' }, ''],
+  ['only the day of a branch and a day', { ...HOLD, ends: `${DAY}, new-login` }, { ends: DAY }, ''],
+  ['a day where there was none', { ...HOLD, ends: 'none' }, { ends: DAY }, SOONER],
+  ['for one agent only', HOLD, { for: 'one' }, AGENTS],
+  ['for the agent it was for', { ...HOLD, for: 'one' }, { for: 'one,two' }, ''],
+  ['for all agents', { ...HOLD, for: 'one' }, {}, ''],
+  ['a task rule for it', HOLD, { kind: 'task', task: 'write docs', paths: undefined, until: undefined, ends: undefined }, 'is of another kind'],
+  ['a block, the same again', BLOCK, {}, ''],
+  ['a block that says no --start', BLOCK, { start: undefined }, ''],
+  ['more commands, in another order', BLOCK, { run: 'npm run wipe,  npm run other, npm run db:fresh' }, ''],
+  ['a watched block, again a watched one', { ...BLOCK, start: undefined }, { start: 'watch' }, ''],
+  ['a block that starts as a reminder', BLOCK, { start: 'watch' }, ONCE],
+  ['one command less', BLOCK, { run: 'npm run wipe' }, COVER],
+  ['a command spelled otherwise', BLOCK, { run: 'npm run db:fresh, pnpm wipe' }, COVER],
+  ['no files', BLOCK, { paths: undefined }, COVER],
+  ['no commands', BLOCK, { run: undefined }, COVER],
+  ['an end for a block without one', BLOCK, { until: 'June', ends: DAY }, SOONER],
+  ['a block without the end it had', { ...BLOCK, until: 'June', ends: DAY }, { until: undefined, ends: undefined }, ''],
+]) test(`${title}: ${asked ? `asked, it ${asked}` : 'nobody is asked'}`, () => {
+  const opt = Object.fromEntries(Object.entries({ text: 'The new one', who: 'Ana', why: 'none', ...old, ...change, replaces: keep(old) }).filter(([, v]) => v !== undefined));
+  assert.equal(lessens(opt, at)?.does || '', asked && `replaces a rule with one that ${asked}`);
+});
+
+test('several at once: each has to be covered; one the command refuses is not asked about', () => {
+  const [a, b] = [keep(HOLD), keep({ ...HOLD, paths: 'ui/**' })], neu = { text: 'New', who: 'Ana', why: 'none', ...HOLD };
+  assert.match(lessens({ ...neu, replaces: `${a},${b}` }, at).does, new RegExp(COVER));
+  assert.equal(lessens({ ...neu, paths: `${HOLD.paths},ui/**`, replaces: `${a}, ${b}` }, at), null);
+  for (const no of [{ replaces: '20261201-00000000' }, { replaces: 'docs' }, { replaces: true }, { replaces: a, who: undefined }, { replaces: a, until: undefined, ends: undefined }]) assert.equal(lessens({ ...neu, paths: 'x', ...no }, at), null, JSON.stringify(no));
+  assert.match(lessens({ ...neu, replaces: '$ID' }, at).does, /can't be told/);
+});
+
+test('a path is covered by the same glob or by a folder it lies in, and by nothing else', () => {
+  for (const [have, want, yes] of [
+    ['docs/**', 'docs/**', true], ['docs', 'docs/**', true], ['docs/', 'docs/a/*.md', true], ['docs/**', 'docs', true], ['*.md', '*.md', true], ['{docs,ui}/**', 'ui/x.css', true],
+    ['docs/**', '{docs/a,docs/b}/**', true], ['a/**', '', true], ['docs/*.md', 'docs/a.md', false], ['docs/**', '**/docs/**', false], ['**/*.md', 'docs/a.md', false],
+    ['docs/**', 'docs/../server/**', false], ['x/a,x/*', 'x/{a,*}', false], ['', 'docs/**', false], ['./docs/**', 'docs/a', true], ['api:docs/**', 'docs/a', false],
+  ]) assert.equal(pathsCover(splitGlobs(have), splitGlobs(want)), yes, `${have} covers ${want}`);
+});
+
+test('a task or a topic is the same one by its words, in any form; a number or another word makes it another', () => {
+  for (const [a, b, yes] of [
+    ['cut a release', 'Cutting the releases', true], ['api job 1', 'API job 1', true], ['user-session', 'user session', true], ['paskyros trynimas', 'Paskyros trynimas', true],
+    ['api job 1', 'api job 2', false], ['plan b', 'plan c', false], ['before a release', 'after a release', false], ['deploy test', 'test deploy', false], ['žurnalas', 'žemėlapis', false], ['login', 'login page', false],
+  ]) for (const [kind, key] of [['task', 'task'], ['note', 'about']]) {
+    const mine = openStore(project, { data: tmpdir(), env: {}, hostName: 'one' }), about = (v) => ({ kind, decided_by: ['Ana'], [key]: v });
+    mine.write(about(a), 'One thing');
+    assert.equal(already([{ meta: about(b), room: null }], 'Another thing', [], { ...at(), store: mine }).near.length, yes ? 1 : 0, `${kind}: ${a} / ${b}`);
+  }
+});

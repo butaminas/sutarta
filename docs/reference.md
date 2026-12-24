@@ -129,6 +129,7 @@ The plugin itself edits instruction and memory files (these, plans, Claude's aut
 
 | Path | What | Kept |
 |---|---|---|
+| `doubles.json` | Ids of the pairs of rules about the same thing that Claude was shown once | The newest 2,000 pairs |
 | `projects/<key>/project.json` | The project's root path, and the git root commit and origin used to recognise it | Until removed |
 | `projects/<key>/INDEX.md` | Every rule kept for the project outside its instruction files, one generated Markdown list to read (a rule of a shared space is named there and kept in the space). Rewritten when a rule changes | Until its last rule ends |
 | `projects/<key>/memories/<id>.md` | Holds, task and moment rules, blocks, notes: text, who, when, why, what ends it, status | Until removed |
@@ -183,7 +184,7 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | Command | What |
 |---|---|
 | `sutarta place --kind decision\|convention\|lesson --text … --who … --why … --where <folder>\|all` | Where a lasting rule goes and the exact line to write. Writes nothing itself. A lesson takes `--failed '<command>'` instead of `--who`. |
-| `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` (what ends it, in words), `--ends` (the last day as `YYYY-MM-DD`, or the branch whose merge ends it; `none`: only you can end it) and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; blocks `--run` and/or `--paths` (`--start strict`: said outright, so stopped from the first time); notes `--about`. Each of them takes `--until` and `--ends`. The text has at most 600 characters. |
+| `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` (what ends it, in words), `--ends` (the last day as `YYYY-MM-DD`, or the branch whose merge ends it; `none`: only you can end it) and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; blocks `--run` and/or `--paths` (`--start strict`: said outright, so stopped from the first time); notes `--about`. Each of them takes `--until` and `--ends`. The text has at most 600 characters. `--replaces <id>[,<id>]`: it takes the place of that rule ([One rule for one thing](#one-rule-for-one-thing)). |
 | `sutarta end <id> --why …` | A kept rule no longer applies. In a session you approve it first. A block is yours to lift, so the prompt names the block; where nobody can be asked, Claude is refused. You can lift one yourself from a terminal (`SUTARTA_DATA` set to the data folder), or delete its file. |
 | `sutarta list [--all] [--kind k] [--task '<name>']` | What is recorded (`--all` includes ended ones; `--task`: the rules for that task, by any part of its name, or as the session start names it, `in <repo>, <name>`), and the drafts: remarks that may be a rule and weren't saved (the newest 20, kept 90 days). Claude gets each once more; nothing else is made of them. |
 | `sutarta why <path>` | Every rule about a file or folder: what it does there, who said it and why. |
@@ -204,6 +205,17 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | `sutarta shared show` / `accept <name>` / `remove <name>` | What each shared space holds; your yes to one on this machine; moving what the plugin put in a folder to the data folder, or removing this machine's copy of a git one (you approve it). |
 
 
+### One rule for one thing
+
+This is about what the plugin keeps itself: holds, task and moment rules, blocks and notes. Lines in `CLAUDE.md` are edited in place.
+
+- **The same again saves nothing new.** Same kind, text, scope, end and what it is about: the answer is "Already kept as `<id>`". For another repo's conventions and decisions (`sutarta place … --repos`) too.
+- **A correction takes the old rule's place**, with `--replaces <id>`: the new one is saved with its own who, when and why, and the old one ends as "replaced by `<id>`". If the old one can't be ended, nothing changes. Give several ids to make one rule of them.
+- **Claude sees what is there.** Before a second rule about the same thing is saved, `sutarta` holds it back once and shows Claude the rule it found: Claude replaces that one, or runs the same command again and both stay. "The same thing" is only what can be known exactly: a shared topic, path, command or task name, or the same words. Whether it is the same rule, Claude judges; you aren't asked.
+- **Two people saving the same thing at once** leaves two rules. The next session that sees both shows them to Claude, once on each machine, so that it can make them one.
+
+You are asked only when less would hold than before: see [What you approve](#what-you-approve).
+
 ### Nothing is dropped without a word
 
 `remember` and `place` keep what they are given, or refuse it, say why, and save nothing. Refused: a text over 600 characters (with its length), an option the kind doesn't use, words outside the quotes, an option given twice, an end already past, a `--written` file that isn't there, and an HTML comment, which is taken out wherever a rule is shown. A line break in a text becomes a space.
@@ -217,6 +229,7 @@ These take a protection away or change how the repo works, so when Claude is abo
 | Command | Why it asks |
 |---|---|
 | `sutarta end` | Nothing holds Claude to the rule afterwards. A rule whose end sutarta can check (a branch, a date) ends by itself and never asks. |
+| `sutarta remember … --replaces <id>`, only when the new rule may do less: a hold or block that doesn't cover every path and command of the old one, may end sooner, or starts as a reminder where the old one stops; or any rule that no longer applies everywhere the old one did (other repos, teammates, agents) | What is left out is no longer held to. The prompt shows the old rule and the new one. The check is exact, so it also asks when it can't tell: a command spelled another way, or a pattern that isn't a folder around the old one. |
 | `sutarta move … --to me` | The rule ends for everyone else who reads that shared space. |
 | `sutarta place --from <id> --decline '…'` | This repo is no longer told about the rule. |
 | `sutarta shared remove` | The rules kept there stop applying. With a folder they move out of it, so everyone who uses that folder loses them; with a git repo only this machine's copy goes. Only in a session: from a terminal it is refused. |

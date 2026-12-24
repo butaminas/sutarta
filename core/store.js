@@ -839,6 +839,14 @@ export function settingYeses(data, places) {
   for (const { id, url, odd } of places) if (!yesFromSetting(data, id) || (odd && yesAddress(data, id) !== url)) markRoomAccepted(data, id, { setting: true, address: odd ? url : '' });
 }
 
+// The pairs of rules about the same thing that an agent on this machine was told about, or chose to keep (replace.js).
+/** @param {string} data */
+const doublesFile = (data) => path.join(data, 'doubles.json');
+/** @param {string} data @returns {string[]} */
+export const doublesTold = (data) => { const v = readJson(doublesFile(data), /** @type {string[]} */ ([])); return Array.isArray(v) ? v : []; };
+/** @param {string} data @param {string[]} pairs */
+export function markDoubles(data, pairs) { atomicWrite(doublesFile(data), JSON.stringify([...new Set([...doublesTold(data), ...pairs])].slice(-2000)) + '\n'); }
+
 // The first session after install: greeted once, never again. A data folder that already holds a
 // memory (an earlier version's) needs no greeting. Bounded: at most 200 project folders looked at.
 /** @param {string} data */
