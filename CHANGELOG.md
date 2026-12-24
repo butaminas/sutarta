@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added
 
 - **Correct a rule, and the new one takes its place in one step.** Before, Claude had to end the old rule, which you approved, and save a new one; otherwise both stayed and came up together. Now the old one ends as "replaced by" the new one, and you are asked only when something would be lost: the new rule covers less, may end sooner, is of another kind or no longer reaches everyone it did. A task rule or a note that says something else is asked about too, since its text is all there is of it. The prompt shows the old rule and the new one. When only the wording of a hold, a block or a "run this first" rule changes, you aren't asked, and Claude tells you what it says now.
@@ -300,7 +302,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/butaminas/sutarta/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/butaminas/sutarta/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/butaminas/sutarta/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/butaminas/sutarta/compare/v0.4.0...v0.5.0
