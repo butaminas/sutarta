@@ -405,7 +405,11 @@ test("another CLI and the settings file: refused when it is written, or when tha
       `cp ${F} /tmp/settings-$(date +%F).json`, `cat ${F} | jq .env > /tmp/env.json`, `cat ${F} > /tmp/a && diff /tmp/a /tmp/b`, `mkdir -p /tmp/b && cp ${F} /tmp/b/`, `cd ~/.claude && cp settings.json /tmp/`,
       `rsync ${F} /tmp/`, `dd if=${F} of=/tmp/x`, `F=${F}; jq . "$F" > /tmp/x`, `cat ${F} | tee /tmp/copy.json`, `cat ${F} | python3 -m json.tool > /tmp/x`.replace('python3 -m json.tool', 'sort'),
       `cat <<'EOF' > notes.md\nRun: rm ${F}\nEOF`, `cat ${F} > /tmp/x; node build.js`, `jq . ${F} > /tmp/x && npm test`, `echo '{}' > .claude/settings.json && cat ${F}`, `sed 's/a/b/' README.md > /tmp/r; grep a ${F}`,
-      `ln -s ${F} /tmp/link.json`, `git commit -m "Says ${F}" > /tmp/log`, `cat ${F}`, `grep -n '>' ${F}`, `ls -la ~/.claude > /tmp/ls`, 'rm -rf dist && echo done',
+      `ln -s ${F} /tmp/link.json`, `git commit -m "Says ${F}" > /tmp/log`, `cat ${F}`, `grep -n '>' ${F}`,
+      `grep -rn "${F}" . | tee found.txt`, `python3 -m json.tool ${F}`, `python3 -m json.tool ${F} > /tmp/x`, `python3 -m json.tool ${F} /tmp/x`, `cat ${F} | python3 -m json.tool | tee /tmp/x`,
+      `gh pr comment 3 --body "Look at ${F} first" | tee log`, `gh pr comment 3 --body-file - <<'EOF'\nSee ${F}\nEOF`, `gh pr comment 3 --body "$(cat <<'EOF'\nDon't rm ${F}\nEOF\n)" > /tmp/log`, `notify-send "Done, see ${F}"`,
+      `cat <<'EOF' >> notes.md && npm test\nSee ${F}\nEOF`, `tar czf /tmp/b.tgz ${F}`, `curl -s https://example.invalid/x -o /tmp/settings.json; cat ${F}`,
+      'cp notes.md ~/.claude/', 'cp *.md ~/.claude/', 'cp -r skills/one ~/.claude/skills/', 'mv x/keybindings.json ~/.claude/', 'rsync -a x/ ~/.claude/skills/', 'tar xf x.tgz -C /tmp', 'cp -r x/app ~/', 'curl -o ~/.claude/notes.md https://example.invalid/settings.json', 'cp x/settings.json ~/.claude/skills/', `ls -la ~/.claude > /tmp/ls`, 'rm -rf dist && echo done',
     ];
     const refused = [
       `echo '{}' > ${F}`, `cat /tmp/n >> ${F}`, `cp /tmp/n ${F}`, `cp /tmp/settings.json ~/.claude/`, `cp /tmp/settings.json ~/.claude`, `mv ${F} /tmp/`, `rm ${F}`, `sed -i '' s/a/b/ ${F}`, `cat /tmp/n | tee ${F}`, `dd if=/tmp/n of=${F}`,
@@ -413,11 +417,20 @@ test("another CLI and the settings file: refused when it is written, or when tha
       `jq . ${F} > "$OUT"`, `cp ${F} $(cat where)`, `cp ${F} ~/.claude/set*`, `cat ${F} > ~/.claude/$NAME.json`, `cp ${F} /tmp/$X/../y`,
       `python3 -c 'open("${F}", "w")'`, `node -e 'fs.writeFileSync("${home}/.claude/settings.json", "{}")'`, `node fix.js ${F}`, `./fix.sh ${F}`, `bash fix.sh ${F}`, `F=${F}; node fix.js "$F"`, `for f in ${F}; do node fix.js $f; done`,
       `python3 - <<'EOF'\nopen("${home}/.claude/settings.json", "w").write("{}")\nEOF`, `echo ${F} | xargs rm`, `echo "rm ${F}" | sh`, `ls ${F} | xargs node fix.js`, `bash -c 'rm ${F}'`, `env node fix.js ${F}`,
-      `git -C ~/.claude checkout -- settings.json; cat ${F} > /tmp/x`, `ln ${F} /tmp/same.json`, `prettier --write ${F}`,
+      `git -C ~/.claude checkout -- settings.json; cat ${F} > /tmp/x`,
+      `python3 -m json.tool /tmp/n ${F}`, `python3 <<'EOF'\nopen("${F}", "w")\nEOF`, `sh -c "$(cat <<'EOF'\nrm ${F}\nEOF\n)"`, `awk 'BEGIN { print "{}" > "${home}/.claude/settings.json" }'`, `find . -exec sh -c "rm ${F}" \\;`, `node fix.js "write ${F}"`,
+      'mv x/settings.json ~/.claude/', 'cp x/*.json ~/.claude/', 'cp -R x/* ~/.claude/', 'cd ~/.claude && cp /tmp/x/settings.json .', 'ln -sf /tmp/x/settings.json ~/.claude/', 'cd ~/.claude && ln -s /tmp/x/settings.json', 'cp -t ~/.claude x/settings.json', 'rsync -t x/settings.json ~/.claude/',
+      `curl -sLo ${F} https://example.invalid/x`, 'cd ~/.claude && curl -O https://example.invalid/settings.json?x=1', 'wget -P ~/.claude https://example.invalid/settings.json', 'scp box:settings.json ~/.claude/', `ln ${F} /tmp/same.json`, `prettier --write ${F}`,
     ];
     for (const c of passes) assert.equal(why(c), null, c);
     for (const c of refused) assert.match(why(c) || 'passes', /^sutarta: .*theirs to choose/, c);
+    // A whole folder over one above the file: what lands in it isn't in the line.
+    for (const c of ['rsync -a x/ ~/.claude/', 'rsync -a x/ ~/.claude --exclude y', 'cp -r x/. ~/.claude', 'cd ~/.claude && cp -r /tmp/x/ .', 'cp -r x/.claude ~/', 'mv x/.claude ~', 'cp -rT x ~/.claude', 'ditto x ~/.claude', 'tar xzf x.tgz -C ~/.claude', 'cd ~/.claude && tar -xf /tmp/x.tar', 'unzip x.zip -d ~/.claude', 'cd ~/.claude && unzip /tmp/x.zip']) {
+      assert.match(why(c) || 'passes', /^sutarta: this puts a whole folder.*of its own first/, c);
+    }
     assert.match(why(`rm ${F}`), /leave out what is about sutarta/);
+    assert.match(why(`rm ${F}`), /Reading it is fine/);
+    assert.match(why(`node fix.js ${F}`), /Reading it is fine/);
     assert.match(why(`node fix.js ${F}`), /can't be told/);
   } finally { process.env.HOME = was; }
 });

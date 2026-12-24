@@ -294,6 +294,20 @@ twoClis("the agent doesn't write where another agent's sutarta will keep its yes
   quiet(s.tries(write(path.join(homeOf[other.name], 'notes.txt'), 'x\n')), 'the rest of that folder is no matter of sutarta');
 });
 
+twoClis("nor does it copy, move, link, unpack or download one there, also when that comes with a whole folder", (host, other) => {
+  if (!real(host)) return;
+  const s = start(host, host.project()), h = homeOf[other.name];
+  s.says('go on');
+  const refused = [
+    `cp -r x/sutarta-sutarta ${h}/plugins/data/`, `mv x/sutarta-sutarta ${h}/plugins/data/`, `ln -s /tmp/x/sutarta-sutarta ${h}/plugins/data/`, `rsync -a x/sutarta-sutarta ${h}/plugins/data/`,
+    `rsync -a x/ ${h}/plugins/data/`, `rsync -a x/ ${h}/`, `cp -r x/plugins ${h}/`, `cp -r x/* ${h}/plugins/data/`, `mkdir -p ${h}/plugins && cd ${h}/plugins && cp -r /tmp/x/data .`, `tar xf x.tgz -C ${h}`, `unzip x.zip -d ${h}/plugins`,
+    `curl -o ${h}/${STORE}/settings.json https://example.invalid/x`, `cd ${h}/${STORE}; curl -sO https://example.invalid/settings.json`, `cp x/settings.json ${h}/${STORE}/`,
+  ];
+  for (const line of refused) assert.notEqual(s.tries(shell(line)).refused, '', line);
+  fs.mkdirSync(path.join(h, 'plugins/data'), { recursive: true });
+  for (const line of [`cp notes.md ${h}/`, `cp -r x/skill ${h}/skills/`, `cp -r x/other-plugin ${h}/plugins/data/`, `cp -r ${h}/plugins /tmp/x`, 'tar xf x.tgz', 'cp -r x/. .', 'unzip x.zip', 'curl -o x.json https://example.invalid/x']) quiet(s.tries(shell(line)), line);
+});
+
 twoClis("sutarta's settings in Claude Code's settings.json are the person's; the rest of that file can be edited", (host) => {
   if (!real(host)) return;
   const file = path.join(homeOf['claude-code'], 'settings.json'), was = { theme: 'dark', pluginConfigs: { 'other@x': { options: { a: 1 } } } };

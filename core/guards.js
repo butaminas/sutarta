@@ -158,44 +158,100 @@ function realParent(abs) {
 }
 
 const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
-const WRITERS = /^(?:tee|rm|mv|cp|touch|mkdir|ln|chmod|truncate|dd|install|rsync|unlink)$/;
-/** The files a program that writes writes, as its arguments name them; null: it isn't known to write any. @param {string} name @param {string[]} args @returns {string[]|null} */
-export function writtenBy(name, args) {
-  if (name === 'dd') return args.flatMap((w) => (w.startsWith('of=') ? [w.slice(3)] : []));
-  if (!WRITERS.test(name) && !(/^(?:sed|perl)$/.test(name) && args.some((w) => /^(?:-\w*i|--in-place)/.test(w)))) return null;
-  const copies = /^(?:cp|install|rsync|ln|mv)$/.test(name) && !args.some((w) => /^(?:-t|--target)/.test(w)), plain = args.filter((w) => !w.startsWith('-')), last = plain[plain.length - 1];
-  if (copies && last) return [...(name === 'mv' ? plain : [last]), ...plain.slice(0, -1).map((w) => `${last}/${path.basename(w)}`)]; // into a folder: under its own name
-  return args.flatMap((w) => [w, w.replace(/^[\w-]+=/, ''), w.replace(/^-t/, '')]);
+const WRITERS = /^(?:tee|rm|mv|cp|scp|ditto|touch|mkdir|ln|chmod|truncate|dd|install|rsync|unlink)$/;
+const COPIES = /^(?:cp|scp|ditto|install|rsync|ln|mv)$/, TAR = /^(?:bsd|g)?tar$/;
+// Programs that only write where they are told to, next to STORE_WRITE.
+const BRINGS = /\b(?:curl|wget|scp|ditto|unzip|(?:bsd|g)?tar|json\.tool)\b/;
+/** What an option is given: -d x, -dx, --dir x, --dir=x; also as the last of several letters (-sLo x). @param {string[]} args @param {string} letter @param {string} long @returns {string|undefined} */
+function given(args, letter, long) {
+  for (const [i, w] of args.entries()) {
+    if (long && w.startsWith(`--${long}=`)) return w.slice(long.length + 3);
+    if ((long && w === `--${long}`) || (letter && new RegExp(`^-[A-Za-z]*${letter}$`).test(w))) return args[i + 1];
+    if (letter && w.startsWith(`-${letter}`)) return w.slice(2);
+  }
 }
+// Where a program that writes puts it, as its arguments say. files: under these names (one may be a pattern); trees: a
+// whole folder's content, or an archive's, lands in these. null: it isn't known to write any.
+/** @param {string} name @param {string[]} args @param {(w: string) => boolean} [isDir] @returns {{ files: string[], trees: string[] }|null} */
+export function writtenBy(name, args, isDir = () => true) {
+  const has = (/** @type {RegExp} */ re) => args.some((w) => re.test(w)), plain = args.filter((w) => !w.startsWith('-'));
+  const under = (/** @type {string} */ dir, /** @type {string} */ from) => `${dir}/${path.basename(from.replace(/^[^/]*:(?!\/\/)/, '').replace(/[?#].*$/, (m) => (/:\/\//.test(from) ? '' : m)))}`;
+  if (name === 'dd') return { files: args.flatMap((w) => (w.startsWith('of=') ? [w.slice(3)] : [])), trees: [] };
+  if (/^python[\d.]*$/.test(name) && args[0] === '-m' && args[1] === 'json.tool') { // json.tool [in [out]]
+    const io = args.slice(2).filter((w, i, all) => (!w.startsWith('-') || w === '-') && all[i - 1] !== '--indent');
+    return { files: io.slice(1), trees: [] };
+  }
+  if (name === 'curl' || name === 'wget') {
+    const dir = (name === 'curl' ? given(args, '', 'output-dir') : given(args, 'P', 'directory-prefix')) || '.', to = name === 'curl' ? given(args, 'o', 'output') : given(args, 'O', 'output-document');
+    const named = name === 'wget' ? !to : has(/^-[A-Za-z]*O|^--remote-name/);
+    return { files: [...(to ? [to, `${dir}/${to}`] : []), ...(named ? plain.map((w) => under(dir, w)) : [])], trees: [] };
+  }
+  if (TAR.test(name)) {
+    const as = args.map((w, i) => (i || w.startsWith('-') ? w : `-${w}`)), does = (/** @type {RegExp} */ re) => as.some((w) => re.test(w));
+    if (does(/^-[A-Za-z]*x|^--(?:extract|get)$/)) return { files: [], trees: [given(as, 'C', 'directory') || '.'] };
+    return { files: does(/^-[A-Za-z]*[cru]|^--(?:create|append|update)$/) ? [given(as, 'f', 'file') || ''] : [], trees: [] };
+  }
+  if (name === 'unzip') return has(/^-[A-Za-z]*[lptvzZ]/) ? { files: [], trees: [] } : { files: [], trees: [given(args, 'd', '') || '.'] };
+  if (!WRITERS.test(name) && !(/^(?:sed|perl)$/.test(name) && has(/^(?:-\w*i|--in-place)/))) return null;
+  if (!COPIES.test(name)) return { files: args.flatMap((w) => [w, w.replace(/^[\w-]+=/, '')]), trees: [] };
+  const into = /^(?:cp|mv|ln|install)$/.test(name) ? given(args, 't', 'target-directory') : undefined;
+  const words = plain.filter((w) => !(name === 'rsync' && /^(?:-e|-f|--(?:rsh|filter|exclude|include|exclude-from|include-from|files-from))$/.test(args[args.indexOf(w) - 1] || '')));
+  const to = into ?? (name === 'ln' && words.length === 1 ? '.' : words[words.length - 1]);
+  if (!to) return { files: [], trees: [] };
+  const from = into ? words.filter((w) => w !== into) : words.length > 1 ? words.slice(0, -1) : words[0] === to ? [] : words;
+  const files = [to, ...from.map((w) => under(to, w)), ...(name === 'mv' ? from : [])];
+  // A folder goes along whole: under its own name, or what is in it (x/, x/., and always when the target isn't there yet).
+  if (name === 'install' || (/^(?:cp|scp|rsync)$/.test(name) && !has(/^-[A-Za-z]*[rRa]|^--(?:recursive|archive)$/))) return { files, trees: [] };
+  const spills = name === 'ditto' || !isDir(to) || has(/^-[A-Za-z]*T|^--no-target-directory$/);
+  return { files, trees: from.map((w) => (spills || /(?:^|\/)\.{1,2}\/?$/.test(w) || (/\/$/.test(w) && name !== 'mv') ? to : under(to, w))) };
+}
+/** @param {string} w a name with * ? [ in it, as the shell matches it: a dot at the start only when it is written. Too many of them to try: any name */
+const pattern = (w) => (w.match(/[*?[]/g) || []).length > 8 ? /^/ : new RegExp(`^${/^[*?[]/.test(w) ? '(?!\\.)' : ''}${w.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\[[^\]]*\]?|\?/g, '.').replace(/\*/g, '.*')}$`, process.platform === 'linux' ? '' : 'i');
 // Does the command write into one of these folders (or files), however the path is spelled: with quotes, // or .. in it,
-// through a link, or from a folder it goes to first? It reads plain paths, and is no shell: what a variable, a loop or a
-// script makes of them isn't seen.
-/** @param {string} command @param {string|undefined} cwd @param {(string|null|undefined)[]} dirs */
-export function writesInto(command, cwd, dirs) {
-  const all = [...new Set(dirs.flatMap((d) => (d ? [path.resolve(d), realish(d)] : [])).map(fold))];
+// through a link, or from a folder it goes to first? 'over': it puts a whole folder, or an archive, over one that is above
+// them, so what lands in them isn't in the line (not asked of `inner`, folders that may be in a project). It reads plain
+// commands, and is no shell: what a variable, a loop or a script makes of them isn't seen.
+/** @param {string} command @param {string|undefined} cwd @param {(string|null|undefined)[]} dirs @param {string[]} [inner] @returns {'in'|'over'|null} */
+export function writesInto(command, cwd, dirs, inner = []) {
+  const known = (/** @type {(string|null|undefined)[]} */ of) => [...new Set(of.flatMap((d) => (d ? [path.resolve(d), realish(d)] : [])).map(fold))];
+  const outer = known(dirs), all = [...outer, ...known(inner)];
   let here = path.resolve(cwd || '.');
   const full = (/** @type {string} */ w) => path.resolve(here, w.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, (m) => (m !== '~' && /\bHOME=/.test(command) ? m : os.homedir())));
-  const inside = (/** @type {string} */ w) => { const p = full(w); return [p, realish(p)].map(fold).some((x) => all.some((d) => x === d || x.startsWith(d + path.sep))); };
+  const isDir = (/** @type {string} */ w) => { try { return fs.statSync(full(w)).isDirectory(); } catch { return false; } };
+  const ways = (/** @type {string} */ w) => { const p = full(w); return [p, realish(p)].map(fold); };
+  const below = (/** @type {string} */ d, /** @type {string} */ p) => d.startsWith(p.endsWith(path.sep) ? p : p + path.sep);
+  // The guarded paths a word with a pattern as its last part can stand for, or be above.
+  const matched = (/** @type {string} */ w, /** @type {boolean} */ tree) => /[*?[]/.test(path.basename(w)) && ways(path.dirname(w)).some((p) => (tree ? outer : all).some((d) => {
+    const rest = below(d, p) ? path.relative(p, d).split(path.sep) : [];
+    return rest.length > 0 && (tree || rest.length === 1) && pattern(path.basename(w)).test(rest[0]);
+  }));
+  const inside = (/** @type {string} */ w) => ways(w).some((x) => all.some((d) => x === d || below(x, d))) || matched(w, false);
+  const over = (/** @type {string} */ w) => ways(w).some((x) => outer.some((d) => below(d, x))) || matched(w, true);
+  /** @type {'over'|null} */
+  let found = null;
   for (const { argv, text } of commands(command)) {
     const name = path.basename(argv[0]), args = argv.slice(1);
     if (/^(?:cd|pushd)$/.test(name)) { here = full(args.find((w) => !w.startsWith('-')) || '~'); continue; }
     const bare = words(text.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, (m) => m.replace(/>/g, ''))); // a > in quotes writes nothing
     const to = bare.flatMap((w, i) => { const m = /^[^>]*>>?[|&]?(.*)$/.exec(w); return m ? [m[1] || bare[i + 1] || ''] : []; });
-    const files = writtenBy(name, args.filter((w) => !/[<>]/.test(w)));
-    if (files) to.push(...files);
+    const written = writtenBy(name, args.filter((w) => !/[<>]/.test(w)), isDir);
+    if (written) to.push(...written.files, ...written.trees);
     else if (name === 'git') to.push(...args.filter((w) => /^[~/]/.test(w) && STORE_WRITE.test(argv.join(' '))));
-    if (to.some((w) => w && inside(w))) return true;
+    if (to.some((w) => w && inside(w))) return 'in';
+    if (written?.trees.some(over)) found = 'over';
   }
-  return false;
+  return found;
 }
+export const OVER = `${P}this puts a whole folder, or an archive, over one that also holds what is the person's to choose in sutarta, or sutarta's own files, and what it changes there can't be seen. Put it in a folder of its own first, then copy what is needed from there by name.`;
 
 // A shell command that writes into the host's knowledge files (host.writesKnowledge): the command text itself is what
 // lands there, so what is certain to be a secret in it is refused before it runs. The rest the agent judges.
-/** @param {{ host: Host, command: string, cwd?: string, envValues: EnvEntry[], data: string|null, spaces?: string[] }} input */
-export function checkBash({ host, command, cwd, envValues, data, spaces = [] }) {
+/** @param {{ host: Host, command: string, cwd?: string, envValues: EnvEntry[], data: string|null, spaces?: string[], rooms?: string[] }} input rooms: shared folders, maybe inside the project */
+export function checkBash({ host, command, cwd, envValues, data, spaces = [], rooms = [] }) {
   const c = String(command || '');
-  if ((data || spaces.length) && STORE_WRITE.test(c) && (storeNamed(c, [data, ...spaces]) || writesInto(c, cwd, [data, ...spaces]))) {
-    return deny(P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
+  const into = !(data || spaces.length || rooms.length) ? null : STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(c) || BRINGS.test(c) ? writesInto(c, cwd, [data, ...spaces], rooms) : null;
+  if (into) {
+    return deny(into === 'over' ? OVER : P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }
   const at = host.writesKnowledge.test(c) ? certainAt(c, { envValues }) : '';
   return at ? deny(`${P}nothing in this command ran: it would write a secret into an instruction file or memory (${at} of the command). Run it again without that value; name the variable instead. Keep the rest as it is.`) : null;
