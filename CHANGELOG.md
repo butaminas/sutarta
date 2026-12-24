@@ -4,6 +4,13 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- When Claude Code and Codex begin to share a project's rules and several of them are about the same thing, each is brought up once, not twice with different advice.
+- Copying sutarta's data folder somewhere else, as a backup, is no longer refused.
+
+## [0.9.0] - 2026-12-25
+
 ### Added
 
 - **Claude Code and Codex in one project: a rule you say in one holds in the other.** With sutarta in both, there is nothing to set up. Once each has been used in a project, its holds, blocks, task and moment rules and notes are shared, on your machine only, and each tells you once which rules came from the other. Rules from before come along; the originals stay where they were. "Only for Claude" and "only for Codex" still keep a rule in one. [How it works](docs/reference.md#claude-code-and-codex-in-one-project)
@@ -16,15 +23,13 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - When Claude Code reads your `AGENTS.md` (imported in `CLAUDE.md`, linked, or without a `CLAUDE.md`), new project rules go there, where other agents read them too. An earlier version of a rule is replaced in the file it stands in.
 - A shared folder inside the project that only an environment variable names, as a cloned repo's settings can do, is no longer used until you name it yourself. You are told once. Before, its rules applied without a word.
-- What Claude Code's `settings.json` says about sutarta (its saved options, `SUTARTA_` variables) is changed by you, not by the agent, from either tool. The rest of that file it can change with its editing tool; from Codex or another profile, a shell command that writes the file is refused.
+- What Claude Code's `settings.json` says about sutarta (its saved options, `SUTARTA_` variables) is changed by you, not by the agent, from either tool. The rest of that file it can edit.
 - For a shared folder, sutarta now suggests `~/.local/share/sutarta-space` instead of a folder in plain sight in your home folder. One you have stays where it is.
 
 ### Fixed
 
 - When a newer version wrote a project's memory, `sutarta remember` said "Recorded" and kept nothing. Now it says that nothing was saved, and why. The same for `sutarta end`, which said "Ended" while the rule stayed.
 - In Codex, a rule wasn't saved when the agent called sutarta by its full path ("Operation not permitted"). Now it is.
-- When Claude Code and Codex begin to share a project's rules and several of them are about the same thing, each is brought up once, not twice with different advice.
-- Copying sutarta's data folder somewhere else, as a backup, is no longer refused.
 
 ## [0.8.0] - 2026-12-24
 
@@ -324,7 +329,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/butaminas/sutarta/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/butaminas/sutarta/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/butaminas/sutarta/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/butaminas/sutarta/compare/v0.5.0...v0.6.0
