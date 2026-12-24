@@ -346,6 +346,13 @@ test('the settings file: a plain read next to a command that has nothing to do w
       // Another name for the file, or a program that runs the text it is given.
       `ln -s ${F} /tmp/l`, `ln -s ${F} /tmp/l && node fix.js /tmp/l`, `cp -s ${F} /tmp/l; echo x > /tmp/l`, `cp -al ${F} /tmp/l`, `hyperfine "rm ${F}"`, `ts-node -e "w('${F}')"`, `tool --command="rm ${F}"`, `sed -i '' 's/a/b/w ${F}' x`, `sudo cp ${F} "$X"`,
       `bash <<'EOF'\nrm -rf ~/.claude; cp /tmp/n ${F}\nEOF`, `sudo bash <<'EOF'\nrm ${F}\nEOF`, `cat <<'EOF' | bash\nrm ${F}\nEOF`, `tool <<'EOF'\nrm ${F}\nEOF`, `cat <<EOF > n.md\n$(rm ${F})\nEOF`,
+      // A file the line itself writes, and then runs.
+      `cat > f.py <<'EOF'\nopen("${F}", "w")\nEOF\npython3 f.py`, `cat > /tmp/f.js <<'EOF' && cd /tmp && node --import=./f.js x\nw("${F}")\nEOF`, `echo 'echo x > ${F}' > f.sh; sh f.sh`, `printf '%s\\n' 'rm ${F}' > f.sh && bash -x ./f.sh`, `tee f.sh <<'EOF' > /dev/null\nrm ${F}\nEOF\nbash f.sh`,
+      `echo "rm ${F}" | tee f.sh; sh f.sh`, `cat > f.sh <<'EOF'\nrm ${F}\nEOF\nchmod +x f.sh && ./f.sh`, `echo "rm ${F}" > a; cp a b.sh; sh b.sh`, `echo "rm ${F}" > f.ts; npx tsx f.ts`, `echo "rm ${F}" > f.mk; make -f f.mk`, `echo "w ${F}" > f.sed; sed -f f.sed a`,
+      `cat > f.sh <<'EOF'\nrm ~/.claude/*.json\nEOF\nsh f.sh`, `cat > f.sh <<'EOF'\nrm ~/.claude/settings\\.json\nEOF\nsh f.sh`, `echo hi # <<'EOF'\ncat > ~/.claude/settings\\.json <<'EOF'\n{}\nEOF\n# EOF`,
+      // Programs that write to more places than the copy.
+      ...['-D', '--dump-header', '--trace', '--stderr', '-c', '-o /tmp/a https://example.invalid/b -o'].map((x) => `curl -s ${x} ${F} https://example.invalid/x`), 'curl -so$HOME/.claude/settings.json https://example.invalid/x', `wget -o ${F} https://example.invalid/x`,
+      `tar -xPf a.tar ${home}/.claude/settings.json`, 'x=$(tar -xf a.tar -C ~/.claude settings.json)', `tar -cf /tmp/a.tar -g ${F} lib`, `tar -cf /tmp/a.tar --index-file ${F} lib`, `rsync -a --log-file ${F} lib /tmp`, `rsync --log-file=${F} lib /tmp`, `cp -b a b ${F}`,
       // A space the shell doesn't split at.
       ...['\u00a0', '\u2003', '\u3000', '\ufeff', '\u2028'].flatMap((sp) => [`cp /tmp/n.json ${F}; echo a${sp}b`, `cp /tmp/n.json ${F}; echo ${sp}`, `cp /tmp/n.json ${F} ${sp}`, `cat ${F}; node -e 'x()' {${sp}a,b}`]),
       // zsh: a } after the words of a command, always, what follows a ]], =command.
@@ -411,6 +418,7 @@ test("the settings file, this session's own or another tool's: refused when it i
       `rsync ${F} /tmp/`, `dd if=${F} of=/tmp/x`, `F=${F}; jq . "$F" > /tmp/x`, `cat ${F} | tee /tmp/copy.json`, `cat ${F} | python3 -m json.tool > /tmp/x`.replace('python3 -m json.tool', 'sort'),
       `cat <<'EOF' > notes.md\nRun: rm ${F}\nEOF`, `cat ${F} > /tmp/x; node build.js`, `jq . ${F} > /tmp/x && npm test`, `echo '{}' > .claude/settings.json && cat ${F}`, `sed 's/a/b/' README.md > /tmp/r; grep a ${F}`,
       `sed -n '1,40p' ${F}`, `cat ${F} | sort | uniq -c`, `cd ~/.claude && python3 -m json.tool settings.json > /tmp/x`, `echo "pluginConfigs is in ${F}" >> notes.md`, `cat > notes.md <<'EOF'\nrm -rf ~/.claude; edit ${F}: shared_space\nEOF`,
+      `cat > a.test.js <<'EOF'\nconst p = '${F}';\nEOF\nnpm test`, `cat > doc.md <<'EOF'\nrm ~/.claude/*.json\nEOF\nnpm test`, `cat > doc.md <<'EOF' && git add doc.md && git commit -m docs\nEdit ${F}.\nEOF`, `cat ${F} > /tmp/x && python3 -m json.tool /tmp/x`, `jq . ${F} > /tmp/x; sed 's/a/b/' /tmp/x`, `cd ~/.claude && tar czf /tmp/b.tgz settings.json`, `tar -czf /tmp/b.tgz -C ~/.claude settings.json`, `cp -p ${F} /tmp/`, `rsync -a ${F} /tmp/b/`,
       `git commit -m "Says ${F}" > /tmp/log`, `cat ${F}`, `grep -n '>' ${F}`,
       `grep -rn "${F}" . | tee found.txt`, `python3 -m json.tool ${F}`, `python3 -m json.tool ${F} > /tmp/x`, `python3 -m json.tool ${F} /tmp/x`, `cat ${F} | python3 -m json.tool | tee /tmp/x`,
       `gh pr comment 3 --body "Look at ${F} first" | tee log`, `gh pr comment 3 --body-file - <<'EOF'\nSee ${F}\nEOF`, `gh pr comment 3 --body "$(cat <<'EOF'\nDon't rm ${F}\nEOF\n)" > /tmp/log`, `notify-send "Done, see ${F}"`,

@@ -124,6 +124,10 @@ const LONGEST = 1000; // ms this reading may take; then the plain check decides
 const tilde = (/** @type {string} */ w) => w.replace(/^~(?=\/|$)/, () => os.homedir());
 // Programs that take a text they are given as something to do, so a path in it isn't only mentioned.
 const TAKES_CODE = /^(?:(?:ba|z|da|k|mk|tc|c|fi|a)?sh|python[\d.]*|node|deno|bun|tsx|ts-node|perl|ruby|php|lua|osascript|[gmn]?awk|g?sed|tclsh|expect|swift|Rscript|pwsh|ed|ex|vim?|nvim|emacs|sqlite3|psql|mysql|make|find|fd|ssh|su|doas|watch|parallel|xargs|script|tmux|screen|at|batch|crontab|setsid|stdbuf|caffeinate|chroot|docker|npm|pnpm|yarn|npx|pnpx|bunx|uvx|entr|nodemon|hyperfine|concurrently)$/;
+// Copying the session's own file, plainly: with these programs, and no option but these. Others write to more places than
+// the copy (a log, a list, the headers of a download), or give the file a second name.
+/** @type {Record<string, RegExp>} */
+const COPIERS = { cp: /^-[aprRfinv]+$/, scp: /^-[Cpqrv]+$/, rsync: /^-[avzrtpoghPn]+$/, dd: /^-$/, tee: /^-a?$/, tar: /^-?(?:[cvzjJ]*f?|C)$/, python: /^(?:-m?|--(?:indent(?:=\d+)?|tab|no-indent|compact|sort-keys|no-ensure-ascii|json-lines))$/ };
 const CODE_OPTION = /^(?:-[ce]|--(?:eval|exec|command|call|run))(?:=|$)/;
 // Is it plain that a line leaves this file as it is? Each part of it then shows or copies it, to a place that can be read
 // off and is another, or doesn't name it. A script that is given the path can do anything with it.
@@ -174,10 +178,19 @@ function everyPart(command, cwd, file, strict) {
     return !!to && !w.slice(i).includes('..') && bases.every((b) => !target.startsWith(fold(path.join(real(path.resolve(b, to)), start.slice(to.length)))));
   };
   const writes = (/** @type {string[]} */ [program, ...rest]) => (path.basename(program || '') === 'find' ? null : writtenBy(path.basename(program || ''), rest)); // find: only its start folders are known
+  // The files the line writes from a text that may name the file, also when copied on: to run one is to run that text.
+  /** @type {Set<string>} */
+  const made = new Set();
+  const isMade = (/** @type {string} */ w) => made.size > 0 && bases.some((b) => made.has(at(path.resolve(b, homed(w)))));
+  if (strict) for (const { part, run } of runs) {
+    const argv = run.words.map((w) => w.text);
+    if (!part.piped && !part.raw.includes('<<') && !/settings\.json|\.claude\b/i.test(part.raw) && !NAMES.test(part.raw) && !argv.some(isMade)) continue;
+    for (const w of [...part.out.map((o) => o.text), ...(writes(argv)?.files || [])]) for (const b of bases) made.add(at(path.resolve(b, homed(w))));
+  }
   let before = '', held = false; // the line up to here sets the variables and the folder a part's own words are read with; held: one of them is the file
   return runs.every(({ part, run }) => {
     const { name, words, wrapped } = run, args = words.slice(1), argv = words.map((w) => w.text);
-    if (strict && (setsSpecial(run) || runsText(run))) return false;
+    if (strict && (setsSpecial(run) || runsText(run) || isMade(argv[0] || '/'))) return false;
     if (!name || name === 'cd' || name === 'export') { before += `${part.raw}; `; held ||= name !== 'cd' && namesFile(part.raw, cwd, file, before); }
     if (!name || name === 'cd') return part.out.every(elsewhere);
     // Inside a longer text in quotes the path is only mentioned, unless the program runs such text.
@@ -192,11 +205,12 @@ function everyPart(command, cwd, file, strict) {
     if (!wrapped && (readsOnly(argv) || onlyShows(argv))) return !(strict && about && /^(?:export|for)$/.test(name));
     const written = writes(argv), to = written && [...written.files, ...written.trees];
     if (to && (names || !strict)) {
-      const live = new Map(args.map((w) => [w.text, w.live])), links = name === 'ln' ? strict || !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text)) : strict && name === 'cp' && args.some((w) => /^(?:-\w*[ls]|--(?:symbolic-)?link)/.test(w.text));
-      if (strict && (wrapped || inlineCode(run) || name === 'sed')) return false;
-      return !links && !args.some((w) => /^--rem/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
+      const live = new Map(args.map((w) => [w.text, w.live])), plain = COPIERS[name.replace(/^python[\d.]*$/, 'python')];
+      if (strict && (wrapped || !plain || args.some((w, i) => (w.text.startsWith('-') || (name === 'tar' && !i)) && !plain.test(w.text)))) return false;
+      return !(name === 'ln' && !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text))) && !args.some((w) => /^--rem/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
     }
     if (!strict || names) return !names && !held;
+    if (!to && !(name === 'sed' && !args.some((w) => /^(?:-\w*f|--file)/.test(w.text))) && args.some((w) => w.text.split('=').some(isMade))) return false; // sed only reads what it is given
     if (inlineCode(run) || /\.claude\b/i.test(raw) || (to ? part.piped && written.trees.length : about || part.piped || part.raw.includes('<<')) || bases.some(inside) || !part.words.every((w) => said.has(w) || apart(w))) return false;
     if (wrapped && part.words.some((w) => w.text === 'xargs' || /^-\w*S/.test(w.text))) return false; // what it runs comes from elsewhere
     if (/^(?:pushd|popd|ln|mount)$/.test(name)) return false; // another folder, under a name not known here
@@ -253,7 +267,9 @@ function shellChanges(command, cwd, file, strict = false) {
   const text = command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w)))) ? all : line));
   const into = writesInto(text, cwd, [file]);
   if (into) return into;
-  if (!/settings\.json/i.test(command) || !(namesFile(command, cwd, file) || (strict && NAMES.test(command)))) return null; // strict: whichever settings.json it is, as its path may not resolve here
+  // strict: whichever settings.json it is, as its path may not resolve here, and a heredoc's text that writes there: the line may run it.
+  const about = /settings\.json/i.test(command) && (namesFile(command, cwd, file) || (strict && NAMES.test(command)));
+  if (!about && !(strict && text !== command && writesInto(command, cwd, [file]))) return null;
   // "$(cat <<'EOF' … EOF)" is a text in quotes, written another way.
   const plain = command.replace(/"\$\(cat <<-?\s*(['"])(\w+)\1\n([\s\S]*?)\n\s*\2\s*\)"/g, (m, q, end, said) => `'${said.replace(/'/g, '’')}'`);
   return leavesIt(plain, cwd, file, strict) ? null : 'untold';
