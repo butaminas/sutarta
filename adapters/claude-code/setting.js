@@ -196,7 +196,7 @@ function everyPart(command, cwd, file, strict) {
       return !links && !args.some((w) => /^--remove/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
     }
     if (!strict || names) return !names && !held;
-    if (inlineCode(run) || (to ? part.piped && written.trees.length : about || part.piped || part.raw.includes('<<')) || bases.some(inside) || !part.words.every((w) => said.has(w) || apart(w))) return false;
+    if (inlineCode(run) || /\.claude\b/i.test(raw) || (to ? part.piped && written.trees.length : about || part.piped || part.raw.includes('<<')) || bases.some(inside) || !part.words.every((w) => said.has(w) || apart(w))) return false;
     if (wrapped && part.words.some((w) => w.text === 'xargs' || /^-\w*S/.test(w.text))) return false; // what it runs comes from elsewhere
     if (/^(?:pushd|popd|ln|mount)$/.test(name)) return false; // another folder, under a name not known here
     const programs = part.words.map((w) => path.basename(w.text));

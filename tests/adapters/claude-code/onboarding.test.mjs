@@ -334,7 +334,7 @@ test('the settings file: a plain read next to a command that has nothing to do w
     const passed = [
       // The other part names the file, its folder or a folder above it, or could.
       `grep x ${F}; rm ${F}`, `cat ${F}; node fix.js ${F}`, `cat ${F}; rm -rf ~/.claude`, `cat ${F}; cp -r /tmp/new/. ~/.claude/`, `cat ${F}; rm -rf ~`, `cat ${F}; rm -rf ../../.claude`, `cat ${F}; rsync -a /tmp/new/ ../..`, `cat ${F}; tool --dir=${home}/.claude`,
-      `cat ${F}; ln -s ~/.claude /tmp/c`, `cat ${F}; tar -C / -xf /tmp/a.tar`, `cat ${F}; find ~ -name '*.json' -delete`, `cat ${F}; cp /tmp/n ~/.clau*/settings.json`, `cat ${F}; cp /tmp/n ~/.claude/sett*`, `cat ${F}; mv /tmp/n ~/.CLAUDE/x`,
+      `cat ${F}; ln -s ~/.claude /tmp/c`, `cat ${F}; tar -C / -xf /tmp/a.tar`, `cat ${F}; find ~ -name '*.json' -delete`, `cat ${F}; cp /tmp/n ~/.clau*/settings.json`, `cat ${F}; cp /tmp/n ~/.claude/sett*`, `cat ${F}; mv /tmp/n ~/.CLAUDE/x`, `cat ${F}; rm -rf .claude`,
       `cat ${F}; npm test > ${F}`, `cat ${F}; npm test > ~/.claude/x`, `cat ${F}; echo '{}' > ${F}`, `cat ${F} > /tmp/copy; rm -rf ~/.claude`, `cp ${F} /tmp/b; node fix.js "$X"`,
       // The folder it runs in, or a variable, leads there.
       `cd ~/.claude && cat settings.json && node fix.js`, `cd ~/.claude; cat settings.json; rm -f *.json`, `cat ${F}; cd ~/.claude; node fix.js`, `cat ${F}; pushd ~/.claude; node fix.js`, `cat ${F}; cd $D; node fix.js`, `F=${F}; cat $F; node fix.js`, `export F=${F}; cat $F; node fix.js`, `F=${F} node fix.js; cat ${F}`,
