@@ -32,6 +32,28 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - run: node --version && node --test $(ls tests/core/*.test.mjs tests/contract/*.test.mjs tests/adapters/*/*.test.mjs | grep ${{ matrix.tests == 'unit' && '-v' || '' }} /differential)
+  # The runners have a new git. The oldest one the README names is Ubuntu 22.04's (2.34.1); 24.04 has 2.43.0.
+  # As root, and with git-lfs in /etc/gitconfig, as such machines often are.
+  older-git:
+    name: older git (Ubuntu ${{ matrix.ubuntu }})
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.ubuntu }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04']
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git git-lfs ca-certificates procps
+      # The checkout belongs to another user than root; the tests have a home folder of their own.
+      - run: git config --system --add safe.directory '*'
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: git --version && TEST_HOST=fake node --test tests/core/*.test.mjs tests/contract/*.test.mjs
   types:
     runs-on: ubuntu-latest
     timeout-minutes: 10

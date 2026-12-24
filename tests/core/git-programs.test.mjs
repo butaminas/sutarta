@@ -51,6 +51,16 @@ function trap() {
   return { root, ran: () => fs.readdirSync(ran).sort(), clear: () => { for (const f of fs.readdirSync(ran)) fs.rmSync(path.join(ran, f)); } };
 }
 
+// The answer to a call that must have one. Without one: what git itself said, as the test would otherwise fail
+// without the reason (an older git, a setting of the machine).
+function answer(root, args) {
+  const out = git(root, args);
+  if (out) return out;
+  const r = spawnSync('git', harmless(root, args) || ['--version'], { cwd: root, encoding: 'utf8', timeout: 20000, env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_OPTIONAL_LOCKS: '0' } });
+  return `(${out === null ? 'no answer' : 'an empty answer'}; ${said(r)})`;
+}
+const said = (r) => `${plain('.', '--version').stdout.trim()}, exit ${r.status}${r.signal ? ` ${r.signal}` : ''}, stdout ${JSON.stringify(r.stdout)}, stderr ${JSON.stringify(r.stderr)}`;
+
 const GONE = 'f'.repeat(40); // an object that isn't there: a partial clone asks its remote for it
 // Every kind of call in core/.
 const CALLS = [
@@ -67,8 +77,8 @@ test("none of the programs a repo's config names is started", () => {
   // The answers are still there.
   assert.equal(git(t.root, CALLS[4]), 'a.txt');
   assert.equal(git(t.root, CALLS[10]), 'a.txt');
-  assert.match(git(t.root, CALLS[0]) || '', /^ M a\.clean$/m);
-  assert.match(git(t.root, CALLS[1]) || '', /^\+changed$/m);
+  assert.match(answer(t.root, CALLS[0]), /^ M a\.clean$/m);
+  assert.match(answer(t.root, CALLS[1]), /^\+changed$/m);
   // The same calls as git makes them by itself: the traps do work (named hooks: git 2.54 and later).
   for (const c of CALLS) plain(t.root, ...c);
   for (const name of ['upload-pack', 'hook', 'fsmonitor', 'clean', 'process', 'textconv', 'driver', 'external', 'gpg', 'submodule']) assert.ok(t.ran().includes(name), `${name}: ${t.ran()}`);
@@ -81,8 +91,8 @@ test('a filter whose name git can\'t be told on its command line: no call, no an
   fs.writeFileSync(path.join(root, '.git/info/attributes'), 'a filter=x=y\n'); fs.writeFileSync(path.join(root, 'a'), 'b\n');
   assert.equal(git(root, ['status', '--porcelain']), null);
   assert.equal(fs.existsSync(mark), false);
-  plain(root, 'status', '--porcelain');
-  assert.equal(fs.existsSync(mark), true, 'git by itself runs it');
+  const r = plain(root, 'status', '--porcelain');
+  assert.equal(fs.existsSync(mark), true, `git by itself runs it (${said(r)})`);
 });
 
 test("the repo's own hooks folder is still what git says it is", () => {
