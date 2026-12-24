@@ -16,7 +16,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - When Claude Code reads your `AGENTS.md` (imported in `CLAUDE.md`, linked, or without a `CLAUDE.md`), new project rules go there, where other agents read them too. An earlier version of a rule is replaced in the file it stands in.
 - A shared folder inside the project that only an environment variable names, as a cloned repo's settings can do, is no longer used until you name it yourself. You are told once. Before, its rules applied without a word.
-- What Claude Code's `settings.json` says about sutarta (its saved options, `SUTARTA_` variables) is changed by you, not by the agent, from either tool. The rest of that file it can edit.
+- What Claude Code's `settings.json` says about sutarta (its saved options, `SUTARTA_` variables) is changed by you, not by the agent, from either tool. The rest of that file it can change with its editing tool; from Codex or another profile, a shell command that writes the file is refused.
 - For a shared folder, sutarta now suggests `~/.local/share/sutarta-space` instead of a folder in plain sight in your home folder. One you have stays where it is.
 
 ### Fixed
