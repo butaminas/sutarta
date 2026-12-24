@@ -5,23 +5,32 @@
   </picture>
 </p>
 
-<h3 align="center">Tell Claude a rule once, and it holds: in the next session,<br>in your other repos, and for every teammate it is meant for.</h3>
+<h3 align="center">Tell your coding agent a rule once, and it holds: in the next session,<br>in your other repos, and for every teammate it is meant for.</h3>
 
 <p align="center"><i>Sutarta is Lithuanian for "agreed", as in "it's agreed": say it once, and it stays agreed.</i></p>
+
+<!-- The state of each agent stands here and nowhere else (docs/adapters.md, "The state of an adapter"). -->
+<p align="center" id="agents">
+  <a href="#install"><img src="https://img.shields.io/badge/Claude_Code-stable-1A7F37?style=for-the-badge" alt="Claude Code: stable"></a>
+  <a href="#codex"><img src="https://img.shields.io/badge/Codex-experimental-9A6700?style=for-the-badge" alt="Codex: experimental"></a>
+  <br>
+  <sub>Planned: OpenCode, pi, Antigravity CLI (<a href="docs/roadmap.md#more-agents">roadmap</a>)</sub>
+</p>
 
 <p align="center">
   <a href="https://github.com/butaminas/sutarta/actions/workflows/test.yml"><img src="https://github.com/butaminas/sutarta/actions/workflows/test.yml/badge.svg?branch=main" alt="CI"></a>
   <a href=".claude-plugin/plugin.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbutaminas%2Fsutarta%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&prefix=v&label=version&color=3546CA" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3546CA" alt="MIT license"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/Claude_Code-plugin-3546CA" alt="Claude Code plugin"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/dependencies-0-3546CA" alt="Zero dependencies"></a>
 </p>
 
 <p align="center">
-  <a href="#what-it-does">What it does</a> · <a href="#install"><b>Install</b></a> · <a href="#your-data">Your data</a> · <a href="#proof">Proof</a>
+  <a href="#what-it-does">What it does</a> · <a href="#install"><b>Install</b></a> · <a href="#your-data">Your data</a> · <a href="#proof">Proof</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-You tell Claude how things are done here: tests sit next to the code, nobody touches the footer until the redesign merges, that script must never run. Out of the box, Claude Code writes a rule down only when you ask, and nothing enforces it or ends it, so the next session, the next repo and your teammate's Claude don't know. Sutarta keeps what you say, brings it up where it applies, stops what it forbids, and ends it when it no longer applies.
+You tell your agent how things are done here: tests sit next to the code, nobody touches the footer until the redesign merges, that script must never run. Out of the box, Claude Code writes a rule down only when you ask, and nothing enforces it or ends it, so the next session, the next repo and your teammate's Claude don't know. Sutarta keeps what you say, brings it up where it applies, stops what it forbids, and ends it when it no longer applies.
+
+This page describes sutarta in Claude Code. In Codex it does less: [what differs](#codex).
 
 ## What it does
 
@@ -84,7 +93,7 @@ Then it has to stay right. Where an instruction went out of date, the hand-writt
 
 ## Install
 
-Requires Claude Code, Node.js 22+ and git. For Codex, see [below](#codex-experimental).
+Requires Claude Code, Node.js 22+ and git. For Codex, see [below](#codex).
 
 **For yourself.** In Claude Code:
 
@@ -121,7 +130,9 @@ Never uninstall to update: uninstalling deletes the data folder, with your holds
 
 Five optional settings in `/config` (search "sutarta"): the shared space, the reminder of unsaved rules, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
 
-### Codex (experimental)
+<a id="codex-experimental"></a>
+
+### Codex
 
 Sutarta also runs in OpenAI's Codex. **It has been tried in only 18 short sessions,** on 2026-12-24 with Codex 0.179 (`codex exec`, a small model, macOS). There, once or twice each:
 
@@ -148,7 +159,7 @@ Then start `codex`. It says that hooks need your review: choose "Trust all and c
 | Rules said vaguely in passing | can be missed: only clear wordings such as "from now on" come up again when they weren't saved. For the rest Codex is told to judge by itself, and in one of three sessions it did |
 | Files changed by a script, text typed into a program that is already running | not seen |
 
-**With both on one machine**, a rule you say in one holds in the other. There is nothing to set up: once each has been used in a project, that project's holds, blocks, notes and other rules are shared, and each tells you once what came from the other. It all stays on your machine. Say "only for Claude" or "only for Codex" to keep a rule in one. A recorded line in `CLAUDE.md`, which Codex doesn't read, is given to it at the start of a session. [How it works](docs/reference.md#claude-code-and-codex-in-one-project), and [what else differs in Codex](docs/reference.md#codex-experimental).
+**With both on one machine**, a rule you say in one holds in the other. There is nothing to set up: once each has been used in a project, that project's holds, blocks, notes and other rules are shared, and each tells you once what came from the other. It all stays on your machine. Say "only for Claude" or "only for Codex" to keep a rule in one. A recorded line in `CLAUDE.md`, which Codex doesn't read, is given to it at the start of a session. [How it works](docs/reference.md#claude-code-and-codex-in-one-project), and [what else differs in Codex](docs/reference.md#codex).
 
 ## Your data
 
@@ -178,5 +189,6 @@ On that last set, 1 of 15 one-off requests was saved as a rule by mistake. Every
 
 - [docs/reference.md](docs/reference.md): every option, command, file, network call and requirement.
 - [docs/proof](docs/proof/): the benchmarks, what they cost, and what isn't proven yet.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how the code is laid out, how to test a change, and how to add an agent.
 
 Plain JavaScript, no dependencies. MIT, see [LICENSE](LICENSE).

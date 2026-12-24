@@ -2,6 +2,24 @@
 
 Ideas that are decided in outline and not built. Each says what it would take.
 
+## More agents
+
+What a CLI must be able to do is in [adapters.md](adapters.md#what-the-cli-must-be-able-to-do). These were compared with that list by reading their official docs on 2026-12-24. **Nothing was tried:** the first step for each is a refusal in the real CLI. No order, no dates.
+
+**Planned.** Their docs describe a way to see the messages and the tool calls, refuse a call with a reason, and give the agent text with a message.
+
+| CLI | How | What is missing or needs care |
+|---|---|---|
+| OpenCode (v2) | A [server plugin](https://opencode.ai/docs/build/plugins/server/): the `prompt` hook sees messages, `context` adds text for the model, `execute.before` and `execute.after` see tool calls and failures, the permission hook `evaluate` can deny with a reason. An [event](https://opencode.ai/docs/build/api/) says that a run ended. | The page doesn't say that `execute.before` can refuse a call. `evaluate` can, but its fields are the action and its target, not the text of an edit, so the two would have to work together. |
+| pi | An [extension](https://pi.dev/docs/latest/extensions): `input` and `before_agent_start` (can add text), `tool_call` (can block, with a reason), `tool_result` (says whether it failed), `agent_settled`, `session_start`, `session_compact`. It can also ask the person. | No event missing. An extension runs inside pi's own process, and core wants a new process per event, so it would have to start one. |
+| Antigravity CLI | [Hooks](https://antigravity.google/docs/hooks/): `PreInvocation` gets the last message and can add text, `PreToolUse` can deny or ask, `PostToolUse` gives the error, `Stop` fires when the turn ends. | A hook that crashes or times out lets the call run. `SessionStart` runs only for a new conversation, so what a resumed or compacted one needs has to go through `PreInvocation`. |
+
+**Not planned as things stand:**
+
+- **GitHub Copilot CLI.** Its [hooks](https://docs.github.com/en/copilot/reference/hooks-reference) see everything needed and can refuse a call. But what a configured hook answers to a message is dropped, and that is where sutarta brings up an unsaved remark or a note. Nor is there a session start after compaction.
+- **Gemini CLI.** Its [hooks](https://geminicli.com/docs/hooks/reference/) come close: only a session start after compression is missing. But [its own site](https://geminicli.com/docs/hooks/) says that Antigravity CLI replaced it for unpaid and Google One users on 2026-06-18, so that one comes first.
+- **Cursor.** The address of its CLI docs now leads to Grok Build's. In that terminal app a [hook](https://docs.grok.com/build/features/hooks) can refuse a call or a message, but it can't give the agent text at a session start or with a message.
+
 ## Future: Jev judge
 
 A second kind of background judge (core/judge.js), asked over HTTP instead of a local command.
@@ -169,3 +187,6 @@ command copies from another file into code or docs, or for a file outside the pr
 ## Future: a strict mode for weaker agents
 
 - Suggested by Mindaugas, not built: an adapter for an agent less capable than Claude could switch on `maybeSecrets` (core/secrets.js) for files too, so that what may be a secret is taken out instead of left for the agent to judge.
+- Not needed for unsaved rules: sending the agent back at the end of a turn, as up to 0.5.0, was measured on Haiku 5.5
+  against the quiet reminder. Both kept 12 of 12 rules, and the quiet one also kept 6 of 6 when the session died, against
+  none ([proof/quiet-reminder.md](proof/quiet-reminder.md#a-weaker-model)). One round, so look again if a weaker agent is added.

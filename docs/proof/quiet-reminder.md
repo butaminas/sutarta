@@ -52,10 +52,36 @@ The first run of it showed that the next session refused the person's own reason
 session. That was fixed and the new version run again: 6 of 6, five with their reason (the sixth had none). The table
 has the first run; the working sessions ran before that fix, which doesn't touch them.
 
+## A weaker model
+
+Is being sent back worth keeping as an option for weak models? The six sessions with the twelve rules and the nine that
+die, once for each version, on Haiku 5.5, the weakest current model Claude Code offers.
+
+| | 0.4.0 | new |
+|---|---|---|
+| Lasting rules kept, working sessions | 12 of 12 | 12 of 12 |
+| Lasting rules kept, session dies | 0 of 6 | 6 of 6 |
+| Messages that only sound lasting, kept | 0 | 0 |
+| Claude sent back at the end of a turn | 8 | 0 |
+| Lessons from a failed command kept | 2 | 4 |
+| List price | $0.13 | $0.15 |
+
+How often a save followed being sent back, on 0.4.0:
+
+- **Sonnet 5.6: 0 of 6.** Five ended in "Not saved: …", one in "it is already there".
+- **Haiku 5.5: 5 of 8,** three rules and two lessons. The other three asked about a line that was already written.
+
+So on Haiku being sent back did save something. The quiet notes kept the same three rules: one was saved after the note
+while Claude worked, one after the draft came with the next message, and one at once. Nothing was
+lost that being sent back would have saved, so there is no option for it.
+
+The script counted five lines about not saving in the new version. All five are about git or the database.
+
 ## What this doesn't show
 
-- Claude rarely fails to save a rule here, so how often it acts on the second look in a long, busy session isn't known.
+- Sonnet saved every rule by itself here, and Haiku needed the draft for one. How often Claude acts on it in a long,
+  busy session isn't known.
 - In the next session Claude usually says in a line that it saved the rule. That is a save, not a question.
-- One model, short sessions, two rounds. Codex wasn't run.
+- Short sessions; two rounds on Sonnet, one on Haiku. Codex wasn't run.
 
-All of it, reruns included: $8.67 at list price, without the background check's Haiku calls (about $0.0002 each).
+All of it, reruns included: $8.95 at list price, without the background check's Haiku calls (about $0.0002 each).
