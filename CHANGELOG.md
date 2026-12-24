@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
 ### Added
 
 - **Claude Code and Codex in one project: a rule you say in one holds in the other.** With sutarta in both, there is nothing to set up. Once each has been used in a project, its holds, blocks, task and moment rules and notes are shared, on your machine only, and each tells you once which rules came from the other. Rules from before come along; the originals stay where they were. "Only for Claude" and "only for Codex" still keep a rule in one. [How it works](docs/reference.md#claude-code-and-codex-in-one-project)
@@ -300,7 +302,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/butaminas/sutarta/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/butaminas/sutarta/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/butaminas/sutarta/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/butaminas/sutarta/compare/v0.3.9...v0.4.0
