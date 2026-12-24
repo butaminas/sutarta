@@ -567,7 +567,7 @@ export function cover(data, cfg, { pattern, owner, team = null, envValues = [] }
 // match is (an exact entry's about, a pattern entry's abouts). Never over one already there: a person
 // may have written it. { name, url } or { error, refused? }.
 export const ABOUT_MAX = 80;
-/** The longest text a rule can have, in characters: also what a version before 0.5.1 reads of a teammate's. */
+/** The longest text a rule can have, in characters: also what a version before 0.6.1 reads of a teammate's. */
 export const TEXT_MAX = 600;
 /** @param {{ dir: string, transport: Transport }} room @param {string} key @param {unknown} text @param {EnvValue[]} [envValues] @returns {{ name: string, pushed?: boolean, pushError?: string, error?: undefined } | { error: string, refused?: boolean }} */
 export function setAbout(room, key, text, envValues = []) {
