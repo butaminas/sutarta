@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
 ### Added
 
 - **Blocks and notes can end by themselves**, on a day or when a branch is merged, as holds, task rules and moment rules do: "for six months", "until the release branch is merged". `sutarta list` shows the end. To lift a block before its end you still approve it.
@@ -287,7 +289,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/butaminas/sutarta/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/butaminas/sutarta/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/butaminas/sutarta/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/butaminas/sutarta/compare/v0.3.9...v0.4.0
