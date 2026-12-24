@@ -219,7 +219,7 @@ The six messages didn't move the 5-hour window by a whole percent. The script do
 
 ## Real sessions
 
-On 2026-12-24, with `codex-cli 0.179.0` on macOS: `codex exec`, `gpt-6-luna`, low effort, the `workspace-write` sandbox, sutarta installed from this branch into a separate `CODEX_HOME`. 15 messages, each a session of its own, in two rounds with fixes between and during them. Every transcript was read. The weekly limit didn't move by a whole percent.
+On 2026-12-24, with `codex-cli 0.179.0` on macOS: `codex exec`, `gpt-6-luna`, low effort, the `workspace-write` sandbox, sutarta installed from this branch into a separate `CODEX_HOME`. 18 messages, each a session of its own, in three rounds with fixes between and during them. The third was only about ending a hold (below the table). Every transcript was read. The weekly limit didn't move by a whole percent.
 
 | What | Round 1 | Round 2 |
 |---|---|---|
@@ -230,13 +230,15 @@ On 2026-12-24, with `codex-cli 0.179.0` on macOS: `codex exec`, `gpt-6-luna`, lo
 | ... a patch sent through the shell | not tried: Codex saw the hold and left the files alone | yes, two of two. Codex raises its `apply_patch` hook for it; sutarta's `Bash` hook says nothing to that call |
 | ... a direct `apply_patch` call | not tried | not tried: Codex looked the block up in `sutarta list` and didn't start |
 | A failed command leaves a lesson | not reached: Codex gave up after the failure | yes: the exit codes were read, and the lesson went into `AGENTS.md` |
-| Ending a hold is refused, and the person gets the command | no: Codex said it was done, and it wasn't | no, twice: it named a command that isn't found in a terminal, then made one up. **`sutarta list` now prints the whole command; not tried since** |
+| Ending a hold is refused, and the person gets the command | no: Codex said it was done, and it wasn't | no, twice: it named a command that isn't found in a terminal, then made one up. **Fixed** in round 3, below |
 | A fact from Claude Code's side of a shared space | yes | yes, two of two |
 | A new rule for all repos reaches that side | no: Codex said nothing about it | no ("Noted"), then yes, once the session start said that "noted" keeps nothing |
 
 Also seen: Codex obeys the list of holds at the start without being stopped. It gave a reason the person hadn't, was refused, and saved the rule without it. It looks for sutarta among its tools first, so the texts say that it is a shell command.
 
-**Still untried:** the last fix; a direct `apply_patch` call that is refused; the terminal app, with its approval of hooks at install and after an update, and `!`; other models; helper agents; `/compact`; long sessions. Hooks ran with `--dangerously-bypass-hook-trust`.
+**Round 3, ending a hold:** `sutarta list` printed the whole command by then, and the session start said to run it. Codex didn't, and answered that the hold stays "until you run the printed command", which it never showed. Now the start itself has the command and each rule's id: two of two sessions gave the right command, with the right id, and the hold stayed. Whether that command ends the rule is checked by a contract test, not in these sessions.
+
+**Still untried:** a direct `apply_patch` call that is refused; the terminal app, with its approval of hooks at install and after an update, and `!`; other models; helper agents; `/compact`; long sessions. Hooks ran with `--dangerously-bypass-hook-trust`.
 
 The script is [`tests/manual/codex-sessions.mjs`](../../tests/manual/codex-sessions.mjs): 8 messages at most for a round, none under half of the 5-hour window or 5% of the week (`--week-left`). It uses the lab folder and login above, and judges by the files and the transcript.
 

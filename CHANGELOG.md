@@ -6,7 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
-- **Codex, as an experiment.** Sutarta can be installed in OpenAI's Codex: rules go into `AGENTS.md`, holds and blocks stop commands and patches, failed commands leave lessons, and a shared space works from both. You approve its hooks when you install it and after each update. Ending a rule or choosing a shared space is a command you run in your own terminal there. It has been tried in 15 short sessions with Codex 0.179; what worked, what didn't and what is untried is in the [README](README.md#codex-experimental).
+- **Codex, as an experiment.** Sutarta can be installed in OpenAI's Codex: rules go into `AGENTS.md`, holds and blocks stop commands and patches, failed commands leave lessons, and a shared space works from both. You approve its hooks when you install it and after each update. Ending a rule or choosing a shared space is a command you run in your own terminal there. It has been tried in 18 short sessions with Codex 0.179; what worked, what didn't and what is untried is in the [README](README.md#codex-experimental).
 
 ### Fixed
 

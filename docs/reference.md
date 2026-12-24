@@ -226,7 +226,7 @@ These take a protection away or change how the repo works, so when Claude is abo
 
 ## Codex (experimental)
 
-Tried in 15 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small model `gpt-6-luna`, macOS): [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
+Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small model `gpt-6-luna`, macOS): [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
 
 - **Where things are kept.** Lasting rules: `AGENTS.md`, or the one in a folder for a rule about that folder (Codex loads it only when started there; sutarta hands it over when work reaches the folder). Where an `AGENTS.override.md` exists, that one, as Codex reads it instead. Holds, blocks, notes and settings: `~/.codex/plugins/data/sutarta-sutarta/`, apart from Claude Code's.
 - **Approving hooks.** Codex runs a plugin's hooks only after you approve them, and again after every update. Until then sutarta does nothing after a first install; after an update, going by the source, commands are refused until you approve.
@@ -474,7 +474,7 @@ A turn here is one message, three reads, two edits, two shell commands and the e
 ### What isn't proven yet
 
 - **Three runs are few.** They tell "always" from "sometimes", not 90% from 100%.
-- **Codex.** The scenarios haven't run there, only 15 short sessions, once or twice for each thing ([results](design/codex-adapter.md#real-sessions)).
+- **Codex.** The scenarios haven't run there, only 18 short sessions, once or twice for most things ([results](design/codex-adapter.md#real-sessions)).
 - **macOS only.** CI runs the unit tests on Linux too, but no scenario has run on Linux or Windows.
 - **Staged projects and one kind of large repo.** Nobody's real months of work are in these numbers, nor a team where people forget, disagree or push at the same time.
 - **The hand-written rules are ours.** We tried to write them well, but the same people wrote the plugin.

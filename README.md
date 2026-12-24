@@ -128,10 +128,10 @@ Five optional settings in `/config` (search "sutarta"): the shared space, the en
 
 ### Codex (experimental)
 
-Sutarta also runs in OpenAI's Codex. **It has been tried in only 15 short sessions,** on 2026-12-24 with Codex 0.179 (`codex exec`, a small model, macOS). There, once or twice each:
+Sutarta also runs in OpenAI's Codex. **It has been tried in only 18 short sessions,** on 2026-12-24 with Codex 0.179 (`codex exec`, a small model, macOS). There, once or twice each:
 
 - **Worked:** a rule said once was written down and followed in the next session; a hold and a block were saved; a block stopped a command and a patch sent through the shell; a failed command left a lesson; a shared space passed a fact on from Claude Code to Codex and back.
-- **Didn't work at first:** asked to end a hold, Codex claimed it was done, or made up a command. It is told more plainly now; not tried again yet.
+- **Worked only after changes:** asked to end a hold, Codex claimed it was done, made up a command, or named one it didn't show (four sessions). Since a session starts with the whole command, it gave the right one, in two of two.
 - **Not tried:** the Codex app itself, approving the hooks in it, an update, larger models, long sessions.
 
 To install it, in a terminal:
