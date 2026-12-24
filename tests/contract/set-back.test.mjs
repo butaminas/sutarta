@@ -1,5 +1,5 @@
 // The person's two CLIs with different versions of sutarta: in one of them 0.5.0, 0.6.0, 0.7.0 or 0.8.0, which know nothing of the
-// place they share. It never works on silently without the rules it had.
+// place they share. It never works on silently without the rules it had. 0.9.0 knows the place: with it in one, they share.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -12,7 +12,8 @@ import { parse } from '../../core/frontmatter.js';
 import { project } from './drivers.mjs';
 
 const OLD = ['v0.5.0', 'v0.6.0', 'v0.7.0', 'v0.8.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
-test.after(() => { for (const o of OLD) o.remove(); });
+const SHARES = ['v0.9.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
+test.after(() => { for (const o of [...OLD, ...SHARES]) o.remove(); });
 
 /** A session of one CLI, with the sutarta in this folder. */
 function open(cli, plugin, root, data) {
@@ -78,6 +79,23 @@ for (const old of OLD) for (const [back, other] of [['codex', 'claude-code'], ['
     open(back, PLUGIN, root, dataA);
     open(other, PLUGIN, root, dataB);
     assert.match(open(back, old.dir, root, dataA).context, OLDER);
+  });
+}
+
+for (const old of SHARES) for (const [back, other] of [['codex', 'claude-code'], ['claude-code', 'codex']]) {
+  test(`${back} has ${old.tag}, the other this version: they share, also set back and updated again, and no rule is lost`, () => {
+    const root = project('CLAUDE.md'), dataA = cliData(), dataB = cliData();
+    block(open(back, old.dir, root, dataA), 'Leave the server alone', 'server/**');
+    block(open(other, PLUGIN, root, dataB), 'Leave the ui alone', 'ui/**');
+    for (const [i, plugin] of [old.dir, PLUGIN, old.dir, PLUGIN].entries()) {
+      const a = open(back, plugin, root, dataA), b = open(other, PLUGIN, root, dataB);
+      const id = block(a, `Leave part ${i} alone`, `part${i}/**`), dirs = ['server', 'ui', ...Array.from({ length: i + 1 }, (_, k) => `part${k}`)];
+      for (const s of [a, b]) {
+        assert.doesNotMatch(s.context + s.notice, OLDER);
+        for (const dir of dirs) assert.match(s.stops(TOUCH(dir)), /Leave [^"]* alone/, `${dir}, round ${i}`);
+        assert.match(s.run('list').stdout, new RegExp(id));
+      }
+    }
   });
 }
 

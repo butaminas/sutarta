@@ -40,7 +40,7 @@ import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.j
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
-import { doublesLine, idsIn, oldAndNew } from './replace.js';
+import { doubleIds, doublesLine, idsIn, oldAndNew } from './replace.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -600,9 +600,8 @@ export function sessionStart(ctx, { source = null } = {}) {
     } catch { /* shown next time */ }
   }
   const lines = [staleLines(project.root, host.files.list), sharedLine(store, host)];
-  let twice = '';
   try {
-    const news = joinedNews(store, host, () => (twice = doublesLine(store)));
+    const news = joinedNews(store, host, () => doubleIds(store));
     if (news) lines.push(news.line);
     const broken = brokenLine(store, host);
     if (broken) lines.push(broken);
@@ -640,7 +639,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (source === 'compact' && sessionId && !store.readOnly && !nudgeOff(host)) {
     try { const mine = takeRemarks(store, (r) => r.sid === sessionId, { again: true }); if (mine.length) lines.push(draftLines(mine, sessionId, host.words)); } catch { /* listed */ }
   }
-  try { lines.push(twice || doublesLine(store)); } catch { /* next session */ }
+  try { lines.push(doublesLine(store)); } catch { /* next session */ }
   // Blocks and moment rules speak up at their command, so a start leaves them out; a summary may have lost why.
   try { lines.push(inForceLines(ctx, { kinds: source === 'compact' ? undefined : ['task', 'hold'], beside: lines.filter(Boolean).join('\n').length })); } catch { /* each still comes up where it applies */ }
   const text = lines.filter(Boolean).join('\n');
@@ -733,7 +732,7 @@ export function prompt(ctx, text, { planning = false } = {}) {
   // Another agent began to share its rules since this session started.
   /** @type {ReturnType<typeof joinedNews>} */
   let news = null;
-  try { let twice = ''; news = joinedNews(store, host, () => (twice = doublesLine(store))); if (news) lines.push(news.line, twice); } catch { /* next time */ }
+  try { news = joinedNews(store, host, () => doubleIds(store)); if (news) lines.push(news.line, doublesLine(store)); } catch { /* next time */ }
   const notes = dueNotes(store, project.root, sid, prompt);
   if (notes) lines.push(notes);
   if (CANT.test(prompt)) lines.push(WHY_PATH);

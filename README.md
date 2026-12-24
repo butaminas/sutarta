@@ -39,7 +39,7 @@ You talk to Claude as usual. Claude runs sutarta for you.
 | You say | What happens |
 |---|---|
 | "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**. Edits to the footer are refused, in this session and the next ones. When the branch merges, the hold ends by itself. |
-| "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md`, with who said it, the date and the reason. An old line on the same subject is edited, not duplicated. |
+| "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md` (or in `AGENTS.md`, when Claude reads that), with who said it, the date and the reason. An old line on the same subject is edited, not duplicated. |
 | "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a package script, or spelled differently. Only you can lift it: when you ask Claude to, Claude Code shows you the command to approve first. |
 | In `backend`: "The API moves to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your **shared space** for `frontend` and `deploy`. The next session in each gets it, with who decided it and why. |
 | In passing: "Prices are kept in cents everywhere in this shop." | Claude saves it if it should last. If it didn't, it gets the remark **once more, quietly**, with your next message, or in the next session here. You are asked nothing. |
@@ -108,7 +108,7 @@ Requires Claude Code, Node.js 22+ and git 2.34+. For Codex, see [below](#codex).
 /plugin install sutarta@sutarta
 ```
 
-Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on your machine and is never committed, so it leaves no stray files in your repo. The only things it writes there are the rule lines you'd want anyway, as edits you see: a line in `CLAUDE.md`, or a `.claude/rules/` file for a rule about one folder.
+Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on your machine and is never committed, so it leaves no stray files in your repo. The only things it writes there are the rule lines you'd want anyway, as edits you see: a line in `CLAUDE.md` or `AGENTS.md`, or a `.claude/rules/` file for a rule about one folder.
 
 **Across your repos, or with a team.** Tell Claude where your repos should share rules, in each repo:
 
@@ -165,17 +165,17 @@ Then start `codex`. It says that hooks need your review: choose "Trust all and c
 | Rules said vaguely in passing | can be missed: only clear wordings such as "from now on" come up again when they weren't saved. For the rest Codex is told to judge by itself, and in one of three sessions it did |
 | Files changed by a script, text typed into a program that is already running | not seen |
 
-**With both on one machine**, a rule you say in one holds in the other. There is nothing to set up: once each has been used in a project, that project's holds, blocks, notes and other rules are shared, and each tells you once what came from the other. It all stays on your machine. Say "only for Claude" or "only for Codex" to keep a rule in one. A recorded line in `CLAUDE.md`, which Codex doesn't read, is given to it at the start of a session. [How it works](docs/reference.md#claude-code-and-codex-in-one-project), and [what else differs in Codex](docs/reference.md#codex).
+**With both on one machine**, a rule you say in one holds in the other. There is nothing to set up, but update both: with an older version in one, nothing is shared. Once each has been used in a project, that project's holds, blocks, notes and other rules are shared, and each tells you once what came from the other. It all stays on your machine. Say "only for Claude" or "only for Codex" to keep a rule in one. A recorded line in `CLAUDE.md`, which Codex doesn't read, is given to it at the start of a session. [How it works](docs/reference.md#claude-code-and-codex-in-one-project), and [what else differs in Codex](docs/reference.md#codex).
 
 ## Your data
 
-- **On your machine**, unless you set a shared space. Lasting rules go into your repo's `CLAUDE.md` or `.claude/rules/`, as normal edits you see. Holds, blocks and notes are Markdown files in the plugin's data folder (`~/.claude/plugins/data/sutarta-sutarta/`). If you use Codex too, those of a project you use both in are in `~/Library/Application Support/sutarta/` (macOS) or `~/.local/share/sutarta/` instead. Nothing else is written into your repo.
+- **On your machine**, unless you set a shared space. Lasting rules go into your repo's `CLAUDE.md`, `AGENTS.md` or `.claude/rules/`, as normal edits you see. Holds, blocks and notes are Markdown files in the plugin's data folder (`~/.claude/plugins/data/sutarta-sutarta/`). If you use Codex too, those of a project you use both in are in `~/Library/Application Support/sutarta/` (macOS) or `~/.local/share/sutarta/` instead. Nothing else is written into your repo.
 - **A shared space** gets the rules meant for other repos. A folder stays on this machine; a git repo reaches whoever can read it. Nothing is sent anywhere else.
 - **One small model call per message you type.** Claude Haiku reads it in the background, through your own Claude Code login, to spot a rule said in passing. Keys, passwords and `.env` values are taken out first. About $0.0002 a message; set **Who checks your messages for rules** to `off` and only clear wordings ("from now on", "we agreed") count.
 - **Secrets: sutarta stops what it can be sure of, and Claude judges the rest.** Sure means a value from your `.env` files, a key in the exact format its service gives out, a private key, or a password inside a URL. Those never go into a rule, and one Claude writes into an instruction file or a plan is refused or replaced with `[removed]`. Anything else that may be a secret, such as a random string or "the password is …", stays where Claude put it. Claude is told the file and line and decides: nothing for a harmless id or link, a question to you for a possible key. **Claude can be wrong**, so look at the diff before you commit.
 - **Usage stats are off** unless you turn them on. On, sutarta counts what it did (numbers only, never sent), and `sutarta report` prints a summary you can paste. Turning them off deletes them.
 - **Cost:** about 350 tokens of context at the start of each session, plus the list of your holds and task rules (about 180 tokens for 5 rules, never more than about 2,200), plus the background check above. Each hook takes about 0.1 s.
-- **To remove it:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The rules shared with Codex stay, in the folder named above, until you delete it. The lines in `CLAUDE.md` are yours and stay, and so does a shared space until you ask Claude to remove it or delete it yourself.
+- **To remove it:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The rules shared with Codex stay, in the folder named above, until you delete it. The lines in `CLAUDE.md` and `AGENTS.md` are yours and stay, and so does a shared space until you ask Claude to remove it or delete it yourself.
 
 ## Proof
 
