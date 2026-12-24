@@ -102,7 +102,8 @@ contract('short or plainly named .env values never reach the store', (host) => {
   const values = ['hunter2', '4821', 'a1b2c3d4'];
   for (const v of values) assert.notEqual(hold(s, 'package.json', { text: `Leave package.json; the login is ${v}` }).status, 0, v);
   ok(hold(s, 'package.json', { text: 'Leave package.json alone in production' }));
-  for (const { file, text } of kept(s.data)) for (const v of values) assert.ok(!text.includes(v), `${v} in ${file}`);
+  // Not in an id or a hash of the store's own: those are random, and hold any four digits now and then.
+  for (const { file, text } of kept(s.data)) for (const v of values) assert.ok(!text.replace(/\d{8}-[0-9a-f]{8}|\b[0-9a-f]{12,}\b/g, '').includes(v), `${v} in ${file}`);
 });
 
 contract('a hold ends even when a word in it later became a .env value', (host) => {
