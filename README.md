@@ -48,7 +48,11 @@ You talk to Claude as usual. Claude runs sutarta for you.
 
 Saving a rule never asks you anything. When Claude is about to end a rule, take one out of a shared space, drop one another repo asked this repo to follow, remove a shared space, install or remove the commit check, turn usage stats off, or share rules in a place you didn't choose, Claude Code shows you the command to approve first.
 
-Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is reminded, there and then, that it may be a lesson to keep.
+Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit").
+
+Any of these can be for a while only: "for six months", "until Friday", "until the release branch is merged". Sutarta then ends the rule by itself, whether it is a hold, a block, a fact for your other repos, or a rule for a task or a moment. A line in `CLAUDE.md` stays until someone takes it out, so a rule with an end is kept in sutarta instead.
+
+When a command fails and then works once it is run differently, Claude is reminded, there and then, that it may be a lesson to keep.
 
 <p align="center">
   <img src="./assets/readme/edit-hold.png" width="755" alt="Claude leaves the footer unchanged and names the hold, who is working on it and the branch that ends it."><br>
