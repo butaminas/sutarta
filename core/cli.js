@@ -29,7 +29,7 @@ import { checkStaged, hookState, installHook, removeHook, hookLine } from './che
 import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs } from './args.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
-import { already, askWhich, idsIn, pendingAlready, sameSource } from './replace.js';
+import { already, askWhich, idsIn, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -657,6 +657,7 @@ const commands = {
     if (kind === 'note' && !spec && store.team && !store.team.accepted) throw new Refusal(2, `sutarta remember: a note is shared with every repo ${store.team.url} lists, and the person hasn't said yes to it on this machine. Ask them; on their yes: sutarta shared accept ${roomLabel(store.team)}, then this again. Otherwise record it for this project only: sutarta place --kind decision …`);
     if (typeof opt.text !== 'string' || !opt.text.trim()) throw new Refusal(2, "sutarta remember: add --text '<the rule in one sentence, in the person's words>'");
     const text = keptText('sutarta remember', opt.text);
+    const now = reworded(text, olds.map((o) => o.m)) ? ' Its wording is new: tell the person in one short sentence what the rule says now.' : '';
     noComments('sutarta remember', Object.entries(opt).map(([k, v]) => [`--${k}`, v]));
     if (!who || typeof who !== 'string') throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
@@ -784,7 +785,7 @@ const commands = {
     if (same) {
       const ids = same.map((m) => m.meta.id), rest = olds.filter((o) => !ids.includes(o.m.meta.id));
       const ended = takePlace(project, store, rest, ids), other = !rest.length && !sameSource(meta, same[0].meta);
-      out(`Already kept as ${ids.join(' and ')} (${attribution(same[0].meta, { me })}): nothing new was saved.${ended}${other ? ` It keeps who said it and why as they are; to change them, run this again with --replaces ${ids[0]}.` : ''}`);
+      out(`Already kept as ${ids.join(' and ')} (${attribution(same[0].meta, { me })}): nothing new was saved.${ended}${other ? ` It keeps who said it and why as they are; to change them, run this again with --replaces ${ids[0]}.` : ''}${now}`);
       markTurn(store, { recorded: true });
       return 0;
     }
@@ -799,7 +800,7 @@ const commands = {
       const ended = takePlace(project, store, olds, r.ids, { drop: r.undo }), sent = r.send();
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}${others}`);
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}${others}${now}`);
       bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
       return 0;
     }
@@ -809,7 +810,7 @@ const commands = {
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
-    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}`);
+    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}${now}`);
     bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
     return 0;
   },

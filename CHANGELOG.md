@@ -6,7 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
-- **A correction takes the old rule's place in one step.** Before, Claude had to end the old rule, which you approved, and save a new one, or both stayed and came up together. Now the new one is saved and the old one ends as "replaced by" it. You are asked only when less would hold than before: a hold or block that covers less or may end sooner, or a rule that no longer reaches everyone it did. The prompt shows both.
+- **A correction takes the old rule's place in one step.** Before, Claude had to end the old rule, which you approved, and save a new one, or both stayed and came up together. Now the new one is saved and the old one ends as "replaced by" it. You are asked whenever less would hold than before, for every kind of rule: it covers less, may end sooner, is of another kind, or no longer reaches everyone it did. When only the wording changes, you aren't asked, and Claude tells you in a sentence what the rule says now. The prompt shows both.
 - **Claude is shown what is kept already.** When it saves a rule about the same topic, file, command or task as one there is, it sees that one first, once, and decides whether the new rule replaces it or stands beside it. You aren't asked.
 - **Doubles are brought up once.** When two people saved a rule about the same thing, or an earlier version kept both, the next session shows them to Claude, which makes them one if they are the same.
 

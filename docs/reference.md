@@ -214,7 +214,7 @@ This is about what the plugin keeps itself: holds, task and moment rules, blocks
 - **Claude sees what is there.** Before a second rule about the same thing is saved, `sutarta` holds it back once and shows Claude the rule it found: Claude replaces that one, or runs the same command again and both stay. "The same thing" is only what can be known exactly: a shared topic, path, command or task name, or the same words. Whether it is the same rule, Claude judges; you aren't asked.
 - **Two people saving the same thing at once** leaves two rules. The next session that sees both shows them to Claude, once on each machine, so that it can make them one.
 
-You are asked only when less would hold than before: see [What you approve](#what-you-approve).
+You are asked whenever less would hold than before, for every kind of rule: see [What you approve](#what-you-approve). A new wording alone isn't asked about: Claude then tells you in one short sentence what the rule says now.
 
 ### Nothing is dropped without a word
 
@@ -229,7 +229,7 @@ These take a protection away or change how the repo works, so when Claude is abo
 | Command | Why it asks |
 |---|---|
 | `sutarta end` | Nothing holds Claude to the rule afterwards. A rule whose end sutarta can check (a branch, a date) ends by itself and never asks. |
-| `sutarta remember … --replaces <id>`, only when the new rule may do less: a hold or block that doesn't cover every path and command of the old one, may end sooner, or starts as a reminder where the old one stops; or any rule that no longer applies everywhere the old one did (other repos, teammates, agents) | What is left out is no longer held to. The prompt shows the old rule and the new one. The check is exact, so it also asks when it can't tell: a command spelled another way, or a pattern that isn't a folder around the old one. |
+| `sutarta remember … --replaces <id>`, unless nothing of the old rule is lost. For every kind, you are asked when the new one is of another kind, may end sooner, or no longer applies everywhere the old one did (other repos, teammates, agents). Also when a hold or block doesn't cover every path and command of the old one, or a block starts as a reminder where the old one stops; when a moment rule doesn't come before the same command, or has another command run first; when a task rule is for another task, or lacks one of its commands; when a note lacks one of its topics or files | What is left out is no longer held to. The prompt shows the old rule and the new one. The check is exact, so it also asks when it can't tell: a command spelled another way, or a pattern that isn't a folder around the old one. It doesn't judge the wording. |
 | `sutarta move … --to me` | The rule ends for everyone else who reads that shared space. |
 | `sutarta place --from <id> --decline '…'` | This repo is no longer told about the rule. |
 | `sutarta shared remove` | The rules kept there stop applying. With a folder they move out of it, so everyone who uses that folder loses them; with a git repo only this machine's copy goes. Only in a session: from a terminal it is refused. |

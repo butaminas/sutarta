@@ -139,20 +139,32 @@ contract('an id that is no rule in force is refused, and nothing is saved', (hos
 const HOLD = ['--paths', 'docs/**,server/api/**', '--until', 'the docs are out', '--ends', '2099-06-24'];
 const BLOCK = ['--run', 'npm run db:fresh, npm run wipe', '--paths', 'db/**', '--start', 'strict'];
 const args = (kind, text, more) => ['remember', '--kind', kind, '--text', text, '--who', 'Ana', '--why', 'none', ...more];
-// [the old rule, the new one, what the person is asked about: '' for nothing]. Every case: tests/core/replace.test.mjs.
+const MOMENT = ['--before', 'git push', '--run', 'npm run zebra'], TASK = ['--task', 'a release'], NOTE = ['--about', 'login, user session'], SOON = ['--until', 'June', '--ends', '2099-06-24'];
+// [the old rule, the new one, what the person is asked about: '' for nothing, its kind if another]. Every case: tests/core/replace.test.mjs.
 const CASES = [
   ['hold', HOLD, ['--paths', 'server/**,docs', '--until', 'June', '--ends', '2099-06-25'], ''],
   ['hold', HOLD, ['--paths', 'docs/**', '--until', 'June', '--ends', '2099-06-23'], 'may not cover all that the old one covers and may end sooner'],
   ['block', BLOCK, BLOCK.slice(0, 4), ''], // it stays in force from the first time
   ['block', BLOCK, [...BLOCK, '--until', 'June', '--ends', '2099-06-24'], 'may end sooner'],
+  ['moment', MOMENT, ['--before', 'git push', '--run', 'true'], 'may not have the same command run first'],
+  ['moment', MOMENT, ['--before', 'git tag', '--run', 'npm run zebra'], 'may not cover all that the old one covers'],
+  ['moment', MOMENT, TASK, 'is of another kind', 'task'],
+  ['moment', MOMENT, [...MOMENT, ...SOON], 'may end sooner'],
+  ['moment', MOMENT, MOMENT, ''],
+  ['task', TASK, ['--task', 'zzz'], 'may not cover all that the old one covers'],
+  ['task', TASK, [...TASK, ...SOON], 'may end sooner'],
+  ['task', TASK, [...TASK, '--trigger', 'git tag'], ''],
+  ['note', NOTE, ['--about', 'login'], 'may not cover all that the old one covers'],
+  ['note', NOTE, [...NOTE, ...SOON], 'may end sooner'],
+  ['note', NOTE, ['--about', 'user session, login, logout'], ''],
 ];
 
-for (const shared of [false, true]) contract(`${shared ? 'shared' : 'own'}: a hold or a block is replaced without a question only by one that covers as much for as long`, (host) => {
+for (const shared of [false, true]) contract(`${shared ? 'shared' : 'own'}: a rule of any kind is replaced without a question only by one that does as much for as long`, (host) => {
   const at = repos(host, shared), s = at.here();
   s.says('Ana changed those rules.');
-  CASES.forEach(([kind, old, to, why], i) => {
+  CASES.filter(([kind]) => shared || !EVERY[kind].onlyShared).forEach(([kind, old, to, why, other = kind], i) => {
     const id = idIn(ok(s.sutarta(...args(kind, `Old ${i}`, old))));
-    const command = args(kind, `New ${i}`, [...to, '--replaces', id]);
+    const command = args(other, `New ${i}`, [...to, '--replaces', id]);
     const said = s.tries(shell(commandOf(command))), yes = s.approval(), label = `${kind} ${old.join(' ')} → ${to.join(' ')}`;
     if (!why) {
       assert.equal(said.asks + said.refused, '', label);
@@ -161,7 +173,7 @@ for (const shared of [false, true]) contract(`${shared ? 'shared' : 'own'}: a ho
     }
     const told = said.asks || said.refused;
     assert.equal(!!said.asks, host.can.includes('ask'), label);
-    assert.match(told, new RegExp(`replaces a rule with one that ${why}.*\\nNow: ${kind} "Old ${i}" on .* \\(Ana, today.*\\nThen: ${kind} "New ${i}"`, 's'), label);
+    assert.match(told, new RegExp(`replaces a rule with one that ${why}.*\\nNow: ${kind} "Old ${i}"(?: on|:| for| about) .* \\(Ana, today.*\\nThen: ${other} "New ${i}"`, 's'), label);
     const alone = s.agentRuns(command);
     assert.equal(alone.status, 4, label);
     assert.match(alone.stderr, /needs the person's approval, and nothing was done/);
@@ -192,6 +204,20 @@ contract('a rule others follow is replaced without a question only by one that r
     ok(s.personRuns('end', runs(at, s, command, id), '--why', 'next'));
   }
 }, { on: withAsking });
+
+contract('a rule that says something else now: the agent is told to tell the person, also when nobody was asked', (host) => {
+  const at = repos(host, true), s = at.here(), tells = /tell the person in one short sentence what the rule says now/;
+  s.says('Ana changed those rules.');
+  for (const kind of KINDS) {
+    const first = ok(save(s, kind));
+    assert.doesNotMatch(first.stdout, tells, kind);
+    const other = ok(s.agentRuns(rule(kind, NEW, '--replaces', idIn(first))));
+    assert.match(other.stdout, tells, kind);
+    // Another reason, the same words.
+    const why = rule(kind, NEW, '--replaces', idIn(other)).map((x) => (x === 'none' ? 'the audit' : x));
+    assert.doesNotMatch(ok(s.agentRuns(why)).stdout, tells, kind);
+  }
+});
 
 contract('a block is not replaced by a line that hides what it does', (host) => {
   const at = repos(host, false), s = at.here();

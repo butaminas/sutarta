@@ -1,5 +1,5 @@
-// When may a new rule take the place of a hold or a block without the person's approval? Only when it covers as much
-// for as long, exactly; what can't be told is asked. Also what counts as a path covered. In one process.
+// When may a new rule take the place of another without the person's approval? Only when it does as much for as
+// long, exactly, whatever the kind; what can't be told is asked. Also what counts as a path covered. In one process.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import { endsOn } from '../../core/rules.js';
 import { identify } from '../../core/project.js';
 import { openStore } from '../../core/store.js';
 import { splitGlobs } from '../../core/glob.js';
-import { list } from '../../core/args.js';
+import { KEPT, list } from '../../core/args.js';
 
 const root = tmpdir(), git = (...a) => execFileSync('git', ['-c', 'user.name=Dev One', '-c', 'user.email=d@x.invalid', ...a], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
 git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'init');
@@ -23,9 +23,9 @@ const DAY = '2099-06-24';
 const HOLD = { kind: 'hold', paths: 'docs/**,server/api/**', until: 'the docs are out', ends: DAY };
 const BLOCK = { kind: 'block', run: 'npm run db:fresh, npm run wipe', paths: 'db/**', start: 'strict' };
 /** The old rule as the command would have kept it. */
-function keep({ kind, paths = '', run, until, ends, start, for: hosts }) {
+function keep({ kind, paths = '', run, until, ends, start, for: hosts, task, trigger, before, about, files }) {
   const end = until === undefined || ends === 'none' ? {} : endsOn(ends ?? until, { root }) || {};
-  return store.write({ kind, decided_by: ['Ana'], paths: splitGlobs(paths), ...(kind === 'block' ? { run: list(run || ''), state: start === 'strict' ? 'active' : 'watch' } : {}), ...(until ? { until, ...end } : {}), ...(hosts ? { for: hosts.split(',') } : {}) }, 'The old one').meta.id;
+  return store.write({ kind, decided_by: ['Ana'], ...(kind === 'hold' || kind === 'block' ? { paths: splitGlobs(paths) } : {}), ...JSON.parse(JSON.stringify({ task, trigger, before, about })), ...(files ? { files: splitGlobs(files) } : {}), ...(kind === 'moment' ? { run } : {}), ...(kind === 'block' ? { run: list(run || ''), state: start === 'strict' ? 'active' : 'watch' } : {}), ...(until ? { until, ...end } : {}), ...(hosts ? { for: hosts.split(',') } : {}) }, 'The old one').meta.id;
 }
 const COVER = 'may not cover all that the old one covers', SOONER = 'may end sooner', ONCE = 'only reminds the first time', AGENTS = "doesn't apply everywhere the old one does";
 
@@ -72,6 +72,45 @@ for (const [title, old, change, asked] of [
   assert.equal(lessens(opt, at)?.does || '', asked && `replaces a rule with one that ${asked}`);
 });
 
+// Every kind by every way to change it. narrower, wider: what the kind is about; the end and the reach are the same for all.
+const RUN = 'may not have the same command run first', JUNE = { until: 'June', ends: DAY };
+const EVERY = {
+  hold: { base: { paths: 'docs/**,ui/**', until: 'June', ends: DAY }, narrower: [[{ paths: 'docs/**' }, COVER], [{ paths: 'docs/a.md,ui/**' }, COVER]], wider: [{ paths: 'docs/**,ui/**,db/**' }] },
+  block: { base: { run: 'npm run wipe, npm run drop', start: 'strict', ...JUNE }, narrower: [[{ run: 'npm run wipe' }, COVER], [{ start: 'watch' }, ONCE]], wider: [{ run: 'npm run wipe, npm run drop, npm run x' }] },
+  moment: {
+    base: { before: 'git push', run: 'npm run zebra', ...JUNE },
+    narrower: [[{ run: 'true' }, RUN], [{ run: 'npm run zebra || true' }, RUN], [{ run: '! npm run zebra' }, RUN], [{ run: 'DRY=1 npm run zebra' }, RUN], [{ run: 'npm run zebra "x  y"' }, RUN], [{ before: 'git tag' }, COVER], [{ before: 'git push origin' }, COVER], [{ before: 'gitpush' }, COVER]],
+    wider: [{ before: 'git' }, { before: 'git  push' }, { run: 'npm  run zebra' }],
+  },
+  task: {
+    base: { task: 'a release', trigger: 'git tag, npm publish', ...JUNE },
+    narrower: [[{ task: 'zzz' }, COVER], [{ task: 'a release 2' }, COVER], [{ trigger: 'git tag' }, COVER], [{ trigger: undefined }, COVER], [{ trigger: 'git tag -s, npm publish' }, COVER]],
+    wider: [{ trigger: 'npm publish, git tag, git push' }, { task: 'Releases' }],
+  },
+  note: {
+    base: { about: 'login, user session', files: 'api/**,ui/**', ...JUNE },
+    narrower: [[{ about: 'login' }, COVER], [{ about: 'login, user' }, COVER], [{ files: 'api/**' }, COVER], [{ files: undefined }, COVER]],
+    wider: [{ about: 'user sessions, Login, logout' }, { files: 'api/**,ui/**,db/**' }],
+  },
+};
+const asked = (kind, old, change) => lessens(Object.fromEntries(Object.entries({ kind, text: 'The old one', who: 'Ana', why: 'none', ...old, replaces: keep({ kind, ...old }), ...change }).filter(([, v]) => v !== undefined)), at)?.does || '';
+const less = (/** @type {string} */ why) => `replaces a rule with one that ${why}`;
+
+test('the table below has every kind there is', () => assert.deepEqual(Object.keys(EVERY).sort(), Object.keys(KEPT).sort()));
+for (const [kind, { base, narrower, wider }] of Object.entries(EVERY)) test(`${kind}: free only when nothing is lost`, () => {
+  for (const [change, why] of narrower) assert.equal(asked(kind, base, change), less(why), `narrower: ${JSON.stringify(change)}`);
+  for (const [other, { base: its }] of Object.entries(EVERY)) if (other !== kind) assert.equal(asked(kind, base, { ...its, kind: other }), less('is of another kind'), other);
+  for (const [had, gets] of [[JUNE, { ends: '2099-06-23' }], [JUNE, { ends: 'new-login' }], [{ until: 'June', ends: 'none' }, JUNE], ...(kind === 'hold' ? [] : [[{ until: undefined, ends: undefined }, JUNE]])]) assert.equal(asked(kind, { ...base, ...had }, { ...had, ...gets }), less(SOONER), `sooner: ${JSON.stringify([had, gets])}`);
+  assert.equal(asked(kind, base, { for: 'one' }), less(AGENTS), 'other scope');
+  for (const change of [...wider, { ends: '2099-06-25' }, { ends: 'none' }, { text: 'In other words' }, {}]) assert.equal(asked(kind, base, change), '', `free: ${JSON.stringify(change)}`);
+  assert.equal(asked(kind, { ...base, for: 'one' }, { for: undefined }), '', 'for every agent');
+});
+
+test('a kind the check does not know is asked about', () => {
+  KEPT.riddle = { need: [], msg: '' };
+  try { assert.equal(asked('riddle', {}, {}), less("is of a kind that can't be compared")); } finally { delete KEPT.riddle; }
+});
+
 test('several at once: each has to be covered; one the command refuses is not asked about', () => {
   const [a, b] = [keep(HOLD), keep({ ...HOLD, paths: 'ui/**' })], neu = { text: 'New', who: 'Ana', why: 'none', ...HOLD };
   assert.match(lessens({ ...neu, replaces: `${a},${b}` }, at).does, new RegExp(COVER));
@@ -108,13 +147,22 @@ test('many rules about one thing are brought up in one session, not in many; one
   const late = save('A late one', 'invoices, login');
   assert.match(doublesLine(mine), new RegExp(`- note ${late} .*A late one`));
   assert.equal(doublesLine(mine), '');
-  // One named with a rule that also has another twin: that twin is still to come.
-  const [a, b] = [save('Billing a', 'billing'), save('Billing and tax', 'billing, tax')], c = save('Tax c', 'tax');
-  const told = [doublesLine(mine), doublesLine(mine)];
-  for (const [x, y] of [[a, b], [b, c]]) assert.ok(told.some((t) => t.includes(x) && t.includes(y)), told.join('\n'));
-  assert.equal(doublesLine(mine), '');
-  save('Knowingly beside', 'tax', { beside: [b, c] });
-  assert.equal(doublesLine(mine), '');
+});
+
+test('a rule that is about two things is brought up with each of its twins, once, in whatever order they are read', () => {
+  for (const order of ['abc', 'acb', 'bac', 'bca', 'cab', 'cba']) {
+    const mine = openStore(project, { data: tmpdir(), env: {}, hostName: 'one' }), about = { a: 'billing', b: 'billing, tax', c: 'tax' };
+    /** @type {Record<string, string>} */
+    const id = {};
+    for (const k of 'abc') id[k] = mine.write({ kind: 'note', decided_by: ['Ana'], about: about[k] }, `Note ${k}`).meta.id;
+    const notes = mine.notes.bind(mine);
+    mine.notes = () => notes().sort((x, y) => order.indexOf(x.body.trim().at(-1)) - order.indexOf(y.body.trim().at(-1)));
+    const told = [doublesLine(mine), doublesLine(mine)];
+    for (const [x, y] of ['ab', 'bc']) assert.ok(told.some((t) => t.includes(id[x]) && t.includes(id[y])), `${order}: ${told.join('\n')}`);
+    assert.equal(doublesLine(mine), '', order);
+    mine.write({ kind: 'note', decided_by: ['Ana'], about: 'tax', beside: [id.b, id.c] }, 'Knowingly beside d');
+    assert.equal(doublesLine(mine), '', order);
+  }
 });
 
 test('the rules that share a path are found whichever of them is the wider one', () => {

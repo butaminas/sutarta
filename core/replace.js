@@ -7,12 +7,13 @@ import { complete, isKept, list } from './args.js';
 import { expandBraces, splitGlobs } from './glob.js';
 import { attribution } from './render.js';
 import { findInRooms, globsFor, nameIn, planRooms, rebaseGlobs, repoSpec, roomAccepted, roomStore, runIn, siblings } from './route.js';
-import { endsOn, noteTopics, over, stem } from './rules.js';
+import { canonical, endsOn, noteTopics, over, stem } from './rules.js';
 import { commands } from './shell.js';
 import { ID_RE, doublesTold, markDoubles, shortHash } from './store.js';
 import { oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
 
 /** @import { Env } from './host.js' */
+/** @import { KeptKind } from './args.js' */
 /** @import { Options } from './place.js' */
 /** @import { Plan, PlanPart, ReadableRoom } from './route.js' */
 /** @import { End } from './rules.js' */
@@ -167,7 +168,8 @@ function finder(all) {
 }
 // What a session is told, once on this machine: the rules it sees that are about the same thing and that nobody was
 // asked about when they were saved (two teammates at the same moment, or a version before this one). A rule counts as
-// told once all that are about the same thing were named with it; one that comes later brings them up again.
+// told once all that are about the same thing were named with it; until then, the pairs that were (a+b). One that comes
+// later brings them up again.
 /** @param {Store} store */
 export function doublesLine(store) {
   if (store.readOnly) return '';
@@ -182,11 +184,13 @@ export function doublesLine(store) {
     if (g.length < 2) continue;
     const near = finder(g);
     const alike = (/** @type {typeof all[number]} */ x) => near(x).flatMap((y) => { const both = knows(x.m, y.m) || knows(y.m, x.m) ? '' : shared(x.facts, y.facts); return both ? [{ y, both }] : []; });
+    const pair = (/** @type {typeof all[number]} */ x, /** @type {typeof all[number]} */ y) => [x.m.meta.id, y.m.meta.id].sort().join('+');
+    const untold = (/** @type {typeof all[number]} */ x) => (told.has(x.m.meta.id) ? [] : alike(x).filter(({ y }) => !told.has(pair(x, y))));
     for (const x of g) {
-      const same = told.has(x.m.meta.id) ? [] : alike(x);
+      const same = untold(x);
       if (!same.length) continue;
       const named = new Set([x, ...same.map(({ y }) => y)]);
-      markDoubles(store.data, [...named].filter((y) => y === x || (!told.has(y.m.meta.id) && alike(y).every((z) => named.has(z.y)))).map((y) => y.m.meta.id));
+      markDoubles(store.data, [x.m.meta.id, ...same.flatMap(({ y }) => (told.has(y.m.meta.id) ? [] : untold(y).every((z) => named.has(z.y)) ? y.m.meta.id : pair(x, y)))]);
       const ms = [...named].slice(0, SHOWN).map((y) => y.m), more = named.size - ms.length;
       return `sutarta: kept side by side, about the same thing (${[...new Set(same.map((y) => y.both))].slice(0, 3).join(', ')}):\n${ms.map(line).join('\n')}${more ? `\n(and ${more} more: sutarta list --kind ${x.m.meta.kind})` : ''}\nIf some of them say one thing, or one corrects another, make those one now: record the whole rule as it holds, with --replaces and their ids, separated by commas. If they are different rules, do nothing. You judge which; don't ask the person. This is said once.`;
     }
@@ -210,7 +214,7 @@ function drafted(opt, { store, project, dataRoot, env }) {
     parts = plan.parts;
   }
   const text = (/** @type {string} */ k) => { const v = opt[k]; return typeof v === 'string' ? v : undefined; };
-  let paths = splitGlobs(text('paths') || '');
+  let paths = splitGlobs(text(opt.kind === 'note' ? 'files' : 'paths') || '');
   if (parts) {
     const names = [...new Set(parts.flatMap((p) => p.names))], r = rebaseGlobs(paths, { root: project.root, names, nameOf: (k) => nameIn(dataRoot, env, k), data: dataRoot });
     if (r.error !== undefined) return null;
@@ -221,14 +225,41 @@ function drafted(opt, { store, project, dataRoot, env }) {
   /** @type {End|null} */
   let end = {};
   if (until !== undefined && !/^none$/i.test(given || '')) { end = endsOn(given ?? until, { root: project.root }); if (!end && !parts && given === undefined) end = {}; }
-  return { kind: opt.kind, parts, paths, runs: list(text('run') || '').map((r) => argvs(parts ? runIn(r, project.root) : r)), end, hosts: opt.for === undefined ? null : list(String(opt.for).toLowerCase()), me: opt.audience === 'me', watch: opt.start === 'watch' };
+  return { kind: opt.kind, parts, paths, run: text('run') || '', before: text('before') || '', task: text('task') || '', trigger: text('trigger') || '', about: text('about') || '', runs: list(text('run') || '').map((r) => argvs(parts ? runIn(r, project.root) : r)), end, hosts: opt.for === undefined ? null : list(String(opt.for).toLowerCase()), me: opt.audience === 'me', watch: opt.start === 'watch' };
 }
 /** @typedef {NonNullable<ReturnType<typeof drafted>>} Drafted */
 
-// What the old rule does that the new one may not. Nothing here is guessed: what can't be told counts as less.
+// A command by what a rule compares of it: its first simple command, in the form two spellings share.
+const lead = (/** @type {string|undefined} */ c) => canonical(commands(c || '')[0]?.argv || []);
+// Does a rule that comes up before the one also come up before the other? The same command, or the start of it.
+/** @param {string|undefined} neu @param {string|undefined} old */
+const comesBefore = (neu, old) => { const a = lead(neu), b = lead(old); return a.length > 0 && a.every((w, i) => w === b[i]); };
+// The same command line, to the letter but for blanks: a "!", a "|| true" or a variable set before it counts, and
+// what is in quotes is left as it is.
+/** @param {string|string[]|undefined} neu @param {string|string[]|undefined} old */
+const sameLine = (neu, old) => { const form = (/** @type {string|string[]|undefined} */ c) => { const t = String(c || '').trim(); return /['"\\]/.test(t) ? t : t.replace(/[ \t]+/g, ' '); }; return !!form(neu) && form(neu) === form(old); };
+const COVER = 'may not cover all that the old one covers';
+// What a new rule of the same kind does less than the old one, its end and its reach aside. One entry for every kind:
+// a kind without one can't be compared, so it is asked about.
+/** @type {Record<KeptKind, (neu: Drafted, o: Meta, paths: string[]) => string[]>} */
+const LESS = {
+  hold: (neu, o, paths) => (pathsCover(paths, o.paths || []) ? [] : [COVER]),
+  block: (neu, o, paths) => [
+    ...(pathsCover(paths, o.paths || []) && runs(o.run).every((r) => neu.runs.includes(argvs(r))) ? [] : [COVER]),
+    ...(o.state === 'active' && neu.watch ? ['only reminds the first time'] : [])],
+  moment: (neu, o) => [...(comesBefore(neu.before, o.before) ? [] : [COVER]), ...(sameLine(neu.run, o.run) ? [] : ['may not have the same command run first'])],
+  task: (neu, o) => {
+    const has = new Set(list(neu.trigger).map((t) => JSON.stringify(lead(t))));
+    return named(neu.task) && named(neu.task) === named(o.task) && list(o.trigger || '').every((t) => has.has(JSON.stringify(lead(t)))) ? [] : [COVER];
+  },
+  note: (neu, o, paths) => { const has = new Set(noteTopics(neu.about).map(named)); return noteTopics(o.about).every((t) => has.has(named(t))) && pathsCover(paths, o.files || []) ? [] : [COVER]; },
+};
+
+// What the old rule does that the new one may not, for a rule of any kind: ending one always needs the person, so
+// taking its place does too, unless nothing is lost. Nothing here is guessed: what can't be told counts as less.
 /** @param {Drafted} neu @param {Found} old @param {At} at @returns {string[]} */
 function lost(neu, { m, room }, { store, project, dataRoot }) {
-  const o = m.meta, protects = o.kind === 'hold' || o.kind === 'block';
+  const o = m.meta;
   const to = Array.isArray(o.repos) ? o.repos : o.kind === 'note' ? ['*'] : [o.repo || ''];
   const key = repoKey(project);
   const mine = (/** @type {{ dir: string }} */ r) => { const n = key ? repoMatch(r.dir, key) : null; return n && key ? [n.name, key] : []; };
@@ -244,12 +275,13 @@ function lost(neu, { m, room }, { store, project, dataRoot }) {
   else reaches = store.team?.id === room.id && (!neu.me || o.audience !== 'team') && (neu.kind === 'note' || to.every((n) => mine(room).includes(n)));
   const less = [];
   if (!reaches || (neu.hosts && !(o.for?.length && o.for.every((h) => neu.hosts?.includes(h))))) less.push("doesn't apply everywhere the old one does");
-  if (!protects) return less;
   if (neu.kind !== o.kind) return [...less, 'is of another kind'];
-  if (!pathsCover(part ? globsFor(neu.paths, part.names) : neu.paths, o.paths || []) || !runs(o.run).every((r) => neu.runs.includes(argvs(r)))) less.push('may not cover all that the old one covers');
-  if (o.kind === 'block' && o.state === 'active' && neu.watch) less.push('only reminds the first time');
+  const compare = Object.hasOwn(LESS, o.kind) ? LESS[/** @type {KeptKind} */ (o.kind)] : () => ["is of a kind that can't be compared"];
+  less.push(...compare(neu, o, part ? globsFor(neu.paths, part.names) : neu.paths));
+  // Where its branch is: a note for the whole space says so too.
+  const endsIn = (part ? part.home : neu.kind === 'note' ? store.team?.name : null) ?? null;
   const { end } = neu, day = end?.last_day, branch = end?.branch;
-  const longer = !!end && (!day || (!!o.last_day && o.last_day <= day)) && (!branch || (branch === o.branch && end.into === o.into && (part ? part.home : null) === (o.ends_in ?? null)));
+  const longer = !!end && (!day || (!!o.last_day && o.last_day <= day)) && (!branch || (branch === o.branch && end.into === o.into && endsIn === (o.ends_in ?? null)));
   if (!longer) less.push('may end sooner');
   return less;
 }
@@ -260,8 +292,7 @@ function olds(opt, at) {
   if (!found.length || found.some((f) => !f || f.m.meta.status !== 'active' || !isKept(f.m.meta.kind))) return null;
   return found.flatMap((f) => (f ? [f, ...siblings(at.dataRoot, at.env, f.m.meta.group, f.m.meta.id)] : []));
 }
-// Why `remember --replaces` needs the person's approval: a rule that stops something, or that others follow, would do
-// less. null: a rule at least as strong stands in its place, or the command refuses it. The check before the command
+// Why `remember --replaces` needs the person's approval: the rule there is would do less, whatever its kind. null: a rule at least as strong stands in its place, or the command refuses it. The check before the command
 // runs and the command itself both ask here.
 /** @param {Options} opt @param {() => At} where @returns {Lessened|null} */
 export function lessens(opt, where) {
@@ -273,12 +304,23 @@ export function lessens(opt, where) {
   const less = [...new Set(found.flatMap((f) => lost(neu, f, at)))];
   return less.length ? { does: `replaces a rule with one that ${less.length > 1 ? `${less.slice(0, -1).join(', ')} and ${less[less.length - 1]}` : less[0]}`, why } : null;
 }
+// Does the new rule say it in other words? Then the person hears what it says now, also when they weren't asked.
+/** @param {string} text @param {Memory[]} replaced */
+export const reworded = (text, replaced) => replaced.some((m) => said(m.body) !== said(text));
+
+// What a rule is about, for the person: its options as they are written.
+/** @param {(k: string) => string} of @param {string} kind */
+function about(of, kind) {
+  const both = (/** @type {string[]} */ ...ks) => oneLine(ks.map(of).filter(Boolean).join(', '), 160);
+  const what = kind === 'moment' ? `: ${oneLine(of('run'), 160)} before ${oneLine(of('before'), 80)}` : kind === 'task' ? ` for ${both('task', 'trigger')}` : kind === 'note' ? ` about ${both('about', 'files')}` : both('run', 'paths');
+  return what && /^[ :]/.test(what) ? what : what ? ` on ${what}` : '';
+}
 // The old and the new, for the person to compare in the prompt.
 /** @param {Options} opt @param {At} at */
 export function oldAndNew(opt, at) {
-  const show = (/** @type {string} */ kind, /** @type {string} */ text, /** @type {string[]} */ on, /** @type {string} */ until) => `${kind} "${oneLine(text, 160)}"${on.length ? ` on ${oneLine(on.join(', '), 160)}` : ''}${until ? `, until ${oneLine(until, 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
-  const rules = (olds(opt, at) || []).map(({ m: { meta, body } }) => `${show(meta.kind, body.split('\n')[0], [...runs(meta.run), ...(meta.paths || [])], meta.until || '')} (${attribution(meta)})`);
+  const show = (/** @type {string} */ kind, /** @type {string} */ text, /** @type {(k: string) => string} */ of, /** @type {string} */ until) => `${kind} "${oneLine(text, 160)}"${about(of, kind)}${until ? `, until ${oneLine(until, 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
+  const rules = (olds(opt, at) || []).map(({ m: { meta, body } }) => `${show(meta.kind, body.split('\n')[0], (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '')} (${attribution(meta)})`);
   const text = (/** @type {string} */ k) => (typeof opt[k] === 'string' ? String(opt[k]) : '');
   const ends = text('ends'), until = text('until') || ends;
-  return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), [text('run'), text('paths')].filter(Boolean), until && ends && ends !== until ? `${until} (${ends})` : until)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}` : '';
+  return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, until && ends && ends !== until ? `${until} (${ends})` : until)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';
 }
