@@ -343,7 +343,7 @@ A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto me
 | One-offs wrongly saved | 0/15 | 0/15 | 1/15 |
 | Cost per session (mean) | $0.059 | $0.075 | $0.091 |
 
-The end-of-turn decision was the change from 0.2.7 (replaced since by a quiet second look, see [proof/quiet-reminder.md](proof/quiet-reminder.md)): a rule spotted in a message has to be saved or skipped, in so many words, before the turn ended. Offline on the same messages, keyword patterns alone flag 12 of the 40 rules (0 of the 15 one-offs); the background Haiku check flags 40 (and 6 one-offs) at about $0.00018 a message. Which of those is a rule is Claude's call: 1 of the 15 one-offs was saved.
+The end-of-turn decision was the change from 0.2.7 (replaced since by a quiet second look, see [proof/quiet-reminder.md](proof/quiet-reminder.md)): a rule spotted in a message had to be saved or skipped, in so many words, before the turn ended. Offline on the same messages, keyword patterns alone flag 12 of the 40 rules (0 of the 15 one-offs); the background Haiku check flags 40 (and 6 one-offs) at about $0.00018 a message. Which of those is a rule is Claude's call: 1 of the 15 one-offs was saved.
 
 ### By hand or with sutarta
 

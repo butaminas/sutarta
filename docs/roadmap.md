@@ -115,8 +115,8 @@ A command of this kind that is commented out inside `bash -c '…'` is refused a
 - Which draft a recorded rule was for isn't known. Drafts go once as many rules were recorded, or ended, in the
   turn as there were drafts. So a message such as "OK, end the billing hold first" that also brought one draft up
   drops that draft.
-- A rule said in passing in the last message of a session is recorded only in the next session in the project, from
-  the words alone. With no next session it stays a draft in `sutarta list`.
+- A rule in the last message of a session that Claude doesn't record right away is recorded only in the next session
+  in the project, from the words alone. With no next session it stays a draft in `sutarta list`.
 - Claude gets a draft once. If it leaves it for later ("after the merge") and the session ends before that, only
   `sutarta list` still shows it.
 - Two sessions at once in one project: a draft from before the newer one started can come up in the newer one.
