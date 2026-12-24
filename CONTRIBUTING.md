@@ -32,6 +32,24 @@ tests/manual/sutarta.sh myapp list     # the sutarta command, as Claude would ru
 
 An error inside a hook never reaches the session. If a hook seems to do nothing, start with `tests/manual/try.sh myapp --debug`: what the hook wrote to stderr is in Claude Code's debug output.
 
+## Try your copy in Codex
+
+The same copy of a project, with Codex:
+
+```
+tests/manual/copy.sh ~/code/myapp      # make the copy, if you haven't
+tests/manual/try-codex.sh myapp        # start Codex in it, with this checkout as the plugin
+tests/manual/show.sh myapp             # what sutarta kept, and what changed in AGENTS.md
+```
+
+`try-codex.sh` gives Codex a home of its own (`CODEX_HOME`, in `$TMPDIR/sutarta-manual/codex`). Your `~/.codex` is neither read nor changed; skills in `~/.agents/skills` are still found.
+
+**From here on you need a login.** The new home has none, so Codex first asks you to sign in, with a ChatGPT plan or an API key. Then approve sutarta's hooks when Codex asks: until then they don't run. Every message uses your plan or key. Without a login you get as far as the sign-in screen: the plugin is installed, and nothing of it has run yet. The contract tests need none: `TEST_HOST=codex node --test tests/contract/*.test.mjs`.
+
+After you change the code, start `try-codex.sh` again: Codex runs a copy, which is made anew at each start, and wants a changed plugin's hooks approved again. The login stays. When you are done, delete `$TMPDIR/sutarta-manual/codex`, as your login is in it.
+
+(Tried on 2026-12-24 with Codex 0.179 on macOS, up to the sign-in screen.)
+
 ## The code
 
 | Where | What |
@@ -122,7 +140,7 @@ If it fails and the change is meant, add an entry to `INTENDED` in `tests/lib/in
 },
 ```
 
-The failure prints the lines, with `v… only:` for `gone` and `this only:` for `new`: copy what follows, whole (`out: No memories …`). In the output, the failed steps (`✖ shop: sutarta list`) stand above the line of their case (`✖ against v…: …`); the summary at the end leaves the case out. Each step that differs needs an entry; when several differ in the same way, `same()` in that file writes them in one go. An entry that no longer happens fails too. If you didn't mean the difference, you found a bug.
+The failure prints the lines, with `v… only:` for `gone` and `this only:` for `new`: copy what follows, whole (`out: No memories …`). Above them stand the `scenario` and the `step`, as the entry needs them. Each step that differs needs an entry. An entry that no longer happens fails too. If you didn't mean the difference, you found a bug.
 
 To run only the cases you work on:
 

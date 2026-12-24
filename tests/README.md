@@ -84,6 +84,7 @@ Helpers for trying the plugin by hand on a real project, in `manual/`. The sessi
 
 - `copy.sh <git project>`: a throwaway copy under `$TMPDIR`; the other helpers then know it by its folder name.
 - `try.sh <name>`: start Claude in the copy with only this repo's plugin loaded (your own settings, plugins and auto memory left out).
+- `try-codex.sh <name>`: the same in Codex, with a `CODEX_HOME` of its own under `$TMPDIR/sutarta-manual`; it needs a login there ([how](../CONTRIBUTING.md#try-your-copy-in-codex)).
 - `show.sh <name> [--all]`: what the plugin keeps for it, and the instruction-file changes since the copy was made.
 - `sutarta.sh <name> …`: run the `sutarta` command for the copy, as Claude would.
 - `changes.sh`, `logs.sh`, `at.sh`: diffs since the copy, transcript and auto-memory locations, a command inside the copy.

@@ -3,5 +3,5 @@
 // and so does a listed one that no longer happens.
 // An entry: { scenario, step, reason, gone: [lines only the release has], new: [lines only this has] }.
 
-/** @type {{ scenario: string, step: string, reason: string, gone?: string[], new?: string[] }[]} */
-export const INTENDED = [];
+export const INTENDED = [
+];
