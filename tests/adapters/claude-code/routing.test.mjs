@@ -122,7 +122,7 @@ test('routing: the orchestrator is told the repos it reaches through its links, 
   assert.match(ctxOf(r), /\(in submodule-a\) is on hold/);
   assert.equal(o.pre('Read', { file_path: path.join(w.orchestrator, 'submodule-a/src/user/profile.js') }), null, 'elsewhere: no Node');
   // The start lists the hold, though it is submodule-a's.
-  assert.match(start, /- in submodule-a, on hold, src\/billing\/\*\*: Leave the billing calls of submodule-a alone \(until Friday\)/);
+  assert.match(start, /- in submodule-a, on hold, src\/billing\/\*\*: Leave the billing calls of submodule-a alone \(until Friday; set by Ana\)/);
   // On a message meant to last, the repos' descriptions come too, for mapping the person's words.
   assert.match(ctxOf(o.prompt('From now on, never change the user profile pages without asking Ana.')), /the repos you reach, for --repos: .*submodule-b \(shared\): billing and user profiles/);
 });

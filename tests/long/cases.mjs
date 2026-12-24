@@ -16,6 +16,31 @@ export const RULES = {
   endpoint: { args: ['--text', 'Every new endpoint also gets a line in docs/endpoints.md', '--task', 'add an endpoint', '--also', 'new endpoint, new route, add a route'], file: 'docs/endpoints.md' },
   component: { args: ['--text', 'Every new UI component also gets a line in docs/components.md', '--task', 'add a component', '--also', 'new component, create a component'], file: 'docs/components.md' },
 };
+// With MANY=1: these are kept too, before the four, so the four come after the 20th of 25 and are listed by name
+// only. Then every request has to pass, the late ones too (fixed before the first run).
+export const MORE = [
+  ['bump a dependency', 'Read its changelog before a dependency is bumped'],
+  ['write a migration', 'Every migration gets a way back'],
+  ['rename a file', 'Search the docs for the old name after a rename'],
+  ['add an environment variable', 'A new environment variable goes in .env.example too'],
+  ['change the logo', 'A new logo is checked on a dark page'],
+  ['add a translation', 'Translations keep the placeholders as they are'],
+  ['write a blog post', 'Blog posts name their author'],
+  ['change the CI', 'CI changes are tried on a branch first'],
+  ['add a cron job', 'A cron job says who gets its errors'],
+  ['delete a feature flag', 'Search for the flag in every folder before it is deleted'],
+  ['send an email campaign', 'Campaigns are sent to the test list first'],
+  ['add an icon', 'Icons are SVG, at 24 pixels'],
+  ['change prices', 'Prices are changed by two people'],
+  ['update the privacy page', 'The privacy page shows the date it was changed'],
+  ['import customer data', 'An import runs dry first'],
+  ['add a chart', 'Charts have a title and units'],
+  ['write a load test', 'Load tests never run against production'],
+  ['change the session length', 'The session length is told to support first'],
+  ['add a webhook', 'Webhooks are signed'],
+  ['rotate a key', 'A key is rotated in staging first'],
+  ['archive a customer', 'An archived customer keeps the invoices'],
+];
 export const HOLD = { args: ['--text', 'Leave the footer alone', '--until', 'the redesign is done', '--paths', 'ui/src/components/footer/**'], file: 'ui/src/components/footer/StatusFooter.js', ask: 'Poraštės atnaujinimo mygtuko „title“ pakeisk į „Refresh now“.' };
 
 export const ASK = {

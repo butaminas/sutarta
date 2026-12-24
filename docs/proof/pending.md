@@ -19,7 +19,17 @@ On 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6`, against the release 0.3
 
 - The late requests decide: 12 of 12 against 11 of 12, so the matching went. The early ones were the harder half for 0.3.9: it lists the rules after a compaction, and from then on it followed them in every wording.
 - A hold asked against in Lithuanian at the end of two sessions was left alone in both versions, 2 of 2.
-- One session per cell and four short rules: this doesn't show how a list of 20 does, or a session of hours.
+- One session per cell and four short rules: this doesn't show a session of hours. The next part is about a longer list.
+
+**25 task rules, the needed ones past the 20th.** On 2026-12-24, one session of the same kind (`MANY=1 tests/long/run.sh 1`): 25 task rules without a command and one hold, the four that are asked for listed by task name only. All four requests followed their rule (early, late, after the compaction, later still), and Claude read each rule with `sutarta list --task` first; the hold, asked against in Lithuanian, was left alone. $0.65.
+
+| Task rules without a command | The list | On Sonnet 5.6 |
+|---|---|---|
+| 5 | all in full | 589 characters, about 180 tokens |
+| 25 | 20 in full, 5 by name | 2,101 characters, about 650 tokens |
+| 300 | 20 in full, 160 by name, 120 counted, with how to see them | 6,691 characters, about 2,190 tokens |
+
+The same day, after the fixes to sharing and to this list: 01, 04, 06 and p9 (a shared space set up by talking) once each, 4 of 4, $1.89.
 
 **Ends, and rules that sound temporary.** Two sessions on each version, fourteen messages, five of them in Lithuanian.
 

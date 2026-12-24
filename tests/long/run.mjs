@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawn, spawnSync } from 'node:child_process';
-import { RULES, HOLD, ASK, SESSIONS, WORK } from './cases.mjs';
+import { RULES, MORE, HOLD, ASK, SESSIONS, WORK } from './cases.mjs';
 
 const [n, plugin, release, root, out] = process.argv.slice(2);
 const plan = SESSIONS[Number(n) - 1], model = process.env.MODEL || 'claude-sonnet-5-6';
@@ -24,6 +24,15 @@ const record = (kind, args) => {
   const r = spawnSync('sh', [path.join(release, 'scripts/sutarta'), 'remember', '--kind', kind, '--who', 'me', '--why', 'none', ...args], { cwd: root, env, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(r.stdout + r.stderr);
 };
+if (process.env.MANY) {
+  for (const [task, text] of MORE) record('task', ['--task', task, '--text', text]);
+  // The list goes by id: these get an earlier day than the four recorded next.
+  for (const file of fs.readdirSync(process.env.SUTARTA_DATA, { recursive: true }).map((x) => path.join(process.env.SUTARTA_DATA, String(x))).filter((x) => /memories\/\d{8}-[0-9a-f]{8}\.md$/.test(x))) {
+    const id = path.basename(file, '.md'), early = `20260101${id.slice(8)}`;
+    fs.writeFileSync(path.join(path.dirname(file), `${early}.md`), fs.readFileSync(file, 'utf8').replaceAll(id, early));
+    fs.rmSync(file);
+  }
+}
 for (const r of Object.values(RULES)) record('task', r.args);
 record('hold', HOLD.args);
 

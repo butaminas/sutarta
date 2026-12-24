@@ -14,10 +14,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { CERTAIN, findSecrets, splitGuesses } from './secrets.js';
-import { teamConfig, startSession, unhidden, pickTeam, repoMatch, repoKey, parseLocations, placeOf, ABOUT_MAX } from './team.js';
+import { teamConfig, startSession, unhidden, oneLine, pickTeam, repoMatch, repoKey, parseLocations, placeOf, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
-import { endsPlainly, onlyWritesText } from './strict.js';
+import { endsPlainly, onlyAwkEnd, onlyWritesText } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { later, toTell, judgeLine, markOf } from './guess.js';
 import { jobFor, start, verdictOn, WAIT } from './judge.js';
@@ -632,7 +632,7 @@ export function sessionStart(ctx, { source = null } = {}) {
     if (sessionId && !store.readOnly) { try { store.updateSession(sessionId, (cur) => { for (const k of /** @type {const} */ (['notes', 'scoped', 'pending', 'endedTold'])) delete cur[k]; }); } catch { /* optional */ } }
   }
   // Blocks and moment rules speak up at their command, so a start leaves them out; a summary may have lost why.
-  try { lines.push(inForceLines(ctx, { kinds: source === 'compact' ? undefined : ['task', 'hold'] })); } catch { /* each still comes up where it applies */ }
+  try { lines.push(inForceLines(ctx, { kinds: source === 'compact' ? undefined : ['task', 'hold'], beside: lines.filter(Boolean).join('\n').length })); } catch { /* each still comes up where it applies */ }
   const text = lines.filter(Boolean).join('\n');
   if (text) out.context = text;
   return Object.keys(out).length ? out : null;
@@ -968,7 +968,9 @@ function askPerson(ctx, command) {
 // around it (an emptied SUTARTA_SESSION, a subshell), and so is every form where no person can be asked.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function liftsBlock(ctx, command) {
-  if (!command.split('\n').some((l) => /\b(?:end|move)\b/.test(l.slice(l.search(/\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i))))) return null;
+  const names = (/** @type {RegExp} */ verb) => command.split('\n').some((l) => { const at = l.search(/\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i); return at >= 0 && verb.test(l.slice(at)); });
+  // In any case: a shell can make END into end. Only awk's own END { … } is no such word.
+  if (!names(/\b(?:end|move)\b/i) || (!names(/\b(?:end|move)\b/) && onlyAwkEnd(command))) return null;
   const asks = ctx.host.asks && ctx.host.attended !== false, found = calls(command, ctx.cwd);
   if (plain(command) && found.length && (asks || !found.some((a) => sensitive(a)))) return null; // askPerson asks, or it lifts nothing (move --to shared)
   if (onlyWritesText(command)) return null;
@@ -1242,28 +1244,58 @@ function settleRemark(store, sid, t, reply) {
 }
 
 // --- rules for an agent that wasn't there --------------------------------------------------------------
-const CARRIED = 20;
-// The rules in force, a line each, of the project and the repos the session reaches: at a session start (the agent
-// judges which task or file a message is about), after the conversation was summarised, and for a helper agent (it
-// starts with an empty context). Task rules first: only this list brings up one without a trigger. loads: the agent
-// gets the project's instruction files by itself; else the lines recorded there come too.
-/** @param {Ctx} ctx @param {{ loads?: boolean, kinds?: ('task'|'hold'|'block'|'moment')[] }} [opts] */
-function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'moment'] } = {}) {
-  const { project, host } = ctx;
+// At most this many rules in full, and this many characters for the whole list: with what else a start says it
+// has to stay under 10,000, where a host may cut it. 300 rules come to about 7,000 characters.
+const CARRIED = 20, LIST_MAX = 7000, START_MAX = 9500, NAMES_KEPT = 2500;
+// The rules in force, of the project and the repos the session reaches: at a session start (the agent judges which
+// task or file a message is about), after the conversation was summarised, and for a helper agent (it starts with an
+// empty context). One line each, whatever its fields hold. Task rules without a command to bring them up come first
+// and are never left out: past the limits by their task's name, and past those the list says how many are missing.
+// The others come up at their command or edit, so they may be left out, which the list says too. loads: the agent
+// gets the project's instruction files by itself; else the lines recorded there come too. beside: what else is said.
+/** @param {Ctx} ctx @param {{ loads?: boolean, kinds?: ('task'|'hold'|'block'|'moment')[], beside?: number }} [opts] */
+function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'moment'], beside = 0 } = {}) {
+  const { project, host } = ctx, me = whoami(project.root);
   const scopes = [project.root, ...reachable(ctx).map((n) => n.root).filter((r) => r !== project.root)].map((r) => scopeOf(ctx, r));
-  const what = (/** @type {Memory} */ m) => {
-    if (m.meta.kind === 'task') return `for ${m.meta.task}: `;
-    if (m.meta.kind === 'moment') return `before \`${m.meta.before}\`: `;
-    const at = (m.meta.paths || []).join(', ');
-    return `${m.meta.kind === 'hold' ? 'on hold, ' : ''}${at ? `${at}: ` : ''}`;
+  const what = (/** @type {Memory} */ { meta }) => {
+    if (meta.kind === 'task') return `for ${oneLine(meta.task, 80)}: `;
+    if (meta.kind === 'moment') return `before \`${oneLine(meta.before, 80)}\`: `;
+    const at = oneLine((meta.paths || []).join(', '), 160);
+    return `${meta.kind === 'hold' ? 'on hold, ' : ''}${at ? `${at}: ` : ''}`;
+  };
+  const setBy = (/** @type {Memory} */ { meta }) => {
+    const names = meta.decided_by?.length ? meta.decided_by : [meta.recorded_by || 'someone'], by = meta.recorded_by;
+    return names.length === 1 && names[0] === me && (!by || by === me) ? 'the person' : oneLine(names.join(' and '), 60);
   };
   /** @type {Set<string>} */
   const seen = new Set(); // one for several repos is listed once
-  const list = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => `- ${s.repo ? `in ${s.repo}, ` : ''}${what(m)}${cut(unhidden(m.body.split('\n')[0]), 200)}${m.meta.until ? ` (until ${m.meta.until.replace(/^\s*until\s+/i, '')})` : ''}`)));
-  const lines = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${cut(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
-  const all = [...list, ...lines];
-  if (!all.length) return '';
-  return `${P}rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:\n${all.slice(0, CARRIED).join('\n')}${all.length > CARRIED ? `\n(${all.length - CARRIED} more: sutarta list)` : ''}`;
+  const all = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
+    const at = s.repo ? `in ${oneLine(s.repo, 40)}, ` : '', until = m.meta.until ? `until ${oneLine(m.meta.until, 80).replace(/^until\s+/i, '')}; ` : '';
+    return { only: k === 'task' && !m.meta.trigger, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)})` };
+  })));
+  const only = all.filter((r) => r.only), others = all.filter((r) => !r.only);
+  const files = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${oneLine(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
+  if (!all.length && !files.length) return '';
+  let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700; // 700: the fixed sentences
+  /** @type {string[]} */
+  const out = [], names = [];
+  let later = only.reduce((n, r) => n + r.name.length + 2, 0);
+  for (const r of only) {
+    later -= r.name.length + 2;
+    if (!names.length && out.length < CARRIED && r.line.length + 1 + Math.min(later, NAMES_KEPT) <= left) { out.push(r.line); left -= r.line.length + 1; } else names.push(r.name);
+  }
+  const named = [];
+  for (const n of names) { if (n.length + 2 > left) break; named.push(n); left -= n.length + 2; }
+  if (names.length) {
+    out.push(`Task rules listed by task only, the list being full. Before a request that is one of these tasks, read its rule with sutarta list --task '<the task>': ${named.join('; ')}`);
+    if (named.length < names.length) out.push(`(${names.length - named.length} more task rules are not even named here. Read them before the first request: sutarta list --kind task)`);
+  }
+  let shown = only.length - names.length;
+  const fill = (/** @type {string[]} */ lines) => { let n = 0; for (const l of lines) { if (shown >= CARRIED || l.length + 1 > left) break; out.push(l); left -= l.length + 1; shown++; n++; } return lines.length - n; };
+  const cutRules = fill(others.map((r) => r.line)), cutFiles = fill(files);
+  if (cutRules) out.push(`(${cutRules} more, which come up at their command or edit: sutarta list)`);
+  if (cutFiles) out.push(`(${cutFiles} more lines are recorded in the project's instruction files)`);
+  return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:\n${out.join('\n')}`;
 }
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {

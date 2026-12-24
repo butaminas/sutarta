@@ -81,7 +81,7 @@ contract('holds are listed when a session starts, so the agent knows before it t
   ok(hold(s, 'ui/src/components/footer/**', { text: 'Leave the footer alone', until: 'the redesign is done', ends: 'none' }));
   quiet(s.says('Change the footer text.'));
   const next = host.session(root, { data: s.data });
-  assert.match(next.first.context, /in force now.*\n- on hold, ui\/src\/components\/footer\/\*\*: Leave the footer alone \(until the redesign is done\)/);
+  assert.match(next.first.context, /in force now.*\n- on hold, ui\/src\/components\/footer\/\*\*: Leave the footer alone \(until the redesign is done; set by [^)]+\)/);
   assert.ok(next.tries(edit(FOOTER)).refused);
 });
 

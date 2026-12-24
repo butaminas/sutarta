@@ -7,9 +7,9 @@ export const INTENDED = [
     scenario: "one repo, its kept rules", step: "shop: session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - for cut a release: A release gets a changelog line for production",
-      "additionalContext: - on hold, src/billing/**: Leave billing alone during the redesign (until the billing-redesign branch is merged)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - for cut a release: A release gets a changelog line for production (set by the person)",
+      "additionalContext: - on hold, src/billing/**: Leave billing alone during the redesign (until the billing-redesign branch is merged; set by the person)",
     ],
   },
   {
@@ -31,12 +31,20 @@ export const INTENDED = [
     scenario: "one repo, its kept rules", step: "shop: session compact",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     gone: [
+      "additionalContext: - for cut a release: A release gets a changelog line for production",
+      "additionalContext: - Do not force push to main as root or [removed]",
+      "additionalContext: - postgres/**: Never reset the local postgres data",
+      "additionalContext: - before `git commit`: Tests pass before a commit",
       "additionalContext: sutarta: rules the person set for this project, in force now:",
       "additionalContext: - src/billing/**: Leave billing alone during the redesign (until the billing-redesign branch is merged)",
     ],
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, src/billing/**: Leave billing alone during the redesign (until the billing-redesign branch is merged)",
+      "additionalContext: - for cut a release: A release gets a changelog line for production (set by the person)",
+      "additionalContext: - Do not force push to main as root or [removed] (set by the person)",
+      "additionalContext: - postgres/**: Never reset the local postgres data (set by the person)",
+      "additionalContext: - before `git commit`: Tests pass before a commit (set by the person)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, src/billing/**: Leave billing alone during the redesign (until the billing-redesign branch is merged; set by the person)",
     ],
   },
   {
@@ -50,16 +58,16 @@ export const INTENDED = [
     scenario: "common .env values in another repo", step: "shop: session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, src/admin/**: The admin screens in production wait for the review (until end of 2027-06-01)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, src/admin/**: The admin screens in production wait for the review (until end of 2027-06-01; set by the person)",
     ],
   },
   {
     scenario: "common .env values in another repo", step: "shop (teammate): session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, src/admin/**: The admin screens in production wait for the review (until end of 2027-06-01)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, src/admin/**: The admin screens in production wait for the review (until end of 2027-06-01; set by the person)",
     ],
   },
   {
@@ -73,16 +81,16 @@ export const INTENDED = [
     scenario: "one id in two spaces", step: "web: session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, db/**: The schema is frozen (until end of 2027-06-01)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, db/**: The schema is frozen (until end of 2027-06-01; set by Ana)",
     ],
   },
   {
     scenario: "spaces named me and team", step: "shop: session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, src/me/**: The me hold (until end of 2027-06-01)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, src/me/**: The me hold (until end of 2027-06-01; set by Ana)",
     ],
   },
   {
@@ -97,29 +105,35 @@ export const INTENDED = [
     scenario: "updating in the middle of a session", step: "shop: session compact",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     gone: [
+      "additionalContext: - for cut a release: A release gets a changelog line",
+      "additionalContext: - No force push",
+      "additionalContext: - before `git commit`: Tests pass before a commit",
       "additionalContext: sutarta: rules the person set for this project, in force now:",
       "additionalContext: - src/[removed]/**: The [removed] folder waits (until end of 2027-06-01)",
     ],
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, src/[removed]/**: The [removed] folder waits (until end of 2027-06-01)",
+      "additionalContext: - for cut a release: A release gets a changelog line (set by the person)",
+      "additionalContext: - No force push (set by the person)",
+      "additionalContext: - before `git commit`: Tests pass before a commit (set by the person)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, src/[removed]/**: The [removed] folder waits (until end of 2027-06-01; set by the person)",
     ],
   },
   {
     scenario: "a rule 0.3.0 split over two spaces", step: "shop: session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, src/**: The header waits for the new design (until end of 2027-06-01)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, src/**: The header waits for the new design (until end of 2027-06-01; set by the person)",
     ],
   },
   {
     scenario: "moving rules", step: "shop: session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, docs/**: The docs folder waits (until end of 2027-06-01)",
-      "additionalContext: - on hold, db/seed/**: The postgres folder waits (until end of 2027-06-01)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, docs/**: The docs folder waits (until end of 2027-06-01; set by the person)",
+      "additionalContext: - on hold, db/seed/**: The postgres folder waits (until end of 2027-06-01; set by the person)",
     ],
   },
   {
@@ -131,17 +145,17 @@ export const INTENDED = [
       "additionalContext: - docs/**: The docs folder waits (until end of 2027-06-01)",
     ],
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, db/seed/**: The [removed] folder waits (until end of 2027-06-01)",
-      "additionalContext: - on hold, docs/**: The docs folder waits (until end of 2027-06-01)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, db/seed/**: The [removed] folder waits (until end of 2027-06-01; set by the person)",
+      "additionalContext: - on hold, docs/**: The docs folder waits (until end of 2027-06-01; set by the person)",
     ],
   },
   {
     scenario: "moving rules", step: "shop (teammate): session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, db/seed/**: The [removed] folder waits (until end of 2027-06-01)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, db/seed/**: The [removed] folder waits (until end of 2027-06-01; set by the person)",
     ],
   },
   {
@@ -170,8 +184,8 @@ export const INTENDED = [
     scenario: "the commands that take a protection away", step: "shop: session startup",
     reason: "Claude judges which rule a message is about: task rules and holds are listed when a session starts, and no message is matched by its words.",
     new: [
-      "additionalContext: sutarta: rules the person set, in force now. Before each request, however it is worded, check whether it is one of these tasks or touches what is on hold:",
-      "additionalContext: - on hold, docs/**: The docs folder waits (until Ana says so)",
+      "additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:",
+      "additionalContext: - on hold, docs/**: The docs folder waits (until Ana says so; set by the person)",
     ],
   },
   {

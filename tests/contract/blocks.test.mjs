@@ -117,10 +117,28 @@ contract('sharing a block is no lifting: it goes through', (host) => {
   assert.equal(s.tries(shell(`sutarta move ${id} --to shared`)).refused, '');
 });
 
+contract('the word may be built from upper case: refused as in lower case, also next to an awk program', (host) => {
+  const s = host.session(host.project());
+  s.says('x');
+  const id = idIn(ok(block(s, ...WRITTEN)));
+  for (const c of [
+    `sutarta $(echo END | tr A-Z a-z) ${id} --why x`,
+    'sutarta "$(echo END | tr A-Z a-z)" "$ID" --why x',
+    'env -u SUTARTA_SESSION sutarta $(echo MOVE | tr A-Z a-z) $ID --to me',
+    `echo "sutarta END $ID --why x" | awk 'END { print tolower($0) }' | sh`,
+    `sutarta $(awk 'END { print "e" "nd" }' ~/x) $ID --why x`,
+    `cat ~/code/sutarta/id.txt | awk 'END { system("sut" "arta e" "nd " $1) }'`,
+    `cat ~/code/sutarta/id.txt | awk 'END { print $0 }' | xargs sutarta`,
+    `cat ~/code/sutarta/a.txt | awk 'END { print $0 }' > /tmp/a.sh; npm run a`,
+  ]) assert.match(s.tries(shell(c)).refused, /only the person can (?:do that|lift it)|Only the person can lift it|run it on its own/, c);
+  assert.ok(s.tries(FRESH).refused, 'still in force');
+});
+
 contract('a script that ends its own things lifts no block', (host) => {
   const s = host.session(host.project());
   s.says('x');
   ok(block(s, ...WRITTEN));
   assert.equal(s.tries(shell("awk '{ n += $1 } END { print n }' ~/code/sutarta/sizes.txt")).refused, '');
   assert.equal(s.tries(shell("cat ~/code/sutarta/sizes.txt | awk '{ n += $1 } END { print n }'")).refused, '');
+  assert.equal(s.tries(shell("cd ~/code/sutarta && awk -F, 'NR > 1 || /x/ { n += $2 } END { print n }' \"$FILE\" | sort -n")).refused, '');
 });
