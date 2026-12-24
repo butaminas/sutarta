@@ -30,7 +30,7 @@ function native(root, c, noBefore) {
 
 const fake = {
   name: 'fake',
-  can: ['allow', 'judge', 'helpers'],
+  can: ['allow', 'judge', 'helpers', 'read'],
   remember: 'remember command',
   mainFile: 'AGENTS.md',
   session(root, { data = tmpdir(), env = {}, judge = '', noBefore = false } = {}) {

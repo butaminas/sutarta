@@ -12,7 +12,7 @@ const TAIL = 16 * 1024 * 1024; // the last 16 MB: a long session with large tool
 // A message that agrees to what was asked ("yes", "ok, go ahead"): its words are stop words, so it is
 // marked with YES_MARK, which no token can be.
 export const YES_MARK = 'yes!';
-const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
+export const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 
 // Text Claude Code wraps around a message that no person typed: a background agent's report, another
 // session's message, a teammate's, a channel's, a cloud routine's. And /loop and /schedule: what they
@@ -43,7 +43,7 @@ export function typedTurn(transcriptPath, turnId) {
 }
 
 /** @param {string} file @param {number} max */
-function tail(file, max) {
+export function tail(file, max) {
   const fd = fs.openSync(file, 'r');
   try {
     const size = fs.fstatSync(fd).size;

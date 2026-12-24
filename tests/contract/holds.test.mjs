@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { localDate } from '../../core/render.js';
 import { contract, shell, edit, write, read, quiet, ok, idIn, put, add, kept, git } from './drivers.mjs';
 
@@ -24,7 +25,7 @@ contract('a hold until a branch is merged: refused edits, shell writes and a not
   assert.match(s.tries(edit(FOOTER)).refused, /is on hold: "Don't touch the footer" — Ana.*she is rewriting it.*new-footer branch is merged/);
   assert.ok(s.tries(shell(`sed -i '' 's/a/b/' ${FOOTER}`)).refused);
   quiet(s.tries(shell(`cat ${FOOTER}`)));
-  assert.match(s.tries(read(FOOTER)).context, /on hold/);
+  if (host.can.includes('read')) assert.match(s.tries(read(FOOTER)).context, /on hold/);
   quiet(s.tries(edit('ui/src/styles.css')));
 
   git(root, 'merge', '-q', '--no-ff', 'new-footer', '-m', 'merge');
@@ -239,4 +240,23 @@ contract('only the day or branch given ends a hold: words that name one don\'t, 
   assert.match(ok(hold(s, 'docs/**', { until: 'the demo, at the latest New Year', ends: 'demo, 2099-01-01' })).stdout, /once demo is merged into main or after 2099-01-01/);
   // A day or a branch as the --until itself.
   assert.match(ok(s.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', '2099-01-01', '--paths', 'docs/**')).stdout, /ends by itself after Thursday 2099-01-01/);
+});
+
+contract("the line for a commit hook of the person's own checks this CLI's rules, from any terminal", (host) => {
+  const root = host.project(), s = host.session(root), own = path.join(root, '.git/hooks/pre-commit');
+  s.says('Leave the footer alone.');
+  ok(hold(s, 'ui/src/components/footer/**', { why: 'none' }));
+  put(root, '.git/hooks/pre-commit', '#!/bin/sh\n');
+  const r = s.personRuns('hook', 'install');
+  assert.notEqual(r.status, 0);
+  const line = /^ {2}(.* check \|\| exit 1)$/m.exec(r.stderr)?.[1];
+  if (!line) return assert.match(r.stderr, /the folder sutarta runs from is not known here/);
+  put(root, '.git/hooks/pre-commit', `#!/bin/sh\n${line}\n`); fs.chmodSync(own, 0o755);
+  add(root, FOOTER, '\n// x\n'); git(root, 'add', '-A');
+  const commit = () => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'x'], { cwd: root, encoding: 'utf8' });
+  const no = commit();
+  assert.equal(no.status, 1, 'the commit is stopped');
+  assert.match(no.stderr, /On hold/);
+  git(root, 'restore', '--staged', '--worktree', '.'); add(root, 'ui/src/styles.css', '\n'); git(root, 'add', '-A');
+  assert.equal(commit().status, 0);
 });

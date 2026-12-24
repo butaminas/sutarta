@@ -1,6 +1,6 @@
 #!/bin/sh
 # sutarta: the command the agent uses to record, place, end and list project memories.
-# Finds Node 22+ the same way adapters/claude-code/run.sh does, then runs adapters/cli.js.
+# Finds Node 22+ (find-node.sh), then runs adapters/cli.js.
 self=$0
 while [ -L "$self" ]; do
   link=$(readlink "$self"); case "$link" in /*) self=$link ;; *) self=$(dirname -- "$self")/$link ;; esac
@@ -8,16 +8,7 @@ done
 root=$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd)
 data=${SUTARTA_DATA:-${CLAUDE_PLUGIN_DATA:-}}
 
-candidates() {
-  printf '%s\n' "${SUTARTA_NODE:-}"
-  [ -n "$data" ] && [ -f "$data/node-path" ] && head -n 1 "$data/node-path"
-  command -v node 2>/dev/null
-  printf '%s\n' /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME/.volta/bin/node"
-  ls -dr "$HOME"/.nvm/versions/node/v*/bin/node 2>/dev/null
-  # fnm, asdf, mise: newest first; one too old is skipped by its exit code.
-  ls -dr "$HOME"/.local/share/fnm/node-versions/v*/installation/bin/node "$HOME/Library/Application Support/fnm/node-versions"/v*/installation/bin/node \
-    "$HOME"/.asdf/installs/nodejs/*/bin/node "$HOME"/.local/share/mise/installs/node/*/bin/node 2>/dev/null
-}
+. "$root/scripts/find-node.sh"
 exec 3<&0
 list=$(candidates)
 while IFS= read -r c; do

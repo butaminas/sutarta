@@ -48,6 +48,10 @@ Environment variables, set in the environment Claude Code starts in:
 
 A folder stays on this machine; every agent here reads it, and being listed in its `repos.json` is all a repo needs. A folder that a sync tool copies (iCloud Drive, Dropbox, OneDrive, Google Drive) leaves the machine with no yes asked, and two machines writing at once can leave conflicted copies, which are ignored: for more than one machine, use a git repo. Uninstalling the plugin never removes a shared space folder.
 
+### In Codex
+
+Codex has no settings screen for plugins. The shared space and usage stats are set with the `sutarta` command, in your own terminal, and kept in `settings.json` in Codex's data folder; in a session, sutarta prints the whole command for you. The environment variables above work too, set where Codex starts, except `SUTARTA_JUDGE`.
+
 ## Ways to use a shared space
 
 1. **Backend, client and deploy repos.** List them in one shared space. Said in the ops repo, "the test server has 1 GB of RAM, queue workers must stay within it" comes up when Claude touches the queue config in the backend. With `--files`, a required env var the backend adds (`REDIS_URL`) comes up when Claude next edits the deployment values in the deploy repo, and the API's move to `/api/v2` comes up when the client touches its API client.
@@ -220,9 +224,23 @@ These take a protection away or change how the repo works, so when Claude is abo
 - **Your own terminal and `!` never ask.** After `!` the command looks the same to `sutarta` as one Claude runs, so it checks that the last prompt you typed, in Claude Code's own prompt history, holds this very command. Write it out in full: with a variable in it, or when that history can't be read, it is refused, and you run it in your terminal.
 - **What it doesn't stop.** It guards against Claude acting on its own, not against a script written to get around it: one that takes the session out of the environment (`env -u CLAUDECODE -u SUTARTA_SESSION …`) looks like your own terminal, and one that adds a line with the present time to Claude Code's prompt history looks like you typing after `!`. Either way its command runs without a prompt.
 
+## Codex (experimental)
+
+Nothing here has been tried in a real session with sutarta's own hooks yet. What Codex does was measured in 0.179 with a test hook, or read from its source ([how it was found out](design/codex-adapter.md)).
+
+- **Where things are kept.** Lasting rules: `AGENTS.md`, or the one in a folder for a rule about that folder (Codex loads it only when started there; sutarta hands it over when work reaches the folder). Where an `AGENTS.override.md` exists, that one, as Codex reads it instead. Holds, blocks, notes and settings: `~/.codex/plugins/data/sutarta-sutarta/`, apart from Claude Code's.
+- **Approving hooks.** Codex runs a plugin's hooks only after you approve them, and again after every update. Until then sutarta does nothing after a first install; after an update, going by the source, commands are refused until you approve.
+- **What needs you.** Everything under [What you approve](#what-you-approve), choosing a shared space, and turning usage stats on: sutarta refuses, and gives the command for your own terminal. A hook can't put a question to you in Codex, and an agent can send a message to a session just as you do (`codex exec resume`), so no answer in the chat counts.
+- **Recording.** Codex's sandbox lets the agent write only in the project. A `sutarta` command that stands alone is therefore run by the hook, outside the sandbox. Inside a longer line it can read, not save. A script that calls `sutarta` doesn't find it.
+- **How a command ended** is read from Codex's session file, whose format may change. When it isn't there (also with `--ephemeral`), a command counts neither as done nor as failed: "run the tests first" then stays open, and no lesson is asked about.
+- **When a check fails or takes over 30 seconds,** the command or patch is refused, not let through. A patch sutarta can't read is refused as well.
+- **Not in this version:** the background check of your messages; a warning when `AGENTS.md` grows long (Codex reads 32 KB); a check of instruction files outside the project; the names in `project_doc_fallback_filenames`.
+- **Not seen:** what is typed into a program that already runs, and files a script changes.
+
 ## Requirements
 
 - Claude Code. Setting up a shared space by talking needs 2.1.285 or newer (older: one `/plugin configure sutarta@sutarta` step); the options are rows in `/config` from 2.1.269.
+- Or Codex, as an experiment (0.179 or newer is what was looked at).
 - Node.js 22 or newer. The hooks look for it on `PATH` and in the usual Homebrew, nvm, fnm, asdf, mise and Volta locations. If none is found, the plugin stays out of the way and says so once a day at session start; set `SUTARTA_NODE` to a Node path to choose one.
 - git.
 
@@ -230,7 +248,7 @@ Plain JavaScript on Node built-ins: no dependencies, no build step.
 
 ## Architecture
 
-Sutarta is split into a host-agnostic core and one adapter per agent host. Claude Code is the only host today.
+Sutarta is split into a host-agnostic core and one adapter per agent host: Claude Code, and Codex as an experiment.
 
 ```
 core/                    what sutarta does, whatever the agent
@@ -263,9 +281,18 @@ adapters/
     setting.js           the shared space option: reading it, saving it, and the guard on it
     scoped.js            folder rules handed over when the shell works there
     skills/remember/     the skill
+  codex/
+    host.js, files.js    the Codex host object; AGENTS.md and which files Codex loads
+    hook.js, run.sh      hook input to engine calls, results to hook JSON; finding Node
+    hooks.json           the hook registrations (.codex-plugin/plugin.json points here)
+    patch.js             apply_patch: the files it changes, before and after
+    command.js           runs the sutarta command for the agent, outside Codex's sandbox
+    transcript.js        how a command ended, and the person's words, from the session file
+    skills/remember/     the skill
+scripts/find-node.sh     where Node may be
 scripts/sutarta          the command on PATH: finds Node 22+, runs core/entry.cjs cli
 .claude-plugin/          plugin.json and the marketplace entry
-.codex-plugin/           plugin.json for Codex: no hooks, so sutarta does nothing there yet
+.codex-plugin/           plugin.json for Codex
 ```
 
 **The host interface** (`core/host.js`) is a plain object the adapter builds and passes to core:
@@ -447,6 +474,7 @@ A turn here is one message, three reads, two edits, two shell commands and the e
 ### What isn't proven yet
 
 - **Three runs are few.** They tell "always" from "sometimes", not 90% from 100%.
+- **Codex.** No scenario has run there ([what is planned](design/codex-adapter.md#real-sessions)).
 - **macOS only.** CI runs the unit tests on Linux too, but no scenario has run on Linux or Windows.
 - **Staged projects and one kind of large repo.** Nobody's real months of work are in these numbers, nor a team where people forget, disagree or push at the same time.
 - **The hand-written rules are ours.** We tried to write them well, but the same people wrote the plugin.

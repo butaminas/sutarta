@@ -35,7 +35,7 @@ const native = (root, c) => {
 
 export default {
   name: 'claude-code',
-  can: ['ask', 'allow', 'judge', 'sweep', 'helpers'],
+  can: ['ask', 'allow', 'judge', 'sweep', 'helpers', 'read'],
   remember: 'sutarta:remember skill',
   mainFile: 'CLAUDE.md',
   session(root, { data = tmpdir(), env = {}, judge = 'off' } = {}) {

@@ -108,5 +108,5 @@ export function removeHook(root) {
   if (s && s.state === 'ours') removeFile(s.file);
   return s;
 }
-/** The one line for a hook that is already there. @param {string} plugin */
-export const hookLine = (plugin) => `sh ${q(path.join(plugin, 'scripts/sutarta'))} check || exit 1`;
+/** The one line for a hook that is already there. @param {{ plugin: string, data: string|null, host: string }} from */
+export const hookLine = ({ plugin, data, host }) => `${data ? `SUTARTA_DATA=${q(data)} SUTARTA_HOST=${q(host)} ` : ''}sh ${q(path.join(plugin, 'scripts/sutarta'))} check || exit 1`;

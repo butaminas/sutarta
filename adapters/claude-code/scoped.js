@@ -64,11 +64,11 @@ export function namedPaths(command, { root, cwd }) {
 const covers = (glob, rel) => matches(glob, rel) || matches(glob, rel + '/x') || glob.replace(/\/\*\*$/, '').startsWith(rel + '/');
 
 // The folder rules a command touches that this session hasn't been given yet.
-/** @param {string} command @param {{ root: string, cwd: string, told?: string[] }} at */
-export function scopedFor(command, { root, cwd, told = [] }) {
+/** @param {string} command @param {{ root: string, cwd: string, told?: string[] }} at @param {() => ScopedRule[]} [rules] */
+export function scopedFor(command, { root, cwd, told = [] }, rules = () => scopedRules(root)) {
   const named = namedPaths(command, { root, cwd });
   if (!named.length) return [];
-  return scopedRules(root).filter((r) => !told.includes(r.file) && r.paths.some((g) => named.some((n) => covers(g, n) && !n.startsWith('.claude/'))));
+  return rules().filter((r) => !told.includes(r.file) && r.paths.some((g) => named.some((n) => covers(g, n) && !n.startsWith('.claude/'))));
 }
 
 /** @param {ScopedRule[]} rules */

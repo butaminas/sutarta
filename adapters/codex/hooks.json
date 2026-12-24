@@ -1,0 +1,23 @@
+{
+  "description": "sutarta: every event goes through adapters/codex/run.sh, which finds Node 22+ and runs adapters/codex/hook.js.",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "command": "sh \"${PLUGIN_ROOT}/adapters/codex/run.sh\" SessionStart", "timeout": 20, "additionalContextLimit": 10000 } ] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "sh \"${PLUGIN_ROOT}/adapters/codex/run.sh\" UserPromptSubmit", "timeout": 10, "additionalContextLimit": 10000 } ] }
+    ],
+    "SubagentStart": [
+      { "hooks": [ { "type": "command", "command": "sh \"${PLUGIN_ROOT}/adapters/codex/run.sh\" SubagentStart", "timeout": 10, "additionalContextLimit": 10000 } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Bash|apply_patch", "hooks": [ { "type": "command", "command": "sh \"${PLUGIN_ROOT}/adapters/codex/run.sh\" PreToolUse", "timeout": 30, "onFailure": "block" } ] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Bash|apply_patch", "hooks": [ { "type": "command", "command": "sh \"${PLUGIN_ROOT}/adapters/codex/run.sh\" PostToolUse", "timeout": 15 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "sh \"${PLUGIN_ROOT}/adapters/codex/run.sh\" Stop", "timeout": 15 } ] }
+    ]
+  }
+}

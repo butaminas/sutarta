@@ -26,4 +26,10 @@ claude plugin marketplace update sutarta
 claude plugin update sutarta@sutarta
 ```
 
-then restart Claude Code.
+then restart Claude Code. In Codex:
+
+```
+codex plugin marketplace upgrade sutarta
+```
+
+then start `codex` and approve the hooks again: Codex asks after every change to a plugin, and until then refuses commands (going by its source; not yet tried).

@@ -1,5 +1,7 @@
 # Can a Codex adapter meet the contract?
 
+**Built, in `adapters/codex/`,** as an experiment. This page is the research it was built from; [what was built](#what-was-built) says where it went another way. [Real sessions](#real-sessions) are still to come.
+
 **Yes.** Every required row of [the contract](../adapters.md) is supported, four of them only with a workaround (`afterTool`, `toolFailed`, `handOff`, `env`). Nothing required has to become optional. The weakest point is how a shell command ended: Codex doesn't tell the hook, and the workaround reads a file whose format Codex doesn't promise to keep.
 
 What was tried in real Codex is under [Measured](#measured). Everything else is read from source and docs; what still needs a session is under [Experiments](#experiments).
@@ -145,6 +147,8 @@ Keep `toolFailed` required. If it were optional, an adapter could pass without e
 
 Four wordings in the contract to change, none of which changes a test:
 
+(Done, in [adapters.md](../adapters.md).)
+
 1. `handOff`: "at session start" → "by the time the `sutarta` command runs".
 2. `call`: say that a CLI without a read tool never sends `read`.
 3. `ask`: say that an unsupported answer can let the call run, so an adapter must test its refusal on the real CLI.
@@ -163,7 +167,7 @@ Then start `codex`. It shows "Hooks need review"; choose "[Trust all and continu
 - **After an update:** approval covers [the contents of the whole plugin folder][trust], so any changed file needs a new one. From the source, until then a tool hook approved earlier fails instead of being skipped; with `onFailure: "block"` that means commands are refused, not let through.
 - **`codex exec` can't ask.** Hooks that were never approved [are left out][skip] without a question. Approve once in the terminal app first. `--dangerously-bypass-hook-trust` is for tests.
 
-**Ship `.codex-plugin/plugin.json` soon, whatever happens to the rest.** Codex also reads [`.claude-plugin/marketplace.json`][market] and [`.claude-plugin/plugin.json`][manifest]. So the two commands above already install something today: the *Claude Code* adapter, run by Codex. Going by the source, it would put rules in `CLAUDE.md`, which Codex doesn't read, and its `ask` would let the command run. A `.codex-plugin/plugin.json` is read first and prevents that. It is on this branch, without hooks, as a commit of its own (159a6c2); [in real Codex it loads nothing](#what-codex-loads-when-sutarta-is-installed).
+**Ship `.codex-plugin/plugin.json` soon, whatever happens to the rest.** Codex also reads [`.claude-plugin/marketplace.json`][market] and [`.claude-plugin/plugin.json`][manifest]. So the two commands above already install something today: the *Claude Code* adapter, run by Codex. Going by the source, it would put rules in `CLAUDE.md`, which Codex doesn't read, and its `ask` would let the command run. A `.codex-plugin/plugin.json` is read first and prevents that. It shipped first without hooks (159a6c2), and now names the adapter's; [in real Codex it loads nothing](#what-codex-loads-when-sutarta-is-installed).
 
 ## AGENTS.md next to CLAUDE.md
 
@@ -213,13 +217,26 @@ It works in `~/sutarta-codex-lab`, apart from your own Codex folder and settings
 
 The six messages didn't move the 5-hour window by a whole percent. The script doesn't look at the weekly limit: check it in `/status` before the remaining ones.
 
+## Real sessions
+
+Not run yet. [`tests/manual/codex-sessions.mjs`](../../tests/manual/codex-sessions.mjs) has seven sessions of one message each, with one more to repeat a session: a rule kept, followed in the next session, a hold and a block saved, both stopping a patch and a command, a lesson, a refused ending, and a space shared with Claude Code. It uses the lab folder and login above, installs sutarta there from this repo, and stops under half of the 5-hour window or a quarter of the week. It judges by the files afterwards.
+
+By hand, in the terminal app, without a message: that the hooks wait for approval, what "Trust all and continue" does, and the same after an update. With one: that a printed command also works after `!`.
+
+## What was built
+
+- **No approval in the chat.** The idea was a short code that the person types and the hook checks. Codex's `UserPromptSubmit` doesn't say who sent the text: a message the agent sends with `codex exec resume <session>` arrives like a typed one, with the same session ID. The transcript does name a trigger for the turn, but the client sets it. So sutarta refuses and prints the command. This can change when Codex marks who wrote a message, or takes `ask` from a hook.
+- `texts` and `lastHeard` are left out for the same reason, though the table above wanted them: a place named in a message is no proof that the person named it. `sizeNotice` is left out too.
+- `heard` is read from the transcript, and only serves to check a reason that a rule is recorded with.
+- Two contract tests can't pass, and the driver names them (`cannot`): a prompt the agent set for later counts as the person's, because Codex doesn't tell a hook about it; and a script that calls `sutarta` finds no such command, instead of a refusal that says what to run.
+
 ## Recommendation
 
-Build it, in this order:
+Build it, in this order (1 to 4 are done):
 
-1. `.codex-plugin/plugin.json` without hooks, so nobody runs the Claude Code adapter in Codex by accident. Done on this branch, and checked in real Codex. Before it ships, merge main in and give the manifest main's version (it still says 0.3.6).
+1. `.codex-plugin/plugin.json` without hooks, so nobody runs the Claude Code adapter in Codex by accident. Done, and checked in real Codex.
 2. Experiments 1, 5 and 7. They carry the three things the design leans on. Done, all three as hoped.
-3. Core: another agent's rule can still be [found by its ID][find]. The fix is on `core-host-isolation`, seven commits that aren't in this branch and conflict with it. Take it in before a second host exists.
+3. Core: another agent's rule could be found by its ID. Fixed in PR 19.
 4. The adapter and its driver, until the contract tests pass. The driver has to play the transcript as well, so check it against the captures from the experiments: a driver that imitates Codex wrongly would pass too.
 5. The remaining experiments, then a first release marked as a trial.
 
@@ -288,4 +305,3 @@ Build it, in this order:
 [manifest]: https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/exec-server-protocol/src/protocol.rs#L56-L60
 [agents-names]: https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/agents_md.rs#L391-L415
 [agents-max]: https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/config/src/config_toml.rs#L76
-[find]: ../../core/route.js#L529-L537

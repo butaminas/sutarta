@@ -89,7 +89,7 @@ Then it has to stay right. Where an instruction went out of date, the hand-writt
 
 ## Install
 
-Requires Claude Code, Node.js 22+ and git.
+Requires Claude Code, Node.js 22+ and git. For Codex, see [below](#codex-experimental).
 
 **For yourself.** In Claude Code:
 
@@ -125,6 +125,31 @@ claude plugin update sutarta@sutarta
 Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
 
 Five optional settings in `/config` (search "sutarta"): the shared space, the end-of-turn reminder, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
+
+### Codex (experimental)
+
+Sutarta also runs in OpenAI's Codex. **No real Codex session has shown yet that it works:** it is tested with the input Codex sends, recorded from version 0.179, and the installed version loads its hooks and skill. The first real sessions are planned.
+
+To install it, in a terminal:
+
+```
+codex plugin marketplace add butaminas/sutarta
+codex plugin add sutarta@sutarta
+```
+
+Then start `codex`. It says that hooks need your review: choose "Trust all and continue", or look at them one by one with `/hooks`. **Until you approve them, sutarta does nothing.** `codex exec` can't ask, so approve them in the app first. To update, run `codex plugin marketplace upgrade sutarta`, then approve again: Codex asks after every change to a plugin.
+
+| | In Codex |
+|---|---|
+| A rule said once | goes into `AGENTS.md`, as an edit you see, and the next session reads it there |
+| Holds and blocks | stop shell commands and file patches |
+| Lessons from failed commands | yes, when Codex's session file shows how the command ended |
+| Shared space | the same one as in Claude Code: rules cross over both ways |
+| Ending a rule, a shared space, usage stats | sutarta refuses and prints a command that **you** run in your own terminal. A "yes" in the chat isn't enough: Codex doesn't tell sutarta whether you or an agent wrote it |
+| Rules said vaguely in passing | not yet: only clear wordings such as "from now on" are asked about. No model reads your messages |
+| Files changed by a script, text typed into a program that is already running | not seen |
+
+Codex and Claude Code each keep their own holds, blocks and notes; installing or removing one doesn't touch the other's. A rule in `CLAUDE.md` isn't read by Codex: use `AGENTS.md` for both, with `@AGENTS.md` as the first line of `CLAUDE.md`. [What else differs](docs/reference.md#codex-experimental).
 
 ## Your data
 

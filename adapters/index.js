@@ -8,12 +8,11 @@ import path from 'node:path';
 /** @type {Record<string, () => Promise<HostModule>>} */
 export const HOSTS = {
   'claude-code': () => import('./claude-code/host.js'),
+  codex: () => import('./codex/host.js'),
 };
 export const DEFAULT_HOST = 'claude-code';
-// Agents without an adapter yet that a rule can already be kept for.
-const PLANNED = ['codex'];
 /** The agents --for can name: a host.js gives these as knownHosts. */
-export const KNOWN_HOSTS = [...new Set([...Object.keys(HOSTS), ...PLANNED])];
+export const KNOWN_HOSTS = Object.keys(HOSTS);
 
 /** @param {string} [name] */
 export async function loadHost(name = DEFAULT_HOST) {
