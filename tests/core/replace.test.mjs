@@ -176,7 +176,8 @@ test('the rules that share a path are found whichever of them is the wider one',
 
 test('the same command in quotes is another one when they make other words, and so is one with a variable or a "!"', () => {
   for (const [a, b, yes] of [
-    ['git push origin main', 'git push "origin main"', false], ['npm test', 'CI=1 npm test', false], ['npm test', '! npm test', false], ['npm test', 'npm test || true', false], ['a || (b && c)', 'a || b && c', false],
+    ['git push origin main', 'git push "origin main"', false], ['npm test', 'CI=1 npm test', false], ['npm test', '! npm test', false], ['npm test', 'npm test || true', false], ['a || (b && c)', 'a || b && c', false], ['npm test &> log', 'npm test & > log', false], ['npm test 2>&1', 'npm test 2> & 1', false],
+    ['echo $(npm test)', 'echo $ (npm test)', false], ['echo $(a)b', 'echo $(a) b', false], ['a&&b', 'a && b', true], ['(a; b)', '( a;b )', true],
     ['A=1 npm test', '"A=1" npm test', false], ['echo $X', "echo '$X'", false], ['rm *', "rm '*'", false], ['sudo npm test', 'npm test', false], ['npm test', 'npm test ""', false], ['npm test\nnpm run x', 'npm test npm run x', false],
     ['npm test', "npm  'test' ", true], ['psql -c "drop table a"', "psql -c 'drop table a'", true], ['a&&b', 'a && b', true],
   ]) {

@@ -115,14 +115,17 @@ export function commands(line, depth = 0) {
 // A command line as the list of its words and operators, to tell whether two lines are the same command. Only blanks
 // and quotes that change nothing are set aside: `git push "origin main"` has one word after push, a `VAR=x`, a `!` or
 // a `|| true` stays, and a word whose quotes keep the shell from reading it ('$X', "A=1") is not the word without them.
+// So is it with an operator that touches its neighbour where a blank would change it: `&>`, `>&`, `$(`.
 /** @param {unknown} line */
 export function spelled(line) {
-  const raw = String(line ?? '').trim().match(/(?:\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'|[^\s;&|()\\'"]|['"\\])+|[;&|()]+|\n/g) || [];
-  return JSON.stringify(raw.map((w) => {
-    if (!/['"\\]/.test(w)) return w;
+  const raw = [...String(line ?? '').trim().matchAll(/(?:\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'|[^\s;&|()\\'"]|['"\\])+|[;&|()]+|\n/g)];
+  return JSON.stringify(raw.flatMap(({ 0: w, index }, i) => {
+    const before = i ? raw[i - 1] : null;
+    const joined = before && before.index + before[0].length === index && (/^[(<>]/.test(w) || /[)<>]$/.test(before[0])) ? [['joined']] : [];
+    if (!/['"\\]/.test(w)) return [...joined, w];
     const text = words(w)[0] ?? '';
-    if (/^[\w@%+:,./-]+$/.test(text) && !KEYWORDS.has(text)) return text;
-    return /^(?:'[^']*'|"[^"\\$`!]*")$/.test(w) ? ['quoted', text] : ['as written', w];
+    if (/^[\w@%+:,./-]+$/.test(text) && !KEYWORDS.has(text)) return [...joined, text];
+    return [...joined, /^(?:'[^']*'|"[^"\\$`!]*")$/.test(w) ? ['quoted', text] : ['as written', w]];
   }));
 }
 
