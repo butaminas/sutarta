@@ -57,6 +57,7 @@ export function createHost({ env: given = process.env, transcriptPath = null } =
     name: NAME,
     knownHosts: KNOWN_HOSTS,
     dataRoot: data,
+    givenData: (env.PLUGIN_DATA && data === env.PLUGIN_DATA && data) || null,
     env: coreEnv(env, data, transcriptPath),
     attended: !headless(transcriptPath),
     agentCommit: /^\s*Co-Authored-By:.*(?:\bCodex\b|@openai\.com)/im,

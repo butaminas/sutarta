@@ -239,8 +239,9 @@ export const HAND_LINE = 'Never add a `— name, date` ending to a line that has
 
 // host: the host object (host.js); heard: () => the person's words this session (a Set), or null.
 /** What place prints, and the edit it stands for. @typedef {{ text: string, target: string, line: string, replaces?: Same|null, after?: Same }} Placing */
-/** @param {Options} opt @param {{ root: string, host: Host, now?: Date, heard?: () => Set<string>|null }} ctx @returns {Placing} */
-export function place(opt, { root, host, now = new Date(), heard = () => null }) {
+// together: the person's other agents share the project's rules (together.js), so the files only those read count too.
+/** @param {Options} opt @param {{ root: string, host: Host, now?: Date, heard?: () => Set<string>|null, together?: boolean }} ctx @returns {Placing} */
+export function place(opt, { root, host, now = new Date(), heard = () => null, together = false }) {
   const files = host.files, words = host.words;
   const { kind, text, why } = opt;
   if (typeof kind !== 'string' || !['decision', 'convention', 'lesson'].includes(kind)) {
@@ -264,13 +265,17 @@ export function place(opt, { root, host, now = new Date(), heard = () => null })
 
   const glob = where.all ? null : where.glob;
   const to = where.all ? { file: files.main(root), isNew: false } : files.folderFile(root, where.glob);
-  const target = to.file;
+  // An earlier version is replaced where it stands, when that file is read as a whole all the same.
+  const theirs = together && files.unloaded ? files.unloaded(root) : [];
+  const list = () => [...new Set([...files.list(root), ...theirs.map((f) => f.file)])];
+  const same = findSameTopic(root, list, to.file, text, kind);
+  const wide = where.all ? [...(files.mains ? files.mains(root) : []), ...theirs.filter((f) => !f.paths.length).map((f) => f.file)] : [];
+  const target = same && (same.plugin || same.sameCommand) && wide.includes(same.file) ? same.file : to.file;
   let isNew = to.isNew;
   if (!isNew && !fs.existsSync(path.join(root, target))) isNew = true;
 
   const loaded = where.all ? 'loaded in every session' : where.glob === `${where.dir}/**` ? `loads only when files under ${where.dir}/ are read` : `loads only when files matching ${where.glob} are read`;
   const out = [`Target: ${target}${isNew ? ' (new' + (glob ? '; ' : ', ') + loaded + ')' : ` (${loaded})`}`];
-  const same = findSameTopic(root, files.list, target, text, kind);
 
   if (same && same.plugin && same.file === target) {
     out.push(`Line ${same.line} is an earlier version of this rule. Replace it with ${words.editOnce}:`, '',
@@ -307,7 +312,7 @@ export function place(opt, { root, host, now = new Date(), heard = () => null })
     if (!PROV.test(same.text)) out.push(`That line was written by hand. If the new rule replaces all of it, put the line above in its place. If part of it still holds, keep that part as it is and add the line above after it. ${HAND_LINE}`);
   }
   else {
-    const near = relatedLines(root, files.list, text);
+    const near = relatedLines(root, list, text);
     if (near.length) {
       out.push(`${near.length > 1 ? 'These lines' : 'This line'} may say the same thing in other words, or the opposite:`,
         ...near.map((l) => `  ${l.file}:${l.line}: "${rulePart(l.text).slice(0, 140)}"`),

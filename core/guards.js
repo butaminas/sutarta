@@ -145,7 +145,7 @@ function storeNamed(c, dirs) {
     const s = String(d).replace(/\/+$/, '');
     const forms = [s];
     if (home && s.startsWith(home + '/')) { const rest = s.slice(home.length); forms.push(`~${rest}`, `$HOME${rest}`, `\${HOME}${rest}`, `"$HOME"${rest}`); }
-    return forms.some((f) => c.includes(f));
+    return forms.some((f) => c.includes(f) || (/\s/.test(f) && c.replace(/[\\'"]/g, '').includes(f.replace(/"/g, '')))); // a space in it, quoted or escaped
   });
 }
 // The folder a path is in, with links resolved (the nearest one that exists), and the path's name.

@@ -29,6 +29,8 @@ import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
+import { base } from './machine.js';
+import { apartNews, carryYeses, connectOffer, envFor, joinedNews, leftNews, noteAgent, sharedLine, unreadLines } from './together.js';
 import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
 import { partsOf, nearby, rooms, roomStore, endedGroups, findInRooms } from './route.js';
 import { matches } from './glob.js';
@@ -144,7 +146,7 @@ export function scopeOf(ctx, root) {
     const data = ctx.host.dataRoot;
     let project = data ? readIdentity(data, root) : null;
     if (!project) { project = identify(root); try { if (data) writeIdentity(data, root, project); } catch { /* the cache is optional */ } }
-    at = { root: project.root, project, store: openStore(project, { data, env: ctx.host.env, hostName: ctx.host.name }), own: false };
+    at = { root: project.root, project, store: openStore(project, { data, env: envFor(ctx.host, project).env, hostName: ctx.host.name }), own: false };
   }
   // The name the person and the rooms know it by (for the texts), when it isn't the session's repo.
   const repo = at.own ? null : (at.store.team?.name || path.basename(at.root));
@@ -331,6 +333,7 @@ export function context(host, { cwd, dir = cwd, sessionId = null, turnId = null,
     get project() {
       if (project) return project;
       project = (host.dataRoot && readIdentity(host.dataRoot, dir)) || identify(dir);
+      host.env = envFor(host, project).env;
       return project;
     },
     get store() {
@@ -553,6 +556,10 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (!data) throw new Error('the data folder is unknown');
   const project = identify(dir);
   try { followSetting(host); } catch { /* asked instead */ } // first: an oddly written address is read only with their yes
+  noteAgent(host, project); // the person's other agents here, and their rules (together.js)
+  const { env, left } = envFor(host, project);
+  host.env = env;
+  try { carryYeses(host, project); } catch { /* asked instead */ }
   const team = teamConfig(host.env, { dataRoot: data });
   host.handOff({ project, team, sessionId });
   try { writeIdentity(data, dir, project); } catch { /* the cache is optional */ }
@@ -592,7 +599,14 @@ export function sessionStart(ctx, { source = null } = {}) {
       if (n.text) out.notice = [out.notice, n.text].filter(Boolean).join('\n');
     } catch { /* shown next time */ }
   }
-  const lines = [staleLines(project.root, host.files.list)];
+  const lines = [staleLines(project.root, host.files.list), sharedLine(store, host)];
+  try {
+    const news = joinedNews(store, host);
+    if (news) lines.push(news.line);
+    out.notice = [out.notice, news?.notice, apartNews(store, host), leftNews(store, host, left)].filter(Boolean).join('\n') || undefined;
+    if (!out.notice) delete out.notice;
+    lines.push(unreadLines(store, host));
+  } catch { /* the rules themselves hold all the same */ }
   // No model reads the messages for this host, and the wordings core knows are few.
   if (!host.judges && !store.readOnly) lines.push(`${P}only wordings such as "from now on" are noticed in what the person writes. Read each message for the rest: when part of it holds beyond the task ("for all our repos: …", "we use …"), answering "noted" keeps nothing, and the next session won't know it. Record it with the ${host.words.remember} before you answer; sutarta is a command for your shell.`);
   if ((source === 'startup' || source == null) && host.attended !== false) { try { lines.push(greeting(data, team, host.env)); } catch { /* next session */ } }
@@ -613,6 +627,7 @@ export function sessionStart(ctx, { source = null } = {}) {
   if (host.attended !== false && source !== 'clear' && source !== 'compact') {
     try { lines.push(takenOutLine(takenOut(store, host), host)); } catch { /* not asked */ }
     if (source !== 'resume') { try { lines.push(unusedLine(store, host)); } catch { /* next session */ } }
+    try { lines.push(connectOffer(store, host)); } catch { /* next session */ }
   }
   // The conversation was summarised or cleared: what was said once this session may be gone from it, so
   // it may be said again.
@@ -647,9 +662,10 @@ function whose({ host, store, sessionId: sid }, text) {
   return { typed, mine: host.personPart ? host.personPart(text) : typed ? withoutToolText(text) : '' };
 }
 
-// The shared-space folders on this machine that hold this project's rules (a git space's copy is in the data folder).
+// The folders outside the data folder that rules are kept in: shared spaces (a git space's copy is in the data folder),
+// and the place the person's agents share (machine.js).
 /** @param {Store} store @returns {string[]} */
-const spaceDirs = (store) => { try { return (store.rooms || []).filter((r) => r.inFolder && r.dir).map((r) => r.dir); } catch { return []; } };
+const spaceDirs = (store) => { const place = [base() || []].flat(); try { return [...place, ...(store.rooms || []).filter((r) => r.inFolder && r.dir).map((r) => r.dir)]; } catch { return place; } };
 
 // The person sends a message.
 /** planning: the agent can't record now. @param {Ctx} ctx @param {string} text @param {{ planning?: boolean }} [opts] @returns {Result|null} */
@@ -708,6 +724,10 @@ export function prompt(ctx, text, { planning = false } = {}) {
       if (a) lines.push(a);
     } catch { /* the next repo */ }
   }
+  // Another agent began to share its rules since this session started.
+  /** @type {ReturnType<typeof joinedNews>} */
+  let news = null;
+  try { news = joinedNews(store, host); if (news) lines.push(news.line); } catch { /* next time */ }
   const notes = dueNotes(store, project.root, sid, prompt);
   if (notes) lines.push(notes);
   if (CANT.test(prompt)) lines.push(WHY_PATH);
@@ -721,7 +741,8 @@ export function prompt(ctx, text, { planning = false } = {}) {
   try { const g = guessed(ctx, swept.guesses); if (g) lines.push(g); } catch { /* next time */ }
   /** @type {Result} */
   const out = lines.length ? contextOut(lines.join('\n')) : {};
-  if (swept.notice) out.notice = swept.notice;
+  const notice = [swept.notice, news?.notice].filter(Boolean).join('\n');
+  if (notice) out.notice = notice;
   return Object.keys(out).length ? out : null;
 }
 

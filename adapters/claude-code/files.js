@@ -3,6 +3,7 @@
 // Claude Code loads (CLAUDE.md, AGENTS.md, .claude/rules), which kind a path is, where a project-wide
 // rule goes, and how a rule is scoped to one folder (a .claude/rules file with a paths: filter).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { readSafe } from '../../core/lines.js';
 import { walkTree, walkScope, cachedList } from '../../core/walk.js';
@@ -74,6 +75,55 @@ export function ruleFrontmatter(text) {
     }
   }
   return out;
+}
+
+// The project-wide file a new rule goes to. Claude Code reads AGENTS.md through an import in CLAUDE.md, through a link,
+// or by itself when there is no CLAUDE.md at all (since 2.1.277): then it goes there, where other agents read it too.
+/** @param {string} text the paths it imports: @path, not in code @returns {string[]} */
+const imports = (text) => [...text.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1.*$/gm, '').replace(/(`+)[^`][\s\S]*?\1/g, '').matchAll(/(?:^|\s)@((?:[^\s\\]|\\ )+)/g)].map((m) => m[1].replace(/\\ /g, ' '));
+const realOf = (/** @type {string} */ f) => { try { return fs.realpathSync(f); } catch { return null; } };
+const PROJECT_FILES = ['CLAUDE.md', '.claude/CLAUDE.md'];
+/** Does one of these files lead to this one, as Claude Code follows imports (four deep)? @param {string} dir @param {string[]} from @param {string} to */
+function leadsTo(dir, from, to) {
+  const want = realOf(path.join(dir, to)), seen = new Set();
+  if (!want) return false;
+  let files = from.map((f) => realOf(path.join(dir, f)));
+  for (let depth = 0; depth <= 4; depth++) {
+    /** @type {(string|null)[]} */
+    const next = [];
+    for (const f of files) {
+      if (!f || seen.has(f)) continue;
+      seen.add(f);
+      if (f === want) return true;
+      for (const p of imports(readSafe(f))) next.push(realOf(path.resolve(path.dirname(f), p.replace(/^~(?=\/)/, os.homedir()))));
+    }
+    files = next;
+  }
+  return false;
+}
+const has = (/** @type {string} */ root, /** @type {string} */ f) => fs.existsSync(path.join(root, f));
+/** Does Claude Code read the AGENTS.md of this folder ('' for the project's)? @param {string} root @param {string} [dir] */
+function readsAgents(root, dir = '') {
+  const at = path.join(root, dir), own = (dir ? ['CLAUDE.md'] : PROJECT_FILES).filter((f) => has(at, f));
+  if (own.length) return leadsTo(at, own, 'AGENTS.md');
+  return !has(at, 'CLAUDE.local.md') && (!dir || !PROJECT_FILES.some((f) => has(root, f)));
+}
+/** @param {string} root */
+export const projectFile = (root) => (has(root, 'AGENTS.md') && readsAgents(root) ? 'AGENTS.md' : mainFile(root));
+
+// The instruction files of Codex that Claude Code doesn't read (above), with the folder each is for.
+/** @param {string} root @returns {{ file: string, paths: string[] }[]} */
+function unloaded(root) {
+  const dirs = ['', ...instructionFiles(root).filter((f) => f.endsWith('/AGENTS.md')).map((f) => path.posix.dirname(f))];
+  return dirs.flatMap((d) => ['AGENTS.md', 'AGENTS.override.md'].filter((n) => has(root, path.join(d, n)) && (n !== 'AGENTS.md' || !readsAgents(root, d)))
+    .map((n) => ({ file: path.posix.join(d, n), paths: d ? [`${d}/**`] : [] })));
+}
+/** @param {string} root @param {string[]} others @returns {string|null} */
+function offer(root, others) {
+  const own = PROJECT_FILES.find((f) => has(root, f));
+  if (!others.includes('codex') || !own || readsAgents(root)) return null;
+  const line = own === 'CLAUDE.md' ? '@AGENTS.md' : '@../AGENTS.md', there = has(root, 'AGENTS.md');
+  return `Codex doesn't load ${own}${there ? `, and ${own} doesn't import AGENTS.md, which Codex reads` : '; it reads AGENTS.md, which this project doesn\'t have'}. The recorded rules in ${there ? 'either' : 'it'} reach both agents already; the other lines don't. At the end of your first reply here, whatever it is about, offer the person in a sentence or two to connect them (they haven't heard of it, and you aren't told again): the lines of ${own} that hold for any agent move to ${there ? '' : 'a new '}AGENTS.md, what is only about Claude Code stays, and the first line of ${own} becomes ${line}, so both agents read the same rules. Name what would stay, and say that others who use this repo get the change too. Change nothing before their yes; on a no, leave it.`;
 }
 
 // The always-loaded project file and its length. Claude Code's docs: "target under 200 lines per
@@ -156,7 +206,10 @@ export const folderBody = (glob, line) => `---\npaths:\n  - "${glob}"\n---\n\n${
 export const files = {
   list: instructionFiles,
   kind: classify,
-  main: mainFile,
+  main: projectFile,
+  mains: (root) => (projectFile(root) === 'AGENTS.md' ? ['AGENTS.md', ...PROJECT_FILES.filter((f) => has(root, f))] : []),
+  unloaded,
+  offer,
   folderFile: ruleFileFor,
   folderBody,
   ownDirs: ['.claude'],

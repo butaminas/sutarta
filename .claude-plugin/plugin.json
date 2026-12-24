@@ -26,7 +26,7 @@
     "shared_space": {
       "type": "string",
       "title": "Share rules with your other repos?",
-      "description": "Optional. Paste a folder (~/sutarta-space) or a git URL to make it a shared space: a folder or git repo where your repos keep rules together. Leave empty to keep each repo's rules on this machine only. You can also just ask Claude later."
+      "description": "Optional. Paste a folder (~/.local/share/sutarta-space) or a git URL to make it a shared space: a folder or git repo where your repos keep rules together. Leave empty to keep each repo's rules on this machine only. You can also just ask Claude later."
     },
     "stop_nudge": {
       "type": "boolean",

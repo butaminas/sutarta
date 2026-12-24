@@ -91,6 +91,7 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     name: NAME,
     knownHosts: KNOWN_HOSTS,
     dataRoot: data,
+    givenData: (env.CLAUDE_PLUGIN_DATA && data === env.CLAUDE_PLUGIN_DATA && data) || null, // run.sh sets SUTARTA_DATA to the same
     env: coreEnv(env, transcriptPath),
     attended: attended(env),
     asks: true,

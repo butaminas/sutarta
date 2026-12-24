@@ -120,6 +120,19 @@ test('a sutarta command that stands alone is run by the hook, with its answer an
   assert.ok(!fs.existsSync(path.join(s.root, 'pwned')));
 });
 
+test('called by its full path, it is the same command: it saves outside the sandbox, and ending a rule still needs the person', () => {
+  const s = start(); s.says('Leave docs alone until the audit');
+  const file = path.join(PLUGIN, 'scripts/sutarta');
+  for (const [i, head] of [`sh ${file}`, file, `sh '${file}'`, `sh "${file}"`].entries()) {
+    const line = `${head} remember --kind hold --text 'Leave part ${i} alone' --who Ana --why none --until 'the audit' --ends none --paths 'part${i}/**'`;
+    const { updatedInput: { command } } = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: line }, tool_use_id: `exec-${i}` }).hookSpecificOutput;
+    assert.equal(asWritten(command), line);
+    const id = idIn(ok(spawnSync('sh', ['-c', command], { cwd: tmpdir(), encoding: 'utf8', env: { PATH: process.env.PATH } })));
+    assert.match(ok(s.sutarta('list')).stdout, new RegExp(`Leave part ${i} alone`));
+    assert.match(s.tries(shell(`${head} end ${id} --why done`)).refused, /can't be asked here/);
+  }
+});
+
 test('when Codex only looks at a call, nothing is saved', () => {
   const s = start(); s.says('go on');
   const o = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: "sutarta remember --kind hold --text 'Wait' --who Ana --why none --until x --ends none --paths 'docs/**'" }, tool_use_id: 'exec-1', review_only: true });

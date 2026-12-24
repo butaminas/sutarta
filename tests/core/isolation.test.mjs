@@ -17,7 +17,7 @@ const run = ([cmd, ...args], env) => spawnSync(cmd, args, { encoding: 'utf8', en
 const left = (way, env) => {
   const r = run(way, env);
   assert.equal(r.status, 0, r.stderr);
-  const { HOME, PWD, OLDPWD, SHLVL, _, ...rest } = JSON.parse(r.stdout);
+  const { HOME, TEST_USER_HOME, PWD, OLDPWD, SHLVL, _, ...rest } = JSON.parse(r.stdout);
   return rest;
 };
 const program = (dir) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'sutarta'), '#!/bin/sh\necho another one\n', { mode: 0o755 }); return dir; };

@@ -14,7 +14,10 @@
  * @property {string[]} [knownHosts]  the agents a rule can be kept for (remember --for)
  * @property {string|null} dataRoot   where sutarta keeps its store; null when unknown (core never
  *                                    picks a default)
- * @property {Env} env
+ * @property {string|null} [givenData]  the same folder, when the CLI itself gave it to this hook (not a variable the person or a
+ *                                    repo set): only then does the project count as worked on with this agent too, and its rules
+ *                                    are shared with the person's other agents there (together.js)
+ * @property {Env} env                what a session or a command goes by is this with the project's own changes (together.js, envFor)
  * @property {HostFiles} files        the host's instruction files
  * @property {(abs: string, root: string, afterText?: string|null) => WriteKind} writeKind
  *                                    what a write to abs is: 'automem' (the agent's own memory),
@@ -71,6 +74,12 @@
  * @property {(root: string) => string} main     the file a project-wide line goes in
  * @property {(root: string, glob: string) => { file: string, isNew: boolean }} folderFile  the file a rule for one folder goes in
  * @property {(glob: string, line: string) => string} folderBody   the text of a new folder file holding one line
+ * @property {(root: string) => string[]} [mains]  the project-wide files it loads together (one imports or is the other): a line is
+ *                                              replaced in the one it stands in
+ * @property {(root: string) => { file: string, paths: string[] }[]} [unloaded]  instruction files of the other agents sutarta knows that
+ *                                              this one doesn't load; paths: what a file holds for ([]: the whole project)
+ * @property {(root: string, others: string[]) => string|null} [offer]  what to offer the person, once, so that these other agents (by name) read the
+ *                                              same instruction files; null: nothing to offer
  * @property {string[]} ownDirs                  the host's own folders in a project (never a rule's subject)
  * @property {number} longLines                  the length past which the host says a file is followed less closely
  */

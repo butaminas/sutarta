@@ -6,6 +6,7 @@ import path from 'node:path';
 import { readSafe, rel as relPath } from '../../core/lines.js';
 import { walkTree, walkScope, cachedList } from '../../core/walk.js';
 import { scopedFor } from '../claude-code/scoped.js';
+import { instructionFiles, ruleFrontmatter } from '../claude-code/files.js';
 
 /** @import { FileKind, HostFiles, ScopedRule, WriteKind } from '../../core/host.js' */
 
@@ -36,6 +37,18 @@ function kind(rel) {
   return /^\.(?:codex|agents|claude)\/|(^|\/)CLAUDE(?:\.local)?\.md$|^GEMINI\.md$|^\.cursorrules$|^\.cursor\/rules\/|^\.github\/copilot-instructions\.md$/i.test(rel) ? 'knowledge' : 'other';
 }
 
+// Claude Code's instruction files, which Codex doesn't read, with the folders each is for. The person's own
+// (CLAUDE.local.md) is for Claude Code alone, and one that is a link to AGENTS.md is read.
+/** @param {string} root @returns {{ file: string, paths: string[] }[]} */
+function unloaded(root) {
+  const real = (/** @type {string} */ f) => { try { return fs.realpathSync(path.join(root, f)); } catch { return f; } };
+  const read = new Set(list(root).map(real));
+  return instructionFiles(root).filter((f) => !/(^|\/)(?:AGENTS|CLAUDE\.local)\.md$/.test(f) && !read.has(real(f))).map((file) => {
+    if (file.startsWith('.claude/')) return { file, paths: ruleFrontmatter(readSafe(path.join(root, file))).paths || [] };
+    return { file, paths: file.includes('/') ? [`${path.posix.dirname(file)}/**`] : [] };
+  });
+}
+
 /** @type {HostFiles} */
 export const files = {
   list,
@@ -46,6 +59,7 @@ export const files = {
     return { file, isNew: !fs.existsSync(path.join(root, file)) };
   },
   folderBody: (glob, line) => `${line}\n`,
+  unloaded,
   ownDirs: ['.codex', '.agents'],
   longLines: 300,
 };

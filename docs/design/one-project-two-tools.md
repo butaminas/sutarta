@@ -12,7 +12,7 @@ One person uses Claude Code and Codex in the same project, with sutarta in both.
 
 **Profiles.** One data folder per tool joins. If two Claude profiles were seen in a project (say work and personal), nothing joins by itself, and the person hears that once: which one Codex belongs to isn't something code can know. A second profile that comes later stays apart. A named shared space still works for both.
 
-**Rules saved before.** At joining, both tools' files are copied to the place, then the record is written, and only then the originals are removed. A copy that fails stops the joining. Exact duplicates become one, the other is kept as ended. Each tool tells the person once, with the rules that came from the other tool.
+**Rules saved before.** At joining, both tools' files are copied to the place, each copy is read back and compared, and then the record is written. The originals stay where they were. A copy that fails stops the joining. Exact duplicates become one, the other is kept as ended. Each tool tells the person once, with the rules that came from the other tool.
 
 **Shared spaces.** The joined project also carries the shared spaces the person saved in either tool, with the yes given there. One known only from the environment isn't carried. A folder inside the project that only the environment names is left out until the person names it: that closes the known leftover of a cloned repo bringing its own rules.
 
@@ -24,8 +24,8 @@ One person uses Claude Code and Codex in the same project, with sutarta in both.
 |---|---|
 | Both write at once | One lock for the place, files replaced whole, as today. |
 | One tool is uninstalled | The rules stay in the place, and the other tool goes on. |
-| One tool has an older version | It doesn't note itself, so nothing joins and nothing is taken from it. One set back to 0.5.0 after joining no longer sees the joined rules until it is updated again. |
-| A newer version changed the format | The older one reads and doesn't write. |
+| One tool has an older version | It doesn't note itself, so nothing joins and nothing is taken from it. One set back to 0.5.0 after joining goes on with the originals. A rule left beside them makes it say that it doesn't know the later ones. What it records comes along at the next update. A hold it ended holds again then. |
+| A newer version changed the format | The older one reads and refuses to write, in so many words. |
 | The place can't be used (rights, a link) | Each tool keeps its own rules, as in 0.5.0. `sutarta status` says why. |
 
 ## What gives way
@@ -43,3 +43,17 @@ With one yes instead: the same, but joining waits for an approval prompt in Clau
 - **Joining the whole machine:** would mix work and personal profiles.
 - **A path in a setting or variable:** something a repo could set.
 - **Adding `@AGENTS.md` by itself:** a visible change in a file others share.
+
+## Tried with real sessions
+
+On 2026-12-24, on macOS: Claude Code with Sonnet 5.6 and `codex-cli 0.179.0` with `gpt-6-luna`, one small project, one session of one message at a time (`tests/manual/two-tools.mjs`). 4 Codex messages, $0.32 for Claude. One run each unless it says otherwise, so this shows that it can work, not how often.
+
+| Said or asked in | What happened in the other |
+|---|---|
+| Claude Code: a hold on `src/layout`; JSON keys are snake_case (written to `CLAUDE.md`) | Codex wrote `first_name`, and its patch to the held folder was refused. 2 of 2 |
+| Codex: never run `scripts/reset.sh` | The first time it wasn't saved: Codex called `sutarta` by its full path, which stayed in the sandbox. **Fixed**; then Claude Code was refused the script, and said who had set the rule and when |
+| Codex: the keys are camelCase from now on | It replaced the line in `CLAUDE.md`, where it stood, and made no second one |
+| Claude Code: a question about a file | "Once, when a reply has room for it" got no offer to connect the files. **Reworded**; then it offered, and named what would move |
+| Claude Code: "Yes, connect them." | `AGENTS.md` has both rules, `CLAUDE.md` is `@AGENTS.md` |
+
+Not tried: two real sessions at the same moment, Linux, and Codex's own approval of the hooks after an update.

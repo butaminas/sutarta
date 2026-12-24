@@ -180,10 +180,10 @@ Codex reads, from the repo's root down to the folder it was started in, [at most
 | Only for Codex (`--for codex`) | not in a file: `AGENTS.md` reaches Claude Code too. Keep it in sutarta, which shows it only in Codex | not seen | from sutarta |
 | For one folder | the folder's `AGENTS.md`; Claude Code's own stay in `.claude/rules/` | when it works there | from sutarta, unless Codex was started in that folder |
 
-- **Today the Claude Code adapter always writes to `CLAUDE.md`.** A rule for everyone recorded there stays unseen in Codex. It should write to `AGENTS.md` when `CLAUDE.md` imports it. That changes behaviour on Claude Code, so it's a decision of its own.
+- The Claude Code adapter writes to `AGENTS.md` when Claude Code reads it, and lines one of the two doesn't load are handed to it: [one project, two tools](one-project-two-tools.md).
 - **Never create `AGENTS.override.md`:** it hides the `AGENTS.md` beside it.
 - Setting `project_doc_fallback_filenames = ["CLAUDE.md"]` works only in folders without an `AGENTS.md`, and each person has to set it themselves.
-- **Holds, blocks and tasks aren't in these files.** Each CLI has its own data folder, so a hold set in Claude Code holds in Codex only through a shared space.
+- **Holds, blocks and tasks aren't in these files.** Each CLI has its own data folder; in a project both are used in, the rules are in a place for both (same page).
 
 ## Experiments
 

@@ -16,7 +16,8 @@ import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
 import { redact, redactDeep, findSecrets, splitGuesses, CERTAIN, guardSecrets, storeSecrets } from './secrets.js';
 import { localDate } from './render.js';
-import { teamsFor, sanitize, appliesIn, pathsFor, forHost } from './team.js';
+import { teamsFor, sanitize, appliesIn, pathsFor, forHost, inReach } from './team.js';
+import { joinedAt } from './machine.js';
 
 /** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SecretKind, SkippedItem, TeamMatch } from './types.js' */
 /** @import { SendResult } from './transports/index.js' */
@@ -26,6 +27,8 @@ export const FORMAT = 1;
 const BODY_MAX = 600;
 const SESSION_TTL_MS = 3 * 24 * 3600 * 1000;
 
+/** A project whose memory a newer version wrote: a rule must not seem kept, or ended, when it isn't. */
+export class ReadOnlyError extends Error { constructor() { super("this project's memory was written by a newer version of sutarta, so this one only reads it. Update sutarta, then run this again"); } }
 export class SecretError extends Error {}
 /** @param {unknown} e */
 export const messageOf = (e) => (e instanceof Error ? e.message : String(e));
@@ -133,6 +136,22 @@ export function moveDir(from, to) {
 }
 /** @param {string} dir */
 export function removeDir(dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } }
+// For the place that a person's agents share (machine.js): folders only they can open, and a rule's file copied as
+// it is, read back and compared. One already there stays: it may have been changed since.
+/** @param {string} dir */
+export function privateDir(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const s = fs.lstatSync(dir);
+  if (s.isDirectory() && s.uid === process.getuid?.() && s.mode & 0o022) fs.chmodSync(dir, 0o700);
+}
+/** @param {string} from @param {string} to */
+export function copyKept(from, to) {
+  if (fs.existsSync(to)) return;
+  const tmp = `${to}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+  fs.copyFileSync(from, tmp);
+  if (!fs.readFileSync(tmp).equals(fs.readFileSync(from))) { fs.rmSync(tmp); throw new Error(`${from} could not be copied`); }
+  fs.renameSync(tmp, to);
+}
 /** @param {string} file */
 export function removeFile(file) { try { fs.rmSync(file, { force: true }); } catch { /* gone */ } }
 
@@ -177,8 +196,14 @@ export class Store {
     /** @type {string|undefined} */
     this.markKey = undefined;
     this.dir = path.join(data, 'projects', project.key);
+    // The person works on the project with another agent too (machine.js): its rules, and when each came up, are
+    // kept where both read them. The session's scratch and the rest of the state stay here.
+    /** @type {import('./machine.js').Joined|null} */
+    this.joined = memDir ? null : joinedAt(data, project.key);
+    if (this.joined) { memDir = path.join(this.joined.dir, 'memories'); lockDir = path.join(this.joined.dir, '.lock'); indexName = 'joined'; }
     this.memDir = memDir || path.join(this.dir, 'memories');
     this.lockPath = lockDir || path.join(this.dir, '.lock');
+    this.stateLock = this.joined ? path.join(this.dir, '.lock') : this.lockPath;
     this.lockStaleMs = lockStaleMs;
     this.indexDir = indexDir || path.join(this.dir, 'cache');
     this.indexName = indexName ? `room-${String(indexName).replace(/[^A-Za-z0-9_-]/g, '_')}` : memDir ? shortHash(memDir) : 'own';
@@ -203,7 +228,7 @@ export class Store {
     this.envValues = envValues;
     this.guardValues = guardValues;
     // A store written by a newer version of the plugin is left alone: every write becomes a no-op.
-    this.readOnly = (readJson(path.join(this.dir, 'project.json'), /** @type {ProjectFile} */ ({})).format || 0) > FORMAT;
+    this.readOnly = (readJson(path.join(this.dir, 'project.json'), /** @type {ProjectFile} */ ({})).format || 0) > FORMAT || (this.joined?.format || 0) > FORMAT;
   }
 
   // --- filtering -------------------------------------------------------------------------------
@@ -239,10 +264,10 @@ export class Store {
   }
 
   // --- locking ---------------------------------------------------------------------------------
-  /** @template T @param {() => T} fn @returns {T} */
-  withLock(fn) {
+  /** @template T @param {() => T} fn @param {string} [lock] @returns {T} */
+  withLock(fn, lock = this.lockPath) {
     fs.mkdirSync(this.dir, { recursive: true });
-    return dirLock(this.lockPath, fn, { staleMs: this.lockStaleMs });
+    return dirLock(lock, fn, { staleMs: this.lockStaleMs });
   }
 
   // --- project ---------------------------------------------------------------------------------
@@ -276,6 +301,7 @@ export class Store {
       this.teamChanged(`add ${r.meta.kind} ${r.meta.id}`);
       return { ...r, team: true };
     }
+    if (this.readOnly) throw new ReadOnlyError();
     const now = new Date();
     const full = this.cleanMeta(/** @type {Meta} */ ({
       format: FORMAT,
@@ -338,7 +364,7 @@ export class Store {
   read(id) {
     try {
       const { meta, body } = parse(fs.readFileSync(this.memoryFile(id), 'utf8'));
-      return { meta, body };
+      return this.joined && !inReach(meta, this.hostName) ? null : { meta, body }; // one for the other agent alone
     } catch { return this.teamRead(id); }
   }
 
@@ -559,16 +585,21 @@ export class Store {
   }
 
   // --- small state -----------------------------------------------------------------------------
+  /** Where a state is kept, and the lock for it. @param {string} name */
+  stateAt(name) {
+    const at = name === 'unused' && this.joined ? this.joined.dir : this.dir;
+    return { file: path.join(at, 'state', name + '.json'), lock: at === this.dir ? this.stateLock : this.lockPath };
+  }
   /** @template T @param {string} name @param {T} fallback @returns {T} */
   getState(name, fallback) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error('bad state name');
-    return readJson(path.join(this.dir, 'state', name + '.json'), fallback);
+    return readJson(this.stateAt(name).file, fallback);
   }
   /** @param {string} name @param {unknown} value */
   setState(name, value) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error('bad state name');
     const kinds = name === 'team-overlay' ? CERTAIN : null; // fields of kept rules
-    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(this.clean(value, kinds)) + '\n', kinds);
+    this.safeWrite(this.stateAt(name).file, JSON.stringify(this.clean(value, kinds)) + '\n', kinds);
   }
   // Read it, change it and write it in one locked step (hooks run in parallel). fn may mutate or return a new value.
   /** @template T @param {string} name @param {(cur: T) => T|void} fn @param {T} fallback @returns {T} */
@@ -578,7 +609,7 @@ export class Store {
       const next = fn(cur) ?? cur;
       this.setState(name, next);
       return next;
-    });
+    }, this.stateAt(name).lock);
   }
 
   // hot/<key>: the folders under which a file read in this project can bring something up, one per
@@ -654,7 +685,7 @@ export class Store {
       const next = fn(cur) ?? cur;
       this.setSession(sessionId, next);
       return next;
-    });
+    }, this.stateLock);
   }
   pruneSessions() {
     const dir = path.join(this.dir, 'sessions');
@@ -815,10 +846,11 @@ export const roomYes = (data, id) => fs.existsSync(path.join(data, 'shared', Str
 // The person's yes, on this machine, to keeping memories in a git room (a rule said here for other
 // repos goes there). A folder never leaves the machine: it needs none.
 // setting: the yes is the location saved in the person's setting, so it goes when that does.
-/** @param {string} data @param {string} id @param {{ setting?: boolean, address?: string }} [opts] address: kept when it can't be read as a plain one */
-export function markRoomAccepted(data, id, { setting = false, address = '' } = {}) {
+// from: given in another agent, for this project (its key), so it goes when it does there (together.js).
+/** @param {string} data @param {string} id @param {{ setting?: boolean, address?: string, from?: string }} [opts] address: kept when it can't be read as a plain one */
+export function markRoomAccepted(data, id, { setting = false, address = '', from = '' } = {}) {
   if (!/^[0-9a-f]{6,32}$/.test(String(id))) throw new Error('bad room id');
-  atomicWrite(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}${address ? `address ${JSON.stringify(address)}\n` : ''}`);
+  atomicWrite(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}${from ? `from ${from}\n` : ''}${address ? `address ${JSON.stringify(address)}\n` : ''}`);
 }
 // The odd address a yes was given to ('' for a plain one).
 /** @param {string} data @param {string} id @returns {string} */
