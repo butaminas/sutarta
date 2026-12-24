@@ -102,7 +102,8 @@ test('notes: a busy topic brings up the newest three, and says how many more the
   const env = { SUTARTA_SHARED: `file://${team}` };
   const api = session(at('https://example.invalid/acme/api.git'), tmpdir(), env);
   assert.equal(api.sutarta('team', 'connect').status, 0);
-  for (let i = 1; i <= 6; i++) assert.equal(note(api, `Login fact number ${i}`, 'login').status, 0);
+  // Each after the first is held back once: there is one on this topic already.
+  for (let i = 1; i <= 6; i++) { const save = () => note(api, `Login fact number ${i}`, 'login').status; if (i > 1) assert.equal(save(), 4); assert.equal(save(), 0); }
   const web = session(at('https://example.invalid/acme/web.git'), tmpdir(), env);
   const c = ctxOf(web.prompt('Fix the login page.')) || '';
   assert.equal((c.match(/Login fact number/g) || []).length, 3);

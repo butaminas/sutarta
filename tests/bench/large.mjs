@@ -79,7 +79,9 @@ function space(k, m) {
 // 50 rules on real folders and files of the repo: holds, blocks, task and moment rules.
 function fiftyRules(s, dirs, files) {
   // A path that looks like a secret (a fixture's random name) is refused: the next one is taken.
-  const r = (...a) => s.sutarta('remember', ...a, '--who', 'me', '--why', 'bench').status === 0;
+  // One about the same thing as another (the moments, all before a commit) is held back once: the same again saves it.
+  const save = (a) => s.sutarta('remember', ...a, '--who', 'me', '--why', 'bench').status;
+  const r = (...a) => { const status = save(a); return (status === 4 ? save(a) : status) === 0; };
   const n = (k, make) => { let made = 0; for (let i = 0; made < k && i < k * 5; i++) if (r(...make(i))) made++; if (made < k) throw new Error(`only ${made} of ${k}`); };
   n(20, (i) => ['--kind', 'hold', '--text', `Leave ${dirs[i % dirs.length]} alone ${i}`, '--until', '2099-01-01', '--paths', `${dirs[i % dirs.length]}/**`]);
   n(10, (i) => ['--kind', 'block', '--text', `Never run wipe ${i}`, '--run', `make wipe-${i}`, '--paths', files[(i * 7919) % files.length]]);

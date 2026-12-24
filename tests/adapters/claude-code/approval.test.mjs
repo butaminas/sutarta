@@ -11,7 +11,7 @@ import { project, session, commandOf, tokenOf, denied, ctxOf, write } from './fl
 const ok = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout; };
 const idOf = (r) => ok(r).match(/\d{8}-[0-9a-f]{8}/)[0];
 const HOLD = ['remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/**'];
-const holdOn = (glob) => HOLD.map((x) => (x === 'docs/**' ? glob : x));
+const holdOn = (glob) => HOLD.map((x) => (x === 'docs/**' ? glob : x === 'Leave docs alone' ? `Leave ${glob.split('/')[0]} alone` : x));
 const BLOCK = ['remember', '--kind', 'block', '--text', 'Never run npm run db:fresh', '--who', 'Ana', '--why', 'none', '--run', 'npm run db:fresh', '--start', 'strict'];
 const ask = (s, args) => s.pre('Bash', { command: commandOf(args) })?.hookSpecificOutput;
 

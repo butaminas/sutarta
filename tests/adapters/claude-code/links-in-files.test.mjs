@@ -120,7 +120,7 @@ test('a rule for a shared space: asked once, with word that others read it, also
   assert.equal(again.status, 0, again.stderr);
   assert.ok(git(bare, 'grep', '-h', 'Follow', 'main').includes(LINK), 'whole in the space');
   assert.equal(hold(s).status, 0, 'said yes to for others too');
-  const board = () => s.sutarta('remember', '--kind', 'hold', '--text', 'Leave board aB3dE5fG7hJ9kL2mN4pQ6rS8', '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'ui/**');
+  const board = () => s.sutarta('remember', '--kind', 'hold', '--text', 'Leave board aB3dE5fG7hJ9kL2mN4pQ6rS8', '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'board/**');
   assert.match(board().stderr, OTHERS);
   assert.equal(board().status, 0);
 });

@@ -345,7 +345,17 @@ function plainEnds(line, kindOf, hostEnv) {
     } else if (name === 'sutarta') {
       const verb = words[1];
       if (wrapped || !verb || verb.live || sets.some((w) => w.live)) return false;
-      if (SAFE_VERBS.has(verb.text)) continue;
+      if (SAFE_VERBS.has(verb.text)) {
+        // Recording ends a rule too when it takes its place.
+        const i = words.findIndex((w) => /^--replaces(?:=|$)/.test(w.text)), ids = i < 0 ? null : words[i].text.includes('=') ? words[i] : words[i + 1];
+        if (i < 0) continue;
+        if (!ids || ids.live || words[i].live) return false;
+        for (const x of ids.text.replace(/^--replaces=/, '').split(',').map((t) => t.trim())) {
+          if (!ID.test(x) || kindOf(x) === 'block') return false;
+          unknown ||= kindOf(x) === null;
+        }
+        continue;
+      }
       const id = words[2]?.text || '';
       if (!/^(?:end|move)$/.test(verb.text) || !ID.test(id) || words.some((w) => w.live)) return false;
       const kind = kindOf(id);

@@ -37,7 +37,9 @@ twoClis('each keeps its own rules in the same project', (host, other) => {
 twoClis('a rule in the shared space holds in both, and one ends it for both', (host, other) => {
   const { root, folder, env } = shared(host);
   const a = host.session(root, { env }), b = other.session(root, { env });
-  const first = hold(a, 'Leave the server alone'), second = hold(b, 'The greeting waits');
+  const first = hold(a, 'Leave the server alone');
+  assert.throws(() => hold(b, 'The greeting waits'), /kept here already.*\n.*Leave the server alone/, 'the other CLI is shown it, once');
+  const second = hold(b, 'The greeting waits');
   for (const s of [a, b]) {
     s.says('go on');
     assert.match(s.tries(HELD).refused, /Leave the server alone|The greeting waits/);

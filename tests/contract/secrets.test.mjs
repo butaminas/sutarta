@@ -245,7 +245,7 @@ contract('a helper has a note of its own, once, also after the main conversation
 
 contract('a rule to keep: a secret is refused, what may be one is asked about once, and a link stays whole', (host) => {
   const s = host.session(host.project());
-  const hold = (text) => s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'ui/**');
+  const hold = (text, paths = 'ui/**') => s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', paths);
   const place = (text, where = 'all') => s.sutarta('place', '--kind', 'convention', '--text', text, '--who', 'me', '--why', 'none', '--where', where);
   const guess = hold(`Leave board ${RAND} alone`);
   assert.equal(guess.status, 3);
@@ -261,12 +261,12 @@ contract('a rule to keep: a secret is refused, what may be one is asked about on
   }
   assert.equal(place(`The plan is at ${LINK}`).status, 3, 'a link too');
   assert.ok(ok(place(`The plan is at ${LINK}`)).stdout.includes(LINK));
-  ok(hold(`Follow ${LINK}`));
+  ok(hold(`Follow ${LINK}`, 'server/**'));
   assert.ok(kept(s.data).some((k) => k.text.includes(`Follow ${LINK}\n`)), 'kept whole');
   assert.equal(place('No axios', `ui/*${GHP}*`).status, 3, 'nor in the name of a folder');
   assert.ok(ok(place(`Leave board ${RAND} alone`)).stdout.includes(RAND));
   // A key that got into a kept rule is taken out when the rule changes; a link and a board stay.
-  const id = idIn(ok(hold('Leave the board alone')));
+  const id = idIn(ok(hold('Leave the board alone', 'docs/**')));
   const { file } = kept(s.data).find((k) => k.file.endsWith(`${id}.md`));
   put('/', file, get('/', file).replace('the board', `board ${RAND}, see ${LINK}, ${GHP}`)); // by hand
   ok(s.personRuns('end', id, '--why', 'launched'));

@@ -11,17 +11,19 @@ import { realish } from './repos.js';
 import { findInRooms, rooms } from './route.js';
 import { commands } from './shell.js';
 import { sutartaSafe } from './guards.js';
-import { ID_RE, roomYes, shortHash } from './store.js';
+import { lessens } from './replace.js';
+import { ID_RE, openStore, roomYes, shortHash } from './store.js';
 import { connectsTo, coverPattern, ownerSaid, pickTeam, placeOf, repoKey, saidLocation, savedPlaces, teamConfig, unhidden } from './team.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env, Host } from './host.js' */
+/** @import { Lessened } from './replace.js' */
 /** @import { ReadableRoom } from './route.js' */
 /** @import { Store } from './store.js' */
 /** @import { Project } from './types.js' */
 /** does: as the person reads it in the prompt; why: the reason it is on the list; here: the person runs it inside the session where the host has a way (words.typedHere), not in their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, here?: boolean }} Sensitive */
 /** Sharing with a place the person didn't choose, or for an owner they didn't name (either is what they have to write). @typedef {{ does: string, place: string|null, owner?: string, here?: undefined }} Unnamed */
-/** Where a command would run. @typedef {{ host: Host, project: () => Project }} At */
+/** Where a command would run. @typedef {{ host: Host, project: () => Project, store?: () => Store }} At */
 
 /** @type {Sensitive[]} */
 export const SENSITIVE = [
@@ -36,11 +38,20 @@ export const SENSITIVE = [
   { is: ({ pos }) => pos[0] === 'stats' && pos[1] === 'off', does: 'turns usage stats off and deletes the counts kept so far', why: 'the counts can\'t be brought back' },
 ];
 
-/** The entry a command falls under, or undefined. at: also look at where it would share rules. @param {string[]} argv @param {At} [at] @returns {Sensitive|Unnamed|undefined} */
+/** The entry a command falls under, or undefined. at: also look at where it would share rules. @param {string[]} argv @param {At} [at] @returns {Sensitive|Unnamed|Lessened|undefined} */
 export function sensitive(argv, at) {
   const args = parseArgs(argv);
   if (args.opt.help !== undefined || args.pos.includes('-h')) return undefined; // prints the help
-  return SENSITIVE.find((x) => x.is(args)) || (at && unnamed(args, at)) || undefined;
+  return SENSITIVE.find((x) => x.is(args)) || (at && (unnamed(args, at) || replaces(args, at))) || undefined;
+}
+// A rule that takes the place of another needs the person only when less would hold (replace.js).
+/** @param {Args} args @param {At} at */
+function replaces({ pos: [name], opt }, { host, project, store }) {
+  return name === 'remember' ? lessens(opt, () => replacing(host, project(), store)) : null;
+}
+/** Where the rules to replace are looked up. @param {Host} host @param {Project} project @param {() => Store} [store] */
+export function replacing(host, project, store = () => openStore(project, { data: host.dataRoot, env: host.env, push: 'none', hostName: host.name })) {
+  return { store: store(), project, dataRoot: host.dataRoot || '', env: host.env };
 }
 
 // Sharing rules with a place needs the person's choice of it. `use` is that choice when the place stands in
@@ -122,7 +133,7 @@ const QUOTED = /\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/.source;
 export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED, 'g'), (q) => (q[0] === "'" ? q.replace(/[$`]/g, '_') : q)));
 /** @param {string} w */
 const word = (w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
-/** Where the person can run such a command without being asked. @param {Host} host @param {Sensitive|Unnamed|undefined} s */
+/** Where the person can run such a command without being asked. @param {Host} host @param {Sensitive|Unnamed|Lessened|undefined} s */
 export const where = (host, s) => (s?.here && host.words.typedHere) || 'in their own terminal';
 const COMMAND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/sutarta');
 /** A sutarta command for the person's own terminal, which has nothing of the session's. @param {Host} host @param {string[]} argv */

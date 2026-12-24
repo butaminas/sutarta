@@ -23,7 +23,7 @@ const answered = (s) => until(() => kept(s.data).filter((k) => /\/sessions\/[^/]
 const turn = (s, text) => { const { context, notice } = s.says(text); assert.equal(notice, ''); answered(s); quiet(s.ends(), text); return context; };
 // What is given again of what was said.
 const again = (context) => (BEFORE.test(context) ? [...context.matchAll(/^- \d{4}-\d\d-\d\d: "(.*)"/gm)].map((m) => m[1]) : []);
-const saves = (s, text) => ok(s.sutarta('remember', '--kind', 'task', '--task', 'any', '--text', text, '--who', 'me', '--why', 'none'));
+const saves = (s, text) => ok(s.sutarta('remember', '--kind', 'task', '--task', text, '--text', text, '--who', 'me', '--why', 'none'));
 // With the check and without it: only clear wordings are noticed then, and the rest is the same.
 const both = (host) => (host.can.includes('judge') ? [{ judge: standIn() }, {}] : [{}]);
 

@@ -503,7 +503,7 @@ export function chainedBefore(line, run, before, root) {
 
 // A word's stem, enough to match "shipping"/"ship", "merging"/"merge", "releases"/"released".
 /** @param {string} w */
-function stem(w) {
+export function stem(w) {
   let x = w.toLowerCase();
   if (x.length > 4 && x.endsWith('ing')) x = x.slice(0, -3);
   else if (x.length > 3 && x.endsWith('ed')) x = x.slice(0, -2);

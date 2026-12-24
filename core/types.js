@@ -54,6 +54,7 @@
  * @property {Record<string, string|Placed>} [placed]  where it was placed (a date, or who, when and the line's hash)
  * @property {Record<string, Declined>} [declined]
  * @property {string} [group]          memories recorded in one go
+ * @property {string[]} [beside]       the rules about the same thing that the agent saw when it saved this one
  * @property {string} [ended_at]
  * @property {string|null} [ended_by]
  * @property {string|null} [ended_why]
