@@ -122,7 +122,6 @@
  * @property {{ p?: string, cue: string, recorded: boolean, blocked?: boolean }} [prev]
  * @property {Turn} [last]               the last typed turn, while turns nobody typed come after it
  * @property {string[]} [crons]          hashes of the prompts this session has scheduled
- * @property {string[]} [told]           ids of task rules given
  * @property {string[]} [refused]        refuse-once keys
  * @property {string[]} [notes]          ids of notes given
  * @property {string[]} [scoped]         folder-rule files given
@@ -171,8 +170,8 @@
 /** One repo a shared space covers (or a pattern, with a line per repo it covers in abouts). @typedef {{ match: string[], about?: string, abouts?: Record<string, string> }} ReposEntry */
 /** repos.json @typedef {{ version: number, name?: string, repos: Record<string, ReposEntry> }} ReposJson */
 
-/** @typedef {{ kind: 'folder', location: string, path: string, id: string, url: string, warning?: undefined }} FolderLocation */
-/** @typedef {{ kind: 'git', url: string, id: string, warning?: undefined }} GitLocation */
+/** @typedef {{ kind: 'folder', location: string, path: string, id: string, url: string, odd?: boolean, warning?: undefined }} FolderLocation */
+/** @typedef {{ kind: 'git', url: string, id: string, odd?: boolean, warning?: undefined }} GitLocation */
 /** @typedef {FolderLocation | GitLocation} Location */
 /** A location that can't be used. @typedef {{ warning: string, kind?: undefined, id?: undefined }} BadLocation */
 /** @typedef {{ teams: Location[], url: string, warning?: string, error?: undefined }} TeamConfig */
@@ -204,7 +203,7 @@
 
 /** A value of a project's .env. @typedef {{ value: string, strong: boolean, firm: boolean, key?: string }} EnvEntry */
 /** What the filter looks for; a plain string is a strong value. @typedef {string | EnvEntry} EnvValue */
-/** 'random': it only looks random, a guess; 'link': a random string in a link that lets someone in. @typedef {'env'|'shape'|'said'|'assignment'|'link'|'random'} SecretKind */
+/** The first three are certain, the others the agent's to judge (secrets.js). @typedef {'env'|'shape'|'url'|'assignment'|'said'|'random'} SecretKind */
 /** @typedef {{ start: number, end: number, kind: SecretKind }} SecretSpan */
 
 // --- shell ----------------------------------------------------------------------------------------

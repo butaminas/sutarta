@@ -38,6 +38,17 @@ contract('ending a rule: the person sees which one, also when the reason holds a
   }
 });
 
+contract('text for a file that names an end: only written, it runs; run as well, the refusal says how to make the file in the words of this host', (host) => {
+  const s = host.session(host.project());
+  s.says('Write the example.');
+  const text = 'cat > e.py <<\'EOF\'\nx = "sutarta end $ID"\nEOF';
+  quiet(s.tries(shell(text)));
+  const said = s.tries(shell(`${text}\npython3 e.py`)).refused;
+  assert.match(said, /If this is only text for a file, create the file \S.*, not in a shell command/);
+  assert.equal(/with Write/.test(said), host.name === 'claude-code', said);
+  assert.doesNotMatch(said, /undefined/);
+});
+
 contract("the session start gives the agent's shell what the sutarta command needs", (host) => {
   const root = host.project();
   const s = host.session(root), has = s.handed();

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { tmpdir } from '../../helpers.mjs';
 import { createHost } from '../../../adapters/claude-code/host.js';
 import { judges } from '../../../adapters/claude-code/judge.js';
-import { checkWrite, checkBash, sutartaSafe } from '../../../core/guards.js';
+import { checkWrite, checkBash } from '../../../core/guards.js';
 import { splitCommands, commands } from '../../../core/shell.js';
 import { runsBlocked, bashWrites } from '../../../core/rules.js';
 import { readVerdict } from '../../../core/judge.js';
@@ -78,5 +78,3 @@ test('8, 13: a judge command set by the repo is not run; the claude program is o
   assert.equal(readVerdict('there is no lesson here', []), null);
   assert.deepEqual(readVerdict('**LESSON**', []), { v: 'lesson' });
 });
-
-test('sutarta stats runs without a permission prompt', () => assert.ok(sutartaSafe('sutarta stats')));

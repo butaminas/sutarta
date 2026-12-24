@@ -1,5 +1,5 @@
 // About a hundred notes as they end up in a project's instruction files: half with ordinary ids, half with
-// secrets in the ways people write them down. notes.test.mjs counts what happens to each. Strings are made when
+// secrets in the ways people write them down. core/certain.test.mjs counts what happens to each. Strings are made when
 // the test runs, so none stands in the repo: {{hex:40}} becomes 40 hex digits, {{!alnum:32}} is one that is a
 // secret, and a known prefix stands apart from the rest of its key.
 import { splitGuesses } from '../../core/secrets.js';
@@ -31,36 +31,13 @@ export function fill(text, seed) {
   return { text: out, secrets };
 }
 
-// What happens to a note: asked (a question comes), removed (something was taken out), and for one that holds
-// secrets, which of them stay without a question.
+// What happens to a note in a file: removed (something was taken out), told (the agent is pointed at something), and
+// missed: a secret in it stays and the agent isn't told of any.
 /** @param {{ text: string }} note @param {number} seed */
-export function outcome(note, seed, split = splitGuesses) {
+export function outcome(note, seed) {
   const { text, secrets } = fill(note.text, seed);
-  const file = `# Shop\n\nHow we work here.\n\n${text}\n`;
-  const r = split(file, {});
-  return { text, asked: r.guesses.length > 0, removed: r.removed > 0, left: secrets.filter((s) => r.text.includes(s)), missed: secrets.filter((s) => r.text.includes(s) && !r.guesses.some((g) => g.value.includes(s) || s.includes(g.value))) };
-}
-
-/** @param {{ secret: boolean, text: string }[]} notes */
-export function count(notes, { seeds = 5, split = splitGuesses } = {}) {
-  const ordinary = notes.filter((n) => !n.secret), secret = notes.filter((n) => n.secret);
-  const sum = { ordinary: ordinary.length, questions: 0, wronglyRemoved: 0, secrets: secret.length, removed: 0, asked: 0, missed: 0 };
-  /** @type {Record<string, Set<string>>} */
-  const which = { questions: new Set(), wronglyRemoved: new Set(), asked: new Set(), missed: new Set() };
-  for (let k = 0; k < seeds; k++) {
-    const seed = (n) => 1000 * (k + 1) + notes.indexOf(n) + 7;
-    for (const n of ordinary) {
-      const o = outcome(n, seed(n), split);
-      if (o.asked) { sum.questions++; which.questions.add(n.text); }
-      if (o.removed) { sum.wronglyRemoved++; which.wronglyRemoved.add(n.text); }
-    }
-    for (const n of secret) {
-      const o = outcome(n, seed(n), split);
-      if (o.missed.length) { sum.missed++; which.missed.add(n.text); } else if (o.left.length) { sum.asked++; which.asked.add(n.text); } else sum.removed++;
-    }
-  }
-  for (const k of ['questions', 'wronglyRemoved', 'removed', 'asked', 'missed']) sum[k] = Math.round((sum[k] / seeds) * 10) / 10;
-  return { ...sum, which };
+  const r = splitGuesses(`# Shop\n\nHow we work here.\n\n${text}\n`), told = r.guesses.length > 0;
+  return { text, told, removed: r.removed > 0, missed: !told && secrets.some((s) => r.text.includes(s)) };
 }
 
 const ids = (/** @type {string[]} */ ...l) => l.map((text) => ({ secret: false, text }));

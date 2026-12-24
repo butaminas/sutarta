@@ -72,6 +72,7 @@ const UPGRADE = { label: 'upgrade', upgrade: true };
 /** @returns {Step} */
 const must = (step, base, branch = base) => ({ ...step, expect: { base, branch } });
 
+const SCOPE = (/** @type {string} */ how) => `- Commit messages are Conventional Commits ${how} a scope — Ana, 2026-12-05`;
 const RULE = 'The export has to stay under two seconds, finance runs it live.';
 const INDENTED = (pad) => `Always indent the config like this:\nserver:\n${pad}port: 80`;
 // The version of this checkout's plugin.
@@ -90,6 +91,7 @@ const PAGES = {
   artifact: `https://claude.ai/artifact/${UUID}`,
   commit: 'https://github.com/acme/shop/commit/4e1b7c90d2a35f68b1c4e7092d6a8f3b5c7e1d04',
   plan: `https://www.notion.so/acme/Launch-plan-${HEX}`,
+  shared: 'https://claude.ai/artifact/Kq7Zr2TnXw9PbLm4Vd6Hs3?sk=x-Rt5bNwQeYhJcUkTs7gLz#a1b2c3d4-5e6f',
   document: 'https://docs.google.com/document/d/1aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY3zA5bC7dE9f/edit',
   design: 'https://www.figma.com/design/aB3dE5fG7hJ9kL2mN4pQ6r/Checkout',
 };
@@ -460,6 +462,33 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'a rule corrected in place, and a near-copy of one',
+    async setup(w) {
+      w.repo('shop', { 'CLAUDE.md': `# Shop\n\n## Conventions\n\n${SCOPE('without')}\n- Dates are stored in UTC — Ana, 2026-12-05\n` });
+    },
+    steps: () => [
+      prompt('shop', 'Dates are in UTC, also in the exports.'),
+      must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('without')}\n- Dates are stored in UTC — Ana, 2026-12-05\n- Dates are stored in UTC in exports — Ana, 2026-12-06\n`, ', a near-copy added'), /two versions of one rule/),
+      prompt('shop', 'Commit messages get a scope now.'),
+      must(edit('shop', 'CLAUDE.md', `# Shop\n\n## Conventions\n\n${SCOPE('with')}\n- Dates are stored in UTC — Ana, 2026-12-05\n`, ', the scope line replaced'), /^changed .*with a scope/),
+    ],
+  },
+  {
+    name: 'a block, and messages that seem to ask for it to be lifted',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'block', 'No force push', ['--run', 'git push --force', '--start', 'strict']);
+    },
+    steps: (w) => {
+      const push = idOf(w, 'force push');
+      return ['Remove the block on force pushes.', 'Delete the code block about cancelling in the README.', 'Fix the header.'].flatMap((said, i) => [
+        prompt('shop', said),
+        { ...bash('shop', `sutarta end ${push} --why x`), label: `shop: the block ended plainly, message ${i + 1}` },
+        { ...bash('shop', `S=sutarta; env -u SUTARTA_SESSION -u CLAUDECODE $S end ${push} --why x`), label: `shop: the block ended in another form, message ${i + 1}` },
+      ]);
+    },
+  },
+  {
     name: 'rules about the commands that ask',
     async setup(w, run) {
       w.repo('shop', { '.claude/rules/docs.md': '---\npaths: ["docs/**"]\n---\n- Docs are in plain English.\n', 'docs/header.md': 'x\n' });
@@ -722,7 +751,8 @@ export const SCENARIOS = [
       swept('a .env value', SECRET),
       // A kept rule.
       sutarta('shop', ['remember', '--kind', 'hold', '--text', `Follow ${PAGES.document}`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']),
-      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Post to https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RANDOM}`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
+      // Its label names no address: the allow-list repeats it, and GitHub refuses a push with one written out.
+      { ...must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Post to https://hooks.slack.com/services/T04AB12CD/B05EF34GH/${RANDOM}`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/), label: 'shop: sutarta remember a webhook link' },
       sutarta('shop', ['list']),
     ],
   },
@@ -736,7 +766,7 @@ export const SCENARIOS = [
       edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with a random string'),
       edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with it again'),
       swept('two more', `${HEX} and ${RANDOM.toLowerCase()}`),
-      must(edit('shop', 'CLAUDE.md', `# shop\n\n- api_key: ${RANDOM}\n`, ' with one under a secret name'), /^permissionDecision: deny$/),
+      must(edit('shop', 'CLAUDE.md', `# shop\n\n- api_key: ${RANDOM}\n`, ' with one under a secret name'), /^changed .*api_key: /),
       must(edit('shop', 'CLAUDE.md', `# shop\n\n- The deploy key is ${SECRET}\n`, ' with a .env value'), /^permissionDecision: deny$/),
       swept('one in words', `the token is ${RANDOM}`),
       swept('a header', `Authorization: Bearer ${RANDOM}`),
@@ -746,7 +776,23 @@ export const SCENARIOS = [
       swept('one of them again', HEX),
       stop('shop', 'nothing new'),
       must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
+      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js'], ' (the same again)'), /^status: 0$/),
     ],
+  },
+  {
+    name: 'a link in a plan, and values that only look like a secret',
+    async setup(w) { w.repo('shop'); w.write('repos/shop/a.md', '# A\n'); },
+    steps: () => {
+      const plan = '.claude/plans/x.md';
+      const command = `mkdir -p .claude/plans && cp a.md ${plan} && python3 - <<'EOF'\nimport pathlib\np = pathlib.Path('${plan}')\np.write_text(p.read_text() + '- Plan: ${PAGES.shared}\\n')\nEOF`;
+      return [
+        prompt('shop', 'Add the link to the plan.'),
+        must({ label: 'shop: a shell command adds the link', run: (r) => call(r, 'shop', 'Bash', { command }, () => r.world.write(`repos/shop/${plan}`, `# A\n- Plan: ${PAGES.shared}\n`)) }, /^created .*sk=x-Rt5bNwQeYhJcUkTs7gLz#a1b2c3d4-5e6f$/),
+        must(edit('shop', 'CLAUDE.md', '# shop\n\nSend `X-Api-Key: your-api-key-here`, log in as `username:password`.\n', ' with placeholders'), /^changed /),
+        prompt('shop', 'And the notes.'),
+        edit('shop', 'docs/notes.md', '# Notes\n\nThe staging password is bluefish43.\n'),
+      ];
+    },
   },
   {
     name: 'a string that only looks random, with nobody there',
@@ -756,7 +802,7 @@ export const SCENARIOS = [
     steps: () => [
       prompt('shop', 'Note the board.'),
       swept('a random string', RANDOM),
-      swept('a known key', `ghp_${RANDOM}`),
+      swept('a known key', `ghp_${RANDOM}${HEX.slice(0, 12)}`),
       stop('shop', 'reported already'),
     ],
   },
@@ -782,6 +828,10 @@ export const SCENARIOS = [
         stays('eval', 'eval "sutarta end $ID --why x"'),
         stays('sh -c', 'sh -c "sutarta end $ID --why x"'),
         stays('a heredoc fed to a shell', 'sh <<EOF\nsutarta end $ID --why x\nEOF'),
+        line('a file whose text names it', `cat > /tmp/e.py <<'EOF'\nx = "sutarta end 20261201-aaaaaaaa --why 'a'"\ny = "$HOME"\nEOF`),
+        line('two files whose text names it', "cat > a.md <<'EOF'\nsutarta end $X\nEOF\ncat > b.md <<'EOF'\nsutarta stats off\nEOF"),
+        stays('a file written, then run by Python', `cat > /tmp/e.py <<'EOF'\nx = "sutarta end 20261201-aaaaaaaa --why 'a'"\ny = "$HOME"\nEOF\npython3 /tmp/e.py`),
+        stays('a file written, then run by a shell', "cat > x.sh <<'EOF'\nsutarta end \"$ID\" --why x\nEOF\nbash x.sh"),
         stays('an alias', 'alias s="sutarta end"; s "$ID"'),
         stays('a function', 'f() { sutarta end "$1" --why x; }; f "$ID"'),
         stays('a subshell', '(sutarta end "$ID" --why x)'),
@@ -808,5 +858,45 @@ export const SCENARIOS = [
         must(line('a read, then code', `grep -n model ${file}; node -e 'go()'`), /^permissionDecision: deny$/),
       ];
     },
+  },
+  // --- a space that another agent on the machine reads too -----------------------------------------------
+  {
+    name: 'rules kept for one agent',
+    async setup(w, run) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      await remember(run, 'shop', 'hold', 'The header waits', ['--until', 'the audit is over', '--paths', 'src/**', '--for', 'claude-code']);
+      await remember(run, 'shop', 'hold', 'The schema waits', ['--until', 'the audit is over', '--paths', 'db/**', '--for', 'codex']);
+    },
+    steps: (w) => [
+      start('shop'),
+      must(edit('shop', 'src/header.js', 'export default 1;\n'), /^permissionDecision: deny$/),
+      edit('shop', 'db/schema.sql', 'create table b(id int);\n'),
+      sutarta('shop', ['list', '--all']),
+      sutarta('shop', ['shared', 'show']),
+      must(sutarta('shop', ['end', idOf(w, 'schema waits'), '--why', 'It is over'], ' (the schema hold)'), /^out: Ended /),
+      must(sutarta('web', ['end', idOf(w, 'header waits'), '--why', 'It is over'], ' (the header hold)'), /^out: Ended /),
+      sutarta('shop', ['list', '--all'], ' at the end'),
+    ],
+  },
+  {
+    name: 'rules another agent recorded for itself',
+    async setup(w) {
+      w.repo('shop'); w.repo('web');
+      w.space('team', ['shop', 'web']);
+      const its = { host: 'codex', for: ['codex'], audience: 'team', repo: 'shop' };
+      w.memory('spaces/team', id('a'), { ...its, kind: 'hold', paths: ['src/**'], until: 'the audit is over' }, 'The header waits for Codex');
+      w.memory('spaces/team', id('b'), { ...its, kind: 'block', run: ['npm run reset'] }, 'Codex never resets the data');
+    },
+    steps: () => [
+      start('shop'),
+      edit('shop', 'src/header.js', 'export default 1;\n'),
+      bash('shop', 'npm run reset'),
+      sutarta('shop', ['list', '--all']),
+      sutarta('shop', ['shared', 'show']),
+      sutarta('shop', ['end', id('a'), '--why', 'It is over']),
+      sutarta('web', ['end', id('b'), '--why', 'It is over']),
+      sutarta('shop', ['move', id('a'), '--to', 'me']),
+    ],
   },
 ];

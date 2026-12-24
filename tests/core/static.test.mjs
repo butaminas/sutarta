@@ -65,9 +65,7 @@ const HOST_NAMES = [
 
 test('core names no host: no Claude names, tool names, hook events or plugin menu', () => {
   for (const f of files(CORE)) {
-    let text = fs.readFileSync(f, 'utf8');
-    // A web address among the page links people save (GitHub's, Notion's), not the host: the filter runs without one too.
-    if (path.basename(f) === 'links.js') text = text.replaceAll('https://claude\\\\.ai/', '');
+    const text = fs.readFileSync(f, 'utf8');
     for (const [re, what] of HOST_NAMES) {
       const m = text.match(re);
       assert.ok(!m, `${path.relative(PLUGIN, f)} names ${what}: "${m && m[0]}" (move it to adapters/ or the host object)`);

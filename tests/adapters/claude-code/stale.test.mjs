@@ -15,16 +15,6 @@ function stageFixture() {
   return { d, g };
 }
 
-test('a removed npm script is found (it only prints a notice)', () => {
-  const { d } = stageFixture();
-  const f = scan(d, instructionFiles);
-  const dev = f.find((x) => x.kind === 'script-removed');
-  assert.ok(dev, JSON.stringify(f));
-  assert.equal(dev.file, 'CLAUDE.md');
-  assert.match(describe(dev), /npm run dev` was removed/);
-  assert.equal(f.length, 1, JSON.stringify(f));
-});
-
 test('a moved file and a renamed function are found', () => {
   const { d, g } = stageFixture();
   fs.mkdirSync(path.join(d, 'ui/src/util'), { recursive: true });
@@ -73,15 +63,4 @@ test('instruction files and rule frontmatter', () => {
   assert.equal(isAlwaysLoaded(d, '.claude/rules/sub/b.md'), true);
   assert.equal(isAlwaysLoaded(d, 'CLAUDE.md'), true);
   assert.equal(isAlwaysLoaded(d, 'server/api/CLAUDE.md'), false);
-});
-
-test('a removal notice in output, and the instruction lines that recommend the command', async () => {
-  const { removalNotice, linesRecommending } = await import('../../../core/stale.js');
-  assert.equal(removalNotice('npm run dev has been removed. Use npm run serve instead.\n'), 'npm run dev has been removed. Use npm run serve instead.');
-  assert.equal(removalNotice('Server listening on 3000\n'), null);
-  const { d } = stageFixture();
-  const hits = linesRecommending(d, instructionFiles, 'npm run dev');
-  assert.equal(hits.length, 1);
-  assert.equal(hits[0].file, 'CLAUDE.md');
-  assert.equal(linesRecommending(d, instructionFiles, 'npm run serve').length, 0);
 });

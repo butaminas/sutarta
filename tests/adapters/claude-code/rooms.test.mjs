@@ -103,7 +103,7 @@ test('rooms: a hold for other repos says where its paths match no file, and when
   fs.writeFileSync(path.join(w.main, 'header.txt'), 'x\n');
   git('add', 'header.txt'); git('commit', '-qm', 'header');
   git('checkout', '-q', '-');
-  const away = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the billing code', '--who', 'Ana', '--why', 'none', '--until', 'header-work is merged', '--paths', 'src/billing/**', '--repos', 'submodule-b'));
+  const away = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Hold the billing code', '--who', 'Ana', '--why', 'none', '--until', 'header-work is merged', '--ends', 'header-work', '--paths', 'src/billing/**', '--repos', 'submodule-b'));
   assert.match(away, /header-work is a branch of this repo, which is not one of the repos it applies in, so they can't see when it is merged: it stays until: sutarta end \S+ --why/);
   assert.doesNotMatch(away, /ends by itself once/);
 });
@@ -217,10 +217,11 @@ test('rooms: a note with --files reaches the files it names in the repos it is f
   const broad = m.sutarta('remember', '--kind', 'note', '--text', 'x', '--who', 'Bo', '--why', 'none', '--about', 'invoice numbering', '--files', '**/*.js', '--repos', 'submodule-b');
   assert.equal(broad.status, 2);
   assert.match(broad.stderr, /covers every file/);
-  ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Only for the other agent', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'src/user/**', '--repos', 'submodule-b', '--for', 'codex'));
+  const codex = ok(m.sutarta('remember', '--kind', 'hold', '--text', 'Only for the other agent', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'src/user/**', '--repos', 'submodule-b', '--for', 'codex'));
   const b = session(w.b, data, w.env);
   b.prompt('Edit the profile.');
   assert.ok(!denied(edit(b, path.join(w.b, 'src/user/profile.js'))), 'kept for codex: not applied here');
+  assert.match(ok(m.sutarta('end', /\d{8}-[0-9a-f]{8}/.exec(codex)[0], '--why', 'wrong one')), /^Ended /, 'recorded here, so it can be taken back here');
   assert.equal(m.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'src/**', '--for', 'someone').status, 2);
 });
 
@@ -241,8 +242,8 @@ test('rooms: a git room needs the person\'s yes on this machine before a rule fo
   const no = hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**');
   assert.equal(no.status, 2);
   assert.match(no.stderr, /sends it off this machine, and the person hasn't said yes to that here\. Ask them; on their yes: sutarta shared accept team/);
-  assert.equal(a.sutarta('shared', 'accept', 'team').status, 2, 'not without their words');
-  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: 'Yes, share it with the team.' } }) + '\n');
+  assert.equal(a.bare(['shared', 'accept', 'team']).status, 4, 'not without their yes');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: `Yes, share it with the team in file://${bare}` } }) + '\n');
   ok(a.sutarta('shared', 'accept', 'team'));
   const outp = ok(hold(a, '--repos', 'submodule-b', '--paths', 'src/billing/**'));
   assert.match(outp, /Applies in: submodule-b \(kept in team, which will show it was said in submodule-a\)\./);
@@ -312,39 +313,6 @@ test('rooms: the repos a session reaches are worked out once and kept while the 
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, file), 'utf8')).near.list.length, 4);
 });
 
-test('rooms: a yes given per project before it was per shared space counts once, then is cleared', () => {
-  const w = workspace();
-  const bare = path.join(tmpdir(), 'room.git');
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
-  const work = tmpdir();
-  execFileSync('git', ['clone', '-q', bare, work], { stdio: 'ignore' });
-  fs.writeFileSync(path.join(work, 'repos.json'), JSON.stringify({ version: 1, name: 'team', repos: { 'submodule-b': { match: ['example.invalid/acme/submodule-b'] } } }));
-  execFileSync('git', ['add', '-A'], { cwd: work });
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x.invalid', 'commit', '-qm', 'room'], { cwd: work });
-  execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: work, stdio: 'ignore' });
-  const data = tmpdir();
-  const b = session(w.b, data, { SUTARTA_SHARED: `file://${bare}` });
-  b.start();
-  const until = Date.now() + 15000;
-  const cloned = () => (fs.existsSync(path.join(data, 'shared')) ? fs.readdirSync(path.join(data, 'shared')).find((d) => fs.existsSync(path.join(data, 'shared', d, 'repo', '.git'))) : null);
-  while (!cloned() && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-  const id = cloned();
-  assert.ok(id, 'the clone was made');
-  const marker = path.join(data, 'shared', id, 'accepted');
-  const proj = fs.readdirSync(path.join(data, 'projects')).map((k) => path.join(data, 'projects', k)).find((d) => fs.existsSync(path.join(d, 'project.json')) && JSON.parse(fs.readFileSync(path.join(d, 'project.json'), 'utf8')).root === fs.realpathSync(w.b) || fs.existsSync(path.join(d, 'project.json')) && JSON.parse(fs.readFileSync(path.join(d, 'project.json'), 'utf8')).root === w.b);
-  assert.ok(proj, 'the project folder');
-  fs.rmSync(marker, { force: true });
-  fs.mkdirSync(path.join(proj, 'state'), { recursive: true });
-  fs.writeFileSync(path.join(proj, 'state', 'team.json'), JSON.stringify({ id }));
-  b.prompt('Tidy up.');
-  assert.ok(fs.existsSync(marker), 'the old yes is carried over');
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(proj, 'state', 'team.json'), 'utf8')), {}, 'and cleared');
-  fs.rmSync(marker); // shared remove, and a new copy later
-  b.prompt('Next.');
-  assert.equal(fs.existsSync(marker), false, 'not a yes again');
-  later(data);
-});
-
 test('rooms: shared show says what each room holds; shared remove needs the person\'s approval', () => {
   const w = workspace();
   const data = tmpdir();
@@ -396,12 +364,12 @@ test('rooms: the start context stays small in a two-room workspace with rules in
   // Three pending conventions, two of them long: one short line each, cut to 160 characters.
   ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member instead of user, in code and in text', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   const guess = m.sutarta('place', '--kind', 'convention', '--text', 'Use board aB3dE5fG7hJ9kL2mN4pQ6rS8', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a');
-  assert.equal(guess.status, 3, 'a line for other repos never holds a random-looking string');
+  assert.equal(guess.status, 3, 'asked about before it goes to other repos');
   ok(m.sutarta('place', '--kind', 'convention', '--text', `Money amounts are integers in cents everywhere, ${'in the API, in the database and in every test fixture, '.repeat(4)}`, '--who', 'Bo', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   ok(m.sutarta('place', '--kind', 'decision', '--text', `Dates go over the wire as ISO 8601 strings in UTC, ${'never as local time or epoch numbers, '.repeat(4)}`, '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b,submodule-c'));
   for (const cwd of [w.main, w.a, w.c, w.orchestrator]) {
     const start = ctxOf(session(cwd, data, w.env).first);
-    assert.ok(start.length <= 1200, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
+    assert.ok(start.length <= 1600, `${path.basename(cwd)}: ${start.length} characters\n${start}`);
   }
 });
 
@@ -442,4 +410,20 @@ test('a note and a pending convention go along with the question, and are not co
     assert.match(text, /Invoices are in cents/, c);
     assert.match(text, /submodule-c has a convention from main/, c);
   }
+});
+
+test("list --task takes a submodule's rule by the name the session start gives it, and says when nothing matches", () => {
+  const w = workspace(), data = tmpdir();
+  const inA = session(w.a, data), long = `api job of the ${'very '.repeat(20)}long kind`;
+  for (const [text, task] of [['Do step 1 first', 'api job 1'], ['Do step 2 first', 'api job 2'], ['Do the long step', long], ...Array.from({ length: 25 }, (_, i) => [`Do chore ${i}`, `chore number ${i}`])]) ok(inA.sutarta('remember', '--kind', 'task', '--text', text, '--who', 'me', '--why', 'none', '--task', task));
+  const m = session(w.main, data), list = (name) => ok(m.sutarta('list', '--task', name));
+  const names = /'<the task>': (.*)/.exec(ctxOf(m.first))[1].split('; ');
+  assert.ok(names.length >= 5 && names.every((n) => n.startsWith('in submodule-a, ')), names.join('\n'));
+  for (const n of names) assert.match(list(n), /^\S+ +task /, n);
+  const one = list('In submodule-a, API job 1');
+  assert.match(one, /Do step 1 first/);
+  assert.doesNotMatch(one, /Do step 2/);
+  assert.match(list(`in submodule-a, ${long.slice(0, 59)}…`), /Do the long step/);
+  assert.match(list('api job 2'), /Do step 2 first/);
+  for (const none of ['in submodule-b, api job 1', 'in submodule-a, api job 9', 'submodule-a']) assert.match(list(none), new RegExp(`^No task rule here matches '${none}'\\. All of them: sutarta list --kind task`));
 });

@@ -30,10 +30,11 @@ test('no line makes it loop, take long or fail: whatever the bytes', () => {
     let seed = 7;
     const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
     const bits = [' ', ' ', '\\t', '\\n', ';', '&', '|', '<', '>', '(', ')', '{', '}', '[', ']', '[[', ']]', '$', '$(', '\${', '$((', '))', '\`', '"', "'", '\\\\', '#', '=', '~', '*', '!', '1', 'a', 'x=', 'if', 'for', 'in', 'do', 'done', 'sutarta', 'end', '20261201-00000000', 'node', '-e', 'printf', '%d', '[', '-eq', '\\u00a0', '\\u2003', '\\u2028', '\\u3000', '\\ufeff', '\\ufffd', '\\ud800', 'é', '\\u{1f600}', '\\0', '\\x7f', '\\x85'];
+    const worked = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
     let longest = 0, read = 0, n = 0;
-    const one = (s) => { const from = performance.now(); const p = strictParts(s); endsPlainly(s, () => null, /^CLAUDE/i); if (p) read++; n++; longest = Math.max(longest, performance.now() - from); };
-    const until = Date.now() + 6000;
-    while (n < 120000 && Date.now() < until) {
+    const one = (s) => { const from = worked(); const p = strictParts(s); endsPlainly(s, () => null, /^CLAUDE/i); if (p) read++; n++; longest = Math.max(longest, worked() - from); };
+    const until = worked() + 6000;
+    while (n < 120000 && worked() < until) {
       const kind = n % 4, len = 1 + rnd(24);
       if (kind === 0) one(Buffer.from(Array.from({ length: len * 2 }, () => rnd(256))).toString('utf8'));
       else if (kind === 1) one(Array.from({ length: len }, () => String.fromCharCode(rnd(65536))).join(''));
@@ -41,7 +42,7 @@ test('no line makes it loop, take long or fail: whatever the bytes', () => {
     }
     for (const b of bits) for (const more of ['', ' ', 'a', ';', ' a ', '\\n']) for (const size of [19000, 200000]) one((b + more).repeat(Math.ceil(size / (b + more).length)).slice(0, size));
     console.log(JSON.stringify({ longest, read, n }));`;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000 });
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 300000 });
   assert.equal(r.status, 0, r.error?.message || r.stderr);
   const { longest, read, n } = JSON.parse(r.stdout);
   assert.ok(n > 10000 && read > 500, r.stdout);

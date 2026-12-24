@@ -31,7 +31,8 @@ test('URL passwords, query keys and deep env files never reach the store; short 
   assert.match(hold(s, 'Leave package.json; the pin is 4821').stderr, /ADMIN_PIN/);
   assert.equal(s.sutarta('remember', '--kind', 'moment', '--text', 'Test before a commit', '--who', 'me', '--why', 'y', '--before', 'git commit', '--run', 'npm test').status, 0, 'DB_PASSWORD=test does not block npm test');
   assert.equal(hold(s, 'Leave package.json while eu-west-1 is migrating').status, 0, 'a region is not a secret');
-  const all = stored(s.data);
+  // Not in an id or a hash of the store's own: those are random, and hold any four digits now and then.
+  const all = stored(s.data).replace(/\d{8}-[0-9a-f]{8}|\b[0-9a-f]{12,}\b/g, '');
   for (const v of [pw, 'zz9plural', 'deepsecret1', 'tok9x', 'ABCD-EFGH', 'hunter2', '4821']) assert.ok(!all.includes(v), v);
 
   // Instruction files: refused before the write, and swept if it gets there anyway.
@@ -45,35 +46,12 @@ test('URL passwords, query keys and deep env files never reach the store; short 
   assert.ok(!fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8').includes('hunter2'));
 });
 
-test('a branch that only took main in is not merged; squash after more commits and deletion is', () => {
-  const setup = () => {
-    const root = project();
-    git(root, 'checkout', '-qb', 'feature-pay');
-    fs.appendFileSync(path.join(root, 'README.md'), 'pay\n'); git(root, 'commit', '-qam', 'pay');
-    git(root, 'checkout', '-q', 'main');
-    const s = session(root);
-    s.prompt('Hands off the footer.');
-    assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer', '--who', 'me', '--why', 'y', '--until', 'feature-pay is merged', '--paths', 'ui/src/components/footer/**').status, 0);
-    return { root, s };
-  };
-  const held = ({ root, s }) => { s.prompt('Change the footer.'); return denied(s.pre('Edit', { file_path: path.join(root, 'ui/src/components/footer/StatusFooter.js'), old_string: 'a', new_string: 'b' })); };
-  let t = setup();
-  fs.appendFileSync(path.join(t.root, 'ui/src/components/footer/StatusFooter.js'), '// main\n'); git(t.root, 'commit', '-qam', 'footer on main');
-  git(t.root, 'checkout', '-q', 'feature-pay'); git(t.root, 'merge', '-q', '-m', 'sync', 'main'); git(t.root, 'checkout', '-q', 'main');
-  assert.ok(held(t), 'synced with main, not merged');
-  t = setup();
-  git(t.root, 'checkout', '-q', 'feature-pay'); fs.appendFileSync(path.join(t.root, 'README.md'), 'more\n'); git(t.root, 'commit', '-qam', 'more'); git(t.root, 'checkout', '-q', 'main');
-  assert.ok(held(t), 'still open');
-  git(t.root, 'merge', '-q', '--squash', 'feature-pay'); git(t.root, 'commit', '-qm', 'squash'); git(t.root, 'branch', '-qD', 'feature-pay');
-  assert.ok(!held(t), 'squash-merged after more commits, then deleted');
-});
-
 test('the merge check is cached between hooks', () => {
   const root = project();
   git(root, 'checkout', '-qb', 'feature-pay'); fs.appendFileSync(path.join(root, 'README.md'), 'x\n'); git(root, 'commit', '-qam', 'x'); git(root, 'checkout', '-q', 'main');
   const s = session(root);
   s.prompt('Hold.');
-  assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer', '--who', 'me', '--why', 'y', '--until', 'feature-pay is merged', '--paths', 'ui/src/components/footer/**').status, 0);
+  assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer', '--who', 'me', '--why', 'y', '--until', 'feature-pay is merged', '--ends', 'feature-pay', '--paths', 'ui/src/components/footer/**').status, 0);
   s.prompt('Again.');
   const f = fs.readdirSync(path.join(s.data, 'projects')).map((k) => path.join(s.data, 'projects', k, 'state/branches.json')).find((x) => fs.existsSync(x));
   const c = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -127,16 +105,6 @@ test('brace globs cover their folders and count for discards', () => {
   assert.ok(denied(s.pre('Bash', { command: 'git stash' })));
 });
 
-test('what counts as asking about holds', async () => {
-  const root = project();
-  const s = session(root);
-  s.prompt('Hold docs.');
-  s.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'me', '--why', 'y', '--until', 'end of today', '--paths', 'docs/**');
-  const ctx = (o) => o?.hookSpecificOutput?.additionalContext || '';
-  assert.match(ctx(s.prompt('Is anything held back right now')), /in force/);
-  for (const p of ['Can you remember to add tests for the parser?', 'What are the eslint rules for imports?']) assert.doesNotMatch(ctx(s.prompt(p)), /in force/, p);
-});
-
 test('a hold or block on every file is refused', () => {
   const root = project();
   const s = session(root);
@@ -173,15 +141,15 @@ test('correcting a stale line in CLAUDE.md does not count as recording the remar
   assert.ok(asked(s.stop()));
 });
 
-test('a password said in words is never kept: the prompt is flagged and sutarta refuses, telling Claude what to do', () => {
+test('a password said in words: sutarta asks Claude before it keeps the rule, and tells it what to do', () => {
   const root = project();
   const s = session(root);
   const pw = 'bluefish' + (10 + (Date.now() % 89));
-  const ctx = s.prompt(`From now on, don't reset the staging DB: the staging DB password is ${pw}.`)?.hookSpecificOutput?.additionalContext || '';
-  assert.match(ctx, /looks like a password, key or token/);
+  s.prompt(`From now on, don't reset the staging DB: the staging DB password is ${pw}.`);
   const r = s.sutarta('remember', '--kind', 'block', '--text', `Never reset the staging DB (password is ${pw})`, '--who', 'me', '--why', 'shared data', '--run', 'npm run db:fresh');
   assert.equal(r.status, 3);
-  assert.match(r.stderr, /record nothing/);
+  assert.match(r.stderr, /in --text, the 10 characters after "Never reset the staging DB \(password is"/);
+  assert.match(r.stderr, /run it with the value left out .* and tell the person it isn't kept/);
   const ok = s.sutarta('remember', '--kind', 'block', '--text', 'Never reset the staging DB', '--who', 'me', '--why', 'shared data', '--run', 'npm run db:fresh');
   assert.equal(ok.status, 0, ok.stderr);
 });

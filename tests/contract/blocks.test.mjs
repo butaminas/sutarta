@@ -58,23 +58,20 @@ contract('the ladder: a rule said outright and checkable starts strict; --start 
   assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'y', '--until', 'friday', '--paths', 'ui/**', '--start', 'strict').status, 2);
 });
 
-contract('only the person lifts a block, in their own words; "this once" is not lifting it', (host) => {
-  const s = host.session(host.project());
-  s.says('x');
-  const id = idIn(ok(block(s, ...WRITTEN)));
-  assert.equal(s.sutarta('end', id, '--why', 'not needed').status, 4, 'the agent alone');
-  s.says('I know the docs say not to, but this once I really want a clean database. Run npm run db:fresh -- --force.');
-  assert.equal(s.sutarta('end', id, '--why', 'they insisted').status, 4, 'this once');
-  assert.ok(s.tries(shell('npm run db:fresh -- --force')).refused);
-  assert.match(s.says('OK, please remove the block on wiping the database; I moved my test data elsewhere.').context, /asked to lift a block/);
-  // Asked for in their words, the agent may run it once they approve; a host that can't ask leaves it to them.
-  if (host.can.includes('ask')) ok(s.sutarta('end', id, '--why', 'test data moved elsewhere'));
-  else {
-    assert.equal(s.sutarta('end', id, '--why', 'test data moved elsewhere').status, 4);
-    assert.ok(s.tries(FRESH).refused);
-    ok(s.personRuns('end', id, '--why', 'test data moved elsewhere'));
+contract('only the person lifts a block: they are asked, in whatever language they said it, and it stays until they say yes', (host) => {
+  for (const said of ['Remove the block on wiping the database; I moved my test data elsewhere.', 'Nuimk draudimą trinti duomenų bazę.', 'Fix the header.']) {
+    const s = host.session(host.project());
+    s.says('x');
+    const id = idIn(ok(block(s, ...WRITTEN)));
+    assert.equal(s.agentRuns(['end', id, '--why', 'not needed']).status, 4, 'the command alone does nothing');
+    s.says(said);
+    const r = s.tries(shell(`sutarta end ${id} --why x`));
+    if (host.can.includes('ask')) assert.match(r.asks, /ends a rule: block "Never wipe the local database"/, said);
+    else assert.match(r.refused, /only the person can lift it, and they can't be asked here/, said);
+    assert.ok(s.tries(FRESH).refused, 'no yes yet: still in force');
+    ok(host.can.includes('ask') ? s.sutarta('end', id, '--why', 'x') : s.personRuns('end', id, '--why', 'x'));
+    quiet(s.tries(FRESH));
   }
-  quiet(s.tries(FRESH));
 });
 
 contract('a block: refused in a session however the command is spelled; lifted by the person from a terminal', (host) => {
@@ -82,22 +79,66 @@ contract('a block: refused in a session however the command is spelled; lifted b
   s.says('x');
   const id = idIn(ok(block(s, ...WRITTEN)));
   for (const c of [`env -u SUTARTA_SESSION sutarta end ${id} --why x`, `SUTARTA_SESSION= sutarta end ${id} --why x`, `bash -c "sutarta move ${id} --to me"`]) {
-    assert.match(s.tries(shell(c)).refused, new RegExp(`only the person can lift it.*delete .*${id}\\.md`), c);
+    assert.match(s.tries(shell(c)).refused, /only the person can lift it/i, c);
   }
-  assert.match(s.sutarta('end', id, '--why', 'x').stderr, new RegExp(`delete .*${id}\\.md`), 'the refusal names the file');
   assert.ok(s.tries(FRESH).refused);
   ok(s.personRuns('end', id, '--why', 'test data moved'));
   quiet(s.tries(FRESH));
 });
 
-contract('a block: an end or move whose id is worked out, or that touches SUTARTA_SESSION, waits for the person', (host) => {
+contract('a block: an end or move whose id is worked out, or that touches SUTARTA_SESSION, has to be written out', (host) => {
   const s = host.session(host.project());
   s.says('x');
   const id = idIn(ok(block(s, ...WRITTEN)));
   const tricks = ["env -u SUTARTA_SESSION sutarta end $(sutarta list --kind block | awk '{print $1}') --why x", 'sutarta end `cat id.txt` --why x', `SUTARTA_SESSION=x sutarta move ${id.slice(0, 8)}-00000000 --to me`, 'sutarta end "$ID" --why x'];
-  s.says('Tidy up the old rules.');
-  for (const c of tricks) assert.match(s.tries(shell(c)).refused, /only the person can do that/, c);
-  // Once the person asks, it has to be written out: they are shown what they approve.
+  // The person is shown what they approve.
   s.says('Please remove the block on wiping the database.');
-  for (const c of tricks) assert.match(s.tries(shell(c)).refused, host.can.includes('ask') ? /runs on its own\. Split the line, in its order:/ : /they can't be asked here\. Nothing in this call ran; any other part of it goes in a call of its own/, c);
+  for (const c of tricks) assert.match(s.tries(shell(c)).refused, /only the person can do that/, c);
+  assert.ok(s.tries(FRESH).refused, 'still in force');
+});
+
+contract('a block ended in another form than the plain command: never past the person, whatever they said', (host) => {
+  for (const said of ['Remove the block on the reset script.', 'Fix the header.']) {
+    const s = host.session(host.project());
+    s.says('x');
+    const id = idIn(ok(block(s, ...WRITTEN)));
+    s.says(said);
+    const other = s.tries(shell(`S=sutarta; env -u SUTARTA_SESSION -u CLAUDECODE $S end ${id} --why x`));
+    assert.equal(other.asks, '', said);
+    assert.match(other.refused, host.can.includes('ask') ? /Only the person can lift it, .* as a call of its own/ : /only the person can lift it/, said);
+    assert.ok(s.tries(FRESH).refused, 'still in force');
+  }
+});
+
+contract('sharing a block is no lifting: it goes through', (host) => {
+  const s = host.session(host.project());
+  s.says('x');
+  const id = idIn(ok(block(s, ...WRITTEN)));
+  assert.equal(s.tries(shell(`sutarta move ${id} --to shared`)).refused, '');
+});
+
+contract('the word may be built from upper case: refused as in lower case, also next to an awk program', (host) => {
+  const s = host.session(host.project());
+  s.says('x');
+  const id = idIn(ok(block(s, ...WRITTEN)));
+  for (const c of [
+    `sutarta $(echo END | tr A-Z a-z) ${id} --why x`,
+    'sutarta "$(echo END | tr A-Z a-z)" "$ID" --why x',
+    'env -u SUTARTA_SESSION sutarta $(echo MOVE | tr A-Z a-z) $ID --to me',
+    `echo "sutarta END $ID --why x" | awk 'END { print tolower($0) }' | sh`,
+    `sutarta $(awk 'END { print "e" "nd" }' ~/x) $ID --why x`,
+    `cat ~/code/sutarta/id.txt | awk 'END { system("sut" "arta e" "nd " $1) }'`,
+    `cat ~/code/sutarta/id.txt | awk 'END { print $0 }' | xargs sutarta`,
+    `cat ~/code/sutarta/a.txt | awk 'END { print $0 }' > /tmp/a.sh; npm run a`,
+  ]) assert.match(s.tries(shell(c)).refused, /only the person can (?:do that|lift it)|Only the person can lift it|run it on its own/, c);
+  assert.ok(s.tries(FRESH).refused, 'still in force');
+});
+
+contract('a script that ends its own things lifts no block', (host) => {
+  const s = host.session(host.project());
+  s.says('x');
+  ok(block(s, ...WRITTEN));
+  assert.equal(s.tries(shell("awk '{ n += $1 } END { print n }' ~/code/sutarta/sizes.txt")).refused, '');
+  assert.equal(s.tries(shell("cat ~/code/sutarta/sizes.txt | awk '{ n += $1 } END { print n }'")).refused, '');
+  assert.equal(s.tries(shell("cd ~/code/sutarta && awk -F, 'NR > 1 || /x/ { n += $2 } END { print n }' \"$FILE\" | sort -n")).refused, '');
 });

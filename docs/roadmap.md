@@ -151,29 +151,21 @@ more. Some take time that grows with the square of the length. It shows only on 
 
 ## Known: a removed key can leave no copy
 
-When Claude moves a labelled key out of a scratch file and sutarta removes it at the destination, the scratch file
-may already be gone, so no copy is left. The removal message should tell Claude to say so before it deletes the
-source. 0.3.5 does the same.
+When Claude moves a key in a known format, or a `.env` value, out of a scratch file and sutarta removes it at the
+destination, the scratch file may already be gone, so no copy is left. The removal message should tell Claude to say so
+before it deletes the source.
 
-## Known: a second note about random strings
+## Known: a second note in one turn
 
-Claude is meant to get one note a turn about random-looking strings. When the host gives no turn id, two such
+Claude is meant to get one note a turn about what may be a secret. When the host gives no turn id, two such
 strings in one turn can bring two notes.
 
-## Known: secrets whose label is not read
-A random string that a label calls a secret is removed at once. In these the label is there but isn't read, so the
-string stays and Claude is told to judge it:
+## Known: secrets Claude isn't pointed at
 
-- **A list of names and values where the value comes first:** `- value: …` with `name: API_TOKEN` on the line below it.
-- **A Kubernetes secret:** the values under `data:` in a file with `kind: Secret`.
-- **A heading that comes later:** the string is written first and a heading such as "API keys" is put above it in a
-  later edit. Only added lines are checked.
-- **`curl -u admin:…`:** a password after a user's name in an option that doesn't say it is one.
-- **"PAT …":** the short name for a personal access token.
-- **`user/pass: bob …`:** a user's name between the label and the password, when the label's word is an ordinary one.
-- **`DB_PASS …`:** a name ending in such a word, with no sign between it and the value.
-- **`_auth` options:** an option whose name starts with an underscore.
-- **A session cookie** in the header of a `curl` command.
-- **A heading "Auth":** ordinary words count in a label, not in a heading.
-- **A list introduced without a colon:** "Our API keys" on the line above a list.
-- **Long tables:** a column's name isn't found for a row more than 200 lines below it.
+What may be a secret is Claude's to judge, but it is told only of what the filter notices. It gets no note for a password
+that is an ordinary word or is named in a way the filter doesn't read ("log in with heron"), for a value that a shell
+command copies from another file into code or docs, or for a file outside the project that isn't in a `.claude` folder.
+
+## Future: a strict mode for weaker agents
+
+- Suggested by Mindaugas, not built: an adapter for an agent less capable than Claude could switch on `maybeSecrets` (core/secrets.js) for files too, so that what may be a secret is taken out instead of left for the agent to judge.

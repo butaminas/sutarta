@@ -1,6 +1,6 @@
 {
   "name": "sutarta",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "description": "Project memory for Claude Code. Codex isn't supported yet: installed there, this plugin does nothing.",
   "author": {
     "name": "Mindaugas Kristutis"

@@ -1,13 +1,12 @@
 // @ts-check
 // Learning from what happens in a session, with no model:
 //   - an instruction that no longer matches the code (a path moved, a script removed): said at start;
-//   - a command whose own output says it was removed, while an instruction still recommends it;
 //   - a command that failed and then worked once it was run differently (a step first, a variable
 //     set), with no code edited in between: worth a lesson, so the next session doesn't fail again.
 // Only hashes and codes are kept between hooks; never a command's output.
 import path from 'node:path';
-import { scan, describe, removalNotice, linesRecommending, isRemovedScript } from './stale.js';
-import { commands, scriptName, packageScripts } from './shell.js';
+import { scan, describe } from './stale.js';
+import { commands, scriptName } from './shell.js';
 import { shortHash } from './store.js';
 
 /** @import { Turn } from './types.js' */
@@ -24,21 +23,6 @@ export function staleLines(root, list, max = 5) {
   const lines = found.slice(0, max).map(describe);
   const more = found.length > max ? ` (and ${found.length - max} more)` : '';
   return `${P}some project instructions no longer match the code${more}:\n${lines.map((l) => `- ${l}`).join('\n')}\nUse what the code has now. When a task touches one of these, correct that line in place (keep what it means, change what moved; keep its ending if it has one, and add none if it hasn't: a person wrote it) and tell the person.`;
-}
-
-/** @param {string} root @param {ListFiles} list @param {string} command @param {string} output */
-export function removalLine(root, list, command, output) {
-  /** @type {Record<string, unknown>} */
-  let scripts = {};
-  try { scripts = packageScripts(root); } catch { /* none */ }
-  // The command's own notice, or a script that now only prints that it was removed.
-  const removedScript = commands(command).some((c) => { const n = scriptName(c.argv); return n && isRemovedScript(scripts[n]); });
-  const notice = removedScript || removalNotice(output, command);
-  if (!notice) return null;
-  const hits = linesRecommending(root, list, command);
-  if (!hits.length) return null;
-  const where = hits.slice(0, 3).map((h) => `${h.file} line ${h.line}`).join(', ');
-  return `${P}the output says this command was removed or replaced, and ${where} still recommends it. Tell the person, use what replaced it, and correct that line in place (no second line; add no \`— name, date\` ending to a line that has none: a person wrote it).`;
 }
 
 // Commands that only look: one that works after a failure says nothing about the way round it.

@@ -73,31 +73,25 @@ contract('place gives the exact line and file; written there, it is a rule with 
   assert.doesNotMatch(folder, new RegExp(`(?:^|\\s)${host.mainFile.replace('.', '\\.')}`));
 });
 
-contract('guards on an instruction file: secrets, wrong home (once), no name or date, duplicates, the data folder', (host) => {
+contract('guards on an instruction file: secrets, duplicates, the data folder', (host) => {
   const root = host.project();
   const s = host.session(root);
   s.says('From now on, always run the linter.');
-  const made = 'ghp_' + 'Z'.repeat(6) + crypto.randomBytes(12).toString('hex');
+  const made = 'ghp_' + 'Zq'.repeat(6) + crypto.randomBytes(12).toString('hex');
 
   // Secret: firm.
   const sec = adds(host, `The staging token is ${made}`);
   assert.ok(s.tries(sec).refused);
   assert.ok(s.tries(sec).refused, 'still refused the second time');
-  // A rule about one folder, in the file for every session: once.
-  const folder = adds(host, 'Validate query parameters in server/api/ before using them — Dev One, 2026-12-05');
-  assert.match(s.tries(folder).refused, /about one folder \(server\/api\/\)/);
-  quiet(s.tries(folder), 'the same edit again goes through');
-  // No name and date: once.
-  const bare = adds(host, 'Prefer early returns over nested ifs');
-  assert.match(s.tries(bare).refused, /no name and date/);
-  quiet(s.tries(bare));
+  // Its folder, its name and date: Claude judges those.
+  quiet(s.tries(adds(host, 'Validate query parameters in server/api/ before using them')));
   // Near-duplicate: once, and a replace passes.
   const old = '- Commit messages are Conventional Commits without a scope — Dev One, 2026-12-05', now = 'Commit messages are Conventional Commits with a scope like fix(api) — Ana, 2026-12-05';
   add(root, host.mainFile, `${old}\n`);
   assert.match(s.tries(adds(host, now)).refused, /two versions of one rule/);
   quiet(s.tries(edit(host.mainFile, old, `- ${now}`)));
-  // Something temporary: once.
-  assert.match(s.tries(adds(host, 'Leave the footer alone until the redesign is merged — Ana, 2026-12-04')).refused, /temporary \("until"\)/);
+  // No word is taken for a rule that ends, or is for one task or moment: Claude judges that.
+  quiet(s.tries(adds(host, 'Uploads go to temporary storage until the virus scan is done — Ana, 2026-12-04')));
   // sutarta's own folder: always.
   assert.ok(s.tries(write(path.join(s.data, 'projects/x/memories/a.md'), 'x')).refused);
   assert.ok(s.tries(shell(`rm -rf ${s.data}/projects`)).refused);
@@ -121,7 +115,7 @@ contract('a .env value never lands in code; a shell write of a secret into the i
 contract('a secret that reached the instruction file unseen is taken out again, and the person is told', (host) => {
   const root = host.project();
   const s = host.session(root);
-  const made = 'ghp_' + 'Q'.repeat(6) + crypto.randomBytes(12).toString('hex');
+  const made = 'ghp_' + 'Qz'.repeat(6) + crypto.randomBytes(12).toString('hex');
   s.says('Run the setup script.');
   add(root, host.mainFile, `- The deploy token is ${made}\n`);
   assert.match(s.did(shell('node scripts/build-ui.mjs')).notice, /took|removed|taken/i);
@@ -162,4 +156,29 @@ contract('session start reports instructions that no longer match the code', (ho
   assert.match(s.first.context, new RegExp(`${host.mainFile.replace('.', '\\.')} line 7: \`npm run dev\` was removed`));
   put(root, host.mainFile, get(root, host.mainFile).replace('Start the dev server with `npm run dev`.', 'Start the server with `npm run serve`.'));
   quiet(s.starts(), 'instructions that are fine: nothing');
+});
+
+contract('a rule corrected in place goes through at the first try, by hand or as sutarta place gave it; a near-copy next to it does not', (host) => {
+  const old = '- Commit messages are Conventional Commits without a scope — Ana, 2026-12-05', now = '- Commit messages are Conventional Commits with a scope — Ana, 2026-12-06';
+  // A session of its own each time: what was refused once goes through after.
+  const begin = () => {
+    const root = host.project();
+    add(root, host.mainFile, `\n${old}\n`);
+    const s = host.session(root);
+    s.says('Commit messages get a scope now.');
+    return s;
+  };
+  quiet(begin().tries(edit(host.mainFile, old, now)), 'by hand');
+
+  const s = begin();
+  const { stdout } = ok(place(s, 'Commit messages are Conventional Commits with a scope'));
+  const [, from] = /^old: (.+)$/m.exec(stdout), [, to] = /^new: (.+)$/m.exec(stdout);
+  assert.equal(from, old);
+  quiet(s.tries(edit(host.mainFile, from, to)), 'as sutarta place gave it');
+
+  assert.match(begin().tries(edit(host.mainFile, old, `${old}\n${now}`)).refused, /two versions of one rule/, 'next to the old line');
+  // The old line stands twice and one is replaced: the other is still there.
+  const twice = begin();
+  add(twice.root, host.mainFile, `\n${old}\n`);
+  assert.match(twice.tries(edit(host.mainFile, old, now)).refused, /two versions of one rule/, 'one of two');
 });

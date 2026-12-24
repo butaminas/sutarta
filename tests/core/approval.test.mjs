@@ -1,21 +1,38 @@
-// Ending or moving a rule in a longer command: one that can be read is to be run on its own, so that the
-// person is asked about it alone; one that can't be read could lift a block, and waits for the person's
-// words. Run through the real hook, with a block and an ordinary rule recorded.
+// Which commands wait for the person (core/approval.js), and how a shell line with one in it is read: what
+// runs in it, what only mentions it, and what could lift a block. In one process, on the fake host: that the
+// person is asked, and what their yes is good for, is in tests/contract/approvals.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { project, session, denied, reasonOf, aloneIn } from './flow.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PLUGIN, tmpdir, worked } from '../helpers.mjs';
+import * as engine from '../../core/session.js';
+import { SENSITIVE, sensitive, calls } from '../../core/approval.js';
+import { createHost } from '../contract/fake/host.mjs';
 
-const root = project();
-const s = session(root);
-s.prompt('x');
-const kept = (...args) => { const r = s.sutarta('remember', ...args); assert.equal(r.status, 0, r.stderr); };
-kept('--kind', 'block', '--text', 'Never wipe the local data', '--who', 'me', '--why', 'it is slow to rebuild', '--run', 'npm run wipe', '--start', 'strict');
-kept('--kind', 'task', '--text', 'A changelog line for each release', '--who', 'me', '--why', 'people read it', '--task', 'cut a release');
-const list = s.sutarta('list').stdout;
-const BLOCK = list.match(/(\d{8}-[0-9a-f]{8})\s+block/)[1], RULE = list.match(/(\d{8}-[0-9a-f]{8})\s+task/)[1];
-s.prompt('Tidy up the old rules.');
-const run = (command) => s.pre('Bash', { command });
+const root = tmpdir(), env = { SUTARTA_DATA: tmpdir(), FAKE_HANDOFF: path.join(tmpdir(), 'handoff.json') };
+fs.mkdirSync(path.join(root, '.git'));
+const host = { ...createHost({ env }), ownEnv: /^FAKE/, asks: true };
+const at = (sessionId = 's1') => engine.context(host, { cwd: root, sessionId, turnId: 't1' });
+engine.sessionStart(at(), { source: 'startup' });
+const { store } = at();
+const kept = (meta, body) => store.write({ decided_by: ['Ana'], said_at: '2026-12-04', ...meta }, body).meta.id;
+const BLOCK = kept({ kind: 'block', run: ['npm run wipe'], state: 'active' }, 'Never wipe the local data'), RULE = kept({ kind: 'task', task: 'cut a release' }, 'A changelog line for each release');
 const NONE = '20261201-00000000';
+engine.prompt(at(), 'Tidy up the old rules.');
+const run = (command, sid) => engine.beforeTool(at(sid), { kind: 'shell', command }) || {};
+// The command a refusal says to run on its own: a line of it.
+const aloneIn = (text) => text.split('\n').find((l) => /^sutarta /.test(l) && !/^sutarta [a-z ]+: /.test(l));
+
+test('the list: these commands and no others', () => {
+  const yes = [['end', 'x'], ['--why', 'y', 'end', 'x'], ['move', 'x', '--to', 'me'], ['move', 'x', '--to=me'], ['shared', 'remove', 'x'], ['hook', 'install'], ['hook', 'remove'], ['stats', 'off'], ['place', '--from', 'x', '--decline', 'no']];
+  const no = [[], ['help'], ['end', '--help'], ['status'], ['list', '--all'], ['why', 'end'], ['check'], ['report'], ['stats'], ['stats', 'on'], ['hook'], ['hook', 'status'], ['move', 'x', '--to', 'shared'],
+    ['shared'], ['shared', 'status'], ['shared', 'show'], ['shared', 'use', 'x'], ['shared', 'cover', 'h/o/*'], ['shared', 'about', 'x'], ['shared', 'connect'], ['shared', 'accept', 'x'], ['place', '--text', 'end'], ['place', '--from', 'x'],
+    ['remember', '--kind', 'hold', '--text', 'Leave docs alone', '--until', 'Ana says so', '--paths', 'docs/**'], ['remember', '--kind', 'block', '--text', 'end', '--run', 'npm run db:fresh']];
+  for (const a of yes) assert.ok(sensitive(a), a.join(' '));
+  for (const a of no) assert.ok(!sensitive(a), a.join(' '));
+  assert.ok(SENSITIVE.every((x) => x.does && x.why), 'each says what it does and why it is here');
+});
 
 test('an end or move that can be read, in a longer line: the next step is that command alone, and then the person is asked', () => {
   const end = `sutarta end ${RULE} --why done`;
@@ -35,13 +52,17 @@ test('an end or move that can be read, in a longer line: the next step is that c
     [`bash ./build.sh "$M"; sutarta end ${RULE} --why done`, end],
     [`npm test; echo $?; sutarta end ${RULE} --why done`, end],
   ]) {
-    const why = reasonOf(run(command));
+    const { deny: why } = run(command);
     assert.match(why, /^sutarta: nothing in this call ran\. .* needs the person's approval, and runs on its own\. Split the line, in its order:\n1\. /, command);
     // A $ in its text: the agent writes the command out, since it isn't known here.
     if (!alone) { assert.match(why, /each text written out in single quotes/, command); continue; }
     assert.equal(aloneIn(why), alone, command);
-    assert.equal(run(alone).hookSpecificOutput.permissionDecision, 'ask', alone);
+    assert.ok(run(alone).ask, alone);
   }
+  // By another spelling of its name, or its own file.
+  for (const c of [`"sutarta" ${end.slice(8)}`, `sh ${path.join(PLUGIN, 'scripts/sutarta')} ${end.slice(8)}`, `node ${path.join(PLUGIN, 'core/entry.cjs')} cli ${end.slice(8)}`, `env -u FAKE_X ${end}`]) assert.equal(aloneIn(run(c).deny || ''), end, c);
+  // $ and a backtick are text in real single quotes.
+  assert.ok(run("sutarta hook install 'a $(b) `c`'").ask);
 });
 
 test('a line that only mentions an end is no reason to refuse it', () => {
@@ -63,8 +84,9 @@ test('a line that only mentions an end is no reason to refuse it', () => {
     `sutarta list | grep -c end; echo $?`,
     'sutarta remember --kind note --text "the end of $PROJECT" --who me --why x --about y',
     'grep -n SUTARTA_SESSION ~/code/sutarta/core/cli.js | grep end',
-  ].filter((c) => denied(run(c)));
+  ].filter((c) => run(c).deny);
   assert.deepEqual(refused, []);
+  for (const c of ["git commit -m 'Document sutarta end'", 'grep -rn "sutarta" end', 'echo sutarta hook install']) assert.deepEqual(run(c), {}, c);
 });
 
 test('a block stays: nothing that could lift one gets by', () => {
@@ -91,7 +113,7 @@ test('a block stays: nothing that could lift one gets by', () => {
     `cp ~/x/scripts/sutarta /tmp/s; /tmp/s end "$ID" --why x`, `ln -s ~/x/scripts/sutarta /tmp/s && /tmp/s end "$ID"`, `ln -s ~/x/scripts/su* /tmp/s; /tmp/s end "$ID"; ${ok}`, `PATH=$X:$PATH; ${ok}`, `PATH=$X ${ok}`, `export PATH=$X:$PATH; ${ok}`, `hash -p "$X" sutarta; ${ok}`,
     // The session's variable, or another one the command reads.
     `SUTARTA_SESSION= sutarta end "$ID" --why x`, `SUTARTA_SESSION=x sutarta end ${RULE} --why x`, `unset SUTARTA_SESSION; ${ok}`, `export SUTARTA_SESSION=; ${ok}`, `export -n SUTARTA_SESSION; ${ok}`, `env -u SUTARTA_SESSION ${ok}`, `env -i ${ok}; echo $?`, `S=SUTARTA_SESSION; unset $S; ${ok}`,
-    `SUTARTA_DATA=$X ${ok}`, `export SUTARTA_PROJECT_ROOT=$X; ${ok}`, `read SUTARTA_SESSION < /dev/null; ${ok}`, `for SUTARTA_SESSION in ""; do ${ok}; done`, `declare SUTARTA_SESSION=; ${ok}`, `X=1 HOME=$Y ${ok}`, `CLAUDE_PROJECT_DIR=$Y ${ok}`, `export CLAUDE_PLUGIN_DATA=$Y; ${ok}`, `A=$X ${ok}`, `NODE_OPTIONS="--require $X" ${ok}`,
+    `SUTARTA_DATA=$X ${ok}`, `export SUTARTA_PROJECT_ROOT=$X; ${ok}`, `read SUTARTA_SESSION < /dev/null; ${ok}`, `for SUTARTA_SESSION in ""; do ${ok}; done`, `declare SUTARTA_SESSION=; ${ok}`, `X=1 HOME=$Y ${ok}`, `FAKE_HOME=$Y ${ok}`, `export FAKE_DATA=$Y; ${ok}`, `A=$X ${ok}`, `NODE_OPTIONS="--require $X" ${ok}`,
     `for x SUTARTA_SESSION in a b; do ${ok}; done; echo $?`,
     // A space the shell doesn't split at, zsh's } without a ;, what follows a ]], text run as code.
     `sutarta end "$ID" --why x; echo a\u00a0b`, `sutarta end "$ID" --why x\u3000`, `echo \u2003; sutarta end "$ID"`, `if (false) { echo } else { sutarta end "$ID" --why x }`, `{ echo } always { sutarta end "$ID" --why x }`, `{ echo; } always { sutarta end "$ID" --why x; }`, `if [[ 1 ]] sutarta end "$ID"`,
@@ -102,13 +124,45 @@ test('a block stays: nothing that could lift one gets by', () => {
     `(sutarta end "$ID" --why x)`, `{ sutarta end "$ID" --why x; }`, `echo "$(sutarta end "$ID" --why x)"`, `X=$(sutarta end $ID --why x)`, `true && sutarta end "$ID"`, `if true; then sutarta end "$ID"; fi`, `case x in x) sutarta end "$ID";; esac`, `sutarta end "$ID" --why x &`, `! sutarta end "$ID"`,
     // Written to be misread: an escape, a comment that isn't one, an open quote.
     `sutarta \\\n end "$ID"; sutarta end`, `echo a#b; sutarta end "$ID"`, `echo '#'; sutarta end "$ID"`, `echo "\\"; sutarta end $ID; echo \\""; sutarta end "$ID"`, `echo 'a\\'; sutarta end "$ID" ; echo ''`, `echo "sutarta end; $ID`, `echo $'\\''; sutarta end "$ID"; echo '`,
-  ].filter((c) => !denied(run(c)));
+  ].filter((c) => !run(c).deny);
   assert.deepEqual(passed, []);
 });
 
 test('a block written out is named in the refusal, wherever it stands in the line', () => {
   for (const c of [`M=~/x; ls "$M"; sutarta end ${BLOCK} --why x`, `sutarta end ${RULE} --why x; echo $?; sutarta end ${BLOCK} --why x`, `echo "$(sutarta end ${BLOCK})"`, `B=${BLOCK}; sutarta end "$B" --why x`]) {
-    assert.match(reasonOf(run(c)), new RegExp(`${BLOCK} is a block; only the person can lift it`), c);
+    assert.match(run(c).deny, new RegExp(`${BLOCK} is a block.*[Oo]nly the person can lift it`), c);
   }
 });
 
+test('a heredoc that is only printed or written runs nothing; one fed to a shell does', () => {
+  const body = (head, end = 'EOF') => `${head}\nsutarta stats off\n${end}`;
+  for (const c of [body("cat <<'EOF'"), body('cat <<"EOF" > notes.txt'), body("cat > run.sh <<-'EOF'", '\tEOF'), body("tee notes.txt <<'EOF'") + '\nls', body('cat <<EOF'), body('cat <<EOF > notes.txt'), body('cat <<-EOF', '\tEOF'), body("cat <<'THE END'", 'THE END'), 'cat > setup.md <<EOF\nGenerated $(date)\nsutarta hook install\nEOF', 'cat <<EOF\nOn `date`:\nsutarta stats off\nCosts \\$(5)\nEOF',  'cat <<EOF\nIn $HOME, it\'s:\nsutarta stats off\nEOF']) assert.ok(!run(c).deny, c);
+  for (const c of [body("bash <<'EOF'"), body("cat <<'EOF' | sh"), body("sudo -u x zsh -s <<'EOF'"), body("cat <<'EOF'") + '\nsutarta stats off', body("cat <<'EOF'", 'EOFF'),
+    body('bash <<EOF'), body('cat <<EOF | sh'), 'cat <<EOF\n$(\nsutarta stats off\n)\nEOF', 'cat <<EOF\nIt is $(date; echo ")"; sutarta stats off)\nEOF',  'cat <<EOF\n`\nsutarta stats off\n`\nEOF', body('cat <<EOF') + '\nsutarta stats off']) assert.ok(run(c).deny, c);
+});
+
+test('what a line runs: without its comments, its redirects, and files of another project that share the name', () => {
+  const read = (line) => calls(line, root);
+  const end = ['end', RULE, '--why', '#12 is done'];
+  assert.deepEqual(read(`sutarta end ${RULE} --why '#12 is done' # don't; sutarta stats off`), [end]);
+  assert.deepEqual(read(`echo a#b; sutarta end ${RULE} --why \\#12\\ is\\ done`), [end]);
+  assert.deepEqual(read(`echo '# x'; sutarta end ${RULE} --why "#12 is done"`), [end]);
+  for (const line of ['echo "a\n# b"; sutarta stats off', 'ls # x\nsutarta stats off', 'sutarta stats off > receipt.txt', 'sutarta stats off >>"my receipt.txt" 2>&1', 'sutarta stats off &> /dev/null']) assert.deepEqual(read(line), [['stats', 'off']], line);
+  assert.deepEqual(read(`sutarta end ${RULE} --why 'x > y'`), [['end', RULE, '--why', 'x > y']], 'a > in quotes is part of the reason');
+  fs.mkdirSync(path.join(root, 'tools'));
+  for (const f of ['cli.js', 'sutarta', 'entry.cjs']) fs.writeFileSync(path.join(root, 'tools', f), '');
+  for (const line of ['node tools/cli.js stats off', 'sh tools/sutarta stats off', './tools/sutarta stats off', 'node tools/entry.cjs cli stats off']) assert.deepEqual(read(line), [], line);
+});
+
+test('with no session to keep an approval in, it says who can run it, and gives nothing to repeat for ever', () => {
+  const { deny } = run('sutarta stats off', null);
+  assert.match(deny, /that can't be kept here \(no session/);
+  assert.doesNotMatch(deny, /run only/);
+});
+
+test('a long command full of << is read at once', () => {
+  const lines = Array.from({ length: 3000 }, (_, i) => `  std::cout << "it's ${i} sutarta" << value_${i} << std::endl;`).join('\n');
+  const from = worked();
+  for (const c of [`cat > a.cpp <<'EOF'\n${lines}\nEOF`, `cat > a.cpp <<'EOF'\n${lines}`, `cat > a.cpp <<EOF\n${lines}\nEOF`]) assert.deepEqual(calls(c, '/'), []);
+  assert.ok(worked() - from < 3000);
+});

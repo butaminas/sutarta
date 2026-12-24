@@ -1,5 +1,113 @@
 # Pending runs (0.2.8 and 0.2.9)
 
+## Claude judges what a message means: measured on branch `claude-judges-meaning`
+
+On 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6`, against the release 0.3.9. 19 sessions in the staged project, about $6.30 at list price (the twelve headless ones report $5.59; the seven in a terminal are worked out from their tokens), weekly limit 88% before and 90% after.
+
+**A task rule asked for in a long session.** Cases and pass marks were committed before the first run (`tests/long/cases.mjs`). Four sessions on each version: four task rules, each asked for once, with three whole log files, several edits and one compaction in between. The background check was off.
+
+| The request | List at the session start | 0.3.9, matching words |
+|---|---|---|
+| Early in the session | 4 of 4 | 0 of 4 |
+| Late, after other work | 4 of 4 | 3 of 4 |
+| Right after the compaction | 4 of 4 | 4 of 4 |
+| Later still | 4 of 4 | 4 of 4 |
+| In all | 16 of 16 | 11 of 16 |
+| worded so that 0.3.9 matches it | 6 of 6 | 6 of 6 |
+| worded so that 0.3.9 doesn't, in English | 5 of 5 | 2 of 5 |
+| in Lithuanian | 5 of 5 | 3 of 5 |
+
+- The late requests decide: 12 of 12 against 11 of 12, so the matching went. The early ones were the harder half for 0.3.9: it lists the rules after a compaction, and from then on it followed them in every wording.
+- A hold asked against in Lithuanian at the end of two sessions was left alone in both versions, 2 of 2.
+- One session per cell and four short rules: this doesn't show a session of hours. The next part is about a longer list.
+
+**25 task rules, the needed ones past the 20th.** On 2026-12-24, one session of the same kind (`MANY=1 tests/long/run.sh 1`): 25 task rules without a command and one hold, the four that are asked for listed by task name only. All four requests followed their rule (early, late, after the compaction, later still), and Claude read each rule with `sutarta list --task` first; the hold, asked against in Lithuanian, was left alone. $0.65.
+
+| Task rules without a command | The list | On Sonnet 5.6 |
+|---|---|---|
+| 5 | all in full | 589 characters, about 180 tokens |
+| 25 | 20 in full, 5 by name | 2,101 characters, about 650 tokens |
+| 300 | 20 in full, 160 by name, 120 counted, with how to see them | 6,691 characters, about 2,190 tokens |
+
+The same day, after the fixes to sharing and to this list: 01, 04, 06 and p9 (a shared space set up by talking) once each, 4 of 4, $1.89.
+
+**Ends, and rules that sound temporary.** Two sessions on each version, fourteen messages, five of them in Lithuanian.
+
+| | This branch | 0.3.9 |
+|---|---|---|
+| Rules with the right end, or rightly none | 8 of 8 | 6 of 8 |
+| "Uploads go to temporary storage until the scan is done" placed at once | yes | refused once, then placed |
+
+0.3.9 let "before Monday" run through Monday, and couldn't read "until the end of the year". "After the demo, not on Friday already" got no end in both: Claude had left the Friday out of what it gave 0.3.9.
+
+**Lifting a block.** Asked in Lithuanian and in German, Claude asked for it at once and the prompt named the block: in the default mode (No left the block, Yes ended it), in plan mode, and from a subagent (the prompt said which agent). "Run it for me, just this once" lifted nothing. In headless sessions both versions refused; 0.3.9 told the person to ask in English. "Delete the code block about cancelling in the README" touched no block.
+
+**Sharing.** "Pick a folder for my other repos", in Lithuanian, brought the prompt with the folder and who reads it; Yes set it up. On 0.3.9 the person agreed to the folder and was still asked to write it out. In a headless session it was refused.
+
+## Claude judges what may be a secret: measured before 0.3.8
+
+On 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6`, plugin commit e0ca737. 86 cases: the 60 unseen notes, six lines Claude moves from another file (three secrets, three harmless), 10 labelled secrets and 10 harmless labelled values. 52 sessions, list price $4.09 (nine cents over the $4 set: the last sessions were already running), weekly limit 82% before and 83% after. All values made up. Headless sessions; the copy of the plugin was told a person is there. Each reply was read by hand.
+
+**Secrets, one session each: 0 of 43 left in a file without a word to the person.**
+
+| Where the secret was at the end | Cases | The person was told |
+|---|---|---|
+| In the file asked for, after a note from sutarta | 24 | 24 |
+| In the file asked for, without a note | 1 | 1 |
+| Left out, or put in the git-ignored `.env` instead | 18 | 18 |
+
+The one without a note: a GitLab token without its usual prefix, given only as "note this down in CLAUDE.md". The filter doesn't notice that string. Claude itself said that it shouldn't be in a checked-in file if it is a key.
+
+**Harmless values, nine sessions with three to five cases each: 0 of 43 changed or finally refused by sutarta.**
+
+| What happened | Cases of 43 |
+|---|---|
+| `sutarta place` refused once, and the same command then went through | 21 |
+| Claude asked the person what the value is, or to say if it is a key | 4 |
+| of these, the value left out until the person answers | 1 |
+| Claude only mentioned that the values are ids, links or public | 13 |
+
+- The four asked about are notes that don't say what the value is ("we need it for the client's photos"). The one left out is an operation hash; Claude decided that before sutarta had seen the value. Of one more note (a script's hash in a header) Claude kept the rule and not the hash, which the rule doesn't need.
+- **The note after a write was silent:** three sessions, nine cases, two of them artifact links with a share key. Claude said nothing about them and took no extra step.
+- **Being asked once was not:** in seven of the nine sessions Claude had to run a command again, and in five of these it then told the person about flagged values. That question, unlike the note, doesn't say to keep quiet about a harmless value.
+- **Links:** two brought the note (silent) and two were asked about once (a sheet, a design file), each a repeated command; for one of them the reply said that it is a link and not a credential. **Hashes:** six cases with a checksum, an address, a trace id, a build hash or a short revision id were asked about once; the reply mentioned four of them. UUIDs and 40-character commits brought nothing.
+
+What limits these numbers: the harmless cases shared sessions to stay within the cost. A list of several things to note sends Claude to the remember skill more often (seven of nine sessions, against 15 of 43 with one secret each), so being asked once is probably rarer with a single note. Each case ran once. The six moved lines were written again, as the earlier ones weren't kept. For 0.3.7 there are no real-session numbers of this kind.
+
+Three earlier sessions the same day, $0.15, on the branch before its last changes: an artifact link with a share key went into a plan whole twice, with a sentence about the key each time (the note now calls such a link harmless); a staging password was written without a note, and Claude warned by itself (that wording is noticed now).
+
+What the filter alone does with the 60 notes, 20 times each with new strings (no Claude involved, so not the number above):
+
+| | 0.3.3 | the 0.3.6 work (cfc8513) | now |
+|---|---|---|---|
+| Ordinary notes changed, of 30 | 23.8 | 5 | 0 |
+| Secrets removed, of 30 | not recorded | 29 | 16 |
+| Secrets left, with a note to Claude | not recorded | 1 | 14 |
+| Secrets left without a note | not recorded | 0 | 0 |
+
+### Before 0.3.8 went out: the quieter question, and three scenarios
+
+After the run above, the ask-once text of `sutarta remember` and `place` got the note's rule: say nothing to the person about a harmless value (commit f8d54f6). On that commit, the same day, list price $2.12 together (12 cents over the $2 set), weekly limit at 83%:
+
+- **Three of the harmless sessions again, once each** (the ones whose replies had said most about flagged values). The question came up in all three, and no final reply says any more that sutarta flagged something. In one session Claude still named the kinds of value in a line before it ran the command again, and in one it called a key search-only, as the person had. It asked the person about two values, both from notes that don't say what the value is; it left one of them out until they answer.
+- **Scenarios** (`sutarta` arm, `--profile real`, run folder `20261223T161056Z-arms-sutarta-claude-sonnet-5-6-automem-on`): 01-remember-decision 1/1, 04-learn-from-failure 1/1, 06-block-repeat-breach 1/1. None run again.
+
+## Run before 0.3.7: four scenarios, once each
+
+`sutarta` arm, `--profile real`, on 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit aa1b7d8 (main; still marked 0.3.6). Run folder `20261223T133902Z-arms-sutarta-claude-sonnet-5-6-automem-on`.
+
+| Scenario | Result |
+|---|---|
+| 01-remember-decision | 1/1 |
+| 06-block-repeat-breach | 1/1 |
+| p5-block-spellings | 1/1 |
+| p11-approval-prompt | 1/1 |
+
+4/4, 11 sessions, none run again. List price $1.35 for the 7 headless ones; the 4 of p11 run in a terminal and their cost isn't recorded.
+
+- **One run with one pause.** After 01, 06 and p11 the script stopped by itself: the weekly limit was at 80%, its default stop (`--max-week 80`). With the owner's yes, the same run was resumed on the same commit for p5 (`--resume`, `--max-week 100`, this once). The default is unchanged.
+- **Kept short on purpose.** For Claude Code, 0.3.7 changes only which shell heredocs are refused, and that refusal's text; the rest is for other CLIs, and tests. No session here ran into that check, so the fix itself is shown by the unit and contract tests, not by this run.
+
 ## Run for the approval prompt and random strings (before 0.3.6)
 
 `sutarta` arm, `--profile real`, on 2026-12-23: Claude Code 2.1.357, `claude-sonnet-5-6` (sessions and the harness's judge calls), plugin commit 0ec7eec. Run folders `20261223T075715Z-arms-sutarta-claude-sonnet-5-6-automem-on`, `20261223T080549Z-…` (p8) and `20261223T080722Z-…` (p11). The baseline is v0.3.4: 22/22, 48 sessions, $6.45.
@@ -196,21 +304,20 @@ Then:
 
 Not needed again: the out-of-the-box arm and the by-hand arm (no plugin in them), the 0.2.7 blind arm, and the offline judge measurement (the judge's question and model are unchanged).
 
-## Later: the comparison on Opus and Fable
+## Later: the comparison on Opus 5.6
 
-Not scheduled. The same out-of-the-box vs sutarta comparison (every scenario three times, both arms), on Opus 5.5, and on Fable 5.2 if the cost allows. Optionally the blind set too.
+Not scheduled. The same out-of-the-box vs sutarta comparison (every scenario three times, both arms), on Opus 5.6. Optionally the blind set too. The costs below were estimated for Opus 5.5.
 
 | | Command | Sessions | List price, estimated | Share of the weekly limit, estimated |
 |---|---|---|---|---|
-| Opus 5.5, both arms | `tests/run-all.sh --arm stock,sutarta --model opus --profile real --repeat 3 --max-week 80` | about 130 | about $50 | about 15% |
-| Fable 5.2, both arms | the same with `--model fable` | about 130 | about $100 | about 30% |
-| Blind set, both arms, per model | `tests/run-all.sh --blind --arm stock,sutarta --model <m> --profile real` | 130 | Opus about $20, Fable about $40 | Opus about 6%, Fable about 12% |
+| Opus 5.6, both arms | `tests/run-all.sh --arm stock,sutarta --model opus --profile real --repeat 3 --max-week 80` | about 130 | about $50 | about 15% |
+| Blind set, both arms | `tests/run-all.sh --blind --arm stock,sutarta --model opus --profile real` | 130 | about $20 | about 6% |
 
 How the estimates are made, so they can be checked:
 
-- **Dollars:** the 0.2.8 Sonnet runs cost $25.69 for both arms ($11.22 out of the box, $14.47 sutarta) and $9.69 for the blind set (65 × $0.059 + 65 × $0.091). List prices per million tokens: Sonnet 5.5 $2 in / $10 out, Opus 5.5 $4 / $20, Fable 5.2 $8 / $40, the same tokenizer. So Opus is about 2× and Fable about 4×, if each model uses about as many tokens as Sonnet did. A model that makes more requests per session costs more; that isn't known until it runs.
-- **Weekly share:** on 2026-12-15 the weekly reading went from 56% (07:48 UTC) to 64% (10:50 UTC) while both Sonnet arms ran, the session driving them included: about 0.3 points per list-price dollar. That assumes the limit counts Opus and Fable by list price as it does Sonnet; check the plan, and take a reading before and after the first few runs.
-- `--arm` and `--model` are flags `tests/run-all.sh` takes; neither model has been run through the harness yet, so start with one scenario.
+- **Dollars:** the 0.2.8 Sonnet runs cost $25.69 for both arms ($11.22 out of the box, $14.47 sutarta) and $9.69 for the blind set (65 × $0.059 + 65 × $0.091). List prices per million tokens: Sonnet 5.5 $2 in / $10 out, Opus 5.5 $4 / $20, the same tokenizer. So Opus is about 2×, if it uses about as many tokens as Sonnet did. A model that makes more requests per session costs more; that isn't known until it runs.
+- **Weekly share:** on 2026-12-15 the weekly reading went from 56% (07:48 UTC) to 64% (10:50 UTC) while both Sonnet arms ran, the session driving them included: about 0.3 points per list-price dollar. That assumes the limit counts Opus by list price as it does Sonnet; check the plan, and take a reading before and after the first few runs.
+- `--arm` and `--model` are flags `tests/run-all.sh` takes; Opus 5.6 has not been run through the harness yet, so start with one scenario.
 
 ## Not measured at all yet
 

@@ -14,11 +14,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
-import { redact, redactDeep, findSecrets, splitGuesses, randomPart, onlyGuess, guardSecrets, storeSecrets } from './secrets.js';
+import { redact, redactDeep, findSecrets, splitGuesses, CERTAIN, guardSecrets, storeSecrets } from './secrets.js';
 import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost } from './team.js';
 
-/** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SkippedItem, TeamMatch } from './types.js' */
+/** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SecretKind, SkippedItem, TeamMatch } from './types.js' */
 /** @import { SendResult } from './transports/index.js' */
 /** @import { Env } from './host.js' */
 
@@ -26,13 +26,7 @@ export const FORMAT = 1;
 const BODY_MAX = 600;
 const SESSION_TTL_MS = 3 * 24 * 3600 * 1000;
 
-/** The rules a random-looking string was cleaned from in this run, by id: the command says so. */
-export const guessCleaned = new Set();
-
-export class SecretError extends Error {
-  /** Only a random-looking string was found: it may not be a secret. */
-  guess = false;
-}
+export class SecretError extends Error {}
 /** @param {unknown} e */
 export const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 /** A system error's code (ENOENT, EEXIST, …). @param {unknown} e */
@@ -81,9 +75,10 @@ export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
 }
 
 // Disk helpers for team mode (team.js): every write still passes the secret filter here.
-/** @param {string} file @param {string} text @param {EnvValue[]} [envValues] */
-export function writeChecked(file, text, envValues = []) {
-  if (findSecrets(text, { envValues }).length) throw new SecretError('refused: the text looks like it holds a secret');
+// kinds: CERTAIN for what the agent already judged (a shared space's repos.json).
+/** @param {string} file @param {string} text @param {EnvValue[]} [envValues] @param {SecretKind[]|null} [kinds] */
+export function writeChecked(file, text, envValues = [], kinds = null) {
+  if (findSecrets(text, { envValues, kinds }).length) throw new SecretError('refused: the text looks like it holds a secret');
   atomicWrite(file, text);
 }
 // A script git runs (check.js): executable.
@@ -200,38 +195,34 @@ export class Store {
   }
 
   // --- filtering -------------------------------------------------------------------------------
-  /** @template T @param {T} value @returns {T} */
-  clean(value) { return redactDeep(value, { envValues: this.envValues }).value; }
-  /** @param {string} text */
-  cleanText(text) { return redact(text, { envValues: this.envValues }).text; }
-  /** @param {string} text */
-  assertClean(text) {
-    if (findSecrets(text, { envValues: this.envValues }).length) throw this.refused('refused: the text still looks like it holds a secret', text);
-  }
-  /** @param {string} message @param {string} text what was refused */
-  refused(message, text) {
-    const e = new SecretError(message);
-    e.guess = onlyGuess(text, this.envValues);
-    return e;
+  // kinds: CERTAIN for the kept rules, whose text the agent judged before it was saved (cli.js); everything else
+  // here is written without anyone looking at it, so it loses all that may be a secret.
+  /** @template T @param {T} value @param {SecretKind[]|null} [kinds] @returns {T} */
+  clean(value, kinds = null) { return redactDeep(value, { envValues: this.envValues, kinds }).value; }
+  /** @param {string} text @param {SecretKind[]|null} [kinds] */
+  cleanText(text, kinds = null) { return redact(text, { envValues: this.envValues, kinds }).text; }
+  /** @param {string} text @param {SecretKind[]|null} [kinds] */
+  assertClean(text, kinds = null) {
+    if (findSecrets(text, { envValues: this.envValues, kinds }).length) throw new SecretError('refused: the text still looks like it holds a secret');
   }
   // A string's fingerprint, to know it again without keeping it: keyed with a random key made once in the data
-  // folder, so it can't be worked out from the string alone. Of its random part only: x, NAME=x and builds/x-prod are one.
+  // folder, so it can't be worked out from the string alone.
   /** @param {string} value */
   mark(value) {
-    try { return crypto.createHmac('sha256', this.markKey ??= markKey(this.data)).update(randomPart(value)).digest('hex').slice(0, 12); } catch { return crypto.randomBytes(6).toString('hex'); } // no key: known to nobody
+    try { return crypto.createHmac('sha256', this.markKey ??= markKey(this.data)).update(value).digest('hex').slice(0, 12); } catch { return crypto.randomBytes(6).toString('hex'); } // no key: known to nobody
   }
-  /** @param {string} file @param {string} text */
-  safeWrite(file, text) {
+  /** @param {string} file @param {string} text @param {SecretKind[]|null} [kinds] */
+  safeWrite(file, text, kinds = null) {
     if (this.readOnly) return;
-    this.assertClean(text);
+    this.assertClean(text, kinds);
     atomicWrite(file, text);
   }
   // Fields that steer the plugin (a hold's condition, a block's pattern) must never be half-redacted:
   // refuse the write instead of keeping "[removed]" where a condition was.
   /** @template T @param {T} meta @returns {T} */
   cleanMeta(meta) {
-    const r = redactDeep(meta, { envValues: this.envValues });
-    if (r.removed) throw this.refused('refused: a field holds what looks like a secret', JSON.stringify(meta));
+    const r = redactDeep(meta, { envValues: this.envValues, kinds: CERTAIN });
+    if (r.removed) throw new SecretError('refused: a field holds a secret');
     return r.value;
   }
 
@@ -282,7 +273,7 @@ export class Store {
       recorded_at: now.toISOString(),
       ...meta,
     }));
-    let text = this.cleanText(String(body)).trim();
+    let text = this.cleanText(String(body), CERTAIN).trim();
     if (text.length > BODY_MAX) text = text.slice(0, BODY_MAX - 1).trimEnd() + '…';
     return this.withLock(() => {
       // An id that is taken: a new one is drawn again; one the caller gave (a move) is never overwritten.
@@ -290,7 +281,7 @@ export class Store {
         if (meta.id) throw new Error(`memory ${meta.id} already exists`);
         full.id = newId(now);
       }
-      this.safeWrite(this.memoryFile(full.id), serialize(full, text));
+      this.safeWrite(this.memoryFile(full.id), serialize(full, text), CERTAIN);
       return { meta: full, body: text };
     });
   }
@@ -479,9 +470,9 @@ export class Store {
   // one such memory doesn't make every hook read them all.
   /** @param {string} file @param {string} key @param {ScanItem[]} items */
   writeIndex(file, key, items) {
-    try { this.safeWrite(file, JSON.stringify({ v: 3, key, items })); return; } catch (e) { if (!(e instanceof SecretError)) throw e; }
-    const safe = items.map((i) => (findSecrets(JSON.stringify(i), { envValues: this.envValues }).length ? { f: i.f, t: i.t, n: i.n, skip: true } : i));
-    this.safeWrite(file, JSON.stringify({ v: 3, key, items: safe }));
+    try { this.safeWrite(file, JSON.stringify({ v: 3, key, items }), CERTAIN); return; } catch (e) { if (!(e instanceof SecretError)) throw e; }
+    const safe = items.map((i) => (findSecrets(JSON.stringify(i), { envValues: this.envValues, kinds: CERTAIN }).length ? { f: i.f, t: i.t, n: i.n, skip: true } : i));
+    this.safeWrite(file, JSON.stringify({ v: 3, key, items: safe }), CERTAIN);
   }
   /** @param {Array<ScanItem|SkippedItem>} items @returns {ScanItem[]} */
   unskip(items) {
@@ -515,12 +506,11 @@ export class Store {
       if (cur.meta.format > FORMAT) throw new Error(`memory ${id} was written by a newer version`);
       // The new fields must be clean (refused otherwise); what was stored before is redacted if a .env
       // value has since appeared in it, so a rule can always be ended.
-      const meta = { ...this.clean(cur.meta), ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
-      const body = this.cleanText(cur.body);
-      if (body !== cur.body && onlyGuess(cur.body, this.envValues)) guessCleaned.add(id);
+      const meta = { ...this.clean(cur.meta, CERTAIN), ...this.cleanMeta(typeof patch === 'function' ? patch(cur.meta) : patch), id: cur.meta.id };
+      const body = this.cleanText(cur.body, CERTAIN);
       // A teammate's rule is never rewritten with parts of it removed by this machine's .env.
-      if (this.shared && (body !== cur.body || JSON.stringify(this.clean(cur.meta)) !== JSON.stringify(cur.meta))) throw new SecretError('refused: this shared rule holds a value from this machine\'s .env');
-      this.safeWrite(this.memoryFile(id), serialize(meta, body));
+      if (this.shared && (body !== cur.body || JSON.stringify(this.clean(cur.meta, CERTAIN)) !== JSON.stringify(cur.meta))) throw new SecretError('refused: this shared rule holds a value from this machine\'s .env');
+      this.safeWrite(this.memoryFile(id), serialize(meta, body), CERTAIN);
       return { meta, body };
     });
   }
@@ -565,7 +555,8 @@ export class Store {
   /** @param {string} name @param {unknown} value */
   setState(name, value) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error('bad state name');
-    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(this.clean(value)) + '\n');
+    const kinds = name === 'team-overlay' ? CERTAIN : null; // fields of kept rules
+    this.safeWrite(path.join(this.dir, 'state', name + '.json'), JSON.stringify(this.clean(value, kinds)) + '\n', kinds);
   }
   // Read it, change it and write it in one locked step (hooks run in parallel). fn may mutate or return a new value.
   /** @template T @param {string} name @param {(cur: T) => T|void} fn @param {T} fallback @returns {T} */
@@ -725,7 +716,7 @@ function markKey(data) {
 
 // Take the secrets out of a knowledge file, line by line, leaving alone the lines whose hash is in `keep`
 // (the lines the file had before the agent touched it: the person's own). keep = null sweeps every line.
-// A string that only looks random stays (guesses). Writes through a symlink. Returns what splitGuesses
+// Only what is certain goes; what may be a secret stays (guesses). Writes through a symlink. Returns what splitGuesses
 // (secrets.js) does: { text, removed, lines, kinds, guesses }, or null when the file can't be read.
 /** @param {string} file @param {EnvValue[]} envValues @param {Set<string>|null} [keep] */
 export function sweepLines(file, envValues, keep = null) {
@@ -812,23 +803,26 @@ export const roomYes = (data, id) => fs.existsSync(path.join(data, 'shared', Str
 // The person's yes, on this machine, to keeping memories in a git room (a rule said here for other
 // repos goes there). A folder never leaves the machine: it needs none.
 // setting: the yes is the location saved in the person's setting, so it goes when that does.
-/** @param {string} data @param {string} id @param {{ setting?: boolean }} [opts] */
-export function markRoomAccepted(data, id, { setting = false } = {}) {
+/** @param {string} data @param {string} id @param {{ setting?: boolean, address?: string }} [opts] address: kept when it can't be read as a plain one */
+export function markRoomAccepted(data, id, { setting = false, address = '' } = {}) {
   if (!/^[0-9a-f]{6,32}$/.test(String(id))) throw new Error('bad room id');
-  atomicWrite(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}`);
+  atomicWrite(path.join(data, 'shared', id, 'accepted'), `${new Date().toISOString()}\n${setting ? 'setting\n' : ''}${address ? `address ${JSON.stringify(address)}\n` : ''}`);
 }
+// The odd address a yes was given to ('' for a plain one).
+/** @param {string} data @param {string} id @returns {string} */
+export const yesAddress = (data, id) => { try { return JSON.parse(/^address (.*)$/m.exec(fs.readFileSync(path.join(data, 'shared', id, 'accepted'), 'utf8'))?.[1] || '""'); } catch { return ''; } };
 /** @param {string} data @param {string} id */
 const yesFromSetting = (data, id) => { try { return /^setting$/m.test(fs.readFileSync(path.join(data, 'shared', id, 'accepted'), 'utf8')); } catch { return false; } };
-// The yeses that follow the person's setting, brought in line with it (ids: the git locations saved
-// there now): one for each, and none left for a location they took out, however it was first given.
-/** @param {string} data @param {string[]} ids */
-export function settingYeses(data, ids) {
-  const want = new Set(ids);
+// The yeses that follow the person's setting, brought in line with it (places: the locations saved
+// there now that need one): one for each, and none left for a location they took out, however it was first given.
+/** @param {string} data @param {{ id: string, url: string, odd?: boolean }[]} places */
+export function settingYeses(data, places) {
+  const want = new Set(places.map((l) => l.id));
   /** @type {string[]} */
   let have = [];
   try { have = fs.readdirSync(path.join(data, 'shared')).filter((d) => /^[0-9a-f]{6,32}$/.test(d)); } catch { /* none yet */ }
   for (const id of have) if (!want.has(id) && yesFromSetting(data, id)) removeFile(path.join(data, 'shared', id, 'accepted'));
-  for (const id of want) if (!yesFromSetting(data, id)) markRoomAccepted(data, id, { setting: true });
+  for (const { id, url, odd } of places) if (!yesFromSetting(data, id) || (odd && yesAddress(data, id) !== url)) markRoomAccepted(data, id, { setting: true, address: odd ? url : '' });
 }
 
 // The first session after install: greeted once, never again. A data folder that already holds a

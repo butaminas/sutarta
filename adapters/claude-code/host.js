@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { calls } from '../../core/approval.js';
 import { writeEnvFile } from '../../core/store.js';
-import { KNOWN_HOSTS } from '../index.js';
+import { KNOWN_HOSTS, dataFolder, fromAnother, ownEnv } from '../index.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
@@ -22,10 +22,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const pluginVersion = () => { try { return String(JSON.parse(fs.readFileSync(path.resolve(HERE, '../../.claude-plugin/plugin.json'), 'utf8')).version || ''); } catch { return ''; } };
 export const NAME = 'claude-code';
 
-// Where sutarta keeps its store: SUTARTA_DATA if set, else Claude Code's data folder for the plugin
+// Where sutarta keeps its store: SUTARTA_DATA if set (unless another CLI handed it on), else Claude Code's data folder for the plugin
 // (~/.claude/plugins/data/sutarta-sutarta/, deleted when the plugin is uninstalled unless --keep-data).
 /** @param {Env} env */
-export const dataRoot = (env) => env.SUTARTA_DATA || env.CLAUDE_PLUGIN_DATA || null;
+export const dataRoot = (env) => dataFolder(env, NAME) || env.CLAUDE_PLUGIN_DATA || null;
 
 // Plugin options (set in /plugin → sutarta → Configure options, or /config) as the SUTARTA_* names
 // core reads. "Share rules with your other repos?" (shared_space) is SUTARTA_SHARED. When
@@ -73,7 +73,6 @@ export const words = {
   editOnce: 'one Edit (old_string = the old line)',
   editLine: 'one Edit whose old_string is the old line',
   create: 'with Write',
-  scopedTo: (glob) => `with paths: "${glob}"`,
   longFile: (n) => `Claude Code's docs suggest under ${n}; longer files are followed less closely`,
   noData: 'the plugin data folder is unknown (run inside a Claude Code session with the plugin enabled)',
   statsOn: 'tell Claude "turn on sutarta usage stats", or /config → sutarta → Keep usage stats',
@@ -86,8 +85,8 @@ export const words = {
 // env: the process environment; transcriptPath: the session transcript (hook input, or
 // SUTARTA_TRANSCRIPT for the command); envFile: where the session start hands things to the Bash tool.
 /** @param {{ env?: Env, transcriptPath?: string|null, envFile?: string|null }} [from] @returns {Host} */
-export function createHost({ env = process.env, transcriptPath = null, envFile = null } = {}) {
-  const data = dataRoot(env);
+export function createHost({ env: given = process.env, transcriptPath = null, envFile = null } = {}) {
+  const env = ownEnv(given, NAME), data = dataRoot(env);
   return {
     name: NAME,
     knownHosts: KNOWN_HOSTS,
@@ -130,7 +129,7 @@ export function createHost({ env = process.env, transcriptPath = null, envFile =
         SUTARTA_PROJECT_ROOT: project.root,
         SUTARTA_SESSION: sessionId || null,
         SUTARTA_TRANSCRIPT: transcriptPath || null, // read by sutarta to check a reason was said; never written
-        ...(team && team.error === undefined ? { SUTARTA_SHARED: team.url } : {}),
+        ...(team && team.error === undefined ? { SUTARTA_SHARED: team.url } : fromAnother(given, NAME) ? { SUTARTA_SHARED: '' } : {}), // not the space of the CLI around this one
         SUTARTA_HOST: NAME,
         SUTARTA_PLUGIN_ID: pluginId(env),
       }, { pathPrepend: scripts });

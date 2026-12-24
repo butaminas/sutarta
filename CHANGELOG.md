@@ -4,6 +4,57 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- **In a shared space, a rule that another agent keeps for itself only is out of Claude's reach.** Claude was never told such a rule, but could still name it by its id: the prompt showed its text, and a yes ended it for the other agent. Now it isn't found. A rule you kept for another agent from Claude Code (`--for codex`) can still be ended there.
+- Claude Code started from another agent's shell keeps its own rules, session and shared space, instead of taking over those of the agent around it.
+
+## [0.4.0] - 2026-12-24
+
+### Changed
+
+- **You can ask for a block to be lifted in any language and any words.** Claude judges whether you asked, and the prompt with the block's text decides: without your yes it stays. In a headless session, where nobody can answer, Claude is still refused.
+- **A rule ends on the day or branch Claude gives, and sutarta checks only that it is a real one.** You can say when in any language. "After the demo, not on Friday" used to end on Friday; now it stays until you end it. Rules you already have keep the end they had.
+- **Claude now decides which of your messages a task rule or a hold is about.** Each session starts with a list of them, one line each, with who set it; with many rules, a task rule that nothing else would bring up is still there by its name, and the list says how many rules it leaves out (`sutarta list --task '<name>'` shows one). The list takes about 180 tokens for 5 rules and never more than about 2,200. Before, sutarta looked for the rule's English words in your message and missed other wordings and languages. A hold still stops the edit itself, and a rule with a command is still brought up when that command is about to run, now also when Claude knew the rule.
+- **A rule is no longer refused for a word such as "temporary", "until" or "every release".** Claude judges whether a rule is lasting, ends, or is for one task or moment. A task or moment rule kept without an end now says so.
+- **Sharing rules with a place you didn't name yourself now brings the approval prompt.** It names the folder, git repo or owner and who can read the rules there. Before, Claude was refused, or an English "yes" or "share" in your last message was enough to send this project's rules to a git space. A place you wrote in your own message still needs no prompt when you set it up. In a headless session it is refused.
+- **Joining a shared space that comes from an environment variable or a repo's settings asks you first.** A repo you cloned can set one, so it is not taken as your choice. When Claude is about to share your rules there (`sutarta shared connect`, `accept` or `cover`), the prompt shows its address and who can read it, once per space. A space in your own setting, or one you approved before, isn't asked about again. Before, writing the address in a message was enough, and `cover` didn't name the space at all. For `accept` the prompt says that your yes covers every project the space lists.
+
+### Removed
+
+- sutarta no longer reads a command's output for words such as "has been removed" to point Claude at the line that recommends it: Claude reads that output itself. An instruction that no longer matches the code is still reported when a session starts.
+- A line Claude writes into an instruction file is no longer held back once because it names a folder or has no name and date, your message is no longer compared by its words with the lines recorded earlier, and a note's topics are no longer refused as too common. Claude judges these. A second version of a rule is still held back once.
+- Usage stats no longer count messages such as "I told you".
+
+### Fixed
+
+- A shared space address that can't be read as a plain one (such as `host:a@b/rules.git`) is refused with the reason, unless it is in the setting you saved or you said yes to it before.
+- `sutarta list --task` also finds a rule by the name the session start gives it for another repo (`in api, cutting a release`), and says so when no task rule matches.
+- An `awk` command with an `END` part and a `$`, in a folder with "sutarta" in its path, was refused as if it could lift a block.
+
+## [0.3.9] - 2026-12-23
+
+### Fixed
+
+- Correcting a rule in an instruction file no longer gets refused once as a second version of the same rule. That happened even with the exact edit `sutarta place` had given Claude. A near-copy added next to the old line is still held back once.
+- **A message that seems to ask for a block to be lifted no longer lets Claude end it without your approval.** After such a message, a form of the command could skip the approval prompt. The message now only lets Claude bring up the prompt, and you decide there.
+
+## [0.3.8] - 2026-12-23
+
+### Changed
+
+- **sutarta now stops by itself only the secrets it can be sure of, and Claude judges everything else.** Sure means a value from your `.env` files, a key in the full format its service publishes, a private key, and the password in a URL (not a placeholder, not a local address). A random string, and a value that only stands next to a word like "password" or "API key", is no longer refused or replaced with `[removed]` in your files. Claude gets one short note with the file and line: it says nothing about a harmless one, and takes a real one out or asks you. **Claude can be wrong, and then a secret stays in the file without a word to you: look at the diff before you commit.**
+- A rule whose text may hold a secret is no longer refused for good. Claude is asked once which it is, and the same command then goes through. About a harmless value it is told to say nothing to you. For a shared space it is also told that others will read it.
+- Plans (`.claude/plans/`) and other `.md` files in a `.claude` folder are checked after a write, like instruction files.
+- A write that is refused for a secret now says which kind it is and on which line, never the value.
+
+### Fixed
+
+- A link in a plan, such as a claude.ai artifact with a share key, was refused as a secret when a shell command wrote it. Links now stay whole in every file, and in rules sutarta keeps.
+- Examples such as `X-Api-Key: your-api-key-here` and `username:password` are no longer refused.
+
+## [0.3.7] - 2026-12-23
+
 ### Added
 
 - [docs/adapters.md](docs/adapters.md) says how to add support for another agent CLI, and which tests it has to pass. Nothing changes in Claude Code.
@@ -11,7 +62,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - In an agent CLI other than Claude Code, sutarta no longer promises an approval prompt that CLI can't show: it gives the whole command for your own terminal. It names that CLI's own settings instead of Claude Code's, and `sutarta hook install` says so when it can't set up the commit check. Nothing changes in Claude Code.
-- Installed in Codex, sutarta now does nothing and says that Codex isn't supported yet. Until now Codex loaded the hooks and the skill made for Claude Code.
+- Claude can write a file whose text mentions `sutarta end` or `sutarta move` next to a `$` with a shell heredoc (`cat > notes.md <<'EOF'`). It was refused as if it could lift a block, though nothing in it ran. It is still refused when the same command goes on to do more than look at the file (`python3`, `bash`, `npm test`, `git commit`), because that could run it, and when the end word has no quotes. The refusal now says what to do instead: create the file with Write.
 
 ## [0.3.6] - 2026-12-23
 
@@ -197,7 +248,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/butaminas/sutarta/compare/v0.3.9...v0.4.0
+[0.3.9]: https://github.com/butaminas/sutarta/compare/v0.3.8...v0.3.9
+[0.3.8]: https://github.com/butaminas/sutarta/compare/v0.3.7...v0.3.8
+[0.3.7]: https://github.com/butaminas/sutarta/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/butaminas/sutarta/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/butaminas/sutarta/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/butaminas/sutarta/compare/v0.3.3...v0.3.4

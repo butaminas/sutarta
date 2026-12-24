@@ -50,10 +50,6 @@ const ASKS = /^\s*(?:why|how come|who (?:decided|said|agreed)|what(?:'s| is| was
 /** @param {string} s */
 const isQuestion = (s) => /\?\s*$/.test(s) || ASKS.test(s);
 
-// The person says they have said this before: the plugin's main failure signal (sutarta stats,
-// sutarta report). Typed messages only, like every other signal; counted, never acted on.
-export const REPEAT = /\b(?:i(?:'ve| have)? (?:already |just )?(?:told|said|asked|mentioned)(?: (?:you|this|that|it))?(?: (?:this |that |it )?(?:before|already|earlier|last time|twice|again|yesterday))|i (?:already |just )?told you\b|as i (?:said|told you|mentioned|wrote)|like i (?:said|told you|mentioned)|i(?:'m| am) (?:repeating|saying (?:this|it) again)|(?:how many times|for the (?:second|third|last) time)\b|you (?:keep|kept) (?:forgetting|doing|ignoring)|(?:said|told you|asked) (?:this|that|it) (?:before|already|twice))|^\s*(?:once )?again\s*[,:\u2013\u2014-]\s*\S/i;
-
 // 'strong' | 'soft' | 'none'. Questions record nothing; a bare "don't" (a task instruction) matches
 // nothing; a prohibition only counts with a limit ("until", "for today") or as a soft cue.
 /** @param {string} prompt @returns {'strong'|'soft'|'none'} */
@@ -140,37 +136,11 @@ export function sameTopic(a, b) {
 /** @param {string} a @param {string} b */
 export function topicScore(a, b) { return overlap(tokens(rulePart(a)), tokens(rulePart(b))); }
 
-// Does a sentence of the person's message touch a recorded line?
-/** @param {string} sentence @param {string} line */
-export function touches(sentence, line) {
-  const o = overlap(tokens(sentence), tokens(rulePart(line)));
-  return o.shared >= 2 && o.ratio >= 0.4;
-}
-
 // --- lines that belong elsewhere -------------------------------------------------------------------
-
-// Temporary: it will end, so a line in a project file (which never ends) is the wrong home.
-const TEMP_WORDS = /\bfor (?:now|today|tonight|this (?:week|sprint|release|iteration)|the (?:moment|time being))\b|\btemporar(?:y|ily)\b|\b(?:today|tomorrow|this week) only\b|\bfor the next \w+/i;
-// A line that ends: plainly temporary ("for today"), or hands-off with a condition ("don't touch
-// footer/ until the branch is merged"). A bare "until" doesn't count: "No new axios calls until the
-// dependency audit; use fetch" is a convention with a reason, and refusing it would push a lasting
-// decision into a hold.
-/** What is asked of a pattern here (TEMP is two of them). @typedef {{ test: (s: string) => boolean, exec: (s: string) => RegExpExecArray|null }} Pattern */
-/** @type {Pattern} */
-export const TEMP = { test: (s) => TEMP_WORDS.test(s) || (HOLD_VERB.test(s) && /\b(?:until|till)\b/i.test(s)),
-  exec: (s) => TEMP_WORDS.exec(s) || (HOLD_VERB.test(s) ? /\b(?:until|till)\b/i.exec(s) : null) };
-// One moment: "before every commit", "after a deploy".
-// Only moments a command marks, which the plugin can catch (not 'before merging': that happens on a server).
-export const MOMENT = /\b(?:before|after|prior to)\s+(?:(?:any|every|each|a|an|the|you|we)\s+)?(?:commit|push|deploy|releas|tag|publish)\w*/i;
-// One kind of task: "for every release", "when cutting a version".
-export const TASK = /\b(?:for|on|with|in) (?:every|each|any) (?:release|deploy\w*|hotfix|migration|pull request|pr|merge|tag|version bump)\b|\b(?:when(?:ever)?|every time|each time) (?:(?:you|we|i|someone) )?(?:cut|releas|deploy|publish|ship|tag)\w*/i;
 
 // A line reduced to its words, for hashing (refuse-once keys, "is this the line sutarta place printed").
 /** @param {string} s */
 export const normLine = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
-/** @param {Pattern} re @param {string} text */
-export function matched(re, text) { const m = re.exec(text); return m ? m[0] : null; }
 
 // The person asks for a check of what goes into a commit ("a commit check", "a pre-commit hook", "check
 // our commits before they go in"). Names the hook to the agent (session.js) and lets it be installed (cli.js).

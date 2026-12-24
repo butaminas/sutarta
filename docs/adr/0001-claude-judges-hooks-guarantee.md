@@ -21,7 +21,8 @@ that run on every event and can't ask a follow-up question.
 ## Decision
 Option 3. A hook never creates, widens or lifts a rule. Signals a hook computes (precise wordings, the
 background judge's verdict, a failed command got round) only decide *whether Claude is asked*. Blocks
-are lifted only on the person's own words.
+are lifted only on the person's yes: Claude judges whether they asked for it, in whatever language, and
+the approval prompt decides. Where no person can be asked, the refusal stays.
 
 ## Consequences
 - A wrong signal costs one short "Not saved: …" line, never a wrong rule.
