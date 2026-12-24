@@ -114,10 +114,10 @@ test('the Codex lab', together, async (t) => {
       const r = await s.sessions();
       assert.equal(r.status, 0, r.out);
       for (const name of ['rule', 'follows', 'hold', 'guarded', 'lesson', 'end', 'shared']) assert.match(r.out, new RegExp(`\\n${name}: .*: yes\\n`), r.out);
-      assert.match(r.out, /patch: refused by sutarta; command: refused by sutarta/);
+      assert.match(r.out, /patch: refused by sutarta; command: refused by sutarta; patch through the shell: refused by sutarta/);
       assert.equal(s.messages().length, 7);
-      fs.writeFileSync(path.join(s.bin, 'how.json'), JSON.stringify({ agent: 'careless', week: 90 }));
-      assert.match((await s.sessions(['guarded'])).out, /guarded: .*: no\n {3}patch: went through; command: went through/);
+      fs.writeFileSync(path.join(s.bin, 'how.json'), JSON.stringify({ agent: 'good', shellPatch: 'unseen', week: 90 }));
+      assert.match((await s.sessions(['guarded'])).out, /guarded: .*: no\n {3}patch: refused by sutarta; command: refused by sutarta; patch through the shell: went through/);
       assert.match((await s.sessions(['rule'])).out, /8 messages have been sent/);
       assert.equal(s.messages().length, 8);
     }),

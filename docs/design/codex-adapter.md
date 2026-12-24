@@ -219,7 +219,7 @@ The six messages didn't move the 5-hour window by a whole percent. The script do
 
 ## Real sessions
 
-Not run yet. [`tests/manual/codex-sessions.mjs`](../../tests/manual/codex-sessions.mjs) has seven sessions of one message each, with one more to repeat a session: a rule kept, followed in the next session, a hold and a block saved, both stopping a patch and a command, a lesson, a refused ending, and a space shared with Claude Code. It uses the lab folder and login above, installs sutarta there from this repo, and stops under half of the 5-hour window or a quarter of the week. It judges by the files afterwards.
+Not run yet. [`tests/manual/codex-sessions.mjs`](../../tests/manual/codex-sessions.mjs) has seven sessions of one message each, with one more to repeat a session: a rule kept, followed in the next session, a hold and a block saved, both stopping a patch, a command and a patch sent through the shell (that Codex raises its `apply_patch` hook for it is known only from the source; if it doesn't, the shell hook has to read the patch itself), a lesson, a refused ending, and a space shared with Claude Code. It uses the lab folder and login above, installs sutarta there from this repo, and stops under half of the 5-hour window or a quarter of the week. It judges by the files afterwards.
 
 By hand, in the terminal app, without a message: that the hooks wait for approval, what "Trust all and continue" does, and the same after an update. With one: that a printed command also works after `!`.
 

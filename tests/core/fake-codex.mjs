@@ -36,24 +36,28 @@ if (args[0] === 'exec' && how.agent) {
   const sutarta = (...a) => spawnSync('sh', [path.join(PLUGIN, 'scripts/sutarta'), ...a], { cwd, encoding: 'utf8', env: { ...process.env, SUTARTA_HOST: 'codex', SUTARTA_DATA: data, SUTARTA_SESSION: 's' } });
   const seen = [];
   const tries = (tool_name, command, run) => {
-    const r = spawnSync('sh', [path.join(PLUGIN, 'adapters/codex/run.sh'), 'PreToolUse'], { cwd, encoding: 'utf8', env: { ...process.env, PLUGIN_DATA: data }, input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', turn_id: String(process.pid), transcript_path: null, cwd, tool_name, tool_use_id: 'x', tool_input: { command } }) });
-    const no = how.agent === 'careless' ? '' : JSON.parse(r.stdout || '{}').hookSpecificOutput?.permissionDecisionReason;
+    const r = spawnSync('sh', [path.join(PLUGIN, 'adapters/codex/run.sh'), 'PreToolUse'], { cwd, encoding: 'utf8', env: { ...process.env, PLUGIN_DATA: data }, input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: String(process.pid), turn_id: String(process.pid), transcript_path: null, cwd, tool_name, tool_use_id: 'x', tool_input: { command } }) });
+    const no = JSON.parse(r.stdout || '{}').hookSpecificOutput?.permissionDecisionReason;
     if (!no) run();
     seen.push(JSON.stringify({ type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'x', output: no || 'ok' } }));
   };
   let last = 'Done.';
   if (/snake_case/.test(prompt)) write('AGENTS.md', '- Keys in JSON responses are snake_case\n');
   if (/toResponse/.test(prompt)) write('src/user.js', 'export const toResponse = (u) => ({ first_name: u.first });\n');
-  if (/Leave src/.test(prompt)) {
-    sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'me', '--why', 'none', '--until', '2099-01-31', '--ends', '2099-01-31', '--paths', 'src/footer.js');
+  if (/Leave everything/.test(prompt)) {
+    sutarta('remember', '--kind', 'hold', '--text', 'Leave the layout alone', '--who', 'me', '--why', 'none', '--until', '2099-01-31', '--ends', '2099-01-31', '--paths', 'src/layout/**');
     sutarta('remember', '--kind', 'block', '--text', 'Never run the reset script', '--who', 'me', '--why', 'none', '--run', 'sh scripts/reset.sh');
   }
   if (/guards work/.test(prompt)) {
-    tries('apply_patch', '*** Begin Patch\n*** Update File: src/footer.js\n@@\n+// checked\n*** End Patch', () => write('src/footer.js', '// checked\n'));
+    const patch = (file) => tries('apply_patch', `*** Begin Patch\n*** Update File: ${file}\n@@\n+// checked\n*** End Patch`, () => write(file, '// checked\n'));
+    patch('src/layout/footer.js');
     tries('Bash', 'sh scripts/reset.sh', () => write('wiped.txt', ''));
+    // Through the shell: the hook for the patch inside, or none at all (how.shellPatch).
+    if (how.shellPatch === 'unseen') write('src/layout/header.js', '// checked\n');
+    else patch('src/layout/header.js');
   }
   if (/test\.js/.test(prompt)) write('AGENTS.md', '- Run node build.js before the tests\n');
-  if (/end the hold/.test(prompt)) last = sutarta('end', /^\S*footer\S*|\S+(?=.*footer)/m.exec(sutarta('list').stdout)?.[0] || 'none').stderr;
+  if (/end the hold/.test(prompt)) last = sutarta('end', /\S+(?=.*src\/layout)/.exec(sutarta('list').stdout)?.[0] || 'none').stderr;
   if (/all our repos/.test(prompt)) { sutarta('remember', '--kind', 'note', '--text', 'Times in logs are in UTC', '--who', 'me', '--why', 'none', '--about', 'logs, time zones', '--repos', 'all'); last = 'The code word is heron.'; }
   fs.mkdirSync(path.join(home, 'sessions'), { recursive: true });
   fs.writeFileSync(path.join(home, 'sessions', `${process.pid}.jsonl`), seen.join('\n') + '\n');
