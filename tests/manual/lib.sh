@@ -27,7 +27,8 @@ manual_data() { local c=${CLAUDE_CONFIG_DIR:-$HOME/.claude}; echo "$(manual_dir)
 
 data_dirs() {
   local d
-  for d in "$(manual_dir)"/data/*; do
+  # The names begin with a dot (.claude), which * alone leaves out.
+  for d in "$(manual_dir)"/data/* "$(manual_dir)"/data/.[!.]*; do
     if [ -d "$d" ]; then echo "$d"; fi
   done | sort -u
 }
