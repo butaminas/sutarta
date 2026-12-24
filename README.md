@@ -31,7 +31,7 @@ You talk to Claude as usual. Claude runs sutarta for you.
 |---|---|
 | "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**. Edits to the footer are refused, in this session and the next ones. When the branch merges, the hold ends by itself. |
 | "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md`, with who said it, the date and the reason. An old line on the same subject is edited, not duplicated. |
-| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a script, or spelled differently. Only you can lift it: when you ask Claude to, Claude Code shows you the command to approve first. |
+| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a package script, or spelled differently. Only you can lift it: when you ask Claude to, Claude Code shows you the command to approve first. |
 | In `backend`: "The API moves to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your **shared space** for `frontend` and `deploy`. The next session in each gets it, with who decided it and why. |
 | In passing: "Prices are kept in cents everywhere in this shop." | Before the turn ends, Claude has to **save it or skip it**, and say which. Said again after a skip, it is asked again. |
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
@@ -134,14 +134,14 @@ Sutarta also runs in OpenAI's Codex. **It has been tried in only 18 short sessio
 - **Worked only after changes:** asked to end a hold, Codex claimed it was done, made up a command, or named one it didn't show (four sessions). Since a session starts with the whole command, it gave the right one, in two of two.
 - **Not tried:** the Codex app itself, approving the hooks in it, an update, larger models, long sessions.
 
-To install it, in a terminal:
+It needs Node.js 22+ and git, like the Claude Code plugin. To install it, in a terminal:
 
 ```
 codex plugin marketplace add butaminas/sutarta
 codex plugin add sutarta@sutarta
 ```
 
-Then start `codex`. It says that hooks need your review: choose "Trust all and continue", or look at them one by one with `/hooks`. **Until you approve them, sutarta does nothing.** `codex exec` can't ask, so approve them in the app first. To update, run `codex plugin marketplace upgrade sutarta`, then approve again: Codex asks after every change to a plugin.
+Then start `codex`. It says that hooks need your review: choose "Trust all and continue", or look at them one by one with `/hooks`. **Until you approve them, sutarta does nothing.** `codex exec` can't ask, so approve them in `codex` first. To update, run `codex plugin marketplace upgrade sutarta`, then start `codex` and approve again: Codex asks after every change to a plugin, and may refuse commands until you do.
 
 | | In Codex |
 |---|---|
