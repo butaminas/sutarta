@@ -187,3 +187,6 @@ command copies from another file into code or docs, or for a file outside the pr
 ## Future: a strict mode for weaker agents
 
 - Suggested by Mindaugas, not built: an adapter for an agent less capable than Claude could switch on `maybeSecrets` (core/secrets.js) for files too, so that what may be a secret is taken out instead of left for the agent to judge.
+- Not needed for unsaved rules: sending the agent back at the end of a turn, as up to 0.5.0, was measured on Haiku 5.5
+  against the quiet reminder. Both kept 12 of 12 rules, and the quiet one also kept 6 of 6 when the session died, against
+  none ([proof/quiet-reminder.md](proof/quiet-reminder.md#a-weaker-model)). One round, so look again if a weaker agent is added.
