@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
 ### Changed
 
 - **You can ask for a block to be lifted in any language and any words.** Claude judges whether you asked, and the prompt with the block's text decides: without your yes it stays. In a headless session, where nobody can answer, Claude is still refused.
@@ -241,7 +243,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.3.9...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/butaminas/sutarta/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/butaminas/sutarta/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/butaminas/sutarta/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/butaminas/sutarta/compare/v0.3.6...v0.3.7
