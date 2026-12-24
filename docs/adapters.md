@@ -4,6 +4,15 @@ sutarta keeps a project's rules (holds, blocks, tasks, "before X, do Y", convent
 
 **A CLI is supported when `TEST_HOST=<name> node --test tests/contract/*.test.mjs` passes.** Those tests say what core promises, once, and run on every adapter. `tests/contract/fake/` is the smallest adapter that passes: read it first; with its driver it is under 200 lines.
 
+## The state of an adapter
+
+It stands in one place: the badges under the title of the [README](../README.md#agents). A new adapter adds one badge there, linked to its section, and comes off the "Planned" line.
+
+- **experimental**: the contract tests pass, and it has been tried in a few real sessions. The README's section on it says how many, what failed and what is untried.
+- **stable**: the [scenarios](../tests/README.md#scenarios) have been run with real sessions of that CLI, and the results are in [docs/proof](proof/).
+
+Which CLIs were looked at for a next adapter, and what each lacks: [roadmap](roadmap.md#more-agents).
+
 ## What you write
 
 | File | What it is |
