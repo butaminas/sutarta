@@ -57,18 +57,22 @@ twoClis('a rule for the other tool alone is not replaced from this one', (host, 
 // Rules on the same thing are brought up by replace.js, the rest by the news that the rules are shared now: each once.
 for (const when of ['at a start', 'with a message']) twoClis(`when sharing begins ${when}, a rule about the same thing as one here is named once, the others too`, (host, other) => {
   const root = host.project(), hold = (s, text, file) => idIn(ok(s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', 'Ana', '--why', 'none', '--until', 'the audit is over', '--paths', file)));
-  const a = host.session(root, { data: cliData() }), mine = hold(a, 'Leave the greeting as it is', 'server/greet.js');
+  const a = host.session(root, { data: cliData() }), mine = hold(a, 'Leave the greeting as it is', 'server/greet.js'), footer = hold(a, 'The footer stays', 'web/footer.js');
   // A file that can't be brought along keeps the two apart, so each has rules of its own when they come together.
   const own = path.join(a.data, 'projects'), inWay = path.join(own, fs.readdirSync(own)[0], 'memories', '20260101-00000001.md');
   fs.symlinkSync(path.join(root, 'package.json'), inWay);
   const b = other.session(root, { data: cliData() });
-  const same = hold(b, 'Nobody changes the greeting', 'server/greet.js'), apart = hold(b, 'Leave the menu alone', 'web/menu.js');
+  const same = hold(b, 'Nobody changes the greeting', 'server/greet.js'), second = hold(b, 'Hands off the footer', 'web/footer.js'), apart = hold(b, 'Leave the menu alone', 'web/menu.js');
   fs.unlinkSync(inWay);
   if (when === 'with a message') b.starts('startup');
   const text = (when === 'at a start' ? a.starts('startup') : a.says('go on')).context;
   const [news, doubles] = [/hold here from now on:\n((?:- .*\n?)*)/, /about the same thing[^\n]*:\n((?:- .*\n?)*)/].map((re) => re.exec(text)?.[1] || '');
   assert.match(news, new RegExp(apart), text);
-  assert.doesNotMatch(news, new RegExp(same));
-  for (const id of [mine, same]) assert.match(doubles, new RegExp(id));
-  assert.doesNotMatch(doubles, new RegExp(apart));
+  for (const id of [same, second]) assert.doesNotMatch(news, new RegExp(id), 'also not the second pair, which comes up in the next session');
+  // One pair now, the other in the next session.
+  const next = a.starts('startup').context, later = /about the same thing[^\n]*:\n((?:- .*\n?)*)/.exec(next)?.[1] || '';
+  const [one, two] = doubles.includes(same) ? [[mine, same], [footer, second]] : [[footer, second], [mine, same]];
+  for (const [said, ids, not] of [[doubles, one, two], [later, two, one]]) for (const id of ids) { assert.match(said, new RegExp(id)); assert.ok(!said.includes(not[0])); }
+  assert.ok(!(doubles + later).includes(apart));
+  assert.doesNotMatch(next, /hold here from now on/);
 });

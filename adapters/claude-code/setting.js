@@ -173,6 +173,7 @@ function everyPart(command, cwd, file, strict) {
     const start = w.slice(0, i), to = start.slice(0, start.lastIndexOf('/') + 1);
     return !!to && !w.slice(i).includes('..') && bases.every((b) => !target.startsWith(fold(path.join(real(path.resolve(b, to)), start.slice(to.length)))));
   };
+  const writes = (/** @type {string[]} */ [program, ...rest]) => (path.basename(program || '') === 'find' ? null : writtenBy(path.basename(program || ''), rest)); // find: only its start folders are known
   let before = '', held = false; // the line up to here sets the variables and the folder a part's own words are read with; held: one of them is the file
   return runs.every(({ part, run }) => {
     const { name, words, wrapped } = run, args = words.slice(1), argv = words.map((w) => w.text);
@@ -189,11 +190,11 @@ function everyPart(command, cwd, file, strict) {
     if (part.raw.includes('<<') && runsIt) return false; // a script in the line itself
     if (!strict && part.piped && (runsText(run) || inlineCode(run) || wrapped || /^(?:xargs|parallel)$/.test(name))) return false; // it may be given the path
     if (!wrapped && (readsOnly(argv) || onlyShows(argv))) return !(strict && about && /^(?:export|for)$/.test(name));
-    const written = writtenBy(name, argv.slice(1)), to = written && [...written.files, ...written.trees];
+    const written = writes(argv), to = written && [...written.files, ...written.trees];
     if (to && (names || !strict)) {
       const live = new Map(args.map((w) => [w.text, w.live])), links = name === 'ln' ? strict || !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text)) : strict && name === 'cp' && args.some((w) => /^(?:-\w*[ls]|--(?:symbolic-)?link)/.test(w.text));
       if (strict && (wrapped || inlineCode(run) || name === 'sed')) return false;
-      return !links && !args.some((w) => /^--remove/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
+      return !links && !args.some((w) => /^--rem/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
     }
     if (!strict || names) return !names && !held;
     if (inlineCode(run) || /\.claude\b/i.test(raw) || (to ? part.piped && written.trees.length : about || part.piped || part.raw.includes('<<')) || bases.some(inside) || !part.words.every((w) => said.has(w) || apart(w))) return false;

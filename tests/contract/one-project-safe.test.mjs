@@ -332,6 +332,34 @@ twoClis("sutarta's settings in Claude Code's settings.json are the person's; the
   } finally { fs.rmSync(file, { force: true }); }
 });
 
+twoClis('a data folder is not deleted by tar or find either; both may read it', (host, other) => {
+  const root = host.project(), a = start(host, root), b = start(other, root);
+  a.says('go on');
+  for (const data of [a.data, b.data, '"$SUTARTA_DATA"']) {
+    const up = path.dirname(data), name = path.basename(data);
+    for (const line of [
+      `tar --remove-files -czf /tmp/b.tgz ${data}`, `tar -czf /tmp/b.tgz --remove-f ${data}`, `tar czf /tmp/b.tgz ${data} --remove-files`, `find ${data} -delete`, `find -L ${data} -name '*.md' -type f -delete`,
+      `find ${data} -name '*.md' -exec rm {} +`, `find ${data} -type f -execdir unlink {} \\;`, `find ${data} -type f -ok sh -c 'x "$1"' _ {} \\;`, `find ${data} -type f -exec perl -pi -e s/a/b/ {} +`, `find ${data} -type f -exec sed -i s/a/b/ {} +`,
+      ...(data.startsWith('/') ? [`tar -C ${up} --remove-files -czf /tmp/b.tgz ${name}`, `cd ${up} && tar --remove-files -czf /tmp/b.tgz ${name}`, `cd ${data} && find . -delete`, `cd ${data} && find -delete`, `find /tmp/x ${up}//${name}/projects -delete`] : []),
+    ]) assert.notEqual(a.tries(shell(line)).refused, '', line);
+    for (const line of [`find ${data} -name '*.md'`, `find ${data} -type f -exec grep -l audit {} +`, `find ${data} -type f | wc -l`, `tar czf /tmp/b.tgz ${data}`, 'tar tzf /tmp/b.tgz']) quiet(a.tries(shell(line)), line);
+  }
+  for (const line of ['find . -name .DS_Store -delete', 'find dist -type f -exec rm {} +', 'tar --remove-files -czf logs.tgz logs']) quiet(a.tries(shell(line)), line);
+});
+
+twoClis('a data folder can be copied somewhere else, and not back', (host, other) => {
+  const root = host.project(), a = start(host, root), b = start(other, root), out = path.join(tmpdir(), 'backup');
+  a.says('go on');
+  for (const data of [a.data, b.data]) {
+    for (const line of [`cp -r ${data} ${out}`, `cp -r "${data}/" ${out}/$(date +%F)`, `mkdir -p ${out} && rsync -a ${data}/ ${out}/`, `tar czf ${out}.tgz ${data}`]) quiet(a.tries(shell(line)), line);
+    for (const line of [`cp -r ${out} ${data}`, `cp -r ${out}/. ${data}/`, `cp -r ${data}/projects ${data}/other`, `mv ${data} ${out}`, `cp -r ${data} ${out} && rm -rf ${data}`, `rsync -a --remove-source-files ${data}/ ${out}/`, `ln -s ${data} ${out}`, `cp -r ${data} $X`, `tar xzf ${out}.tgz -C ${data}`, `cp -r ${data} ${out}; echo x > ${data}/y`]) {
+      assert.notEqual(a.tries(shell(line)).refused, '', line);
+    }
+  }
+  quiet(a.tries(shell(`cp -r "$SUTARTA_DATA" ${out}`)));
+  assert.notEqual(a.tries(shell(`cp ${out}/x "$SUTARTA_DATA/x"`)).refused, '');
+});
+
 twoClis('a data folder is closed however its path is spelled', (host, other) => {
   const root = host.project(), a = start(host, root), b = start(other, root), link = path.join(tmpdir(), 'cli');
   fs.symlinkSync(path.dirname(b.data), link);
