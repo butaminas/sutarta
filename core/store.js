@@ -16,14 +16,14 @@ import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
 import { redact, redactDeep, findSecrets, splitGuesses, CERTAIN, guardSecrets, storeSecrets } from './secrets.js';
 import { localDate } from './render.js';
-import { teamsFor, sanitize, appliesIn, pathsFor, forHost } from './team.js';
+import { teamsFor, sanitize, appliesIn, pathsFor, forHost, TEXT_MAX } from './team.js';
+import { dayOver } from './rules.js';
 
 /** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SecretKind, SkippedItem, TeamMatch } from './types.js' */
 /** @import { SendResult } from './transports/index.js' */
 /** @import { Env } from './host.js' */
 
 export const FORMAT = 1;
-const BODY_MAX = 600;
 const SESSION_TTL_MS = 3 * 24 * 3600 * 1000;
 
 export class SecretError extends Error {}
@@ -285,8 +285,8 @@ export class Store {
       recorded_at: now.toISOString(),
       ...meta,
     }));
-    let text = this.cleanText(String(body), CERTAIN).trim();
-    if (text.length > BODY_MAX) text = text.slice(0, BODY_MAX - 1).trimEnd() + '…';
+    const text = this.cleanText(String(body), CERTAIN).trim();
+    if (text.length > TEXT_MAX) throw new Error(`a rule of ${text.length} characters is never cut to ${TEXT_MAX}`); // the command refuses it first
     return this.withLock(() => {
       // An id that is taken: a new one is drawn again; one the caller gave (a move) is never overwritten.
       while (fs.existsSync(this.memoryFile(full.id))) {
@@ -342,9 +342,10 @@ export class Store {
     } catch { return this.teamRead(id); }
   }
 
-  /** @param {ListOptions} [opts] @returns {Memory[]} */
-  list({ status = 'active', kind = null } = {}) {
-    const own = this.listOwn({ status, kind }).filter((m) => forHost(m.meta, this.hostName));
+  // pre: a test on a memory as written, before a shared one is cleaned.
+  /** @param {ListOptions & { pre?: (m: Memory) => boolean }} [opts] @returns {Memory[]} */
+  list({ status = 'active', kind = null, pre = () => true } = {}) {
+    const own = this.listOwn({ status, kind }).filter((m) => forHost(m.meta, this.hostName) && pre(m));
     if (!this.rooms.length) return own;
     // An overlay only ever ends a memory, so for the active ones the active files are enough.
     const seen = new Set(own.map((m) => m.meta.id));
@@ -352,7 +353,7 @@ export class Store {
     const shared = [];
     for (const r of this.rooms) {
       for (const m of r.store.listOwn({ status: status === 'active' ? 'active' : null, kind })) {
-        if (seen.has(m.meta.id)) continue;
+        if (seen.has(m.meta.id) || !pre(m)) continue;
         const c = this.fromRoom(r, m);
         if (!c || (status && c.meta.status !== status)) continue;
         seen.add(c.meta.id); shared.push(c);
@@ -366,6 +367,7 @@ export class Store {
   // and its API, the servers they run on).
   // pre: a test on a note as written (before its text is cleaned), such as whether its topics match
   // what is being worked on: after years a room holds hundreds of notes, and only those are cleaned.
+  // One whose last day has passed is left out here: the repo it is from ends it, maybe much later.
   /** @param {((m: Memory) => boolean)|null} [pre] @returns {Memory[]} */
   notes(pre = null) {
     if (pre) return this.notesNow(pre);
@@ -377,13 +379,13 @@ export class Store {
   }
   /** @param {((m: Memory) => boolean)|null} [pre] @returns {Memory[]} */
   notesNow(pre = null) {
-    const own = this.list({ kind: 'note' }).filter((m) => !pre || pre(m));
+    const own = this.list({ kind: 'note' }).filter((m) => !dayOver(m.meta) && (!pre || pre(m)));
     const seen = new Set(own.map((m) => m.meta.id));
     /** @type {Memory[]} */
     const others = [];
     for (const r of this.rooms) {
       for (const m of r.store.listOwn({ kind: 'note' })) {
-        if (seen.has(m.meta.id) || Array.isArray(m.meta.repos) || r.names.includes(m.meta.repo || '') || (pre && !pre(m))) continue;
+        if (seen.has(m.meta.id) || dayOver(m.meta) || Array.isArray(m.meta.repos) || r.names.includes(m.meta.repo || '') || (pre && !pre(m))) continue;
         const c = this.fromRoom(r, m, { scoped: false });
         if (c && c.meta.status === 'active') { seen.add(c.meta.id); others.push(c); }
       }
@@ -395,7 +397,7 @@ export class Store {
   hasNotes() { return this.noteMetas().length > 0; }
   // The notes that may come up in this project (own, and those its rooms apply here).
   noteMetas() {
-    return [...this.listOwn({ kind: 'note' }), ...this.rooms.flatMap((r) => r.store.listOwn({ kind: 'note' }).filter((m) => !Array.isArray(m.meta.repos) || appliesIn(m.meta, r.names)))].map((m) => m.meta);
+    return [...this.listOwn({ kind: 'note' }), ...this.rooms.flatMap((r) => r.store.listOwn({ kind: 'note' }).filter((m) => !Array.isArray(m.meta.repos) || appliesIn(m.meta, r.names)))].map((m) => m.meta).filter((m) => !dayOver(m));
   }
 
   /** @param {ListOptions} [opts] @returns {Memory[]} */

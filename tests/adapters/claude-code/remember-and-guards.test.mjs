@@ -80,7 +80,7 @@ test('place judges no wording: a rule that says "until" or "for every release" g
   const base = { kind: 'convention', who: 'me', why: 'none', where: 'all' };
   assert.ok(place({ ...base, text: 'Uploads stay in temporary storage until the scan is done' }, { root, host }));
   assert.ok(place({ ...base, text: 'For every release, create an annotated tag' }, { root, host }));
-  assert.ok(place({ ...base, text: 'For every release, create an annotated tag', 'as-is': true }, { root, host }));
+  assert.ok(place({ ...base, text: 'For every release, create an annotated tag' }, { root, host }));
 });
 
 test('guards: auto memory twin is refused once after a strong cue, firmly after recording', () => {

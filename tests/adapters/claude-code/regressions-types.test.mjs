@@ -47,7 +47,7 @@ test('an option given without its value is refused, not dropped', () => {
   const data = tmpdir();
   const s = session(project(), data);
   const common = ['--text', 'Tag every release', '--who', 'Ana', '--why', 'none'];
-  for (const k of ['trigger', 'also', 'until']) {
+  for (const k of ['trigger', 'until']) {
     const r = s.sutarta('remember', '--kind', 'task', ...common, '--task', 'cut a release', `--${k}`);
     assert.equal(r.status, 2, k);
     assert.match(r.stderr, new RegExp(`--${k} needs a value`));

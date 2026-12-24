@@ -4,6 +4,18 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- **Blocks and notes can end by themselves**, on a day or when a branch is merged, as holds, task rules and moment rules do: "for six months", "until the release branch is merged". `sutarta list` shows the end. To lift a block before its end you still approve it.
+
+### Fixed
+
+- **An end said for a block or a note was lost without a word.** Claude was told that the rule was saved, and the rule stayed for good. If you gave a block or a note an end before this version, look at `sutarta list`: it has none, so say it again. Teammates need this version too: an older one keeps a rule in force past its end, until a session on this version marks it as ended.
+- **A text of more than 600 characters was cut, and Claude was told all was well.** Now it is refused, with its length and the limit, and Claude says it shorter. A rule cut by an earlier version ends with "…" in `sutarta list`.
+- **Whatever can't be kept as it was given is refused, with the reason, and nothing is saved.** Before, these were dropped: an option the kind of rule doesn't use, an end for a decision or convention, words outside the quotes, the first of an option given twice, a `--written` file that doesn't exist, `--audience shared` without a shared space. A line break no longer hides the rest of a text, and a comma inside quotes no longer splits a blocked command in two.
+- The list at the start of a session says when a rule goes on past the 200 characters it shows.
+- `sutarta list` no longer shows a rule as in force after its end when no session has started since.
+
 ## [0.6.0] - 2026-12-24
 
 ### Changed

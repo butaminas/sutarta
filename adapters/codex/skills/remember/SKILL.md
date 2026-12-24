@@ -49,7 +49,8 @@ sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the k
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
-- `--ends`: its last day ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch whose merge ends it, as git names it. `none` when it is neither ("after the demo"): it stays until the person ends it.
+- `--ends`: its last day ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch whose merge ends it, as git names it. `none` when it is neither ("after the demo"): it stays until the person ends it. Every kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("for six months"); a line in `AGENTS.md` can't end, so a convention for a while is mostly a task rule.
+- `--text`: at most 600 characters. sutarta refuses what it can't keep whole and says why: fix that and run it again, or tell the person what isn't saved.
 - `--paths`: the files or folders it covers (globs, comma-separated).
 - `--trigger`, `--before`: the command itself, not a description. `--run` may chain steps with `&&`; all of them must run.
 

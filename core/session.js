@@ -1192,7 +1192,7 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   const seen = new Set(); // one for several repos is listed once
   const all = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
     const at = s.repo ? `in ${oneLine(s.repo, 40)}, ` : '', until = m.meta.until ? `until ${oneLine(m.meta.until, 80).replace(/^until\s+/i, '')}; ` : '';
-    return { only: k === 'task' && !m.meta.trigger, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
+    return { only: k === 'task' && !m.meta.trigger, long: m.body.split('\n')[0].length > 200, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
   })));
   const only = all.filter((r) => r.only), others = all.filter((r) => !r.only);
   const files = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${oneLine(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
@@ -1217,6 +1217,7 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   let shown = only.length - names.length;
   const fill = (/** @type {string[]} */ lines) => { let n = 0; for (const l of lines) { if (shown >= CARRIED || l.length + 1 > left) break; out.push(l); left -= l.length + 1; shown++; n++; } return lines.length - n; };
   const cutRules = fill(others.map((r) => r.line)), cutFiles = fill(files);
+  if (all.some((r) => r.long && out.includes(r.line))) out.push('(a rule above that is cut with … goes on: read it whole with sutarta list before a request it is about)');
   if (cutRules) out.push(`(${cutRules} more, which come up at their command or edit: sutarta list)`);
   if (cutFiles) out.push(`(${cutFiles} more lines are recorded in the project's instruction files)`);
   return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:\n${out.join('\n')}${ending}`;

@@ -1,9 +1,9 @@
 // @ts-check
 // The sutarta command's arguments, read the same way by the command and by the check before it runs.
 /** @import { Options } from './place.js' */
-/** What a command is given. @typedef {{ pos: string[], opt: Options }} Args */
+/** What a command is given. twice: options given more than once, of which only the last counts. @typedef {{ pos: string[], opt: Options, twice?: string[] }} Args */
 
-const BOOLEAN = new Set(['all', 'as-is', 'json', 'staged']);
+const BOOLEAN = new Set(['all', 'json', 'staged']);
 
 // --flag value, --flag=value; boolean flags never take a value (so `--all hold` keeps `hold`).
 /** @param {string[]} argv @returns {Args} */
@@ -12,10 +12,13 @@ export function parseArgs(argv) {
   const pos = [];
   /** @type {Options} */
   const opt = {};
+  /** @type {string[]} */
+  const twice = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split(/=(.*)/s);
+      if (Object.hasOwn(opt, k) && k !== 'room') twice.push(k);
       if (BOOLEAN.has(k)) opt[k] = v === undefined ? true : !/^(0|false|no)$/i.test(v);
       else {
         const val = v !== undefined ? v : i + 1 < argv.length && !argv[i + 1].startsWith('--') ? argv[++i] : true;
@@ -24,5 +27,5 @@ export function parseArgs(argv) {
       }
     } else pos.push(a);
   }
-  return { pos, opt };
+  return twice.length ? { pos, opt, twice } : { pos, opt };
 }

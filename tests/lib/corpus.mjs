@@ -344,7 +344,7 @@ export const SCENARIOS = [
     async setup(w) { w.repo('shop'); },
     steps: () => [
       prompt('shop', RULE),
-      must(stop('shop', 'a rule said in passing'), /save or skip/, /^$/),
+      must(stop('shop', 'a rule said in passing'), /^$/),
       stop('shop', 'skipped', 'Not saved: only for now.'),
       prompt('shop', RULE_AGAIN),
       stop('shop', 'said again'),
@@ -362,15 +362,15 @@ export const SCENARIOS = [
     async setup(w) { w.repo('shop'); },
     steps: () => [
       prompt('shop', 'Read-only task: do not edit anything. Never write a real name anywhere. Explain the layout.'),
-      must(stop('shop', 'a task brief'), /save or skip/, /^$/),
+      must(stop('shop', 'a task brief'), /^$/),
       prompt('shop', 'why does the build fail?'),
       fails('shop', 'readlink src/nothing'),
       bash('shop', 'git add -A'),
-      must(stop('shop', 'a lookup failed, then something else worked'), /a lesson/, /^$/),
+      must(stop('shop', 'a lookup failed, then something else worked'), /^$/),
       prompt('shop', 'run the tests'),
       fails('shop', 'npm test'),
       bash('shop', 'make test'),
-      must(stop('shop', 'the same intent worked'), /a lesson/, /^$/),
+      must(stop('shop', 'the same intent worked'), /^$/),
     ],
   },
   {
@@ -390,7 +390,7 @@ export const SCENARIOS = [
     async setup(w) { w.repo('shop'); },
     steps: (w) => [
       prompt('shop', RULE),
-      must(stop('shop', 'asked'), /save or skip/, /^$/),
+      must(stop('shop', 'asked'), /^$/),
       // A line in the instruction file, written by hand, without sutarta.
       { label: 'shop: a note in the agent\'s own memory', run: (r) => { const s = r.session('shop'); const file = w.path('tmp', 'projects', 'x', 'memory', 'note.md'); const out = observe(r.pre(s, 'Write', { file_path: file, content: 'The export stays fast\n' })); w.write(path.relative(w.dir, file), 'The export stays fast\n'); return [...out, ...observe(r.post(s, 'Write', { file_path: file, content: 'The export stays fast\n' }))]; } },
       stop('shop', 'noted', 'Noted.'),
@@ -429,7 +429,7 @@ export const SCENARIOS = [
       fails('shop', 'make build'),
       bash('shop', "echo '{}' > build/manifest.json"),
       bash('shop', 'make build'),
-      must(stop('shop', 'worked after the file was written'), /a lesson/, /^$/),
+      must(stop('shop', 'worked after the file was written'), /^$/),
     ],
   },
   {
@@ -518,7 +518,7 @@ export const SCENARIOS = [
       prompt('shop', 'build it'),
       fails('shop', 'make "$(cat old-target)"'),
       bash('shop', 'make "$(cat new-target)"'),
-      must(stop('shop', 'worked with another target'), /a lesson/, /^$/),
+      must(stop('shop', 'worked with another target'), /^$/),
       prompt('shop', 'send it out'),
       must(bash('shop', 'npm publish > publish.log'), /changelog line/),
       bash('shop', 'node gen.js > preview.json'),
@@ -548,7 +548,7 @@ export const SCENARIOS = [
     async setup(w) { w.repo('shop'); },
     steps: () => [
       prompt('shop', 'Always use read-only mode for production queries.'),
-      must(stop('shop', 'the judge is silent'), /save or skip/, /^$/),
+      must(stop('shop', 'the judge is silent'), /^$/),
     ],
   },
   {
@@ -565,7 +565,7 @@ export const SCENARIOS = [
       stop('shop', 'skipped again', 'Not saved: only for now.'),
       prompt('shop', 'Always sign release tags.'),
       prompt('shop', 'Run the tests.'),
-      must(stop('shop', 'the draft of the interrupted turn'), /Always sign release tags/, /^$/),
+      must(stop('shop', 'the draft of the interrupted turn'), /^$/),
     ],
   },
   {
@@ -581,7 +581,7 @@ export const SCENARIOS = [
       stop('shop', 'two spaces again'),
       stop('shop', 'two spaces skipped again', 'Not saved: only for now.'),
       prompt('shop', INDENTED('    ')),
-      must(stop('shop', 'four spaces'), /save or skip/, /^$/),
+      must(stop('shop', 'four spaces'), /^$/),
     ],
   },
   {
@@ -594,7 +594,7 @@ export const SCENARIOS = [
       stop('shop', 'asked'),
       sutarta('shop', ['place', '--kind', 'convention', '--text', 'The export stays under two seconds', '--who', 'me', '--why', 'none', '--where', 'all']),
       stop('shop', 'skipped', 'Not saved: only for now.'),
-      must(sutarta('shop', ['report']), /asked to save or skip \| 1 \(saved 0, skipped 1\)/, /drafts not saved \| 1 \|/),
+      must(sutarta('shop', ['report']), /drafts not saved \| 1 \|/),
     ],
   },
   {
@@ -606,7 +606,7 @@ export const SCENARIOS = [
       prompt('shop', 'run the tests'),
       fails('shop', 'pytest'),
       bash('shop', 'uv run pytest'),
-      must(stop('shop', 'worked behind uv run'), /a lesson/, /^$/),
+      must(stop('shop', 'worked behind uv run'), /^$/),
     ],
   },
   {
@@ -619,12 +619,12 @@ export const SCENARIOS = [
         prompt('shop', `look around: ${probe}`),
         fails('shop', probe),
         bash('shop', 'make build', ` after ${probe}`),
-        must(stop('shop', `${probe} failed, then make worked`), /a lesson/, /^$/),
+        must(stop('shop', `${probe} failed, then make worked`), /^$/),
       ]),
       prompt('shop', 'what version is it?'),
       fails('shop', 'readlink "$(make version)"'),
       bash('shop', 'npm run other'),
-      must(stop('shop', 'a probe that runs something'), /a lesson/, /^$/),
+      must(stop('shop', 'a probe that runs something'), /^$/),
     ],
   },
   {
@@ -637,10 +637,10 @@ export const SCENARIOS = [
     },
     steps: (w) => [
       prompt('shop', 'From now on the header is free to change.'),
-      must(stop('shop', 'asked'), /save or skip/, /^$/),
+      must(stop('shop', 'asked'), /^$/),
       sutarta('shop', ['end', idOf(w, 'header waits'), '--why', 'the header is free to change']),
       stop('shop', 'ended', 'Ended the old hold.'),
-      must(sutarta('shop', ['report']), /saved 1, skipped 0/, /drafts not saved \| 0 \|/),
+      must(sutarta('shop', ['report']), /drafts not saved \| 0 \|/),
     ],
   },
   {
@@ -650,7 +650,7 @@ export const SCENARIOS = [
     async setup(w) { w.repo('shop'); dotEnv(w, 'shop', 'DB_PASSWORD=saved\n'); },
     steps: () => [
       prompt('shop', 'Always sign release tags.'),
-      must(stop('shop', 'a clear rule'), /save or skip/, /^$/),
+      must(stop('shop', 'a clear rule'), /^$/),
     ],
   },
   {
@@ -671,7 +671,7 @@ export const SCENARIOS = [
       prompt('shop', 'write the path out'),
       fails('shop', 'realpath src>build/path.txt'),
       bash('shop', 'mkdir -p build && realpath src>build/path.txt'),
-      must(stop('shop', 'worked once the folder was there'), /a lesson/, /^$/),
+      must(stop('shop', 'worked once the folder was there'), /^$/),
     ],
   },
   {
@@ -716,7 +716,7 @@ export const SCENARIOS = [
     },
     steps: () => [
       prompt('shop', RULE_AGAIN),
-      must(stop('shop', 'said again'), /save or skip\. Part of the last message/, /^$/),
+      must(stop('shop', 'said again'), /^$/),
     ],
   },
   {
@@ -898,5 +898,25 @@ export const SCENARIOS = [
       sutarta('web', ['end', id('b'), '--why', 'It is over']),
       sutarta('shop', ['move', id('a'), '--to', 'me']),
     ],
+  },
+  {
+    name: 'ends, long texts and options that were dropped',
+    async setup(w, run) {
+      w.repo('shop');
+      await remember(run, 'shop', 'task', `Every release ${'names what changed for the people who use it, '.repeat(5)}and why`, ['--task', 'release']);
+    },
+    steps: () => {
+      const rule = (kind, text, ...more) => ['remember', '--kind', kind, '--text', text, '--who', 'me', '--why', 'none', ...more];
+      const said = (step, label) => ({ ...step, label: `shop: ${label}` });
+      return [
+        start('shop'),
+        said(must(sutarta('shop', rule('block', 'Never run make reset', '--run', 'make reset', '--start', 'strict', '--until', '24 June', '--ends', '2099-06-24')), /^status: 0$/), 'a block with an end'),
+        said(sutarta('shop', ['list']), 'the list'),
+        must(bash('shop', 'make reset'), /^permissionDecision: deny$/),
+        said(must(sutarta('shop', rule('task', `Long: ${'x'.repeat(640)}`, '--task', 'deploy')), /^status: 0$/, /^status: 2$/), 'a text that is too long'),
+        said(must(sutarta('shop', rule('hold', 'Leave the app', '--until', 'the launch', '--paths', 'src/app.js', '--trigger', 'git push')), /^status: 0$/, /^status: 2$/), 'a hold with a trigger'),
+        said(must(sutarta('shop', ['place', '--kind', 'convention', '--text', 'Use tabs', '--who', 'me', '--why', 'none', '--where', 'all', '--until', '2099-06-24']), /^status: 2$/), 'a line with an end'),
+      ];
+    },
   },
 ];

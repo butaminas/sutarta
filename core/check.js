@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
-import { conditionMet, hitsPath } from './rules.js';
+import { over, hitsPath } from './rules.js';
 import { writeScript, removeFile } from './store.js';
 
 /** @import { Memory } from './types.js' */
@@ -24,7 +24,7 @@ export function staged(root) {
 /** @param {{ root: string, store: Store|null, host: Host, kind?: string[] }} at @returns {Memory[]} */
 export function inForce({ root, store, kind = ['hold', 'block'] }) {
   return (store ? store.list({ kind }) : [])
-    .filter((m) => { try { return !conditionMet(m.meta, { root }); } catch { return true; } });
+    .filter((m) => { try { return !over(m, { root, home: store?.team?.name }); } catch { return true; } });
 }
 
 /** @typedef {{ file: string, rule: Memory }} Broken */
