@@ -2,17 +2,61 @@
 
 **Yes.** Every required row of [the contract](../adapters.md) is supported, four of them only with a workaround (`afterTool`, `toolFailed`, `handOff`, `env`). Nothing required has to become optional. The weakest point is how a shell command ended: Codex doesn't tell the hook, and the workaround reads a file whose format Codex doesn't promise to keep.
 
-This is read from source and docs. No Codex session was run, so what only a session can show is listed under [Experiments](#experiments).
+What was tried in real Codex is under [Measured](#measured). Everything else is read from source and docs; what still needs a session is under [Experiments](#experiments).
 
 - **Source:** release [`rust-v0.180.0`][rel] (2026-12-23). Installed on the machine this was written on: `codex-cli 0.179.0`. The hook input and output schemas are the same in both, and the hooks crate differs only in timing logs. Links go to the release tag.
 - **Docs:** [hooks][d-hooks], [AGENTS.md][d-agents], [approvals and sandbox][d-sec], [pricing][d-price], read 2026-12-23. Where a claim below has only a source link, the docs don't say it.
 - **Replaces** `docs/design/codex.md` on `codex-adapter-design`, written against 0.175.0. What changed is [at the end](#against-the-older-design).
 
+## Measured
+
+On 2026-12-24, with `codex-cli 0.179.0` on macOS: `codex exec`, `gpt-6-luna`, low effort, the `workspace-write` sandbox, a separate `CODEX_HOME`. Six messages, one run each unless it says otherwise. The rest of this page is read from the docs and the source.
+
+These runs used a hook made for the test and a stand-in for the `sutarta` command, no sutarta code. They don't cover the terminal app, other models, or hooks a person approved (they ran with `--dangerously-bypass-hook-trust`).
+
+| # | Question | Answer | What was seen |
+|---|---|---|---|
+| 1 | Is the exit code in the transcript when `PostToolUse` starts? | **Yes**, 8 of 8 | `true`, `false`, one that ended with 3 after 2 s and one with 5 after 15 s, twice. Each time the right code was there at the hook's first look; it never had to wait. `tool_response` was only the output, as the source says. |
+| 5 | Can the hook run a command outside the sandbox and give the agent the result? | **Yes**, 2 of 2 | The hook wrote a file outside the project; the agent's own write to the same folder failed with "Operation not permitted". The agent repeated the hook's output word for word, with exit code 0 and, in the other run, 4. `PostToolUse` then gets the rewritten command, not the one the agent asked for. |
+| 7 | Does `onFailure: "block"` refuse when the hook crashes or hangs? | **Yes**, 1 of 1 each | The guarded command didn't run after an exit 1, nor after the 3 s timeout; the command before it did. The agent reads only "PreToolUse hook failed. This hook is configured to block continuation on failure", so it isn't told why. |
+
+**So:** `afterTool` and `toolFailed` read the exit code from the transcript, without rewriting commands. `sutarta remember` is run by the hook, so nobody has to open their sandbox. `PreToolUse` gets `onFailure: "block"`.
+
+Also seen: these runs report `permission_mode: "bypassPermissions"` with the sandbox on, so that field doesn't say whether the sandbox is off. A hook gets `CODEX_HOME`.
+
+### What Codex loads when sutarta is installed
+
+Installed with `codex plugin marketplace add` and `codex plugin add`, then asked with the app server's `hooks/list`, `skills/list` and `mcpServerStatus/list`. No message was sent.
+
+| Version | Hooks | Skills |
+|---|---|---|
+| 0.3.9, as released | 6, waiting for approval | `sutarta:remember` |
+| commit 159a6c2, with `.codex-plugin/plugin.json` | **none** | **none** |
+| not installed | none | none |
+
+With the manifest, Codex listed exactly what it lists without the plugin. It installs and shows as enabled.
+
+### The released 0.3.9 in Codex
+
+Hook inputs in the form Codex sends, given to the 0.3.9 Claude Code adapter. This was run without Codex: it shows what sutarta answers. What Codex does with the answer is from the docs and the source.
+
+| In Codex, once the hooks are approved | sutarta 0.3.9 answers | Then |
+|---|---|---|
+| A shell command that breaks a block or a hold | refuses | works |
+| A rule said in a message, the text at session start | adds its context | arrives, but names a command that can't save (next row) |
+| The agent saves a rule | "the plugin data folder is unknown" | **nothing can be recorded** |
+| A patch to a file on hold | nothing: it doesn't know `apply_patch` | **the edit goes through** |
+| Ending a rule | `ask` | Codex [runs the command][d-pre] |
+| Save or skip at the end of the turn | nothing: it looks for the turn under another name (`prompt_id`, Codex sends `turn_id`) | never asked. Its text would be lost anyway: Codex's [output schema for `Stop`][stop-out] has no field for it |
+| A failed command (from the code, not replayed) | `PostToolUse` is taken as a success, and its output isn't read, as Codex sends plain text | "run the tests first" counts as done, and no lesson |
+
+That is why the manifest should ship before the adapter: 0.3.9 looks installed, and guards only part of what it seems to.
+
 ## Does Codex tell a hook that a command failed?
 
 No. `PostToolUse` runs after a failed command too ([docs][d-post]: "it also runs after commands that exit with a non-zero status"), but its `tool_response` for a shell command is [only the output text][resp]. The [input schema][post-schema] has no exit code, status or success field. The agent itself does see "[Process exited with code N][header]"; the hook doesn't.
 
-**Workaround: read the exit code from the transcript.**
+**Workaround: read the exit code from the transcript.** Measured: [it was there every time](#measured).
 
 1. Codex records each finished command as an item with [`id`, `status` and `exit_code`][item]. The `id` is the call's ID, which the hook gets as `tool_use_id`.
 2. The terminal app and `codex exec` both start sessions in the history mode that [saves these items][policy] ([app][tui-mode], [exec][exec-mode]).
@@ -119,7 +163,7 @@ Then start `codex`. It shows "Hooks need review"; choose "[Trust all and continu
 - **After an update:** approval covers [the contents of the whole plugin folder][trust], so any changed file needs a new one. From the source, until then a tool hook approved earlier fails instead of being skipped; with `onFailure: "block"` that means commands are refused, not let through.
 - **`codex exec` can't ask.** Hooks that were never approved [are left out][skip] without a question. Approve once in the terminal app first. `--dangerously-bypass-hook-trust` is for tests.
 
-**Ship `.codex-plugin/plugin.json` soon, whatever happens to the rest.** Codex also reads [`.claude-plugin/marketplace.json`][market] and [`.claude-plugin/plugin.json`][manifest]. So the two commands above already install something today: the *Claude Code* adapter, run by Codex. Going by the source, it would put rules in `CLAUDE.md`, which Codex doesn't read, and its `ask` would let the command run. A `.codex-plugin/plugin.json` is read first and prevents that. It is on this branch, without hooks, as a commit of its own; going by the source, not tried in Codex.
+**Ship `.codex-plugin/plugin.json` soon, whatever happens to the rest.** Codex also reads [`.claude-plugin/marketplace.json`][market] and [`.claude-plugin/plugin.json`][manifest]. So the two commands above already install something today: the *Claude Code* adapter, run by Codex. Going by the source, it would put rules in `CLAUDE.md`, which Codex doesn't read, and its `ask` would let the command run. A `.codex-plugin/plugin.json` is read first and prevents that. It is on this branch, without hooks, as a commit of its own (159a6c2); [in real Codex it loads nothing](#what-codex-loads-when-sutarta-is-installed).
 
 ## AGENTS.md next to CLAUDE.md
 
@@ -139,7 +183,7 @@ Codex reads, from the repo's root down to the folder it was started in, [at most
 
 ## Experiments
 
-Only a real session can answer these. Use a scratch repo and a separate `CODEX_HOME` with its own login. Unless it says otherwise: `codex exec`, model `gpt-6-luna`, low reasoning, a hook that only writes down what it gets.
+1, 5 and 7 are [done](#measured). Only a real session can answer the others. Use a scratch repo and a separate `CODEX_HOME` with its own login. Unless it says otherwise: `codex exec`, model `gpt-6-luna`, low reasoning, a hook that only writes down what it gets.
 
 | # | Question | How | Messages |
 |---|---|---|---|
@@ -167,14 +211,14 @@ node tests/manual/codex.mjs
 
 It works in `~/sutarta-codex-lab`, apart from your own Codex folder and settings, and never opens the login file. Before each message it asks Codex how much of the 5-hour window is left, and stops under half, or when Codex doesn't show it. `--plan` says what it would do, `--report` shows the results again. Everything the hooks got, and the transcripts, stay in `runs/` in that folder, for the adapter's test driver. Delete the folder when done: it holds a login.
 
-Do 1 first. If the exit code isn't there in time, the rest of the design stands, but "before X, do Y" and lessons from failed commands need the command rewrite instead.
+The six messages didn't move the 5-hour window by a whole percent. The script doesn't look at the weekly limit: check it in `/status` before the remaining ones.
 
 ## Recommendation
 
 Build it, in this order:
 
-1. `.codex-plugin/plugin.json` without hooks, so nobody runs the Claude Code adapter in Codex by accident. Done on this branch.
-2. Experiments 1, 5 and 7. They carry the three things the design leans on.
+1. `.codex-plugin/plugin.json` without hooks, so nobody runs the Claude Code adapter in Codex by accident. Done on this branch, and checked in real Codex. Before it ships, merge main in and give the manifest main's version (it still says 0.3.6).
+2. Experiments 1, 5 and 7. They carry the three things the design leans on. Done, all three as hoped.
 3. Core: another agent's rule can still be [found by its ID][find]. The fix is on `core-host-isolation`, seven commits that aren't in this branch and conflict with it. Take it in before a second host exists.
 4. The adapter and its driver, until the contract tests pass. The driver has to play the transcript as well, so check it against the captures from the experiments: a driver that imitates Codex wrongly would pass too.
 5. The remaining experiments, then a first release marked as a trial.
@@ -188,6 +232,7 @@ Build it, in this order:
 - The older design wants a background judge and `typed` for every message. Here the judge waits, to spare the plan, and a helper agent's prompt doesn't count as the person's.
 
 [rel]: https://github.com/openai/codex/releases/tag/rust-v0.180.0
+[stop-out]: https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/schema/generated/stop.command.output.schema.json
 [d-hooks]: https://learn.chatgpt.com/docs/hooks
 [d-post]: https://learn.chatgpt.com/docs/hooks#posttooluse
 [d-pre]: https://learn.chatgpt.com/docs/hooks#pretooluse
