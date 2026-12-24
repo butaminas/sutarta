@@ -134,7 +134,9 @@ export function inTerminal(host, argv) {
 /** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv */
 export function leftToThem(host, argv) {
   if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
-  return `Tell the person what it does; they can run it themselves, in their own terminal, in this folder:\n${inTerminal(host, argv)}`;
+  // Ending a rule takes a reason: without one, the command would only fail in their terminal.
+  const whole = argv[0] === 'end' && !argv.some((a) => /^--why(?:=|$)/.test(a)) ? [...argv, '--why', 'the person ended it'] : argv;
+  return `Tell the person what it does; they can run it themselves, in their own terminal, in this folder:\n${inTerminal(host, whole)}`;
 }
 /** The same, for sharing with a place they didn't choose. @param {Host} host @param {Unnamed} s @param {string[]} argv */
 export function nameIt(host, { place, owner }, argv) {

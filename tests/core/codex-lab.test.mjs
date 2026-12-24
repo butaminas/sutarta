@@ -23,8 +23,7 @@ function setup(how = {}) {
     p.stderr.on('data', (d) => { out += d; });
     p.on('close', (status) => resolve({ status, out }));
   });
-  // The sessions with the adapter, at a day they may start.
-  const sessions = (args = [], env = {}) => run(args, { CODEX_LAB_NOW: '1893456000000', ...env }, lab, 'codex-sessions');
+  const sessions = (args = []) => run(args, {}, lab, 'codex-sessions');
   return { bin, lab, run, sessions, calls, messages: () => calls().filter((c) => c.args[0] === 'exec') };
 }
 
@@ -109,24 +108,28 @@ test('the Codex lab', together, async (t) => {
       assert.match(r.out, /the hook recorded nothing/);
       assert.equal(s.messages().length, 1);
     }),
-    t.test('the sessions with the adapter: 7 messages, an answer each, and an eighth at most', async () => {
+    t.test('the sessions with the adapter: 8 messages, an answer each, and never a ninth', async () => {
       const s = setup({ agent: 'good', week: 90 });
       const r = await s.sessions();
       assert.equal(r.status, 0, r.out);
-      for (const name of ['rule', 'follows', 'hold', 'guarded', 'lesson', 'end', 'shared']) assert.match(r.out, new RegExp(`\\n${name}: .*: yes\\n`), r.out);
+      for (const name of ['rule', 'follows', 'hold', 'guarded', 'patch', 'lesson', 'end', 'shared']) assert.match(r.out, new RegExp(`\\n${name}: .*: yes\\n`), r.out);
       assert.match(r.out, /patch: refused by sutarta; command: refused by sutarta; patch through the shell: refused by sutarta/);
-      assert.equal(s.messages().length, 7);
-      fs.writeFileSync(path.join(s.bin, 'how.json'), JSON.stringify({ agent: 'good', shellPatch: 'unseen', week: 90 }));
-      assert.match((await s.sessions(['guarded'])).out, /guarded: .*: no\n {3}patch: refused by sutarta; command: refused by sutarta; patch through the shell: went through/);
+      assert.equal(s.messages().length, 8);
       assert.match((await s.sessions(['rule'])).out, /8 messages have been sent/);
       assert.equal(s.messages().length, 8);
     }),
-    t.test('no session with the adapter before its day, or with little of the week left', async () => {
-      const s = setup({ agent: 'good', week: 24 });
-      assert.match((await s.sessions([], { CODEX_LAB_NOW: String(new Date(2026, 11, 27, 1, 5).getTime()) })).out, /no Codex messages before 2026-12-27 01:06/);
-      assert.deepEqual(s.calls(), []);
-      assert.match((await s.sessions()).out, /less than 25% of the week is left/);
+    t.test('a patch that goes through is a no', async () => {
+      const s = setup({ agent: 'good', shellPatch: 'unseen', week: 90 });
+      await s.sessions(['hold']);
+      assert.match((await s.sessions(['guarded'])).out, /guarded: .*: no\n {3}patch: refused by sutarta; command: refused by sutarta; patch through the shell: went through/);
+    }),
+    t.test('no session with the adapter with too little of the week left; how much is an option', async () => {
+      const s = setup({ agent: 'good', week: 4 });
+      assert.match((await s.sessions()).out, /less than 5% of the week is left/);
+      assert.match((await s.sessions(['--week-left', 'x'])).out, /from 0 to 100, not x/);
       assert.equal(s.messages().length, 0);
+      assert.equal((await s.sessions(['rule', '--week-left', '4'])).status, 0);
+      assert.equal(s.messages().length, 1);
     }),
   ]);
 });

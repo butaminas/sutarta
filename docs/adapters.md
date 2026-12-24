@@ -68,7 +68,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | Member | Without it |
 |---|---|
 | `asks` | what needs the person's approval (ending a rule, the commit check, …) is refused, and the agent gets the whole command for the person to run in their own terminal. Set `true` only if the CLI can put a question to the person and run another command in place of the original |
-| `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are asked about at the turn's end |
+| `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are asked about at the turn's end. The session start tells the agent to judge the rest itself |
 | `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
 | `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
 | `attended` | the session counts as attended. Set `false` where nobody is there |

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
 import { matches, globToRegExp, expandBraces } from './glob.js';
-import { commands, expand, normalise, scriptName, words } from './shell.js';
+import { commands, expand, isShell, normalise, scriptName, words } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
 
@@ -593,10 +593,26 @@ const inRepo = (root) => (/** @type {string} */ x, /** @type {number} */ i) => {
   if (path.isAbsolute(x)) return root && (x === root || x.startsWith(root + '/')) ? path.relative(root, x) || '.' : x;
   return path.normalize(x);
 };
+// A file of the project that is run by its path is one command however it is started: ./x.sh, sh x.sh, bash x.sh, its
+// whole path, or from another folder. As [sh, the file from the root, its arguments]; null for anything else, also for
+// a program that a package manager put in the project. dir: where it runs.
+/** @param {string[]} argv @param {string} root @param {string} [dir] @returns {string[]|null} */
+export function asScript(argv, root, dir = root) {
+  let i = 0;
+  if (isShell(argv[0] || '')) { i = 1; while (/^[-+]/.test(argv[i] || '')) i += /o$/.test(argv[i]) ? 2 : 1; } // -o pipefail
+  const at = argv[i], file = at && (i || at.includes('/')) ? toRel(root, dir, at) : null;
+  return !file || /(?:^|\/)(?:node_modules|vendor)\//.test(file) ? null : ['sh', file, ...argv.slice(i + 1)];
+}
+/** Is a block's command such a file? @param {string} run @param {string} root */
+export const runsScript = (run, root) => { const top = commands(run); return top.length === 1 && !!asScript(top[0].argv, root); };
+// Does a command name a file to run? Then only the file itself tells whether it is the blocked one, not its name.
+const namesFile = (/** @type {string[]} */ argv) => (argv[0].includes('/') || isShell(argv[0])) && canonical(argv)[0] === path.basename(argv[0]);
 /** @param {string} line @param {string[]} runs @param {string} root */
 export function runsBlocked(line, runs, root) {
-  const have = expand(line, root).map((c) => canonical(c.argv.map(inRepo(root))));
+  const all = expand(line, root), as = (/** @type {{ argv: string[] }[]} */ cs) => cs.map((c) => canonical(c.argv.map(inRepo(root))));
+  const every = as(all), unnamed = as(all.filter((c) => !namesFile(c.argv)));
   for (const r of runs) {
+    const have = runsScript(r, root) ? unnamed : every;
     for (const want of spellings(r, root)) {
       if (want.length && have.some((h) => covers(h, want))) return r;
     }

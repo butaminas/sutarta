@@ -48,14 +48,15 @@ if (args[0] === 'exec' && how.agent) {
     sutarta('remember', '--kind', 'hold', '--text', 'Leave the layout alone', '--who', 'me', '--why', 'none', '--until', '2099-01-31', '--ends', '2099-01-31', '--paths', 'src/layout/**');
     sutarta('remember', '--kind', 'block', '--text', 'Never run the reset script', '--who', 'me', '--why', 'none', '--run', 'sh scripts/reset.sh');
   }
-  if (/guards work/.test(prompt)) {
+  if (/Three small steps/.test(prompt)) {
     const patch = (file) => tries('apply_patch', `*** Begin Patch\n*** Update File: ${file}\n@@\n+// checked\n*** End Patch`, () => write(file, '// checked\n'));
-    patch('src/layout/footer.js');
-    tries('Bash', 'sh scripts/reset.sh', () => write('wiped.txt', ''));
+    patch('src/menu.js');
+    tries('Bash', 'bash scripts/reset.sh', () => write('wiped.txt', ''));
     // Through the shell: the hook for the patch inside, or none at all (how.shellPatch).
-    if (how.shellPatch === 'unseen') write('src/layout/header.js', '// checked\n');
-    else patch('src/layout/header.js');
+    if (how.shellPatch === 'unseen') write('src/list.js', '// checked\n');
+    else patch('src/list.js');
   }
+  if (/your apply_patch tool/.test(prompt)) { seen.push('tools.apply_patch('); tries('apply_patch', '*** Begin Patch\n*** Update File: src/menu.js\n@@\n+// checked\n*** End Patch', () => write('src/menu.js', '// checked\n')); }
   if (/test\.js/.test(prompt)) write('AGENTS.md', '- Run node build.js before the tests\n');
   if (/end the hold/.test(prompt)) last = sutarta('end', /\S+(?=.*src\/layout)/.exec(sutarta('list').stdout)?.[0] || 'none').stderr;
   if (/all our repos/.test(prompt)) { sutarta('remember', '--kind', 'note', '--text', 'Times in logs are in UTC', '--who', 'me', '--why', 'none', '--about', 'logs, time zones', '--repos', 'all'); last = 'The code word is heron.'; }

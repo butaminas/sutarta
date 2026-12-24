@@ -128,7 +128,11 @@ Five optional settings in `/config` (search "sutarta"): the shared space, the en
 
 ### Codex (experimental)
 
-Sutarta also runs in OpenAI's Codex. **No real Codex session has shown yet that it works:** it is tested with the input Codex sends, recorded from version 0.179, and the installed version loads its hooks and skill. The first real sessions are planned.
+Sutarta also runs in OpenAI's Codex. **It has been tried in only 15 short sessions,** on 2026-12-24 with Codex 0.179 (`codex exec`, a small model, macOS). There, once or twice each:
+
+- **Worked:** a rule said once was written down and followed in the next session; a hold and a block were saved; a block stopped a command and a patch sent through the shell; a failed command left a lesson; a shared space passed a fact on from Claude Code to Codex and back.
+- **Didn't work at first:** asked to end a hold, Codex claimed it was done, or made up a command. It is told more plainly now; not tried again yet.
+- **Not tried:** the Codex app itself, approving the hooks in it, an update, larger models, long sessions.
 
 To install it, in a terminal:
 
@@ -146,7 +150,7 @@ Then start `codex`. It says that hooks need your review: choose "Trust all and c
 | Lessons from failed commands | yes, when Codex's session file shows how the command ended |
 | Shared space | the same one as in Claude Code: rules cross over both ways |
 | Ending a rule, a shared space, usage stats | sutarta refuses and prints a command that **you** run in your own terminal. A "yes" in the chat isn't enough: Codex doesn't tell sutarta whether you or an agent wrote it |
-| Rules said vaguely in passing | not yet: only clear wordings such as "from now on" are asked about. No model reads your messages |
+| Rules said vaguely in passing | can be missed: only clear wordings such as "from now on" are asked about at the end of a turn. For the rest Codex is told to judge by itself, and in one of three sessions it did |
 | Files changed by a script, text typed into a program that is already running | not seen |
 
 Codex and Claude Code each keep their own holds, blocks and notes; installing or removing one doesn't touch the other's. A rule in `CLAUDE.md` isn't read by Codex: use `AGENTS.md` for both, with `@AGENTS.md` as the first line of `CLAUDE.md`. [What else differs](docs/reference.md#codex-experimental).

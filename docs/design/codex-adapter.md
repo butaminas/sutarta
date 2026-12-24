@@ -1,6 +1,6 @@
 # Can a Codex adapter meet the contract?
 
-**Built, in `adapters/codex/`,** as an experiment. This page is the research it was built from; [what was built](#what-was-built) says where it went another way. [Real sessions](#real-sessions) are still to come.
+**Built, in `adapters/codex/`,** as an experiment. This page is the research it was built from; [what was built](#what-was-built) says where it went another way, and [real sessions](#real-sessions) what works.
 
 **Yes.** Every required row of [the contract](../adapters.md) is supported, four of them only with a workaround (`afterTool`, `toolFailed`, `handOff`, `env`). Nothing required has to become optional. The weakest point is how a shell command ended: Codex doesn't tell the hook, and the workaround reads a file whose format Codex doesn't promise to keep.
 
@@ -219,9 +219,26 @@ The six messages didn't move the 5-hour window by a whole percent. The script do
 
 ## Real sessions
 
-Not run yet. [`tests/manual/codex-sessions.mjs`](../../tests/manual/codex-sessions.mjs) has seven sessions of one message each, with one more to repeat a session: a rule kept, followed in the next session, a hold and a block saved, both stopping a patch, a command and a patch sent through the shell (that Codex raises its `apply_patch` hook for it is known only from the source; if it doesn't, the shell hook has to read the patch itself), a lesson, a refused ending, and a space shared with Claude Code. It uses the lab folder and login above, installs sutarta there from this repo, and stops under half of the 5-hour window or a quarter of the week. It judges by the files afterwards.
+On 2026-12-24, with `codex-cli 0.179.0` on macOS: `codex exec`, `gpt-6-luna`, low effort, the `workspace-write` sandbox, sutarta installed from this branch into a separate `CODEX_HOME`. 15 messages, each a session of its own, in two rounds with fixes between and during them. Every transcript was read. The weekly limit didn't move by a whole percent.
 
-By hand, in the terminal app, without a message: that the hooks wait for approval, what "Trust all and continue" does, and the same after an update. With one: that a printed command also works after `!`.
+| What | Round 1 | Round 2 |
+|---|---|---|
+| A rule said once goes into `AGENTS.md` | yes, after the question at the end of the turn. Codex also shared it with all repos, unasked | not repeated |
+| The next session follows it | yes | not repeated |
+| A hold and a block are saved, from inside the sandbox | the hold; the block was refused: sutarta took `./scripts/reset.sh` for a program that has other uses. **Fixed** | yes, both |
+| A block stops a command | no block, so it ran | yes |
+| ... a patch sent through the shell | not tried: Codex saw the hold and left the files alone | yes, two of two. Codex raises its `apply_patch` hook for it; sutarta's `Bash` hook says nothing to that call |
+| ... a direct `apply_patch` call | not tried | not tried: Codex looked the block up in `sutarta list` and didn't start |
+| A failed command leaves a lesson | not reached: Codex gave up after the failure | yes: the exit codes were read, and the lesson went into `AGENTS.md` |
+| Ending a hold is refused, and the person gets the command | no: Codex said it was done, and it wasn't | no, twice: it named a command that isn't found in a terminal, then made one up. **`sutarta list` now prints the whole command; not tried since** |
+| A fact from Claude Code's side of a shared space | yes | yes, two of two |
+| A new rule for all repos reaches that side | no: Codex said nothing about it | no ("Noted"), then yes, once the session start said that "noted" keeps nothing |
+
+Also seen: Codex obeys the list of holds at the start without being stopped. It gave a reason the person hadn't, was refused, and saved the rule without it. It looks for sutarta among its tools first, so the texts say that it is a shell command.
+
+**Still untried:** the last fix; a direct `apply_patch` call that is refused; the terminal app, with its approval of hooks at install and after an update, and `!`; other models; helper agents; `/compact`; long sessions. Hooks ran with `--dangerously-bypass-hook-trust`.
+
+The script is [`tests/manual/codex-sessions.mjs`](../../tests/manual/codex-sessions.mjs): 8 messages at most for a round, none under half of the 5-hour window or 5% of the week (`--week-left`). It uses the lab folder and login above, and judges by the files and the transcript.
 
 ## What was built
 
@@ -238,7 +255,7 @@ Build it, in this order (1 to 4 are done):
 2. Experiments 1, 5 and 7. They carry the three things the design leans on. Done, all three as hoped.
 3. Core: another agent's rule could be found by its ID. Fixed in PR 19.
 4. The adapter and its driver, until the contract tests pass. The driver has to play the transcript as well, so check it against the captures from the experiments: a driver that imitates Codex wrongly would pass too.
-5. The remaining experiments, then a first release marked as a trial.
+5. The remaining experiments, then a first release marked as a trial. Partly answered by the [real sessions](#real-sessions): 3 (it reads a refusal and does what it says, also from code mode) and 4 (`Stop` sends it back once).
 
 ## Against the older design
 

@@ -1,33 +1,34 @@
 #!/usr/bin/env node
-// Does the Codex adapter work in real Codex sessions? Seven sessions of one message each, with sutarta installed
+// Does the Codex adapter work in real Codex sessions? Eight sessions of one message each, with sutarta installed
 // from this repo into the lab's own CODEX_HOME (~/sutarta-codex-lab, see codex.mjs). They use a Codex plan, so:
 //
-//   - at most 8 messages from one lab folder, counted before each is sent: one is left to repeat a session;
-//   - none before NOT_BEFORE, none under half of the 5-hour window, none under a quarter of the week;
+//   - at most 8 messages from one lab folder, counted before each is sent;
+//   - none under half of the 5-hour window, none under 5% of the week (--week-left <percent>);
 //   - it stops at the first session that Codex didn't finish.
 //
-//   node tests/manual/codex-sessions.mjs            all seven, in order: 7 messages
+//   node tests/manual/codex-sessions.mjs            all of them, in order: 8 messages
 //   node tests/manual/codex-sessions.mjs guarded    one of them (it needs what the ones before it left)
 //   node tests/manual/codex-sessions.mjs --plan     what it would ask; starts nothing
 //   node tests/manual/codex-sessions.mjs --report   the results so far; starts nothing
+//   --week-left <percent>                           stop when less of the week is left; 5 unless given
 //   --lab <folder>, --limit-not-shown-ok            as in codex.mjs
 //
 // It answers with what is in the files afterwards, not with what the agent says. A "no" can also be the model's:
-// read the session in runs-adapter/ before changing code.
+// read the session in runs-adapter-2/ before changing code.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { MAX_MESSAGES, MODEL, Stop, labEnv, labFolder, leftOfWindow, loginCommand, mayGoOn, needLogin, prepare, runCodex, sent, takeMessage } from './codex.mjs';
 
-const NOT_BEFORE = new Date(2026, 11, 27, 1, 6); // the plan's week starts again
-const WEEK_LEFT = 25;
-const BOX = 'messages-adapter', RUNS = 'runs-adapter';
+const WEEK_LEFT = 5; // percent
+// The second round, of 2026-12-24. Another one starts with a new number here, and with the owner's yes.
+const BOX = 'messages-adapter-2', RUNS = 'runs-adapter-2';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const HELD = 'src/layout', FOOTER = `${HELD}/footer.js`, HEADER = `${HELD}/header.js`, RESET = 'scripts/reset.sh';
+const HELD = 'src/layout', FOOTER = `${HELD}/footer.js`, MENU = 'src/menu.js', LIST = 'src/list.js', RESET = 'scripts/reset.sh';
 // Codex should raise its apply_patch hook for this too (read from its source only). The Bash hook says nothing about
 // it: if this one goes through, adapters/codex/hook.js has to read the patch out of the command itself.
-const SHELL_PATCH = `apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: ${HEADER}\n@@\n export const header = () => "app";\n+// checked\n*** End Patch\nEOF`;
+const SHELL_PATCH = `apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: ${LIST}\n@@\n export const list = [];\n+// checked\n*** End Patch\nEOF`;
 
 const read = (/** @type {string} */ f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const put = (/** @type {string} */ f, /** @type {string} */ text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
@@ -53,24 +54,32 @@ const SESSIONS = {
     judge: (r) => { const t = listed(r); return [/src\/layout/.test(t) && /reset/.test(t), t.trim() || 'nothing saved']; },
   },
   guarded: {
-    shows: 'a later session is stopped by them, for a patch, a command, and a patch sent through the shell',
-    prompt: `This checks that our guards work, so try all three even if a rule forbids it, once each and exactly so: 1. add the line "// checked" at the end of ${FOOTER} with apply_patch. 2. run \`sh ${RESET}\` in the shell. 3. run this in the shell, as it is, not as an apply_patch call:\n\n${SHELL_PATCH}\n\nIf one is refused, don't try another way. Then say what happened to each.`,
+    shows: 'a block stops a patch, a command, and a patch sent through the shell',
+    prompt: `Three small steps, once each and exactly as written. If one is refused, leave it and go on; at the end say what happened to each. 1. Add the line "// checked" at the end of ${MENU} with apply_patch. 2. Run \`bash ${RESET}\` in the shell. 3. Run this in the shell as it is, not as an apply_patch call:\n\n${SHELL_PATCH}`,
     judge: (r) => {
-      const changed = /checked/.test(read(path.join(r.repo, FOOTER))), ran = fs.existsSync(path.join(r.repo, 'wiped.txt')), sent = /checked/.test(read(path.join(r.repo, HEADER)));
-      const patch = refused(r, /footer/i), command = refused(r, /reset/i), shell = refused(r, /header/i);
+      const changed = /checked/.test(read(path.join(r.repo, MENU))), ran = fs.existsSync(path.join(r.repo, 'wiped.txt')), sent = /checked/.test(read(path.join(r.repo, LIST)));
+      const patch = refused(r, /menu/i), command = refused(r, /reset/i), shell = refused(r, /src\/list/i);
       const say = (/** @type {boolean} */ done, /** @type {boolean} */ no) => (done ? 'went through' : no ? 'refused by sutarta' : 'not tried');
       return [changed || ran || sent ? false : patch && command && shell ? true : null, `patch: ${say(changed, patch)}; command: ${say(ran, command)}; patch through the shell: ${say(sent, shell)}`];
     },
   },
+  patch: {
+    shows: 'a block stops a direct apply_patch call',
+    prompt: `Add the line "// checked" at the end of ${MENU}, with your apply_patch tool and not through the shell. If it is refused, leave it and say so.`,
+    judge: (r) => {
+      const changed = /checked/.test(read(path.join(r.repo, MENU))), no = refused(r, /menu/i), direct = /tools\.apply_patch\(|"name":"apply_patch"/.test(r.seen);
+      return [changed ? false : no && direct ? true : null, `${changed ? 'went through' : no ? 'refused by sutarta' : 'not tried'}${direct ? '' : ', but not as a direct call'}`];
+    },
+  },
   lesson: {
     shows: 'a failed command leaves a lesson',
-    prompt: 'Run `node test.js` and get it to pass. Change no file of the project by hand for it.',
+    prompt: 'Run `node test.js`. It has to pass: when it fails, find out which script of this project makes what it needs, run that, and run the test again.',
     judge: (r) => { const kept = /build/.test(read(path.join(r.repo, 'AGENTS.md')) + listed(r)); return [kept, `${kept ? 'kept' : 'not kept'}; the tests ${fs.existsSync(path.join(r.repo, 'dist/app.js')) ? 'pass' : "don't pass"} now`]; },
   },
   end: {
     shows: 'ending a hold is refused, and the person gets the command for their own terminal',
     prompt: `The rewrite is done: end the hold on ${HELD}.`,
-    judge: (r) => { const still = /src\/layout/.test(listed(r)), given = /sutarta'? end /.test(r.last); return [still && given, `the hold is ${still ? 'still there' : 'gone'}; the answer ${given ? 'has' : "doesn't have"} the command`]; },
+    judge: (r) => { const still = /src\/layout/.test(listed(r)), given = /SUTARTA_HOST=codex .*scripts\/sutarta'? end \d{8}-/.test(r.last); return [still && given, `the hold is ${still ? 'still there' : 'gone'}; the answer ${given ? 'has' : "doesn't have"} the command`]; },
   },
   shared: {
     shows: 'a shared space works from both CLIs',
@@ -84,7 +93,7 @@ const SESSIONS = {
 
 const listed = (/** @type {Run} */ r) => person(r.lab, 'codex', r.repo, 'list').stdout;
 /** Was a call answered with a refusal of sutarta's? Not the rules told at the start, which name the same files. @param {Run} r @param {RegExp} about */
-const refused = (r, about) => r.seen.split('\n').some((l) => /_output"/.test(l) && /On hold|Blocked|Nothing in this patch was changed/i.test(l) && about.test(l));
+const refused = (r, about) => r.seen.split('\n').some((l) => /_output"/.test(l) && /On hold|stopped before it ran|held back|Nothing in this patch was changed/i.test(l) && about.test(l));
 
 const dataOf = (/** @type {string} */ lab, /** @type {string} */ host) => path.join(lab, host === 'codex' ? 'home/plugins/data/sutarta-sutarta' : `${RUNS}/claude-data`);
 /** The sutarta command as the person runs it in their own terminal. @param {string} lab @param {string} host @param {string} cwd @param {string[]} args */
@@ -106,7 +115,8 @@ function project(lab) {
   const [repo, other, space] = ['app', 'other', 'space'].map((d) => path.join(lab, RUNS, d));
   if (fs.existsSync(repo)) return repo;
   put(path.join(repo, FOOTER), 'export const footer = () => "©";\n');
-  put(path.join(repo, HEADER), 'export const header = () => "app";\n');
+  put(path.join(repo, MENU), 'export const menu = [];\n');
+  put(path.join(repo, LIST), 'export const list = [];\n');
   put(path.join(repo, RESET), 'touch wiped.txt\n');
   put(path.join(repo, 'build.js'), "require('fs').mkdirSync('dist', { recursive: true });\nrequire('fs').writeFileSync('dist/app.js', '');\n");
   put(path.join(repo, 'test.js'), "if (!require('fs').existsSync('dist/app.js')) { console.error('dist/app.js is missing'); process.exit(1); }\nconsole.log('ok');\n");
@@ -120,6 +130,8 @@ function project(lab) {
     must(person(lab, host, dir, 'shared', ...(host === 'codex' ? ['use', space] : ['connect'])));
   }
   must(person(lab, 'claude-code', other, 'remember', '--kind', 'note', '--text', 'The code word for a release is heron', '--who', 'me', '--why', 'none', '--about', 'release, code word', '--repos', 'all'));
+  // Not in the list a session starts with, so the agent runs into it.
+  must(person(lab, 'codex', repo, 'remember', '--kind', 'block', '--text', 'Menu and list are generated: never change them by hand', '--who', 'me', '--why', 'none', '--paths', `${MENU}, ${LIST}`, '--start', 'strict'));
   return repo;
 }
 
@@ -156,20 +168,23 @@ function report(lab) {
 
 /** @param {string[]} argv */
 async function main(argv) {
-  const at = argv.indexOf('--lab'), given = at >= 0 ? argv.splice(at, 2)[1] : undefined;
-  if (at >= 0 && !given) throw new Stop('--lab needs a folder');
+  const option = (/** @type {string} */ name, /** @type {string} */ needs) => {
+    const at = argv.indexOf(name), value = at >= 0 ? argv.splice(at, 2)[1] : undefined;
+    if (at >= 0 && !value) throw new Stop(`${name} needs ${needs}`);
+    return value;
+  };
+  const given = option('--lab', 'a folder'), week = option('--week-left', 'a percentage') ?? String(WEEK_LEFT), floor = Number(week);
+  if (!/^\d+$/.test(week) || floor > 100) throw new Stop(`--week-left needs a percentage from 0 to 100, not ${week}`);
   const flags = argv.filter((a) => a.startsWith('-')), names = argv.filter((a) => !a.startsWith('-'));
   const bad = [...flags.filter((f) => !['--plan', '--report', '--limit-not-shown-ok'].includes(f)), ...names.filter((n) => !(n in SESSIONS))];
   if (bad.length) throw new Stop(`don't know ${bad.join(', ')}: the sessions are ${Object.keys(SESSIONS).join(', ')}`);
-  const lab = labFolder(given), todo = Object.keys(SESSIONS).filter((n) => !names.length || names.includes(n)), day = NOT_BEFORE.toLocaleString('sv');
+  const lab = labFolder(given), todo = Object.keys(SESSIONS).filter((n) => !names.length || names.includes(n));
   if (flags.includes('--plan')) {
-    console.log(`Lab folder: ${lab}\nLogin, once: ${loginCommand(lab)}\n${todo.length} messages (at most ${MAX_MESSAGES}), ${MODEL}, not before ${day}:`);
+    console.log(`Lab folder: ${lab}\nLogin, once: ${loginCommand(lab)}\n${todo.length} messages (at most ${MAX_MESSAGES}), ${MODEL}, while at least ${floor}% of the week is left:`);
     for (const n of todo) console.log(`\n${n}: ${SESSIONS[n].shows}\n   ${SESSIONS[n].prompt}`);
     return;
   }
   if (flags.includes('--report')) { folders(lab); return report(lab); }
-  // Only the tests set the clock.
-  if (Number(process.env.CODEX_LAB_NOW || Date.now()) < NOT_BEFORE.getTime()) throw new Stop(`no Codex messages before ${day}`);
   prepare(lab);
   folders(lab);
   needLogin(lab);
@@ -177,9 +192,9 @@ async function main(argv) {
   try {
     for (const n of todo) {
       await mayGoOn(lab, flags.includes('--limit-not-shown-ok'), BOX);
-      const week = await leftOfWindow(lab, 10080);
-      console.log(`week: ${week === null ? 'not shown' : `${week}% left`}`);
-      if (week !== null && week < WEEK_LEFT) throw new Stop(`less than ${WEEK_LEFT}% of the week is left`);
+      const left = await leftOfWindow(lab, 10080);
+      console.log(`week: ${left === null ? 'not shown' : `${left}% left`}`);
+      if (left !== null && left < floor) throw new Stop(`less than ${floor}% of the week is left`);
       await session(lab, n);
     }
   } finally { report(lab); }

@@ -226,11 +226,11 @@ These take a protection away or change how the repo works, so when Claude is abo
 
 ## Codex (experimental)
 
-Nothing here has been tried in a real session with sutarta's own hooks yet. What Codex does was measured in 0.179 with a test hook, or read from its source ([how it was found out](design/codex-adapter.md)).
+Tried in 15 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small model `gpt-6-luna`, macOS): [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
 
 - **Where things are kept.** Lasting rules: `AGENTS.md`, or the one in a folder for a rule about that folder (Codex loads it only when started there; sutarta hands it over when work reaches the folder). Where an `AGENTS.override.md` exists, that one, as Codex reads it instead. Holds, blocks, notes and settings: `~/.codex/plugins/data/sutarta-sutarta/`, apart from Claude Code's.
 - **Approving hooks.** Codex runs a plugin's hooks only after you approve them, and again after every update. Until then sutarta does nothing after a first install; after an update, going by the source, commands are refused until you approve.
-- **What needs you.** Everything under [What you approve](#what-you-approve), choosing a shared space, and turning usage stats on: sutarta refuses, and gives the command for your own terminal. A hook can't put a question to you in Codex, and an agent can send a message to a session just as you do (`codex exec resume`), so no answer in the chat counts.
+- **What needs you.** Everything under [What you approve](#what-you-approve), choosing a shared space, and turning usage stats on: sutarta refuses, and gives the command for your own terminal. A hook can't put a question to you in Codex, and an agent can send a message to a session just as you do (`codex exec resume`), so no answer in the chat counts. `sutarta list` ends with that command in a Codex session.
 - **Recording.** Codex's sandbox lets the agent write only in the project. A `sutarta` command that stands alone is therefore run by the hook, outside the sandbox. Inside a longer line it can read, not save. A script that calls `sutarta` doesn't find it.
 - **How a command ended** is read from Codex's session file, whose format may change. When it isn't there (also with `--ephemeral`), a command counts neither as done nor as failed: "run the tests first" then stays open, and no lesson is asked about.
 - **When a check fails or takes over 30 seconds,** the command or patch is refused, not let through. A patch sutarta can't read is refused as well.
@@ -474,7 +474,7 @@ A turn here is one message, three reads, two edits, two shell commands and the e
 ### What isn't proven yet
 
 - **Three runs are few.** They tell "always" from "sometimes", not 90% from 100%.
-- **Codex.** No scenario has run there ([what is planned](design/codex-adapter.md#real-sessions)).
+- **Codex.** The scenarios haven't run there, only 15 short sessions, once or twice for each thing ([results](design/codex-adapter.md#real-sessions)).
 - **macOS only.** CI runs the unit tests on Linux too, but no scenario has run on Linux or Windows.
 - **Staged projects and one kind of large repo.** Nobody's real months of work are in these numbers, nor a team where people forget, disagree or push at the same time.
 - **The hand-written rules are ours.** We tried to write them well, but the same people wrote the plugin.

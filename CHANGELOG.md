@@ -6,10 +6,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
-- **Codex, as an experiment.** Sutarta can be installed in OpenAI's Codex: rules go into `AGENTS.md`, holds and blocks stop commands and patches, failed commands leave lessons, and a shared space works from both. You approve its hooks when you install it and after each update. Ending a rule or choosing a shared space is a command you run in your own terminal there. It hasn't been tried in real Codex sessions yet; what works and what doesn't is in the [README](README.md#codex-experimental).
+- **Codex, as an experiment.** Sutarta can be installed in OpenAI's Codex: rules go into `AGENTS.md`, holds and blocks stop commands and patches, failed commands leave lessons, and a shared space works from both. You approve its hooks when you install it and after each update. Ending a rule or choosing a shared space is a command you run in your own terminal there. It has been tried in 15 short sessions with Codex 0.179; what worked, what didn't and what is untried is in the [README](README.md#codex-experimental).
 
 ### Fixed
 
+- **A block on a script now covers the script, however it is started.** "Never run `scripts/reset.sh`" was refused as too broad, or, saved as `sh scripts/reset.sh`, let `./scripts/reset.sh` and `bash scripts/reset.sh` through. Now all of these are stopped, also from another folder. Another script of the same name in another folder still runs, and so do tools in `node_modules` and `vendor`. Blocks you already have work this way too.
 - **The line sutarta gives you for a pre-commit hook of your own now really checks.** It didn't say where your rules are kept, so from a terminal the check found none and let every commit through. If you added the line before, ask Claude to run `sutarta hook install` again and replace it with the new one. A hook that sutarta installed itself was never affected.
 
 - **In a shared space, a rule that another agent keeps for itself only is out of Claude's reach.** Claude was never told such a rule, but could still name it by its id: the prompt showed its text, and a yes ended it for the other agent. Now it isn't found. A rule you kept for another agent from Claude Code (`--for codex`) can still be ended there.

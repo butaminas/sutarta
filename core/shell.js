@@ -91,6 +91,9 @@ export function simple(text) {
   return { argv, env };
 }
 
+/** @param {string} program */
+export const isShell = (program) => /^(ba|z|da|k)?sh$/.test(path.basename(program));
+
 // Every simple command a line runs, including the inside of `sh -c "..."` / `bash -c '...'`.
 /** @param {string} line @param {number} [depth] @returns {Command[]} */
 export function commands(line, depth = 0) {
@@ -100,7 +103,7 @@ export function commands(line, depth = 0) {
     if (!argv.length) continue;
     const base = path.basename(argv[0]);
     if (depth < 3 && base === 'eval' && argv.length > 1) { out.push(...commands(argv.slice(1).join(' '), depth + 1)); continue; }
-    if (depth < 3 && /^(ba|z|da|k)?sh$/.test(base)) {
+    if (depth < 3 && isShell(base)) {
       const i = argv.findIndex((x, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(x)); // -c, -lc, -ec
       if (i >= 0 && argv[i + 1]) { out.push(...commands(argv[i + 1], depth + 1)); continue; }
     }
