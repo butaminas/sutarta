@@ -12,6 +12,7 @@ import { identify } from '../../core/project.js';
 import { openStore } from '../../core/store.js';
 import { splitGlobs } from '../../core/glob.js';
 import { KEPT, list } from '../../core/args.js';
+import { spelled } from '../../core/shell.js';
 
 const root = tmpdir(), git = (...a) => execFileSync('git', ['-c', 'user.name=Dev One', '-c', 'user.email=d@x.invalid', ...a], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
 git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'init');
@@ -73,10 +74,10 @@ for (const [title, old, change, asked] of [
 });
 
 // Every kind by every way to change it. narrower, wider: what the kind is about; the end and the reach are the same for all.
-const RUN = 'may not have the same command run first', JUNE = { until: 'June', ends: DAY };
+const RUN = 'may not have the same command run first', WORDS = 'says something else', JUNE = { until: 'June', ends: DAY };
 const EVERY = {
   hold: { base: { paths: 'docs/**,ui/**', until: 'June', ends: DAY }, narrower: [[{ paths: 'docs/**' }, COVER], [{ paths: 'docs/a.md,ui/**' }, COVER]], wider: [{ paths: 'docs/**,ui/**,db/**' }] },
-  block: { base: { run: 'npm run wipe, npm run drop', start: 'strict', ...JUNE }, narrower: [[{ run: 'npm run wipe' }, COVER], [{ start: 'watch' }, ONCE]], wider: [{ run: 'npm run wipe, npm run drop, npm run x' }] },
+  block: { base: { run: 'npm run wipe, npm run drop', start: 'strict', ...JUNE }, narrower: [[{ run: 'npm run wipe' }, COVER], [{ run: 'npm "run wipe", npm run drop' }, COVER], [{ run: '"npm run wipe", npm run drop' }, COVER], [{ run: 'A=1 npm run wipe, npm run drop' }, COVER], [{ run: '! npm run wipe, npm run drop' }, COVER], [{ start: 'watch' }, ONCE]], wider: [{ run: 'npm run wipe, npm run drop, npm run x' }, { run: "npm run 'wipe', npm  run drop" }] },
   moment: {
     base: { before: 'git push', run: 'npm run zebra', ...JUNE },
     narrower: [[{ run: 'true' }, RUN], [{ run: 'npm run zebra || true' }, RUN], [{ run: '! npm run zebra' }, RUN], [{ run: 'DRY=1 npm run zebra' }, RUN], [{ run: 'npm run zebra "x  y"' }, RUN], [{ before: 'git tag' }, COVER], [{ before: 'git push origin' }, COVER], [{ before: 'gitpush' }, COVER]],
@@ -84,12 +85,12 @@ const EVERY = {
   },
   task: {
     base: { task: 'a release', trigger: 'git tag, npm publish', ...JUNE },
-    narrower: [[{ task: 'zzz' }, COVER], [{ task: 'a release 2' }, COVER], [{ trigger: 'git tag' }, COVER], [{ trigger: undefined }, COVER], [{ trigger: 'git tag -s, npm publish' }, COVER]],
+    narrower: [[{ task: 'zzz' }, COVER], [{ task: 'a release 2' }, COVER], [{ trigger: 'git tag' }, COVER], [{ trigger: undefined }, COVER], [{ trigger: 'git tag -s, npm publish' }, COVER], [{ text: '.' }, WORDS], [{ text: 'The old one, or not' }, WORDS]],
     wider: [{ trigger: 'npm publish, git tag, git push' }, { task: 'Releases' }],
   },
   note: {
     base: { about: 'login, user session', files: 'api/**,ui/**', ...JUNE },
-    narrower: [[{ about: 'login' }, COVER], [{ about: 'login, user' }, COVER], [{ files: 'api/**' }, COVER], [{ files: undefined }, COVER]],
+    narrower: [[{ about: 'login' }, COVER], [{ about: 'login, user' }, COVER], [{ text: '.' }, WORDS], [{ text: 'The old one, or not' }, WORDS], [{ files: 'api/**' }, COVER], [{ files: undefined }, COVER]],
     wider: [{ about: 'user sessions, Login, logout' }, { files: 'api/**,ui/**,db/**' }],
   },
 };
@@ -102,7 +103,7 @@ for (const [kind, { base, narrower, wider }] of Object.entries(EVERY)) test(`${k
   for (const [other, { base: its }] of Object.entries(EVERY)) if (other !== kind) assert.equal(asked(kind, base, { ...its, kind: other }), less('is of another kind'), other);
   for (const [had, gets] of [[JUNE, { ends: '2099-06-23' }], [JUNE, { ends: 'new-login' }], [{ until: 'June', ends: 'none' }, JUNE], ...(kind === 'hold' ? [] : [[{ until: undefined, ends: undefined }, JUNE]])]) assert.equal(asked(kind, { ...base, ...had }, { ...had, ...gets }), less(SOONER), `sooner: ${JSON.stringify([had, gets])}`);
   assert.equal(asked(kind, base, { for: 'one' }), less(AGENTS), 'other scope');
-  for (const change of [...wider, { ends: '2099-06-25' }, { ends: 'none' }, { text: 'In other words' }, {}]) assert.equal(asked(kind, base, change), '', `free: ${JSON.stringify(change)}`);
+  for (const change of [...wider, { ends: '2099-06-25' }, { ends: 'none' }, { text: kind === 'task' || kind === 'note' ? 'the  OLD one ' : 'In other words' }, {}]) assert.equal(asked(kind, base, change), '', `free: ${JSON.stringify(change)}`);
   assert.equal(asked(kind, { ...base, for: 'one' }, { for: undefined }), '', 'for every agent');
 });
 
@@ -170,5 +171,19 @@ test('the rules that share a path are found whichever of them is the wider one',
     const mine = openStore(project, { data: tmpdir(), env: {}, hostName: 'one' });
     for (const paths of [a, b]) mine.write({ kind: 'hold', decided_by: ['Ana'], until: 'x', paths: splitGlobs(paths) }, `Leave ${paths}`);
     assert.equal(!!doublesLine(mine), yes, `${a} and ${b}`);
+  }
+});
+
+test('the same command in quotes is another one when they make other words, and so is one with a variable or a "!"', () => {
+  for (const [a, b, yes] of [
+    ['git push origin main', 'git push "origin main"', false], ['npm test', 'CI=1 npm test', false], ['npm test', '! npm test', false], ['npm test', 'npm test || true', false], ['a || (b && c)', 'a || b && c', false],
+    ['A=1 npm test', '"A=1" npm test', false], ['echo $X', "echo '$X'", false], ['rm *', "rm '*'", false], ['sudo npm test', 'npm test', false], ['npm test', 'npm test ""', false], ['npm test\nnpm run x', 'npm test npm run x', false],
+    ['npm test', "npm  'test' ", true], ['psql -c "drop table a"', "psql -c 'drop table a'", true], ['a&&b', 'a && b', true],
+  ]) {
+    assert.equal(spelled(a) === spelled(b), yes, `${a} / ${b}`);
+    // The same words about it: kept once only when the command is the same.
+    const mine = openStore(project, { data: tmpdir(), env: {}, hostName: 'one' }), block = (run) => ({ kind: 'block', decided_by: ['Ana'], run: [run], paths: [], state: 'active' });
+    mine.write(block(a), 'Never');
+    assert.equal(!!already([{ meta: block(b), room: null }], 'Never', [], { ...at(), store: mine }).same, yes, `kept: ${a} / ${b}`);
   }
 });

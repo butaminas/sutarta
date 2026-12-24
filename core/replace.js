@@ -8,7 +8,7 @@ import { expandBraces, splitGlobs } from './glob.js';
 import { attribution } from './render.js';
 import { findInRooms, globsFor, nameIn, planRooms, rebaseGlobs, repoSpec, roomAccepted, roomStore, runIn, siblings } from './route.js';
 import { canonical, endsOn, noteTopics, over, stem } from './rules.js';
-import { commands } from './shell.js';
+import { commands, spelled } from './shell.js';
 import { ID_RE, doublesTold, markDoubles, shortHash } from './store.js';
 import { oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
 
@@ -39,7 +39,6 @@ export function findRule(id, { store, dataRoot, env }) {
 // --- what a rule is about, as exact facts ----------------------------------------------------------------
 
 const said = (/** @type {string} */ t) => unhidden(t).replace(/\s+/g, ' ').trim();
-const argvs = (/** @type {string} */ run) => { const c = commands(run).map((x) => x.argv.join(' ')); return c.length ? c.join(' ; ') : said(run); };
 // A topic's or a task's name: the same words in the same order, whatever their form ("cutting releases", "cut a
 // release"). A number or a "not" makes it another name.
 const named = (/** @type {unknown} */ t) => (typeof t === 'string' ? t : '').toLowerCase().replace(/[`'’]/g, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w && !['a', 'an', 'the'].includes(w)).map(stem).join(' ');
@@ -62,7 +61,7 @@ export const pathsCover = (have, want) => { const h = covering(have); return wan
 function factsOf(meta, body) {
   /** @type {Map<string, string>} */
   const keys = new Map([[`text ${said(body)}`, 'the same words']]);
-  const command = (/** @type {string} */ c) => { keys.set(`run ${argvs(c)}`, `the command "${oneLine(c, 60)}"`); };
+  const command = (/** @type {string} */ c) => { keys.set(`run ${spelled(c)}`, `the command "${oneLine(c, 60)}"`); };
   if (meta.kind === 'note') for (const t of noteTopics(meta.about)) keys.set(`topic ${named(t)}`, `the topic "${oneLine(t, 40)}"`);
   if (meta.kind === 'task') {
     const words = named(meta.task);
@@ -97,7 +96,7 @@ const sameEnd = (/** @type {Partial<Meta>} */ a, /** @type {Partial<Meta>} */ b)
 /** @param {Partial<Meta>} meta @param {string} text @param {Memory} m */
 function says(meta, text, m) {
   const o = m.meta, sorted = (/** @type {string[]|undefined} */ v) => [...(v || [])].sort().join('\n');
-  const facts = (/** @type {Partial<Meta>} */ x) => JSON.stringify([sorted(x.paths), sorted(x.files), sorted(runs(x.run).map(argvs)), argvs(x.before || ''), said(x.task || '').toLowerCase(), sorted(list(x.trigger || '').map(argvs)), sorted(noteTopics(x.about).map((t) => t.toLowerCase()))]);
+  const facts = (/** @type {Partial<Meta>} */ x) => JSON.stringify([sorted(x.paths), sorted(x.files), sorted(runs(x.run).map(spelled)), spelled(x.before), said(x.task || '').toLowerCase(), sorted(list(x.trigger || '').map(spelled)), sorted(noteTopics(x.about).map((t) => t.toLowerCase()))]);
   return said(m.body) === said(text) && sameEnd(meta, o) && facts(meta) === facts(o)
     && !!meta.personal === !!o.personal && !(meta.audience === 'team' && o.audience !== 'team')
     && !(meta.state === 'active' && o.state !== 'active') && (!meta.written || meta.written === o.written);
@@ -116,16 +115,16 @@ function peers({ meta, room }, { store, project, dataRoot }) {
     : kind === 'note' ? store.notes() : store.list({ kind });
   return all.filter((m) => scopeKey(m.meta, home, m.room?.names) === scopeKey(meta, home) && !over(m, now));
 }
-// What is kept already when a rule is saved. same: the rules that say it as it is, one for each part; near: those
-// about the same thing, with what that is. replaced: the ids the new rule takes the place of.
-/** @param {Draft[]} drafts @param {string} text @param {string[]} replaced @param {At} at @returns {{ same: Memory[]|null, near: { m: Memory, both: string }[] }} */
+// What is kept already when a rule is saved. same: the rules that say it as it is, one for each part; twins: all that
+// do; near: those about the same thing, with what that is. replaced: the ids the new rule takes the place of.
+/** @param {Draft[]} drafts @param {string} text @param {string[]} replaced @param {At} at @returns {{ same: Memory[]|null, twins: Memory[], near: { m: Memory, both: string }[] }} */
 export function already(drafts, text, replaced, at) {
   const kept = drafts.map((d) => ({ d, all: peers(d, at) }));
-  // One that is to be replaced is the same only when nothing about it changes, not who said it or why either.
-  const same = kept.flatMap(({ d, all }) => all.find((m) => says(d.meta, text, m) && !replaced.includes(m.meta.id)) || all.find((m) => says(d.meta, text, m) && sameSource(d.meta, m.meta)) || []);
-  if (same.length === drafts.length) return { same, near: [] };
+  const each = kept.map(({ d, all }) => all.filter((m) => says(d.meta, text, m)));
+  const same = each.every((ms) => ms.length) ? each.map((ms) => ms[0]) : null;
+  const twins = [...new Map(each.flat().map((m) => [m.meta.id, m])).values()];
   const near = kept.flatMap(({ d, all }) => { const f = factsOf(d.meta, text); return all.flatMap((m) => { const both = replaced.includes(m.meta.id) ? '' : shared(f, factsOf(m.meta, m.body)); return both ? [{ m, both }] : []; }); });
-  return { same: null, near };
+  return { same, twins, near };
 }
 /** A convention or decision kept for other repos, said again as it is: those there are, one for each part, or null. @param {Draft[]} drafts @param {string} text @param {At} at */
 export function pendingAlready(drafts, text, { store, project, dataRoot }) {
@@ -225,7 +224,7 @@ function drafted(opt, { store, project, dataRoot, env }) {
   /** @type {End|null} */
   let end = {};
   if (until !== undefined && !/^none$/i.test(given || '')) { end = endsOn(given ?? until, { root: project.root }); if (!end && !parts && given === undefined) end = {}; }
-  return { kind: opt.kind, parts, paths, run: text('run') || '', before: text('before') || '', task: text('task') || '', trigger: text('trigger') || '', about: text('about') || '', runs: list(text('run') || '').map((r) => argvs(parts ? runIn(r, project.root) : r)), end, hosts: opt.for === undefined ? null : list(String(opt.for).toLowerCase()), me: opt.audience === 'me', watch: opt.start === 'watch' };
+  return { kind: opt.kind, parts, paths, run: text('run') || '', before: text('before') || '', task: text('task') || '', trigger: text('trigger') || '', about: text('about') || '', text: text('text') || '', runs: list(text('run') || '').map((r) => spelled(parts ? runIn(r, project.root) : r)), end, hosts: opt.for === undefined ? null : list(String(opt.for).toLowerCase()), me: opt.audience === 'me', watch: opt.start === 'watch' };
 }
 /** @typedef {NonNullable<ReturnType<typeof drafted>>} Drafted */
 
@@ -234,25 +233,28 @@ const lead = (/** @type {string|undefined} */ c) => canonical(commands(c || '')[
 // Does a rule that comes up before the one also come up before the other? The same command, or the start of it.
 /** @param {string|undefined} neu @param {string|undefined} old */
 const comesBefore = (neu, old) => { const a = lead(neu), b = lead(old); return a.length > 0 && a.every((w, i) => w === b[i]); };
-// The same command line, to the letter but for blanks: a "!", a "|| true" or a variable set before it counts, and
-// what is in quotes is left as it is.
-/** @param {string|string[]|undefined} neu @param {string|string[]|undefined} old */
-const sameLine = (neu, old) => { const form = (/** @type {string|string[]|undefined} */ c) => { const t = String(c || '').trim(); return /['"\\]/.test(t) ? t : t.replace(/[ \t]+/g, ' '); }; return !!form(neu) && form(neu) === form(old); };
 const COVER = 'may not cover all that the old one covers';
+// The text of a task rule or a note is all there is of it, so other words are another rule: the person sees both. What a
+// hold, a block or a moment rule stops doesn't depend on its text.
+/** @param {Drafted} neu @param {string} body */
+const otherWords = (neu, body) => (said(neu.text).toLowerCase() === said(body).toLowerCase() ? [] : ['says something else']);
 // What a new rule of the same kind does less than the old one, its end and its reach aside. One entry for every kind:
 // a kind without one can't be compared, so it is asked about.
-/** @type {Record<KeptKind, (neu: Drafted, o: Meta, paths: string[]) => string[]>} */
+/** @type {Record<KeptKind, (neu: Drafted, o: Meta, paths: string[], body: string) => string[]>} */
 const LESS = {
   hold: (neu, o, paths) => (pathsCover(paths, o.paths || []) ? [] : [COVER]),
   block: (neu, o, paths) => [
-    ...(pathsCover(paths, o.paths || []) && runs(o.run).every((r) => neu.runs.includes(argvs(r))) ? [] : [COVER]),
+    ...(pathsCover(paths, o.paths || []) && runs(o.run).every((r) => neu.runs.includes(spelled(r))) ? [] : [COVER]),
     ...(o.state === 'active' && neu.watch ? ['only reminds the first time'] : [])],
-  moment: (neu, o) => [...(comesBefore(neu.before, o.before) ? [] : [COVER]), ...(sameLine(neu.run, o.run) ? [] : ['may not have the same command run first'])],
-  task: (neu, o) => {
+  moment: (neu, o) => [...(comesBefore(neu.before, o.before) ? [] : [COVER]), ...(spelled(neu.run) === spelled(o.run) ? [] : ['may not have the same command run first'])],
+  task: (neu, o, _, body) => {
     const has = new Set(list(neu.trigger).map((t) => JSON.stringify(lead(t))));
-    return named(neu.task) && named(neu.task) === named(o.task) && list(o.trigger || '').every((t) => has.has(JSON.stringify(lead(t)))) ? [] : [COVER];
+    return [...(named(neu.task) && named(neu.task) === named(o.task) && list(o.trigger || '').every((t) => has.has(JSON.stringify(lead(t)))) ? [] : [COVER]), ...otherWords(neu, body)];
   },
-  note: (neu, o, paths) => { const has = new Set(noteTopics(neu.about).map(named)); return noteTopics(o.about).every((t) => has.has(named(t))) && pathsCover(paths, o.files || []) ? [] : [COVER]; },
+  note: (neu, o, paths, body) => {
+    const has = new Set(noteTopics(neu.about).map(named));
+    return [...(noteTopics(o.about).every((t) => has.has(named(t))) && pathsCover(paths, o.files || []) ? [] : [COVER]), ...otherWords(neu, body)];
+  },
 };
 
 // What the old rule does that the new one may not, for a rule of any kind: ending one always needs the person, so
@@ -277,7 +279,7 @@ function lost(neu, { m, room }, { store, project, dataRoot }) {
   if (!reaches || (neu.hosts && !(o.for?.length && o.for.every((h) => neu.hosts?.includes(h))))) less.push("doesn't apply everywhere the old one does");
   if (neu.kind !== o.kind) return [...less, 'is of another kind'];
   const compare = Object.hasOwn(LESS, o.kind) ? LESS[/** @type {KeptKind} */ (o.kind)] : () => ["is of a kind that can't be compared"];
-  less.push(...compare(neu, o, part ? globsFor(neu.paths, part.names) : neu.paths));
+  less.push(...compare(neu, o, part ? globsFor(neu.paths, part.names) : neu.paths, m.body));
   // Where its branch is: a note for the whole space says so too.
   const endsIn = (part ? part.home : neu.kind === 'note' ? store.team?.name : null) ?? null;
   const { end } = neu, day = end?.last_day, branch = end?.branch;
@@ -304,9 +306,9 @@ export function lessens(opt, where) {
   const less = [...new Set(found.flatMap((f) => lost(neu, f, at)))];
   return less.length ? { does: `replaces a rule with one that ${less.length > 1 ? `${less.slice(0, -1).join(', ')} and ${less[less.length - 1]}` : less[0]}`, why } : null;
 }
-// Does the new rule say it in other words? Then the person hears what it says now, also when they weren't asked.
-/** @param {string} text @param {Memory[]} replaced */
-export const reworded = (text, replaced) => replaced.some((m) => said(m.body) !== said(text));
+// Does the new rule say it in other words that nobody is asked about? Then the person hears what it says now.
+/** @param {unknown} kind @param {string} text @param {Memory[]} replaced */
+export const reworded = (kind, text, replaced) => kind !== 'task' && kind !== 'note' && replaced.some((m) => said(m.body) !== said(text));
 
 // What a rule is about, for the person: its options as they are written.
 /** @param {(k: string) => string} of @param {string} kind */
@@ -318,8 +320,8 @@ function about(of, kind) {
 // The old and the new, for the person to compare in the prompt.
 /** @param {Options} opt @param {At} at */
 export function oldAndNew(opt, at) {
-  const show = (/** @type {string} */ kind, /** @type {string} */ text, /** @type {(k: string) => string} */ of, /** @type {string} */ until) => `${kind} "${oneLine(text, 160)}"${about(of, kind)}${until ? `, until ${oneLine(until, 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
-  const rules = (olds(opt, at) || []).map(({ m: { meta, body } }) => `${show(meta.kind, body.split('\n')[0], (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '')} (${attribution(meta)})`);
+  const show = (/** @type {string} */ kind, /** @type {string} */ text, /** @type {(k: string) => string} */ of, /** @type {string} */ until) => `${kind} "${oneLine(text, kind === 'task' || kind === 'note' ? 600 : 160)}"${about(of, kind)}${until ? `, until ${oneLine(until, 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
+  const rules = (olds(opt, at) || []).map(({ m: { meta, body } }) => `${show(meta.kind, body, (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '')} (${attribution(meta)})`);
   const text = (/** @type {string} */ k) => (typeof opt[k] === 'string' ? String(opt[k]) : '');
   const ends = text('ends'), until = text('until') || ends;
   return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, until && ends && ends !== until ? `${until} (${ends})` : until)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';
