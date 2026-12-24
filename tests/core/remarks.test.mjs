@@ -2,20 +2,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../../core/store.js';
-import { known, keepRemark, skipRemark } from '../../core/remarks.js';
+import { known, keepRemark, takeRemarks } from '../../core/remarks.js';
 import { tmpdir } from '../helpers.mjs';
 
 const open = () => new Store({ data: tmpdir(), project: { key: 'abcdef0123456789', root: '/x', git: true } });
 const draft = (id, text) => ({ id, text, at: new Date().toISOString(), s: 'draft', asked: false, sid: 'another' });
 
-test('a full list pushes out a skipped remark before an undecided one', () => {
+test('a full list pushes out one the agent has judged before one it has not', () => {
   const s = open();
-  const drafts = Array.from({ length: 19 }, (_, i) => draft(`d${String(i).padStart(7, '0')}`, `Draft number ${i}.`));
+  const drafts = Array.from({ length: 20 }, (_, i) => ({ ...draft(`d${String(i).padStart(7, '0')}`, `Draft number ${i}.`), asked: i === 7 }));
   s.setState('remarks', drafts);
-  skipRemark(s, keepRemark(s, { text: 'From now on we rebase first.' }), 'one-off');
-  assert.equal(known(s).length, 20);
-  keepRemark(s, { text: 'Rebase before anything, always.' });
-  assert.deepEqual(known(s).map((r) => r.text), [...drafts.map((d) => d.text), 'Rebase before anything, always.']);
+  keepRemark(s, 'Rebase before anything, always.', 'sid');
+  assert.deepEqual(known(s).map((r) => r.text), [...drafts.filter((d) => !d.asked).map((d) => d.text), 'Rebase before anything, always.']);
+});
+
+test('a long message keeps its end, and many long ones are given a few at a time, each once', () => {
+  const s = open();
+  for (let i = 0; i < 6; i++) keepRemark(s, `Task ${i}. ${'word '.repeat(600)} By the way, prices are in cents.`, 'sid');
+  const rounds = [1, 2, 3].map(() => takeRemarks(s, () => true));
+  assert.deepEqual(rounds.map((x) => x.length), [3, 3, 0]);
+  assert.equal(new Set(rounds.flat().map((x) => x.id)).size, 6);
+  for (const { text } of rounds.flat()) assert.match(text, /^Task \d.*prices are in cents\.$/);
+  assert.equal(takeRemarks(s, () => true, { again: true }).length, 3, 'after a summary: again');
+  assert.equal(takeRemarks(s, () => true).length, 3, 'and the rest with the next message');
 });
 
 test('a draft an earlier version stored of a tool\'s message goes; one that may hold the person\'s words stays', () => {
@@ -32,10 +41,8 @@ test('a remark is kept for 90 days', () => {
   assert.deepEqual(known(s).map((r) => r.text), ['Always format.']);
 });
 
-test('a password said in words is kept neither in a remark nor in the reason it was skipped for', () => {
+test('a password said in words is not kept', () => {
   const s = open(), word = 'aB3dE5fG7hJ9kL2mN4pQ6rS8';
-  keepRemark(s, { text: `Always use the new login. The deploy password is ${word}.` });
-  skipRemark(s, keepRemark(s, { text: 'Always use the new login.' }), `the deploy password is ${word}`);
-  assert.ok(known(s).some((r) => r.s === 'skipped'));
+  keepRemark(s, `Always use the new login. The deploy password is ${word}.`, 'sid');
   assert.ok(!JSON.stringify(known(s)).includes(word));
 });

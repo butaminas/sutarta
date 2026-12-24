@@ -34,19 +34,19 @@ test('a lesson: the reason is the cause the failure showed, not none', () => {
 });
 
 test('a lesson: a fix in the code or a script is not a record', () => {
-  const skip = line('- **Skip**');
-  assert.match(skip, /already recorded as it stands: in the project's instruction files or in sutarta/);
+  const skip = line('- **A lesson**');
+  assert.match(line('- **Go on**'), /already recorded: in the project's instruction files or in sutarta/);
   assert.match(skip, /fix that sits in the code or a script/);
   assert.match(skip, /not a record/);
   // What would once have told Claude to skip a lesson because the code already shows the way round.
   assert.doesNotMatch(skill, /a fix that is now part of the code: skip/);
 });
 
-test('the skill and the end-of-turn question say the same about a lesson', () => {
+test('the skill and the note after a failure say the same about a lesson', () => {
   for (const sure of [true, false]) {
-    const q = lessonLine({}, sure);
-    assert.match(q, /give the cause you saw as its reason/);
-    assert.match(q, /instruction files or sutarta already say it/);
-    assert.match(q, /the fix sitting in the code or a script doesn't count/);
+    const q = lessonLine({ remember: 'sutarta:remember skill' }, sure);
+    assert.match(q, /with the sutarta:remember skill and the cause you saw as its reason/);
+    assert.match(q, /instruction files or sutarta say it already/);
+    assert.match(q, /the fix sitting in the code or a script is no record/);
   }
 });

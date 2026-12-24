@@ -120,11 +120,8 @@ contract('several strings make one note for every file, one note a turn, and eac
   assert.match(all.context, /The same goes for anything else like it you write in this turn/);
   untold(beside.did(ran), 'nor in another session at work here');
   untold(adds(s, f, `- four ${OTHER.toLowerCase()}9`), 'covered by the note of this turn');
-  const back = s.ends();
-  assert.match(back.sentBack, /save or skip/);
-  untold(back);
-  untold(adds(s, f, `- six ${HEX.replace('8c', '7b')}`), 'also after that question sent it back');
-  s.ends({ again: true, reply: 'Not saved: one-off.' });
+  untold(adds(s, f, `- six ${HEX.replace('8c', '7b')}`), 'and so is one more');
+  quiet(s.ends());
 
   s.says('No, those are no secrets. Use tabs.');
   untold(adds(s, f, `- four again ${OTHER.toLowerCase()}9`), 'covered by the first note');
@@ -161,10 +158,6 @@ contract('a string no call was seen to write never sends the agent back; it hear
   s.ends();
   put(root, f, get(root, f).replace(OTHER, 'x'));
   untold(s.says('Next.'));
-  // The question about a rule sends the agent back anyway: still no word of it there.
-  s.says('From now on, always run the linter before you push.');
-  add(root, f, `- board ${OTHER.toLowerCase()}9\n`);
-  assert.match(s.ends().sentBack, /save or skip/);
 });
 
 contract("the person's own lines are left as they are and never brought up, whoever moves them", (host) => {

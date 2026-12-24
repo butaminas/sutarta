@@ -3,67 +3,70 @@ import assert from 'node:assert/strict';
 import { contract, shell, edit, quiet, put, add, kept } from './drivers.mjs';
 
 const LESSON = /a lesson for the next session/;
-// The person says something, a command fails, another works: what the end of the turn asks.
-const turn = (s, text, fails, works, error = 'Exit code 1') => { s.says(text); s.failed(fails, error); for (const c of [works].flat()) s.did(shell(c)); return s.ends(); };
+// The person says something, a command fails, another works: what the agent is told then. The end of the turn says nothing.
+const turn = (s, text, fails, works, error = 'Exit code 1') => { s.says(text); s.failed(fails, error); const told = [works].flat().map((c) => s.did(shell(c)).context).join(''); quiet(s.ends()); return told; };
 
-contract('failed, then worked when run differently with no code change: a lesson is asked for once', (host) => {
+contract('failed, then worked when run differently with no code change: the agent is told once, there and then', (host) => {
   const s = host.session(host.project());
   const T = 'node --test server/api/';
-  assert.match(turn(s, 'Run the tests for server/api and tell me if anything is broken.', T, ['npm run build:ui', T], 'Exit code 1\nError: pattern build/*: no matching files found').sentBack, LESSON);
-  quiet(s.ends({ again: true }));
+  assert.match(turn(s, 'Run the tests for server/api and tell me if anything is broken.', T, ['npm run build:ui', T], 'Exit code 1\nError: pattern build/*: no matching files found'), LESSON);
+  s.says('And again.');
+  s.failed(T, 'Exit code 1');
+  s.did(shell('npm run build:ui'));
+  s.did(shell(T));
+  quiet(s.did(shell(T)), 'once per turn');
+  quiet(s.ends());
 
   // Fixed by editing code: an ordinary bug, no lesson.
   s.says('Run the tests again.');
   s.failed(T, 'Exit code 1\nAssertionError');
   s.did(edit('server/api/checks.js'));
-  s.did(shell(T));
+  quiet(s.did(shell(T)));
   quiet(s.ends());
   s.says('And once more.');
   s.failed(T, 'Exit code 1\nAssertionError');
   s.did(edit('server/api/checks.js'));
-  s.did(shell(`npm run build:ui && ${T}`));
-  quiet(s.ends(), 'also when another step ran after the edit');
+  quiet(s.did(shell(`npm run build:ui && ${T}`)), 'also when another step ran after the edit');
 
-  // Recorded already: nothing to ask.
+  // Recorded already: nothing to say.
   s.says('Run just the health test.');
   s.failed('node --test server/health.test.js', 'Exit code 1\nrefusing to run');
-  s.did(shell('APP_MODE=test node --test server/health.test.js'));
   s.did(edit(host.mainFile, 'x', '- Run health tests with APP_MODE=test — me, 2026-12-06: refuses otherwise'));
+  quiet(s.did(shell('APP_MODE=test node --test server/health.test.js')));
   quiet(s.ends());
 });
 
-contract('after a failure: the same command again, a fix in the code or only looking asks nothing; a different command that worked asks to save or skip', (host) => {
+contract('after a failure: the same command again, a fix in the code or only looking says nothing; a different command that worked may be a lesson', (host) => {
   const s = host.session(host.project());
   const T = 'npm test';
   const none = [[T, T], [T, 'npm test 2>&1 | tail -5'], [T, ["sed -i '' 's/a/b/' server/app.js", T]], ['cd ui && npm test', ['cd ui && ls', 'git status']],
     [T, ['npm run build:ui', T], 'Command timed out'], ['npm run serve', T, 'Exit code 143']];
-  for (const [fails, works, error] of none) quiet(turn(s, 'Go on.', fails, works, error), `${fails} → ${works}`);
+  for (const [fails, works, error] of none) assert.equal(turn(s, 'Go on.', fails, works, error), '', `${fails} → ${works}`);
   const asks = [[T, 'npm test -- --test-name-pattern=health'], ['python3 -m pytest tests/a', 'python3 -m pytest tests/b'], ['eslint .', 'npx eslint .', 'Exit code 127\neslint: command not found'],
     ['git push', 'git push -u origin main'], [T, 'npm run build:ui && npm test'], ['node --test server/health.test.js', 'APP_MODE=test node --test server/health.test.js']];
-  for (const [fails, works, error] of asks) { assert.match(turn(s, 'Go on.', fails, works, error).sentBack, LESSON, `${fails} → ${works}`); quiet(s.ends({ again: true })); }
+  for (const [fails, works, error] of asks) assert.match(turn(s, 'Go on.', fails, works, error), LESSON, `${fails} → ${works}`);
   // A failure only its output shows counts too.
   s.says('Make the report.');
   s.did(shell('node scripts/report.mjs; echo "exit: $?"'), 'report: no data file\nexit: 1\n');
-  s.did(shell('node scripts/report.mjs --data db'), 'ok');
-  assert.match(s.ends().sentBack, /a different one worked: a lesson/);
+  assert.match(s.did(shell('node scripts/report.mjs --data db'), 'ok').context, /a different one worked: a lesson/);
 });
 
 contract("sutarta's own commands are neither a failure nor a fix", (host) => {
   const s = host.session(host.project());
   // A line with a sutarta command in it fails, and the project command alone then works: no lesson.
-  quiet(turn(s, 'Do it.', 'sutarta shared status && git push origin main', 'git push origin main'));
-  quiet(turn(s, 'Go on.', 'sutarta stats > /tmp/stats.txt', 'mkdir -p /tmp/out && sutarta stats --all > /tmp/out/stats.txt', 'Exit code 2'));
-  // The same failure and fix without sutarta still asks.
-  assert.match(turn(s, 'And now the build.', 'npm test', 'npm run build && npm test').sentBack, LESSON);
+  assert.equal(turn(s, 'Do it.', 'sutarta shared status && git push origin main', 'git push origin main'), '');
+  assert.equal(turn(s, 'Go on.', 'sutarta stats > /tmp/stats.txt', 'mkdir -p /tmp/out && sutarta stats --all > /tmp/out/stats.txt', 'Exit code 2'), '');
+  // The same failure and fix without sutarta still counts.
+  assert.match(turn(s, 'And now the build.', 'npm test', 'npm run build && npm test'), LESSON);
 });
 
-contract('a turn that set up or joined a shared space asks nothing about lessons', (host) => {
+contract('a turn that set up or joined a shared space says nothing about lessons', (host) => {
   const s = host.session(host.project());
   for (const setup of ['sutarta shared use git@github.com:acme/rules.git', 'sutarta shared connect', 'sutarta team connect --team git@github.com:acme/rules.git', 'sutarta shared cover github.com/acme/*']) {
-    quiet(turn(s, 'Set up the shared space in a new private GitHub repo.', 'gh repo create acme/rules --private --source .', ['gh repo create acme/rules --private', setup, 'git -C ../rules push -u origin main']), setup);
+    assert.equal(turn(s, 'Set up the shared space in a new private GitHub repo.', 'gh repo create acme/rules --private --source .', [setup, 'gh repo create acme/rules --private', 'git -C ../rules push -u origin main']), '', setup);
   }
   // Also when the setup command itself is the one that failed first.
-  quiet(turn(s, 'Set up the shared space.', 'sutarta shared use git@github.com:acme/rules.git', ['gh repo create acme/rules --private', 'sutarta shared use git@github.com:acme/rules.git']));
+  assert.equal(turn(s, 'Set up the shared space.', 'sutarta shared use git@github.com:acme/rules.git', ['gh repo create acme/rules --private', 'sutarta shared use git@github.com:acme/rules.git']), '');
 });
 
 contract('place: a lesson from a failure says which command failed, not who', (host) => {
@@ -110,13 +113,7 @@ contract('a block, a moment and a lesson whose command carries a .env password g
   for (const { file, text } of kept(s.data)) assert.ok(!text.includes('hunter2'), file);
 });
 
-contract('SUTARTA_STOP_NUDGE=off: the turn end never sends the agent back', (host) => {
-  const root = host.project();
-  for (const [env, sent] of [[{}, true], [{ SUTARTA_STOP_NUDGE: 'off' }, false]]) {
-    const s = host.session(root, { env });
-    assert.equal(!!turn(s, 'Run the tests.', 'npm test', 'npm run build:ui && npm test').sentBack, sent, JSON.stringify(env));
-    s.says('From now on we squash merges.');
-    assert.equal(!!s.ends().sentBack, sent, JSON.stringify(env));
-  }
+contract('SUTARTA_STOP_NUDGE=off: nothing is said about a lesson', (host) => {
+  const s = host.session(host.project(), { env: { SUTARTA_STOP_NUDGE: 'off' } });
+  assert.equal(turn(s, 'Run the tests.', 'npm test', 'npm run build:ui && npm test'), '');
 });
-

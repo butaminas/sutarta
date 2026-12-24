@@ -23,7 +23,7 @@
 //     tries(call, helper)     the agent (or this helper of it) is about to make a call: shell(), edit(), write() or read() below
 //     did(call, output, helper)   it made the call, and it worked
 //     failed(command, error)  the shell command failed
-//     ends({ again, reply, scheduled })  the agent ends its turn (again: it was already sent back once; scheduled: the prompts it has set for later)
+//     ends({ scheduled })     the agent ends its turn (scheduled: the prompts it has set for later)
 //     approval()              the command line that runs when the person says yes to the question of the last tries; null: none was put
 //     handed()                what the session start gave the agent's shell: { SUTARTA_HOST, … }
 //     agentShell(line)        a line as the agent's shell runs it, whoever was asked
@@ -38,7 +38,7 @@
 //   allowed   the call runs without the CLI's own permission prompt, for this reason (only with 'allow')
 //   context   the agent is told this
 //   notice    the person is told this
-//   sentBack  the agent goes on working, with this to answer
+//   sentBack  the agent is sent back to work instead of ending its turn, which sutarta never does
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

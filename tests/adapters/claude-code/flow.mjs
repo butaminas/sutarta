@@ -38,14 +38,14 @@ export function session(root, data = tmpdir(), extra = {}) {
   const inShell = () => ({ ...process.env, PATH: onSessionPath(PLUGIN), ...extra, SUTARTA_DATA: data, SUTARTA_PROJECT_ROOT: root, SUTARTA_SESSION: sid, CLAUDECODE: '1' });
   return {
     data, env, base,
-    prompt(text) { pid = crypto.randomUUID(); return hook('UserPromptSubmit', { ...base, prompt: text, prompt_id: pid }, env); },
+    prompt(text, more = {}) { pid = crypto.randomUUID(); return hook('UserPromptSubmit', { ...base, prompt: text, prompt_id: pid, ...more }, env); },
     say,
     pre(tool, input, more = {}) { return hook('PreToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input, ...more }, env); },
     post(tool, input, response = {}, more = {}) { return hook('PostToolUse', { ...base, prompt_id: pid, tool_name: tool, tool_input: input, tool_response: response, ...more }, env); },
     fail(command, error) { return hook('PostToolUseFailure', { ...base, prompt_id: pid, tool_name: 'Bash', tool_input: { command }, error }, env); },
     first, // what the first SessionStart (made here) returned
     start() { return hook('SessionStart', { ...base, source: 'startup' }, env); },
-    stop(active = false, reply = undefined, more = {}) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: active, ...(reply ? { last_assistant_message: reply } : {}), ...more }, env); },
+    stop(more = {}) { return hook('Stop', { ...base, prompt_id: pid, stop_hook_active: false, ...more }, env); },
     // A sutarta call of Claude's. One that waits for the person goes through the hook first, and they approve it.
     sutarta(...args) {
       const shares = /^(?:shared|team)$/.test(args[0]) && /^(?:connect|accept|cover)$/.test(args[1]);
@@ -68,9 +68,6 @@ export const tokenOf = (o) => /^SUTARTA_TOKEN=(\S+) /.exec(o?.updatedInput?.comm
 export const denied = (o) => o?.hookSpecificOutput?.permissionDecision === 'deny';
 export const write = (root, rel, content) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), content); };
 export const ctxOf = (o) => o?.hookSpecificOutput?.additionalContext || '';
-// The end-of-turn question: Stop's non-error feedback (additionalContext), never a decision "block".
-export const nudgeOf = (o) => (o && o.decision === undefined && o.hookSpecificOutput?.hookEventName === 'Stop' ? o.hookSpecificOutput.additionalContext || '' : '');
-export const asked = (o) => nudgeOf(o) !== '';
 export const reasonOf = (o) => o?.hookSpecificOutput?.permissionDecisionReason || '';
 export const git = (root, ...a) => execFileSync('git', a, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid' } }).toString();
 

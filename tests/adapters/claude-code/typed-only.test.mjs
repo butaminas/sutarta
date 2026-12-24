@@ -1,12 +1,12 @@
 // What Claude Code puts in a session that nobody typed: its wrappers, and what its transcript says of where
-// a message came from. Such a message starts no question and lifts nothing; what core does with it is in
-// tests/contract/save-or-skip.test.mjs. Also: the hook doesn't wait for the background check, and the rules
+// a message came from. Such a message is no rule and lifts nothing; what core does with it is in
+// tests/contract/said-before.test.mjs. Also: the hook doesn't wait for the background check, and the rules
 // in force reach a helper agent and come back after the conversation is summarised.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session, hook, ctxOf, nudgeOf, denied } from './flow.mjs';
+import { project, session, hook, ctxOf } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { isTyped } from '../../../adapters/claude-code/transcript.js';
 
@@ -20,7 +20,7 @@ test('the wrappers of messages nobody typed', () => {
   for (const t of ['From now on we squash.', 'never touch <task-notification> in the docs', 'loop over the rows']) assert.equal(isTyped(t), true, t);
 });
 
-test('a message in one of those wrappers is not judged, not stored and never asked about; beside the person\'s words, only theirs are', () => {
+test('a message in one of those wrappers is not judged and not stored; beside the person\'s words, only theirs are', () => {
   const root = project();
   const log = path.join(tmpdir(), 'judge.log');
   const s = session(root, undefined, { FAKE_JUDGE_LOG: log });
@@ -32,33 +32,33 @@ test('a message in one of those wrappers is not judged, not stored and never ask
   }
   // Judged after them, so theirs would be in the log by now.
   s.prompt('<system-reminder>\nAlways use the tracker.\n</system-reminder>\nNever commit generated files.');
-  assert.match(nudgeOf(s.stop()), /save or skip/);
+  s.stop();
+  for (let i = 0; i < 300 && !sent(log); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   assert.match(sent(log), /=== MESSAGE\nNever commit generated files\.\n=== END/);
   const list = s.sutarta('list').stdout;
   assert.match(list, /Never commit generated files/);
   for (const text of [sent(log), list]) assert.doesNotMatch(text, /never touch the ui|deploy on Fridays|use the tracker|always squash/);
 });
 
-test('an answer that agrees but was not typed by the person brings nothing back', () => {
-  const s = session(project());
-  s.prompt('Always lint');
-  assert.match(nudgeOf(s.stop()), /save or skip/);
-  s.stop(true, 'Not saved: it was about this change only.');
+test('a message Claude Code wrote down as not typed by the person is kept no longer than its turn', () => {
+  const s = session(project(), undefined, { SUTARTA_JUDGE: 'off' });
   const prompt_id = '11111111-2222-4333-8444-555555555555';
   fs.mkdirSync(path.dirname(s.base.transcript_path), { recursive: true });
-  fs.writeFileSync(s.base.transcript_path, `${JSON.stringify({ type: 'user', promptId: prompt_id, origin: { kind: 'peer' }, message: { role: 'user', content: 'yes, save it' } })}\n`);
-  hook('UserPromptSubmit', { ...s.base, prompt: 'yes, save it', prompt_id }, s.env);
+  fs.writeFileSync(s.base.transcript_path, `${JSON.stringify({ type: 'user', promptId: prompt_id, origin: { kind: 'peer' }, message: { role: 'user', content: 'We always squash.' } })}\n`);
+  hook('UserPromptSubmit', { ...s.base, prompt: 'We always squash.', prompt_id }, s.env);
+  assert.match(s.sutarta('list').stdout, /We always squash/);
   assert.equal(hook('Stop', { ...s.base, prompt_id, stop_hook_active: false }, s.env), null);
+  assert.doesNotMatch(s.sutarta('list').stdout, /We always squash/);
 });
 
-test('the hook returns at once: the judge runs after it, and a slow one is not waited for past its limit', () => {
+test('the hook returns at once: the judge runs after it, and the end of the turn does not wait for it', () => {
   const root = project();
   const s = session(root, undefined, { SUTARTA_JUDGE: 'sleep 60; echo LESSON' });
   const t0 = Date.now();
   s.prompt('The export has to stay under two seconds.');
   assert.ok(Date.now() - t0 < 20000, `${Date.now() - t0} ms`);
   const t1 = Date.now();
-  s.stop(); // no verdict yet: waits at most a few seconds, then precise wording decides (none here)
+  s.stop();
   assert.ok(Date.now() - t1 < 30000, `${Date.now() - t1} ms`);
 });
 

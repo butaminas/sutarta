@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { project, session, fakeClaude, asked, nudgeOf, tokenOf } from './flow.mjs';
+import { project, session, fakeClaude, ctxOf, tokenOf } from './flow.mjs';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
 
 const ON = { CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' };
@@ -16,18 +16,27 @@ const statsFiles = (data) => {
   for (const k of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (fs.existsSync(path.join(dir, k, 'state', 'stats.json'))) found.push(`${k}/stats.json`);
   return found;
 };
+// The background check has answered.
+const answered = (s) => {
+  const dir = path.join(s.data, 'projects');
+  const open = () => fs.readdirSync(dir).map((k) => path.join(dir, k, 'sessions', `${s.base.session_id}.json`)).filter((f) => fs.existsSync(f)).some((f) => { const { turn } = JSON.parse(fs.readFileSync(f, 'utf8')); return turn?.judged && !turn.verdict; });
+  for (let i = 0; i < 300 && open(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  assert.ok(!open(), 'the check never answered');
+};
 const OFF_LINE = /^Usage stats are off, so nothing is counted\. To keep them \(numbers only, on this machine\): tell Claude "turn on sutarta usage stats", or \/config → sutarta → Keep usage stats\.\n$/;
 
-test('stats on: rules saved, decisions asked and skipped, blocks hit, holds ended, asks waved off', () => {
+test('stats on: rules saved, drafts brought up again, blocks hit, holds ended', () => {
   const root = project();
   const s = session(root, undefined, ON);
   assert.match(s.sutarta('stats').stdout, /rules saved\s+0/);
-  // Asked, and skipped.
+  // Not recorded, and brought up again.
   s.prompt('The export has to stay under two seconds, finance runs it live.');
   s.post('Edit', edit(root));
-  assert.ok(asked(s.stop()));
-  s.stop(true, 'Not saved: it was about this change only.');
+  answered(s);
+  s.stop();
+  assert.match(ctxOf(s.prompt('Fix the typo.')), /said before/);
   // A block, held back once, then hit.
+  s.prompt('Now something else.');
   const b = s.sutarta('remember', '--kind', 'block', '--text', 'Never wipe the local database', '--who', 'me', '--why', 'test data', '--run', 'npm run db:fresh');
   assert.equal(b.status, 0, b.stderr);
   s.prompt('Run db:fresh.');
@@ -44,12 +53,12 @@ test('stats on: rules saved, decisions asked and skipped, blocks hit, holds ende
   assert.match(out, /counted on this machine, never sent/);
   assert.match(out, /^ {2}sessions\s+1\n/m);
   assert.match(out, /rules saved\s+2 \((?:block 1, hold 1|hold 1, block 1)\)\n/);
-  assert.match(out, /asked to save or skip\s+1 \(saved 0, skipped 1\)/);
+  assert.match(out, /drafts brought up again\s+1\n/);
+  assert.match(out, /drafts not saved\s+1\n/);
   assert.match(out, /background check\s+.*lesson [1-9]/);
   assert.match(out, /blocks hit\s+1 \(and held back once: 1\)/);
   assert.match(out, /holds started\s+1\n/);
   assert.match(out, /holds ended\s+1 \(ended by the person 1\)\n/);
-  assert.match(out, /asks you waved off\s+0/);
   assert.ok(fs.existsSync(path.join(s.data, 'timings.log')), 'hook times kept');
 });
 
@@ -122,6 +131,7 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
   first.prompt('I told you, tests sit next to the code.');
   assert.ok(statsFiles(data).length >= 2, statsFiles(data).join());
   // The turn ends once the background check has answered: its count would otherwise land after the removal.
+  answered(first);
   first.stop();
   // Off: the next session start removes them, and nothing is written again.
   const s = session(root, data);
@@ -129,20 +139,16 @@ test('stats off (the default): nothing kept, the 0.2.8 counts removed, the comma
   s.prompt('I told you, tests sit next to the code.');
   s.prompt('The export has to stay under two seconds, finance runs it live.');
   s.post('Edit', edit(root));
-  assert.ok(asked(s.stop()), 'what other features need is still kept');
-  s.stop(true, 'Not saved: it was about this change only.');
+  answered(s);
+  s.stop();
   assert.deepEqual(statsFiles(data), []);
   for (const cmd of [['stats'], ['stats', '--all'], ['report'], ['report', '--names']]) {
     const r = s.sutarta(...cmd);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, OFF_LINE, cmd.join(' '));
   }
-  // The skip is still kept, though the same words are asked about as a new remark.
-  assert.match(s.sutarta('list', '--all').stdout, /skipped/);
-  const again = session(root, data);
-  again.prompt('The export has to stay under two seconds, finance runs it live.');
-  again.post('Edit', edit(root));
-  assert.match(nudgeOf(again.stop()), /save or skip/);
+  // What other features need is still kept: the draft comes up in the next session.
+  assert.match(ctxOf(session(root, data).prompt('Fix the typo.')), /The export has to stay under two seconds/);
   assert.deepEqual(statsFiles(data), []);
 });
 

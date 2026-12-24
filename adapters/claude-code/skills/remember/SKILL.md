@@ -7,7 +7,7 @@ description: Record what should outlast this task. Use when the person, in passi
 
 Record it now, in this turn, without asking first: the person sees the edit and can undo it. When sutarta's output says to ask the person, ask them and wait for their answer.
 Never record a secret (a key, token, password or `.env` value), even when the person says it in passing. Tell them the value isn't kept. Record the rest only if it still says something useful without it, naming the secret instead ("the staging DB password"). sutarta stops by itself only what it can be sure of (`.env` values, keys in a known format, a password in a URL); the rest is yours to judge, and nobody checks it after you. If a sutarta command says part of the text may be a secret, run the same command again when you know it is harmless (an id, a hash, a link, a public key, an example); otherwise leave the value out. If sutarta says such a value was written in a file, say nothing about one you know is harmless; take out one that is or could be a real secret, or ask the person in one sentence, naming the file and line, never the value.
-If it only matters for the task at hand, or it is already recorded as it stands, record nothing and say so in one line. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
+If it only matters for the task at hand, or it is already recorded as it stands, record nothing. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
 `--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. sutarta refuses a reason that isn't in what they said.
 A lesson is the exception: nobody said it, so its `--why` is the cause the failure showed (what the command printed, or what the code does), never a guess; `--why none` only if the failure showed no cause.
 
@@ -65,14 +65,14 @@ sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<c
 Don't also write these to `CLAUDE.md`: there they would never end and would load everywhere.
 When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`sutarta list` shows the ids). Run it on its own, written out plainly: the person gets a prompt to approve it. If they decline, the rule stays; don't try another way.
 
-## When sutarta asks you to save or skip
+## When sutarta brings up something said or seen
 
-At the end of a turn sutarta may say "decide: save or skip" with what it noticed. Decide, then answer in one line: what you saved, or "Not saved: <why>".
+sutarta may note, in your context, that a message may hold a rule, that something said before wasn't recorded, or that a command failed and another way worked. The person doesn't see these notes. You judge:
 
-- **Save** only what the person said or the failure showed, never a guess, and record it now with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task: it is a hold with that end.
-- **Skip** when it only concerned this task, or it is already recorded as it stands: in the project's instruction files or in sutarta. A fix that sits in the code or a script (`npm test` sets it, the guard prints it) is not a record: the next session runs the command itself and hits the failure.
-- **A lesson** (a command failed, then something else worked): save it only if the next session would hit the same failure because of how this project works. `sutarta place --kind lesson … --failed '<the command that failed>'`: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the cause the failure showed as its reason (not `none`) and no value from the output. A typing mistake, a one-off, or a failure you removed by changing the code so it no longer happens: skip.
-- **"The person said this before"**: they said it earlier and it was neither saved nor skipped. Said again, it is most likely a rule.
+- **Record** only what the person said or the failure showed, never a guess, with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task: it is a hold with that end.
+- **Go on** when it only concerned its task or is already recorded: in the project's instruction files or in sutarta. Say nothing about it, not even that it isn't saved.
+- **Later**: when you agreed to record something at a later moment ("once this is merged"), record nothing now. When the moment comes, record it once, with everything said about it since.
+- **A lesson** (a command failed, then something else worked): record it only if the next session would hit the same failure because of how this project works. A fix that sits in the code or a script (`npm test` sets it, the guard prints it) is not a record: the next session runs the command itself and hits the failure. `sutarta place --kind lesson … --failed '<the command that failed>'`: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the cause the failure showed as its reason (not `none`) and no value from the output. Not a typing mistake, a one-off, or a failure you removed by changing the code so it no longer happens.
 
 ## Shared space: rules across repos
 

@@ -26,10 +26,10 @@ function ask(message) {
   const cmd = haiku.command || [];
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !new RegExp(haiku.without || '$^').test(k))), ...haiku.env };
   const t0 = Date.now();
-  const r = spawnSync(cmd[0], [...cmd.slice(1), '--output-format', 'json'], { input: question(m, []), encoding: 'utf8', timeout: 60000, cwd: os.tmpdir(), env });
+  const r = spawnSync(cmd[0], [...cmd.slice(1), '--output-format', 'json'], { input: question(m), encoding: 'utf8', timeout: 60000, cwd: os.tmpdir(), env });
   let out = {};
   try { out = JSON.parse(r.stdout); } catch { /* no answer */ }
-  const v = readVerdict(out.result || '', []);
+  const v = readVerdict(out.result || "");
   return { v: v ? v.v : null, cost: out.total_cost_usd || 0, ms: Date.now() - t0, sent: true };
 }
 
