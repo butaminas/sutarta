@@ -37,7 +37,7 @@ You talk to Claude as usual. Claude runs sutarta for you.
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
 
-Saving a rule never asks you anything. When Claude is about to end a rule, take one out of a shared space, remove a shared space, install or remove the commit check, turn usage stats off, or share rules in a place you didn't name, Claude Code shows you the command to approve first.
+Saving a rule never asks you anything. When Claude is about to end a rule, take one out of a shared space, drop one another repo asked this repo to follow, remove a shared space, install or remove the commit check, turn usage stats off, or share rules in a place you didn't choose, Claude Code shows you the command to approve first.
 
 Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit"). When a command fails and then works once it is run differently, Claude is asked whether that is a lesson to keep.
 
@@ -106,7 +106,7 @@ Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on you
 - "Share rules with the team in `git@github.com:acme/rules.git`." An empty private git repo everyone can push to. Each teammate installs sutarta and names the same URL.
 - "Cover all our repos in acme." Every repo of that GitHub owner joins the shared space, also ones made later, instead of asking in each.
 
-Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. A place you didn't name yourself needs your approval in a prompt.
+Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. A place you didn't name yourself needs your approval in a prompt. So does joining a shared space that comes from an environment variable or a repo's settings: the prompt shows its address and who can read it.
 
 <p align="center">
   <picture>
@@ -133,7 +133,7 @@ Five optional settings in `/config` (search "sutarta"): the shared space, the en
 - **One small model call per message you type.** Claude Haiku reads it in the background, through your own Claude Code login, to spot a rule said in passing. Keys, passwords and `.env` values are taken out first. About $0.0002 a message; set **Who checks your messages for rules** to `off` and only clear wordings ("from now on", "we agreed") count.
 - **Secrets: sutarta stops what it can be sure of, and Claude judges the rest.** Sure means a value from your `.env` files, a key in the exact format its service gives out, a private key, or a password inside a URL. Those never go into a rule, and one Claude writes into an instruction file or a plan is refused or replaced with `[removed]`. Anything else that may be a secret, such as a random string or "the password is …", stays where Claude put it. Claude is told the file and line and decides: nothing for a harmless id or link, a question to you for a possible key. **Claude can be wrong**, so look at the diff before you commit.
 - **Usage stats are off** unless you turn them on. On, sutarta counts what it did (numbers only, never sent), and `sutarta report` prints a summary you can paste. Turning them off deletes them.
-- **Cost:** about 350 tokens of context at the start of each session, plus the background check above. Each hook takes about 0.1 s.
+- **Cost:** about 350 tokens of context at the start of each session, plus the list of your holds and task rules (about 180 tokens for 5 rules, never more than about 2,200), plus the background check above. Each hook takes about 0.1 s.
 - **To remove it:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The lines in `CLAUDE.md` are yours and stay, and so does a shared space until you ask Claude to remove it or delete it yourself.
 
 ## Proof
