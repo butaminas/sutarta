@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from '../helpers.mjs';
-import { already, lessens, pathsCover } from '../../core/replace.js';
+import { already, doublesLine, lessens, pathsCover } from '../../core/replace.js';
 import { endsOn } from '../../core/rules.js';
 import { identify } from '../../core/project.js';
 import { openStore } from '../../core/store.js';
@@ -96,5 +96,31 @@ test('a task or a topic is the same one by its words, in any form; a number or a
     const mine = openStore(project, { data: tmpdir(), env: {}, hostName: 'one' }), about = (v) => ({ kind, decided_by: ['Ana'], [key]: v });
     mine.write(about(a), 'One thing');
     assert.equal(already([{ meta: about(b), room: null }], 'Another thing', [], { ...at(), store: mine }).near.length, yes ? 1 : 0, `${kind}: ${a} / ${b}`);
+  }
+});
+
+test('many rules about one thing are brought up in one session, not in many; one that comes later brings them up again', () => {
+  const mine = openStore(project, { data: tmpdir(), env: {}, hostName: 'one' });
+  const save = (text, about, more = {}) => mine.write({ kind: 'note', decided_by: ['Ana'], about, ...more }, text).meta.id;
+  for (let i = 0; i < 12; i++) save(`Login fact ${i}`, 'login');
+  assert.match(doublesLine(mine), /the topic "login"\):\n(?:- note .*\n){5}\(and 7 more: sutarta list --kind note\)\nIf some of them/);
+  assert.equal(doublesLine(mine), '', 'once');
+  const late = save('A late one', 'invoices, login');
+  assert.match(doublesLine(mine), new RegExp(`- note ${late} .*A late one`));
+  assert.equal(doublesLine(mine), '');
+  // One named with a rule that also has another twin: that twin is still to come.
+  const [a, b] = [save('Billing a', 'billing'), save('Billing and tax', 'billing, tax')], c = save('Tax c', 'tax');
+  const told = [doublesLine(mine), doublesLine(mine)];
+  for (const [x, y] of [[a, b], [b, c]]) assert.ok(told.some((t) => t.includes(x) && t.includes(y)), told.join('\n'));
+  assert.equal(doublesLine(mine), '');
+  save('Knowingly beside', 'tax', { beside: [b, c] });
+  assert.equal(doublesLine(mine), '');
+});
+
+test('the rules that share a path are found whichever of them is the wider one', () => {
+  for (const [a, b, yes] of [['docs/**', 'docs/a/*.md', true], ['docs/a/*.md', 'docs', true], ['{docs,ui}/**', 'ui/x.css', true], ['**/*.md', '**/*.md', true], ['docs/**', 'docs2/**', false], ['a/*', 'a/b', false]]) {
+    const mine = openStore(project, { data: tmpdir(), env: {}, hostName: 'one' });
+    for (const paths of [a, b]) mine.write({ kind: 'hold', decided_by: ['Ana'], until: 'x', paths: splitGlobs(paths) }, `Leave ${paths}`);
+    assert.equal(!!doublesLine(mine), yes, `${a} and ${b}`);
   }
 });

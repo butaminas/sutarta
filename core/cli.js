@@ -29,7 +29,7 @@ import { checkStaged, hookState, installHook, removeHook, hookLine } from './che
 import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs } from './args.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
-import { already, askWhich, idsIn, pendingAlready, sameSource, toldOf } from './replace.js';
+import { already, askWhich, idsIn, pendingAlready, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -791,13 +791,12 @@ const commands = {
     if (near.length && !olds.length) {
       const which = askWhich(near, text, store);
       if (which) throw new Refusal(4, `sutarta remember: ${which}`);
-      meta.beside = near.map(({ m }) => m.meta.id);
     }
+    if (near.length) meta.beside = near.slice(-50).map(({ m }) => m.meta.id); // the agent has seen them: nobody is told of these again
     const others = near.length && olds.length ? ` Also about the same thing: ${near.slice(-5).map(({ m }) => `${m.meta.id} ("${oneLine(m.body.split('\n')[0], 120)}")`).join(', ')}. If one of them says what this one does, run this again with --replaces <its id>.` : '';
     if (plan) {
       const r = writeRouted(project, store, plan, meta, text);
       const ended = takePlace(project, store, olds, r.ids, { drop: r.undo }), sent = r.send();
-      if (others) toldOf(dataRoot, r.ids[0], near.map(({ m }) => m.meta.id));
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
       out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}${others}`);
@@ -807,7 +806,6 @@ const commands = {
     const saved_ = store.write(meta, text);
     const saved = saved_.meta;
     const ended = takePlace(project, store, olds, [saved.id], { send: !saved_.team, drop: () => (saved_.team && store.team ? store.team.store : store).remove(saved.id) });
-    if (others) toldOf(dataRoot, saved.id, near.map(({ m }) => m.meta.id));
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';

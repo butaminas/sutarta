@@ -129,7 +129,7 @@ The plugin itself edits instruction and memory files (these, plans, Claude's aut
 
 | Path | What | Kept |
 |---|---|---|
-| `doubles.json` | Ids of the pairs of rules about the same thing that Claude was shown once | The newest 2,000 pairs |
+| `doubles.json` | Ids of the rules that Claude was shown once beside others about the same thing | The newest 2,000 |
 | `projects/<key>/project.json` | The project's root path, and the git root commit and origin used to recognise it | Until removed |
 | `projects/<key>/INDEX.md` | Every rule kept for the project outside its instruction files, one generated Markdown list to read (a rule of a shared space is named there and kept in the space). Rewritten when a rule changes | Until its last rule ends |
 | `projects/<key>/memories/<id>.md` | Holds, task and moment rules, blocks, notes: text, who, when, why, what ends it, status | Until removed |

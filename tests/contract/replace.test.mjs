@@ -83,7 +83,7 @@ for (const kind of KINDS) for (const shared of EVERY[kind].onlyShared ? [true] :
   contract(`${where}: two that people saved side by side are brought up once, and can be made one`, (host) => {
     const at = repos(host, shared), s = at.here(), id = idIn(ok(save(s, kind))), other = teammate(at, id, NEW);
     const first = at.here().first.context;
-    assert.match(first, new RegExp(`kept side by side, about the same thing \\(.+\\):\\n- ${kind} .*\\n- ${kind} .*\\nIf they say one thing.*--replaces `));
+    assert.match(first, new RegExp(`kept side by side, about the same thing \\(.+\\):\\n- ${kind} .*\\n- ${kind} .*\\nIf some of them say one thing.*--replaces `));
     for (const x of [id, other, TEXT, NEW]) assert.ok(first.includes(x), x);
     for (const start of [at.here, at.there]) assert.doesNotMatch(start().first.context, /side by side/, 'once on this machine');
     // The wording of the one, kept for both: no third rule.

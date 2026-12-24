@@ -44,7 +44,19 @@ const argvs = (/** @type {string} */ run) => { const c = commands(run).map((x) =
 const named = (/** @type {unknown} */ t) => (typeof t === 'string' ? t : '').toLowerCase().replace(/[`'’]/g, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w && !['a', 'an', 'the'].includes(w)).map(stem).join(' ');
 const runs = (/** @type {unknown} */ run) => (Array.isArray(run) ? run.filter((r) => typeof r === 'string') : typeof run === 'string' ? [run] : []);
 
-/** What two rules can share: key → how it is called, and the paths they cover. @typedef {{ keys: Map<string, string>, globs: string[] }} Facts */
+// The paths some globs cover, as far as that is exact: each glob as it is written, and every folder one names whole.
+const plainGlob = (/** @type {string} */ g) => g.replace(/^\.\//, '').replace(/\/+$/, '');
+/** @param {string[]} globs */
+const covering = (globs) => { const whole = globs.map(plainGlob); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?[\]{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
+// A glob to look for in them: as it is written, and for each path it stands for, the folders it lies in and itself.
+/** @param {string} g */
+const lookedFor = (g) => { const whole = plainGlob(g), all = expandBraces(whole); return { g, whole, under: all.some((x) => /(?:^|\/)\.\.(?:\/|$)/.test(x)) ? [] : all.map((x) => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))) }; };
+/** @param {ReturnType<typeof covering>} have @param {ReturnType<typeof lookedFor>} want */
+const covers = (have, want) => have.whole.has(want.whole) || (want.under.length > 0 && want.under.every((ways) => ways.some((f) => have.folders.has(f))));
+/** Do these globs cover every path those do? Exact, or no: the same glob, or a folder it lies in. @param {string[]} have @param {string[]} want */
+export const pathsCover = (have, want) => { const h = covering(have); return want.every((w) => covers(h, lookedFor(w))); };
+
+/** What two rules can share: key → how it is called, and the paths they cover. @typedef {{ keys: Map<string, string>, have: ReturnType<typeof covering>, want: ReturnType<typeof lookedFor>[] }} Facts */
 /** @param {Partial<Meta>} meta @param {string} body @returns {Facts} */
 function factsOf(meta, body) {
   /** @type {Map<string, string>} */
@@ -58,21 +70,14 @@ function factsOf(meta, body) {
   }
   if (meta.kind === 'moment' && meta.before) command(meta.before);
   if (meta.kind === 'block') runs(meta.run).forEach(command);
-  return { keys, globs: (meta.kind === 'note' ? meta.files : meta.paths) || [] };
+  const globs = (meta.kind === 'note' ? meta.files : meta.paths) || [];
+  return { keys, have: covering(globs), want: globs.map(lookedFor) };
 }
 /** What two rules are both about, or ''. @param {Facts} a @param {Facts} b */
 function shared(a, b) {
   for (const [k, name] of a.keys) if (b.keys.has(k)) return name;
-  const both = b.globs.find((g) => pathsCover(a.globs, [g])) ?? a.globs.find((g) => pathsCover(b.globs, [g]));
-  return both ? `the files ${oneLine(both, 80)}` : '';
-}
-
-// Do these globs cover every path those do? Exact, or no: the same glob, or a folder it lies in.
-/** @param {string[]} have @param {string[]} want */
-export function pathsCover(have, want) {
-  const plain = (/** @type {string} */ g) => g.replace(/^\.\//, '').replace(/\/+$/, '');
-  const whole = have.map(plain), folders = whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?[\]{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g));
-  return want.map(plain).every((w) => whole.includes(w) || expandBraces(w).every((x) => !/(?:^|\/)\.\.(?:\/|$)/.test(x) && folders.some((f) => x === f || x.startsWith(`${f}/`))));
+  const both = b.want.find((w) => covers(a.have, w)) || a.want.find((w) => covers(b.have, w));
+  return both ? `the files ${oneLine(both.g, 80)}` : '';
 }
 
 // Who a rule is for: the repos (home: this one's name in its shared space) and the agents.
@@ -146,12 +151,23 @@ export function askWhich(near, text, store) {
 
 // --- rules that two people, or two sessions, saved for the same thing ---------------------------------------
 
-/** @param {string} a @param {string} b */
-const pair = (a, b) => (a < b ? `${a}+${b}` : `${b}+${a}`);
-/** The agent has seen that these stand beside each other. @param {string} data @param {string} id @param {string[]} others */
-export const toldOf = (data, id, others) => { if (others.length) markDoubles(data, others.map((o) => pair(id, o))); };
+// Which of these rules are about the same thing as one of them, without comparing each with each.
+/** @template {{ facts: Facts }} T @param {T[]} all @returns {(x: T) => T[]} */
+function finder(all) {
+  const has = (/** @type {Facts} */ { keys, want }) => [...keys.keys(), ...want.flatMap((w) => [`glob ${w.whole}`, ...w.under.flat().map((f) => `in ${f}`)])];
+  const seeks = (/** @type {Facts} */ { keys, have }) => [...keys.keys(), ...[...have.whole].map((g) => `glob ${g}`), ...[...have.folders].map((f) => `in ${f}`)];
+  const by = (/** @type {(f: Facts) => string[]} */ tokens) => {
+    /** @type {Map<string, T[]>} */
+    const m = new Map();
+    for (const x of all) for (const t of new Set(tokens(x.facts))) { const l = m.get(t); if (l) l.push(x); else m.set(t, [x]); }
+    return m;
+  };
+  const holders = by(has), seekers = by(seeks);
+  return (x) => [...new Set([...seeks(x.facts).flatMap((t) => holders.get(t) || []), ...has(x.facts).flatMap((t) => seekers.get(t) || [])])].filter((y) => y !== x);
+}
 // What a session is told, once on this machine: the rules it sees that are about the same thing and that nobody was
-// asked about when they were saved (two teammates at the same moment, or a version before this one).
+// asked about when they were saved (two teammates at the same moment, or a version before this one). A rule counts as
+// told once all that are about the same thing were named with it; one that comes later brings them up again.
 /** @param {Store} store */
 export function doublesLine(store) {
   if (store.readOnly) return '';
@@ -159,17 +175,20 @@ export function doublesLine(store) {
   const all = [...store.list({ kind: ['hold', 'task', 'moment', 'block'] }), ...store.notes()].map((m) => ({ m, scope: `${m.meta.kind}|${scopeKey(m.meta, home, m.room?.names)}`, facts: factsOf(m.meta, m.body) }));
   /** @type {Map<string, typeof all>} */
   const groups = new Map();
-  for (const x of all) groups.set(x.scope, [...(groups.get(x.scope) || []), x]);
+  for (const x of all) { const g = groups.get(x.scope); if (g) g.push(x); else groups.set(x.scope, [x]); }
   const knows = (/** @type {Memory} */ a, /** @type {Memory} */ b) => Array.isArray(a.meta.beside) && a.meta.beside.includes(b.meta.id);
-  /** @type {Set<string>|null} */
-  let told = null;
+  const told = new Set(doublesTold(store.data));
   for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const near = finder(g);
+    const alike = (/** @type {typeof all[number]} */ x) => near(x).flatMap((y) => { const both = knows(x.m, y.m) || knows(y.m, x.m) ? '' : shared(x.facts, y.facts); return both ? [{ y, both }] : []; });
     for (const x of g) {
-      const same = g.flatMap((y) => { const both = y !== x && !knows(x.m, y.m) && !knows(y.m, x.m) ? shared(x.facts, y.facts) : ''; return both && !(told ||= new Set(doublesTold(store.data))).has(pair(x.m.meta.id, y.m.meta.id)) ? [{ m: y.m, both }] : []; }).slice(0, SHOWN - 1);
+      const same = told.has(x.m.meta.id) ? [] : alike(x);
       if (!same.length) continue;
-      const ms = [x.m, ...same.map((y) => y.m)];
-      markDoubles(store.data, ms.flatMap((a, i) => ms.slice(i + 1).map((b) => pair(a.meta.id, b.meta.id))));
-      return `sutarta: kept side by side, about the same thing (${[...new Set(same.map((y) => y.both))].slice(0, 3).join(', ')}):\n${ms.map(line).join('\n')}\nIf they say one thing, or one corrects the other, make them one now: record the whole rule as it holds, with --replaces ${ms.map((m) => m.meta.id).join(',')}. If they are different rules, do nothing. You judge which; don't ask the person. This is said once.`;
+      const named = new Set([x, ...same.map(({ y }) => y)]);
+      markDoubles(store.data, [...named].filter((y) => y === x || (!told.has(y.m.meta.id) && alike(y).every((z) => named.has(z.y)))).map((y) => y.m.meta.id));
+      const ms = [...named].slice(0, SHOWN).map((y) => y.m), more = named.size - ms.length;
+      return `sutarta: kept side by side, about the same thing (${[...new Set(same.map((y) => y.both))].slice(0, 3).join(', ')}):\n${ms.map(line).join('\n')}${more ? `\n(and ${more} more: sutarta list --kind ${x.m.meta.kind})` : ''}\nIf some of them say one thing, or one corrects another, make those one now: record the whole rule as it holds, with --replaces and their ids, separated by commas. If they are different rules, do nothing. You judge which; don't ask the person. This is said once.`;
     }
   }
   return '';
