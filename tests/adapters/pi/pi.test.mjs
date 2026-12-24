@@ -12,6 +12,8 @@ import { callOf, edited, fileOf } from '../../../adapters/pi/tools.js';
 import { files, writeKind } from '../../../adapters/pi/files.js';
 import { guardSetting } from '../../../adapters/pi/setting.js';
 import { heardWords } from '../../../adapters/pi/transcript.js';
+import claude from '../claude-code/driver.mjs';
+import codex from '../codex/driver.mjs';
 import pi from './driver.mjs';
 
 const start = (opts, root = project('AGENTS.md')) => pi.session(root, opts);
@@ -152,6 +154,16 @@ test('the agent is never taken for the person: not after a "yes", not in a scrip
   assert.match(s.tries(edit('docs/a.md')).refused, /Leave docs alone/);
   ok(s.personRuns('end', id, '--why', 'done'));
   assert.equal(s.tries(write('docs/a.md', 'x\n')).refused, '');
+});
+
+test("the agents beside pi leave the folder alone that sutarta's data is in there, also before pi was ever started", () => {
+  const dir = path.join(process.env.HOME, '.pi/agent/sutarta');
+  assert.ok(!fs.existsSync(dir));
+  for (const cli of [claude, codex, pi]) {
+    const s = cli.session(project(cli.mainFile)); s.says('go on');
+    for (const c of [write(path.join(dir, 'settings.json'), '{}\n'), shell(`mkdir -p ${dir} && echo x > ${dir}/x`)]) assert.notEqual(s.tries(c).refused, '', cli.name);
+    quiet(s.tries(write(path.join(process.env.HOME, '.pi/agent/notes.txt'), 'x\n')), cli.name);
+  }
 });
 
 test('the command the person is given works in a terminal that knows nothing of the session', () => {

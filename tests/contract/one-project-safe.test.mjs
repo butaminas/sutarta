@@ -280,7 +280,7 @@ twoClis('a yes to a git space given in one counts in the other for the projects 
 
 // Each agent CLI's folder in the home folder, whether it was ever started there or not.
 const HOME = process.env.HOME, STORE = 'plugins/data/sutarta-sutarta';
-const homeOf = { 'claude-code': path.join(HOME, '.claude'), codex: path.join(HOME, '.codex') };
+const homeOf = { 'claude-code': path.join(HOME, '.claude'), codex: path.join(HOME, '.codex'), pi: path.join(HOME, '.pi/agent') };
 const real = (host) => host.name !== 'fake'; // it knows no other agent's folders
 
 twoClis("the agent doesn't write where another agent's sutarta will keep its yeses, before that one ever ran", (host, other) => {
