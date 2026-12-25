@@ -58,6 +58,19 @@ const ignoredHere = (root) => git(root, ['ls-files', '-z', '--others', '--ignore
 /** Would git ignore it, were it there? @param {string} root @param {string} rel */
 const wouldIgnore = (root, rel) => !!rel && git(root, ['check-ignore', '-q', '--', rel]) !== null;
 
+/** The files of a folder without git, but for dependency and build folders: at most 20,000 entries. @param {string} root */
+function walked(root) {
+  /** @type {string[]} */
+  const files = [], dirs = [''];
+  for (let seen = 0, dir; seen < 20000 && (dir = dirs.shift()) !== undefined;) {
+    /** @type {fs.Dirent[]} */
+    let entries = [];
+    try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { /* closed: nothing of it */ }
+    seen += entries.length;
+    for (const e of entries) if (!e.isDirectory()) files.push(path.posix.join(dir, e.name)); else if (!SKIP.has(e.name)) dirs.push(path.posix.join(dir, e.name));
+  }
+  return files;
+}
 /** The project's files, read once for a command. @param {string} root */
 function project(root) {
   /** @type {string[]|null|undefined} */
@@ -71,11 +84,13 @@ function project(root) {
   const recipes = (/** @type {string} */ file, /** @type {RegExp} */ more, /** @type {RegExp} */ line) => { const t = text(file); return more.test(t) ? null : [...t.matchAll(line)].flatMap((m) => m[1].trim().split(/\s+/)).filter((n) => !n.startsWith('.')); };
   return {
     root, all,
+    // For what comes nearest, also in a folder without git.
+    seen: () => all() || walked(root),
     // A workspace's packages have scripts of their own, and a rule goes by the script's name.
     packages: () => Object.assign({}, ...[...new Set(['package.json', ...(all() || []).filter((f) => path.basename(f) === 'package.json').slice(0, 200)])].reverse().map(scriptsIn)),
     composer: () => scriptsIn('composer.json'),
     make: () => { const f = first(['GNUmakefile', 'makefile', 'Makefile']); return f ? recipes(f, /^\s*-?s?include\s|^[^\t#=]*%[^=]*:/m, /^([\w./-]+(?:[ \t]+[\w./-]+)*)[ \t]*::?(?!=)/gm) : []; },
-    just: () => { const f = first(['justfile', 'Justfile', '.justfile']); return f ? recipes(f, /^(?:import|mod)\b/m, /^@?([\w-]+)[^:=\n]*:(?!=)/gm) : []; },
+    just: () => { const f = first(['justfile', 'Justfile', '.justfile']); return f ? recipes(f, /^(?:import|mod)\b/m, /^(?:alias[ \t]+(?=[\w-]+[ \t]*:=)|@)?([\w-]+)(?:(?<=^alias[ \t]+[\w-]+)[ \t]*:=|(?:[ \t][^:\n]*)?:(?!=))/gm) : []; },
     task: () => { const f = first(['Taskfile.yml', 'Taskfile.yaml', 'taskfile.yml', 'taskfile.yaml']); return f ? recipes(f, /^includes:/m, /^ {2}['"]?([\w:.-]+)['"]?:/gm) : []; },
     manager: () => (first(['pnpm-lock.yaml']) ? 'pnpm' : first(['yarn.lock']) ? 'yarn' : first(['bun.lock', 'bun.lockb']) ? 'bun' : 'npm'),
   };
@@ -94,7 +109,8 @@ function coversFile(glob, here) {
   if (!files) return anyFileMatches(root, [g]);
   const plain = globToRegExp(g);
   if (files.some((f) => plain.test(f)) || files.some((f) => reaches(g, f, root))) return true;
-  if (fs.existsSync(path.join(root, g))) return true;
+  // A folder that is there with nothing in it git knows: rules are kept on it for what goes into it.
+  if (fs.existsSync(path.join(root, g.replace(/(?:\/\*+)+$/, '')))) return true;
   if (ignoredHere(root).some((f) => reaches(g, f, root) || matches(g, f, root) || (globPrefix(g) + '/').startsWith(`${f}/`))) return true;
   return wouldIgnore(root, g.replace(/\*+/g, 'x').replace(/[?[\]{}]/g, 'x'));
 }
@@ -190,8 +206,8 @@ function nearest(things, named, text) {
 }
 
 /** The files and folders here, as a rule covers them. @param {Here} here @returns {Thing[]} */
-function filesHere({ root, all }) {
-  const files = all() || [], folders = new Set(files.flatMap((f) => f.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
+function filesHere({ root, seen }) {
+  const files = seen(), folders = new Set(files.flatMap((f) => f.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
   const glob = (/** @type {string} */ f) => f.replace(/[[\]]/g, '?');
   const thing = (/** @type {string} */ f, /** @type {string} */ end) => ({ shown: glob(f) + end, own: wordsOf(path.basename(f)), around: wordsOf(path.dirname(f)) });
   return [...files.map((f) => thing(f, '')), ...[...folders].map((d) => thing(d, '/**'))].filter((t) => t.own.length && !/[,{}\p{Cc}'"`]/u.test(t.shown) && matches(t.shown.replace(/\/\*\*$/, ''), t.shown.replace(/\/\*\*$/, ''), root));
@@ -201,7 +217,7 @@ const TYPES = { sh: 'sh', bash: 'bash', zsh: 'zsh', js: 'node', mjs: 'node', cjs
 function commandsHere(here) {
   const scripts = (/** @type {Record<string, unknown>} */ of, /** @type {string} */ start) => Object.entries(of).filter(([, body]) => !isRemovedScript(body)).map(([n, body]) => ({ shown: `${start} ${n}`, own: wordsOf(n), around: wordsOf(typeof body === 'string' ? body : '') }));
   const targets = (/** @type {string[]|null} */ of, /** @type {string} */ start) => (of || []).map((n) => ({ shown: `${start} ${n}`, own: wordsOf(n), around: [] }));
-  const files = (here.all() || []).flatMap((f) => {
+  const files = here.seen().flatMap((f) => {
     const ext = /** @type {keyof typeof TYPES} */ (path.extname(f).slice(1)), dir = path.dirname(f);
     if (/(?:^|[/._-])(?:tests?|spec)(?:[/._-]|$)/.test(f) || !(isShell(ext) || (/(?:^|\/)(?:scripts?|bin|tools|hack)(?:\/|$)/.test(dir) && (!ext || Object.hasOwn(TYPES, ext))))) return [];
     // As a rule names it: a shell script by its path covers every way it is started, others by what starts them.
