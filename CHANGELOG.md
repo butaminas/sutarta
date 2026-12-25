@@ -7,8 +7,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Added
 
 - **A rule can end when a git tag appears**: "leave the docs alone until 1.4 is tagged". That goes for a hold, a block, a task or moment rule and a note, also in a shared space. It ends once your local git has a tag of exactly that name; Claude sees the newest ones when it saves the rule, to get the name right.
-- When a merge or a tag ends a hold or a block, sutarta tells you itself, once. Before, only Claude heard of it, and of a block nobody did.
-- When the branch a rule waits for is deleted and no merge of it is seen, the agent asks you, once, whether the rule is over. It holds until you answer.
+- When a merge or a tag ends a hold or a block, sutarta tells you itself, once. Before, only Claude heard of it, and of a block nobody did. When a shared rule ends, that goes for the first machine that sees it; on the others you hear of it only from Claude, when it edits what a hold covered.
+- When the branch a rule waits for is deleted and no merge of it is seen, the agent asks you, once, whether the rule is over (it may have been squash-merged). It holds until you answer.
 
 ## [0.9.2] - 2026-12-25
 

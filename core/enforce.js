@@ -41,9 +41,9 @@ export function refresh(store, root, now = new Date()) {
     if (done) {
       if (store.readOnly) continue;
       try {
-        store.end(m.meta.id, { by: 'sutarta', why: done });
+        const mine = store.endActive(m.meta.id, { by: 'sutarta', why: done });
         // What stopped the agent is over because of a merge or a tag, which it can make itself: the person hears so (endedNotice).
-        if ((m.meta.kind === 'hold' || m.meta.kind === 'block') && !dayOver(m.meta, now)) store.updateState('ended-in-git', (cur) => ({ ...cur, [m.meta.id]: `the ${m.meta.kind} ${said(m, root, { asked: true })} is over: ${done}.` }), /** @type {Record<string, string>} */ ({}));
+        if (mine && (m.meta.kind === 'hold' || m.meta.kind === 'block') && !dayOver(m.meta, now)) store.updateState('ended-in-git', (cur) => ({ ...cur, [m.meta.id]: `the ${m.meta.audience === 'team' ? 'shared ' : ''}${m.meta.kind} ${said(m, root, { asked: true }).replace(/^shared rule /, '')} is over: ${done}.` }), /** @type {Record<string, string>} */ ({}));
       } catch { /* next time */ }
       continue;
     }
@@ -72,17 +72,20 @@ export function refresh(store, root, now = new Date()) {
 /** Rules that wait for a branch that is gone without a merge: the person is asked what ends them now, once for each. @param {Store} store @param {string} root */
 export function goneLine(store, root) {
   if (store.readOnly) return '';
-  const at = { root, home: store.team?.name }, asked = store.getState('gone-asked', /** @type {string[]} */ ([]));
+  const at = { root, home: store.team?.name, cache: store.getState('branches', /** @type {import('./rules.js').BranchCache} */ ({})) }, asked = store.getState('gone-asked', /** @type {string[]} */ ([]));
   const gone = store.list({ kind: [...KEPT, 'note'], pre: ({ meta }) => !!meta.branch && !asked.includes(meta.id) }).filter((m) => branchGone(m, at) && !over(m, at)).slice(0, 3);
   if (!gone.length) return '';
   store.setState('gone-asked', [...asked, ...gone.map((m) => m.meta.id)].slice(-200));
-  return `${P}these rules end when a branch is merged, but the branch is gone from git here and no merge of it is seen, so they stay:\n${gone.map((m) => `- ${m.meta.kind} ${m.meta.id}, waiting for ${m.meta.branch}: ${said(m, root, { asked: true })}`).join('\n')}\nAsk the person, once, whether each is over (then: sutarta end <id> --why '<their words>') or what ends it now (then record it again with --replaces <id> and that end). Until they answer it holds.`;
+  return `${P}these rules end when a branch is merged, but the branch is gone from git here and no merge of it is seen, so they stay:\n${gone.map((m) => `- ${m.meta.kind} ${m.meta.id}, waiting for ${m.meta.branch}: ${said(m, root, { asked: true })}`).join('\n')}\nAsk the person, once, whether each is over (it may have been squash-merged, which git can't always show once the branch is gone; then: sutarta end <id> --why '<their words>') or what ends it now (then record it again with --replaces <id> and that end). Until they answer it holds.`;
 }
 /** The holds and blocks that a merge or a tag ended, for the person, once. @param {Store} store */
 export function endedNotice(store) {
   if (store.readOnly) return '';
-  const ended = Object.values(store.getState('ended-in-git', /** @type {Record<string, string>} */ ({})));
-  if (ended.length) store.setState('ended-in-git', {});
+  const none = /** @type {Record<string, string>} */ ({});
+  if (!Object.keys(store.getState('ended-in-git', none)).length) return ''; // most hooks: no lock taken
+  /** @type {string[]} */
+  let ended = [];
+  store.updateState('ended-in-git', (cur) => { ended = Object.values(cur); return {}; }, none); // in one step: hooks run in parallel
   return ended.map((t) => P + t).join('\n');
 }
 

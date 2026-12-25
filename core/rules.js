@@ -14,7 +14,7 @@ import { localDate } from './render.js';
 import { STOP } from './text.js';
 
 /** @import { Command, Memory, Meta } from './types.js' */
-/** The last answer for a rule's branch, by the memory's id: a hash of the tips, why it is over, the last tip. @typedef {Record<string, { k: string, r: string|null, t: string }>} BranchCache */
+/** The last answer for a rule's branch, by the memory's id: a hash of the tips, why it is over, the last tip, and whether git here has had the branch. @typedef {Record<string, { k: string, r: string|null, t: string, seen?: boolean }>} BranchCache */
 
 // --- conditions ---------------------------------------------------------------------------------
 
@@ -66,7 +66,8 @@ export function endsOn(ends, { root }) {
   const tipOf = (/** @type {string|null} */ b) => { const ref = b && names.get(b); return ref ? git(root, ['rev-parse', '--verify', '-q', ref]) : null; };
   for (const part of parts) {
     if (validDay(part)) { out.last_day = part; continue; }
-    const tag = /^tag\s+(\S+)$/i.exec(part)?.[1]; // no branch has a space in its name
+    // No branch has a space in its name. The tag's may come in quotes, or in full.
+    const tag = /^tag\s+(\S+)$/i.exec(part)?.[1].replace(/^(['"`])(.*)\1$/, '$2').replace(/^refs\/tags\//, '');
     if (tag) {
       if (newestTags(root) === null || git(root, ['check-ref-format', `refs/tags/${tag}`]) === null) return null;
       out.tag = tag;
@@ -135,13 +136,14 @@ function branchMerged(meta, root, cache) {
   if (!intos.length) return null;
   const key = shortHash(`${tips.join(',')}>${intos.join(',')}`, 16); // hashed: raw SHAs look like tokens to the secret filter
   const last = cache && meta.id ? cache[meta.id] : null;
+  if (last && tips.length) last.seen = true; // also in an entry from before this was kept
   if (last && last.k === key) return last.r;
   let r = null;
   // The last tip seen (12 characters: a full SHA reads as a token to the secret filter), so a branch
   // that moved and was then deleted is judged by what it held last.
   const tip = tips[0] || (last && last.t) || meta.branch_tip;
   if (tip && intos.some((i) => landed(root, meta, tip, i))) r = `the branch ${meta.branch} was merged${tips.length ? '' : ' (and deleted)'}`;
-  if (cache && meta.id) cache[meta.id] = { k: key, r, t: String(tip).slice(0, 12) };
+  if (cache && meta.id) cache[meta.id] = { k: key, r, t: String(tip).slice(0, 12), ...(tips.length || last?.seen ? { seen: true } : {}) };
   return r;
 }
 
@@ -165,12 +167,12 @@ export function over(m, { root, home = '', ...at }) {
 }
 /** @param {Memory} m @param {string} home */
 const elsewhere = (m, home) => endsInGit(m.meta) && !!m.meta.ends_in && !(m.room ? m.room.names : [home]).includes(m.meta.ends_in);
-/** Is the branch that ends it gone from this repo, which had it, with no merge to see? Then nothing ends it. For a rule that isn't over. @param {Memory} m @param {{ root: string, home?: string }} at */
-export function branchGone(m, { root, home = '' }) {
-  const { branch, into, branch_tip: tip } = m.meta;
-  if (!branch || !into || !tip || elsewhere(m, home)) return false;
+/** Is the branch that ends it gone from this repo, which was seen to have it? A clone that never fetched it can't tell. For a rule that isn't over: then nothing ends it. @param {Memory} m @param {{ root: string, home?: string, cache: BranchCache }} at */
+export function branchGone(m, { root, home = '', cache }) {
+  const { branch, into } = m.meta;
+  if (!branch || !into || !cache[m.meta.id]?.seen || elsewhere(m, home)) return false;
   const names = branchRefs(root);
-  return names.has(into) && !names.has(branch) && git(root, ['cat-file', '-e', `${tip}^{commit}`]) !== null;
+  return names.has(into) && !names.has(branch);
 }
 
 // --- holds ----------------------------------------------------------------------------------------

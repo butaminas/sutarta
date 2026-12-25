@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { KEPT, ONLY_FOR } from '../../core/cli.js';
 import { KINDS, TEXT_MAX } from '../../core/team.js';
-import { add, contract, drivers, edit, git, idIn, ok, shell } from './drivers.mjs';
+import { add, contract, drivers, edit, git, idIn, ok, put, shell } from './drivers.mjs';
 import { tmpdir } from '../helpers.mjs';
 import { EVERY, TEXT, TODAY, repos, save } from './kinds.mjs';
 
@@ -129,7 +129,7 @@ contract('a tag made while no person is there: the next session with one tells t
 }, { on: drivers.filter((d) => d.name === 'claude-code') });
 
 for (const shared of [false, true]) contract(`${shared ? 'shared' : 'own'}: a branch deleted without a merge ends nothing, and the person is asked, once`, (host) => {
-  const at = repos(host, shared), { web } = at, asks = /branch is gone.*\n.*waiting for new-login.*\nAsk the person, once/;
+  const at = repos(host, shared), { web } = at, asks = /branch is gone.*\n.*waiting for new-login.*\nAsk the person, once.*squash-merged/;
   git(web, 'switch', '-q', '-c', 'new-login'); add(web, 'README.md', '\nmore\n'); git(web, 'commit', '-qam', 'wip'); git(web, 'switch', '-q', 'main');
   const id = idIn(ok(save(at.here(), 'hold', '--until', 'the new login is merged', '--ends', 'new-login')));
   assert.doesNotMatch(at.here().first.context, asks);
@@ -140,6 +140,28 @@ for (const shared of [false, true]) contract(`${shared ? 'shared' : 'own'}: a br
   assert.ok(first.context.includes(`hold ${id}, waiting`));
   assert.doesNotMatch(at.here().first.context, asks);
   assert.match(EVERY.hold.inForce(at), new RegExp(TEXT));
+});
+
+// Its commits can be in a clone that never had the branch: from a pull request's ref, or fetched by their id.
+contract('a teammate whose clone never had the branch is not told that it is gone; one that had it is asked', (host) => {
+  const folder = tmpdir(), web = host.project(), mate = path.join(tmpdir(), 'web'), asks = /branch is gone/;
+  put(folder, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
+  const at = (root, data) => { git(root, 'remote', 'set-url', 'origin', 'https://example.invalid/acme/web.git'); return () => host.session(root, { data, env: { SUTARTA_SHARED: folder } }); };
+  git(web, 'remote', 'add', 'origin', 'x');
+  const mine = at(web, tmpdir());
+  git(web, 'switch', '-q', '-c', 'new-login'); add(web, 'README.md', '\nmore\n'); git(web, 'commit', '-qam', 'wip'); git(web, 'switch', '-q', 'main');
+  ok(save(mine(), 'hold', '--until', 'the new login is merged', '--ends', 'new-login'));
+  git(path.dirname(mate), 'clone', '-q', '--single-branch', '-b', 'main', web, mate);
+  git(mate, 'fetch', '-q', 'origin', 'new-login');
+  const theirs = at(mate, tmpdir());
+  const s = theirs();
+  assert.doesNotMatch(s.first.context, asks, 'the commits alone are no branch');
+  assert.notEqual(s.tries(edit('docs/CONTRIBUTING.md')).refused, '');
+  git(mate, 'branch', 'new-login', 'FETCH_HEAD');
+  assert.doesNotMatch(theirs().first.context, asks);
+  git(mate, 'branch', '-qD', 'new-login');
+  assert.match(theirs().first.context, asks);
+  assert.doesNotMatch(mine().first.context, asks, 'here it still is');
 });
 
 contract('a rule for several repos ends by the tag of the one it was said in', (host) => {
@@ -163,6 +185,8 @@ contract('a tag end is written as one, exactly, and one of a branch or a tag at 
     assert.match(r.stderr, /'tag <name>'/);
   }
   assert.equal(at.files().length, 0);
+  // As git names it in full, or still in its quotes: the tag is meant.
+  for (const ends of ['tag refs/tags/v1.4.0', "tag 'v1.4.0'", 'tag "refs/tags/v1.4.0"', 'tag `v1.4.0`']) assert.match(ok(save(repos(host, false).here(), 'moment', '--until', 'later', '--ends', ends)).stdout, /has the tag v1\.4\.0 \(/, ends);
   // Which name it will have is the agent's to settle: words alone name no tag.
   assert.match(ok(save(s, 'task', '--until', 'v1.4.0 is tagged')).stdout, /No day, branch or tag ends it/);
   assert.match(ok(save(s, 'block', '--until', '1.4 or New Year', '--ends', 'tag v1.4.0, 2099-01-01')).stdout, /has the tag v1\.4\.0.* or after 2099-01-01/);

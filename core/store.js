@@ -559,7 +559,7 @@ export class Store {
         return { ...now, local: true };
       }
       const r = room.store.update(id, patch);
-      this.teamChanged(`${typeof patch !== 'function' && patch.status === 'ended' ? 'end' : 'update'} ${r.meta.kind} ${id}`, room);
+      this.teamChanged(`${(typeof patch === 'function' ? r.meta : patch).status === 'ended' ? 'end' : 'update'} ${r.meta.kind} ${id}`, room);
       return { ...r, team: true, room };
     }
     return this.withRules(() => {
@@ -579,7 +579,17 @@ export class Store {
 
   /** @param {string} id @param {{ by?: string|null, why?: string|null }} opts */
   end(id, { by, why }) {
-    return this.update(id, { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null, ...(this.hostName ? { ended_host: this.hostName } : {}) });
+    return this.update(id, this.ending({ by, why }));
+  }
+  /** The same for one still in force. Did this call end it, and not another process at the same moment? @param {string} id @param {{ by: string, why: string }} opts */
+  endActive(id, opts) {
+    let mine = false;
+    this.update(id, (cur) => { mine = cur.status === 'active'; return mine ? this.ending(opts) : {}; });
+    return mine;
+  }
+  /** @param {{ by?: string|null, why?: string|null }} opts @returns {Partial<Meta>} */
+  ending({ by, why }) {
+    return { status: 'ended', ended_at: new Date().toISOString(), ended_by: by || null, ended_why: why || null, ...(this.hostName ? { ended_host: this.hostName } : {}) };
   }
 
   // Whether this store itself holds the memory (not a shared space's copy).
