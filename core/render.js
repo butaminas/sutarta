@@ -12,10 +12,13 @@ function dayNumber(ymd) {
   return Date.UTC(y, m - 1, d) / 86400000;
 }
 
+/** How many days ago a day was. @param {string} ymd @param {Date} [now] */
+export const daysAgo = (ymd, now = new Date()) => dayNumber(localDate(now)) - dayNumber(ymd);
+
 /** @param {string|undefined} ymd @param {Date} [now] */
 export function relativeDay(ymd, now = new Date()) {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '';
-  const diff = dayNumber(localDate(now)) - dayNumber(ymd);
+  const diff = daysAgo(ymd, now);
   if (diff === 0) return 'today';
   if (diff === 1) return 'yesterday';
   if (diff > 1 && diff < 7) return `${diff} days ago`;

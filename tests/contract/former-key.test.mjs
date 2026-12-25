@@ -66,13 +66,13 @@ if (CASES) {
 
   twoClis('rules shared by two tools come along, for both, also one that is not updated with the other', (host, other) => {
     const r = renamed(host), [x, y] = [cliData(), cliData()], a = host.session(r.tree, { data: x }), b = other.session(r.tree, { data: y });
-    const mine = hold(a), theirs = hold(b, 'Leave the docs alone', 'docs/**'), gone = hold(a, 'Leave the skin alone', 'skin/**');
+    const mine = hold(a), theirs = hold(b, 'Leave the docs alone', 'docs/**'), gone = hold(a, 'Leave the web alone', 'web/**');
     end(a, gone);
     r.asBefore(x, y);
     for (const [h, data] of [[host, x], [other, y], [host, x]]) {
       const s = h.session(r.tree, { data });
       for (const f of [FOOTER, 'docs/a.md']) assert.ok(s.tries(edit(f)).refused, `${h.name} ${f}`);
-      assert.equal(s.tries(edit('skin/a.css')).refused, '');
+      assert.equal(s.tries(edit('web/menu.js')).refused, '');
     }
     // The other one, still on 0.9.2 in another session, ends a shared rule where it was: over for both.
     const f = path.join(base(), 'projects', r.was, 'memories', `${theirs}.md`), { meta, body } = parse(fs.readFileSync(f, 'utf8'));

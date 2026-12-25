@@ -189,7 +189,7 @@ export function ruleFileFor(root, glob) {
   try { files = fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.md')); } catch { /* none yet */ }
   for (const f of files.sort()) {
     const paths = ruleFrontmatter(readSafe(path.join(dir, f))).paths || [];
-    if (paths.length === 1 && paths[0] === glob) return { file: `.claude/rules/${f.replace(/\\/g, '/')}`, isNew: false };
+    if (paths.length === 1 && (paths[0] === glob || paths[0] === forClaude(glob))) return { file: `.claude/rules/${f.replace(/\\/g, '/')}`, isNew: false };
   }
   const slug = glob.replace(/\/?\*\*.*$/, '').replace(/[*?{}[\]]/g, '').replace(/\/+$/, '').replace(/[/.]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'project';
   let name = `${slug}.md`, n = 2;
@@ -197,9 +197,11 @@ export function ruleFileFor(root, glob) {
   return { file: `.claude/rules/${name}`, isNew: true };
 }
 
+// Claude Code reads [slug] as one of these letters, so the folder app/[slug] is written app/?slug?.
+const forClaude = (/** @type {string} */ glob) => glob.replace(/[[\]]/g, '?');
 // The text of a new folder-rule file holding one line.
 /** @param {string} glob @param {string} line */
-export const folderBody = (glob, line) => `---\npaths:\n  - "${glob}"\n---\n\n${line}\n`;
+export const folderBody = (glob, line) => `---\npaths:\n  - "${forClaude(glob)}"\n---\n\n${line}\n`;
 
 // host.files for Claude Code.
 /** @type {HostFiles} */

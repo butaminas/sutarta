@@ -6,16 +6,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BASELINE, checkoutBaseline, compare, without } from '../../lib/differential.mjs';
 import { SCENARIOS } from '../../lib/corpus.mjs';
-import { INTENDED } from '../../lib/intended.mjs';
+import { INTENDED, REWORDED } from '../../lib/intended.mjs';
 
 const baseline = checkoutBaseline();
 test.after(() => baseline.remove());
 
-const used = new Set();
+const used = new Set(), worded = new Set();
 const dump = [];
 // What differs at this step, beyond what tests/lib/intended.mjs says differs there, line for line:
 // → [side, line] for each difference not listed, and each listed line that didn't differ.
 function unexplained(scenario, step, base, branch) {
+  base = base.map((l) => REWORDED.reduce((t, w) => { if (t.includes(w.was)) worded.add(w); return t.replaceAll(w.was, w.now); }, l));
   const here = INTENDED.filter((e) => e.scenario === scenario && e.step === step);
   for (const e of here) used.add(e);
   const gone = here.flatMap((e) => e.gone || []), fresh = here.flatMap((e) => e.new || []);
@@ -51,6 +52,7 @@ for (const scenario of SCENARIOS) {
 // An entry for a case or a step that is gone must go too (a line that stops differing fails there).
 test('every intended difference still happens', () => {
   assert.deepEqual(INTENDED.filter((e) => !used.has(e)).map((e) => `${e.scenario}: ${e.step}`), []);
+  assert.deepEqual(REWORDED.filter((w) => !worded.has(w)).map((w) => w.was), []);
   // Each names one step of one case and the lines themselves, no pattern.
   for (const e of INTENDED) {
     assert.ok(e.reason && typeof e.scenario === 'string' && typeof e.step === 'string', 'each entry says which case and why');

@@ -13,6 +13,11 @@ const onSessionPath = (plugin) => path.join(plugin, 'scripts') + path.delimiter 
 export function project() {
   const d = tmpdir();
   fs.cpSync(path.join(REPO, 'tests/fixtures/shared-app'), d, { recursive: true });
+  // What the tests' rules are about and the app doesn't have: a rule that covers nothing is asked about first.
+  for (const f of ['docs/billing/index.md', 'docs/legal/terms.md', 'pages/index.html', 'ui/header/header.js']) write(d, f, 'x\n');
+  const pkg = JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8'));
+  pkg.scripts.wipe = 'echo wipe';
+  write(d, 'package.json', `${JSON.stringify(pkg, null, 2)}\n`);
   const env = { ...process.env, GIT_AUTHOR_NAME: 'Dev One', GIT_AUTHOR_EMAIL: 'd@x.invalid', GIT_COMMITTER_NAME: 'Dev One', GIT_COMMITTER_EMAIL: 'd@x.invalid' };
   const g = (...a) => execFileSync('git', a, { cwd: d, env, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
   g('init', '-q', '-b', 'main'); g('config', 'user.name', 'Dev One'); g('add', '-A'); g('commit', '-qm', 'init');

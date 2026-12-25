@@ -6,10 +6,13 @@ sutarta keeps a project's rules (holds, blocks, tasks, "before X, do Y", convent
 
 ## The state of an adapter
 
-It stands in one place: the badges under the title of the [README](../README.md#agents). A new adapter adds one badge there, linked to its section, and comes off the "Planned" line.
+It stands in one place: the badges under the title of the [README](../README.md#agents). A new adapter adds one badge there, linked to its own section under "Install", and a column in "What differs". It comes off the "Planned" line.
 
-- **experimental**: the contract tests pass, and it has been tried in a few real sessions. The README's section on it says how many, what failed and what is untried.
+- **preview**: the contract tests pass, and it installs and runs in the real CLI. Hardly any real sessions yet.
+- **experimental**: the contract tests pass, and it has done what the README says in a few real sessions.
 - **stable**: the [scenarios](../tests/README.md#scenarios) have been run with real sessions of that CLI, and the results are in [docs/proof](proof/).
+
+What was tried, what failed and what is untried goes into the adapter's page in [docs/design](design/), for whoever works on it next: [Codex](design/codex-adapter.md#real-sessions), [pi](design/pi-adapter.md). The README gets the badge, how to install and update it, and what someone must know before they use it.
 
 Which CLIs were looked at for a next adapter, and what each lacks: [roadmap](roadmap.md#more-agents).
 
