@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-25
+
 ### Changed
 
 - An adapter for another agent CLI says in its `folders.js` where that CLI keeps sutarta's data, so that the agents beside it leave it alone ([docs/adapters.md](docs/adapters.md)). Nothing changes in Claude Code or Codex.
@@ -341,7 +343,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/butaminas/sutarta/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/butaminas/sutarta/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/butaminas/sutarta/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/butaminas/sutarta/compare/v0.7.0...v0.8.0
