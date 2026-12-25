@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { tmpdir } from '../helpers.mjs';
 import { commandOf, contract, add, edit, git, idIn, ok, put, quiet, shell } from './drivers.mjs';
 import { repos } from './kinds.mjs';
 
@@ -109,6 +110,17 @@ contract('what is outside the project, or in another repo that is not named, is 
   const r = save(s, 'hold', 'Leave the orders alone', '--paths', 'api:src/orders/**');
   assert.equal(r.status, 2); assert.match(r.stderr, /'api:src\/orders\/\*\*' is about a repo called api.*--repos api.*Nothing was saved/);
   assert.match(s.sutarta('list').stdout, /^(?!.*alone)/s);
+});
+
+contract("this repo's own name before a path, in a shared space, is this repo", (host) => {
+  const s = shop(host), space = tmpdir();
+  git(s.root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
+  put(space, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] }, api: { match: ['example.invalid/acme/api'] } } }));
+  const t = host.session(s.root, { env: { SUTARTA_SHARED: space } });
+  t.says('go on');
+  ok(save(t, 'hold', FOOTER, '--paths', 'web:ui/footer.html'));
+  assert.match(t.tries(edit('ui/footer.html')).refused, /on hold/);
+  assert.equal(save(t, 'hold', 'Leave the orders alone', '--paths', 'api:src/orders/**').status, 2);
 });
 
 contract('a rule that takes the place of another: asked about before the person is, and only then', (host) => {
