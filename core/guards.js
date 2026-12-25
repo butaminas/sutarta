@@ -12,6 +12,7 @@ import { sameTopic, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { commands, words } from './shell.js';
 import { realish } from './repos.js';
+import { writtenBy } from './writes.js';
 
 const P = 'sutarta: ';
 const MAX_RULE_LINES = 15;
@@ -158,68 +159,8 @@ function realParent(abs) {
 }
 
 const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
-const WRITERS = /^(?:tee|rm|mv|cp|scp|ditto|touch|mkdir|ln|chmod|truncate|dd|install|rsync|unlink)$/;
-const COPIES = /^(?:cp|scp|ditto|install|rsync|ln|mv)$/, TAR = /^(?:bsd|g)?tar$/;
 // Programs that write only when they are told to, next to STORE_WRITE.
 const BRINGS = /\b(?:curl|wget|scp|ditto|unzip|(?:bsd|g)?tar|find|json\.tool)\b/;
-// Programs find may start for what it finds, that can change it: code isn't read here.
-const CODE = /^(?:(?:ba|z|da|k)?sh|python[\d.]*|node|perl|ruby)$/;
-/** What an option is given: -d x, -dx, --dir x, --dir=x; also as the last of several letters (-sLo x). @param {string[]} args @param {string} letter @param {string} long @returns {string|undefined} */
-function given(args, letter, long) {
-  for (const [i, w] of args.entries()) {
-    if (long && w.startsWith(`--${long}=`)) return w.slice(long.length + 3);
-    if ((long && w === `--${long}`) || (letter && new RegExp(`^-[A-Za-z]*${letter}$`).test(w))) return args[i + 1];
-    if (letter && w.startsWith(`-${letter}`)) return w.slice(2);
-  }
-}
-// Where a program that writes puts it, as its arguments say. files: under these names (one may be a pattern); trees: a
-// whole folder's content, or an archive's, lands in these. null: it isn't known to write any.
-/** @param {string} name @param {string[]} args @param {(w: string) => boolean} [isDir] @returns {{ files: string[], trees: string[] }|null} */
-export function writtenBy(name, args, isDir = () => true) {
-  const has = (/** @type {RegExp} */ re) => args.some((w) => re.test(w)), plain = args.filter((w) => !w.startsWith('-'));
-  const under = (/** @type {string} */ dir, /** @type {string} */ from) => `${dir}/${path.basename(from.replace(/^[^/]*:(?!\/\/)/, '').replace(/[?#].*$/, (m) => (/:\/\//.test(from) ? '' : m)))}`;
-  if (name === 'dd') return { files: args.flatMap((w) => (w.startsWith('of=') ? [w.slice(3)] : [])), trees: [] };
-  if (/^python[\d.]*$/.test(name) && args[0] === '-m' && args[1] === 'json.tool') { // json.tool [in [out]]
-    const io = args.slice(2).filter((w, i, all) => (!w.startsWith('-') || w === '-') && all[i - 1] !== '--indent');
-    return { files: io.slice(1), trees: [] };
-  }
-  if (name === 'curl' || name === 'wget') {
-    const dir = (name === 'curl' ? given(args, '', 'output-dir') : given(args, 'P', 'directory-prefix')) || '.', to = name === 'curl' ? given(args, 'o', 'output') : given(args, 'O', 'output-document');
-    const named = name === 'wget' ? !to : has(/^-[A-Za-z]*O|^--remote-name/);
-    return { files: [...(to ? [to, `${dir}/${to}`] : []), ...(named ? plain.map((w) => under(dir, w)) : [])], trees: [] };
-  }
-  if (TAR.test(name)) {
-    const as = args.map((w, i) => (i || w.startsWith('-') ? w : `-${w}`)), does = (/** @type {RegExp} */ re) => as.some((w) => re.test(w));
-    const from = given(as, 'C', 'directory') || '.';
-    // --remove-files, also shortened: what it packs is deleted.
-    if (does(/^--rem/)) return { files: as.filter((w) => !w.startsWith('-')).flatMap((w) => [w, `${from}/${w}`]), trees: [] };
-    if (does(/^-[A-Za-z]*x|^--(?:extract|get)$/)) return { files: [], trees: [from] };
-    const lists = [given(as, 'g', 'listed-incremental'), given(as, '', 'index-file')].flatMap((w) => w || []); // written next to the archive
-    return { files: does(/^-[A-Za-z]*[cru]|^--(?:create|append|update)$/) ? [given(as, 'f', 'file') || '', ...lists] : lists, trees: [] };
-  }
-  if (name === 'find') {
-    const at = args.findIndex((w) => /^(?:-[^HLP]|[(!])/.test(w)), starts = args.slice(0, at < 0 ? undefined : at).filter((w) => !/^-[HLP]$/.test(w));
-    const changes = args.some((w, i) => {
-      if (!/^-(?:exec|ok)(?:dir)?$/.test(w)) return w === '-delete';
-      const run = args.slice(i + 1).filter((x) => !/^(?:env|sudo|nice|command|nohup)$/.test(x)), program = path.basename(run[0] || '');
-      return WRITERS.test(program) || CODE.test(program) || (program === 'sed' && run.some((x) => /^(?:-\w*i|--in-place)/.test(x)));
-    });
-    return { files: changes ? (starts.length ? starts : ['.']) : [], trees: [] };
-  }
-  if (name === 'unzip') return has(/^-[A-Za-z]*[lptvzZ]/) ? { files: [], trees: [] } : { files: [], trees: [given(args, 'd', '') || '.'] };
-  if (!WRITERS.test(name) && !(/^(?:sed|perl)$/.test(name) && has(/^(?:-\w*i|--in-place)/))) return null;
-  if (!COPIES.test(name)) return { files: args.flatMap((w) => [w, w.replace(/^[\w-]+=/, '')]), trees: [] };
-  const into = /^(?:cp|mv|ln|install)$/.test(name) ? given(args, 't', 'target-directory') : undefined;
-  const words = plain.filter((w) => !(name === 'rsync' && /^(?:-e|-f|--(?:rsh|filter|exclude|include|exclude-from|include-from|files-from))$/.test(args[args.indexOf(w) - 1] || '')));
-  const to = into ?? (name === 'ln' && words.length === 1 ? '.' : words[words.length - 1]);
-  if (!to) return { files: [], trees: [] };
-  const from = into ? words.filter((w) => w !== into) : words.length > 1 ? words.slice(0, -1) : words[0] === to ? [] : words;
-  const files = [to, ...from.map((w) => under(to, w)), ...(name === 'mv' ? from : [])];
-  // A folder goes along whole: under its own name, or what is in it (x/, x/., and always when the target isn't there yet).
-  if (name === 'install' || (/^(?:cp|scp|rsync)$/.test(name) && !has(/^-[A-Za-z]*[rRa]|^--(?:recursive|archive)$/))) return { files, trees: [] };
-  const spills = name === 'ditto' || !isDir(to) || has(/^-[A-Za-z]*T|^--no-target-directory$/);
-  return { files, trees: from.map((w) => (spills || /(?:^|\/)\.{1,2}\/?$/.test(w) || (/\/$/.test(w) && name !== 'mv') ? to : under(to, w))) };
-}
 /** @param {string} w a name with * ? [ in it, as the shell matches it: a dot at the start only when it is written. Too many of them to try: any name */
 const pattern = (w) => (w.match(/[*?[]/g) || []).length > 8 ? /^/ : new RegExp(`^${/^[*?[]/.test(w) ? '(?!\\.)' : ''}${w.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\[[^\]]*\]?|\?/g, '.').replace(/\*/g, '.*')}$`, process.platform === 'linux' ? '' : 'i');
 // Does the command write into one of these folders (or files), however the path is spelled: with quotes, // or .. in it,

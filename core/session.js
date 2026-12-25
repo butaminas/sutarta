@@ -69,7 +69,7 @@ import { attribution } from './render.js';
  */
 /** One repo a call reaches. own: the session's; repo: the name it is known by when it isn't. @typedef {{ root: string, project: Project, store: Store, own: boolean, repo: string|null, rules: () => Rules, setRules: (r: Rules) => void }} Scope */
 /** A call, seen from one repo: file is relative to it, command the parts that reach it,
- * parts the ones that run in it, each with its own folder (a package). @typedef {{ s: Scope, cwd: string, file?: string, command?: string, parts?: import('./route.js').Part[] }} Route */
+ * parts the ones that run in it, each with its own folder (a package). @typedef {{ s: Scope, cwd: string, file?: string, command?: string, parts?: import('./route.js').Part[], others?: import('./rules.js').Checkouts }} Route */
 /** A repo the session reaches, as the readable rooms name it. @typedef {{ name: string, room: ReadableRoom, about: string, self: boolean, via: string }} NamedRepo */
 /** @import { Pending } from './pending.js' */
 
@@ -77,7 +77,7 @@ const P = 'sutarta: ';
 // A shell write that changes the project's code (a sed -i fix), not its setup (npm install writing a
 // lock file, cp .env.example .env, a build output): only these rule a failure out as a lesson.
 const SETUP_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|composer\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|\.env(?:\.[\w.-]+)?|\.envrc)$|(?:^|\/)(?:node_modules|vendor|dist|build|\.venv|venv|target|data|tmp|\.cache)(?:\/|$)/;
-const codeEdit = (/** @type {string} */ p) => p !== '.' && !p.startsWith(':') && !SETUP_FILE.test(p);
+const codeEdit = (/** @type {string} */ p) => !/^(?:\.$|:)|(?:^|\/)\*$/.test(p) && !SETUP_FILE.test(p);
 const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing and say nothing about it.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
 // Drafts (remarks.js), once more. The agent judges; the person sees nothing of it.
@@ -224,13 +224,15 @@ export function shellRoutes(ctx, command) {
       if (e.texts && !e.texts.includes(p.text)) e.texts.push(p.text);
     }
   }
-  const out = [], keys = new Set();
+  /** @type {(Route & { command: string })[]} */
+  const out = [];
   for (const [r, e] of map) {
     if (out.length >= MAX_SCOPES) break;
-    const sc = scopeOf(ctx, r);
-    if (keys.has(sc.project.key)) continue;
-    keys.add(sc.project.key);
-    out.push({ s: sc, cwd: e.cwd, command: e.texts ? e.texts.join(' && ') : command, parts: e.parts });
+    const sc = scopeOf(ctx, r), same = out.find((o) => o.s.project.key === sc.project.key);
+    // Another checkout of a repo that is in already (a worktree): the same rules, for what the line writes there.
+    if (same) { const { roots } = same.others ||= { cwd, command, roots: [] }; if (roots.length < MAX_SCOPES) roots.push(sc.root); continue; }
+    // Its parts say what runs in it; what the line writes there is read from the line as typed, with the folder it starts in.
+    out.push({ s: sc, cwd: e.cwd, command: e.texts ? e.texts.join(' && ') : command, parts: e.parts, ...(e.texts ? { others: { cwd, command, roots: [sc.root] } } : {}) });
   }
   return out;
 }
@@ -834,8 +836,8 @@ function checkCall(ctx, call) {
     }
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
-    /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string, parts?: import('./route.js').Part[] }) => T|null) => T|null} */
-    const each = (fn) => { for (const r of rs) { try { const x = fn({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, parts: r.parts, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
+    /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string, parts?: import('./route.js').Part[], others?: import('./rules.js').Checkouts }) => T|null) => T|null} */
+    const each = (fn) => { for (const r of rs) { try { const x = fn({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, parts: r.parts, others: r.others, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
     const bl = each((a) => checkBlock({ ...a, session, turnKey, asks: !!host.asks }));
     if (bl) {
       remember(bl.keys);
@@ -1137,7 +1139,7 @@ export function afterTool(ctx, call) {
   if (shell || call.file) { try { rs = shell ? shellRoutes(ctx, c) : fileRoutes(ctx, call.file || ''); } catch { rs = []; } }
   if (!rs.length && rules) rs = [{ s: scopeOf(ctx, project.root), cwd: ctx.cwd, command: c, file: call.file }];
   for (const r of rs) {
-    try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, parts: r.parts, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
+    try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, parts: r.parts, others: r.others, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
   }
   let lesson = '';
   store.updateSession(sid, (cur) => {

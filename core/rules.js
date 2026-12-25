@@ -14,6 +14,8 @@ import { asSpelled, foldsCase, realPath, spellingAt } from './disk.js';
 import { commands, expand, isShell, normalise, scriptName, words } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
+import { chainOf, gitDirs, realish } from './repos.js';
+import { patched, writtenBy } from './writes.js';
 
 /** @import { Command, Memory, Meta } from './types.js' */
 /** The last answer for a rule's branch, by the memory's id: a hash of the tips, why it is over, the last tip, and whether git here has had the branch. @typedef {Record<string, { k: string, r: string|null, t: string, seen?: boolean }>} BranchCache */
@@ -204,28 +206,65 @@ const WRITES_CODE = /\b(?:write\w*|append(?:File)\w*|unlink\w*|rmSync|rmdir\w*|r
 const toRel = (root, cwd, p) => rel(root, p.replace(/^~(?=\/)/, process.env.HOME || '~'), cwd);
 
 const GLOB = /[*?[{]/;
+/** @param {string} p */
+const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 // A shell glob in an argument, expanded on disk (as the shell would), relative to the root.
-/** @param {string} root @param {string} here @param {string} p @returns {string[]} */
-function expandGlob(root, here, p) {
+// read.all turns false when there may be more: past the most it lists, behind a link to a folder, deeper than it looks, or in a folder that ** matches.
+// read.made: what the line has written before, which isn't on disk yet; read.lost: what it has removed.
+/** @param {string} root @param {string} here @param {string} p @param {{ most: number, all: boolean, made?: Iterable<string>, lost?: Removed }} [read] @returns {string[]} */
+function expandGlob(root, here, p, read = { most: 2000, all: true }) {
   // The folder before the first wildcard, wherever and however it is written; the shell matches the rest by name.
   const top = p.split(/[*?[{]/)[0].replace(/[^/]*$/, ''), from = toRel(root, here, top || '.');
   if (from === null) return [];
+  const rest = path.posix.normalize(p.slice(top.length)), parts = rest.split('/'), deep = rest.includes('**') ? Infinity : parts.length - 1;
+  /** @type {RegExp} */
   let re;
-  try { re = globToRegExp(path.posix.normalize(p.slice(top.length))); } catch { return []; }
-  /** @type {string[]} */
-  const out = [];
+  /** @type {RegExp[]} */
+  let each = [];
+  try { re = globToRegExp(rest); if (deep !== Infinity && !rest.includes('{')) each = parts.map((x) => globToRegExp(x)); } catch { return []; }
+  /** @type {Set<string>} */
+  const out = new Set();
   const walk = (/** @type {string} */ dir, /** @type {number} */ depth) => {
     let entries;
     try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
-      if (out.length >= 2000 || e.name === '.git' || e.name === 'node_modules') continue;
+      if (e.name === '.git' || e.name === 'node_modules') continue;
+      if (out.size >= read.most) { read.all = false; return; }
       const r = dir ? `${dir}/${e.name}` : e.name;
-      if (re.test(from ? r.slice(from.length + 1) : r)) out.push(r);
+      if (read.lost?.has(path.join(root, r))) continue;
+      if (re.test(from ? r.slice(from.length + 1) : r)) { out.add(r); if (deep === Infinity && e.isDirectory()) read.all = false; }
       else if (e.isDirectory() && depth < 6) walk(r, depth + 1);
+      else if (depth < deep && (!each[depth] || each[depth].test(e.name)) && (e.isDirectory() || (e.isSymbolicLink() && isFolder(path.join(root, r))))) read.all = false;
     }
   };
   walk(from, 0);
-  return out;
+  for (const n of putIn(from, read.made, read.lost)) {
+    if (!SOMETHING.test(n)) { if (re.test(n)) out.add(path.posix.join(from, n)); } else if (n === '*' || deep) read.all = false;
+  }
+  return [...out];
+}
+// What the line removed, each path with its turn: what is written there later is there again.
+class Removed {
+  constructor(/** @type {string} */ root, /** @type {Map<string, number>} */ turns) { this.root = root; this.turns = turns; this.gone = /** @type {Map<string, number>} */ (new Map()); }
+  // Was it, or a folder it is in, removed after that turn?
+  has(/** @type {string} */ p, turn = 0) {
+    for (let up = ''; this.gone.size && p !== up; up = p, p = path.dirname(p)) if ((this.gone.get(p) || 0) > turn) return true;
+    return false;
+  }
+  /** Something the line wrote. @param {string} x */
+  undid(x) { return this.has(path.join(this.root, x), this.turns.get(x) ?? Infinity); }
+}
+// What the line put in a folder before, by its path in it. '*', 'sub/*': something, the line doesn't say what.
+const SOMETHING = /(?:^|\/)\*$/;
+/** @param {string} dir @param {Iterable<string>} [made] @param {Removed} [lost] @returns {string[]} */
+function putIn(dir, made = [], lost) {
+  const names = [];
+  if (!dir.startsWith('..')) for (const x of made) {
+    const at = x === '.' ? '' : x.replace(SOMETHING, '');
+    const over = !at || at === dir || dir.startsWith(`${at}/`);
+    if ((over || !dir || x.startsWith(`${dir}/`)) && !lost?.undid(x)) names.push(over ? '*' : dir ? x.slice(dir.length + 1) : x);
+  }
+  return names;
 }
 
 // Redirect targets, read quote-aware: > "file", >> 'file', >| file, &> file (not 2>&1, not '>' in quotes).
@@ -281,32 +320,119 @@ const optValue = (args, names) => { const i = args.findIndex((x) => names.includ
 // What a whole-tree git discard writes: only paths with uncommitted changes (DISCARD_ALL: ignored
 // files too, as `git clean -x` removes them).
 export const DISCARD = ':discard', DISCARD_ALL = ':discard-all';
+// Programs that put files somewhere (writes.js). The others name what they change.
+const PLACES = /^(?:cp|mv|ln|install|rsync|scp|ditto|dd|curl|wget|unzip|(?:bsd|g)?tar|python[\d.]*)$/;
+
+// What is written through a link: the file it leads to, also when that isn't there yet.
+/** @param {string} p */
+function linked(p) {
+  try { if (!fs.lstatSync(p).isSymbolicLink()) return p; } catch { return p; }
+  for (let i = 0; i < 10; i++) {
+    try { fs.statSync(p); break; } catch { /* not there, or a link to nothing yet */ }
+    try { p = path.resolve(realish(path.dirname(p)), fs.readlinkSync(p)); } catch { break; }
+  }
+  return realish(p);
+}
+const REMOVES = new Set(['rm', 'rmdir', 'unlink', 'mv', 'ln', 'install', 'rsync', 'ditto']); // given a link, these change the link and not what it leads to
+const MANY = 2000; // files read by name, for all the copies in one line
+// The files in a folder, by their paths in it; null: it isn't one that can be read, or there are more than are left to read.
+/** @param {string} dir @param {{ left: number }} budget @returns {string[]|null} */
+function filesIn(dir, budget) {
+  /** @type {string[]} */
+  const out = [];
+  const walk = (/** @type {string} */ at) => {
+    for (const e of fs.readdirSync(path.join(dir, at), { withFileTypes: true })) {
+      if (--budget.left < 0) throw new Error('too many');
+      if (e.isDirectory()) walk(path.join(at, e.name)); else out.push(path.join(at, e.name));
+    }
+  };
+  try { if (budget.left > 0) { walk(''); return out; } } catch { /* below */ }
+  return null;
+}
+// A linked worktree: removing or moving one whole changes none of the files a rule is about.
+/** @param {string} dir */
+const isWorktree = (dir) => { const d = gitDirs(dir); return !!d && d.gitdir !== d.common; };
+// Is this ln the other half of a check that there is nothing at its target: [ -L x ] || ln -s y x, if [ ! -e x ]; then ln -s y x?
+/** @param {Command} c @param {Command|undefined} before @param {string|undefined} to */
+const onlyIfNone = (c, before, to) => !!before && !!to && /^(?:test|\[\[?)$/.test(before.argv[0] || '') && before.argv.includes(to) && /(?:^|\s)!\s/.test(before.text) !== (c.op === '||');
+
+// Commands that bring no removed file back but by a name bashWrites sees. After any other (a build, git checkout) it may be there again.
+const PLAIN = /^(?:rm|rmdir|unlink|mkdir|touch|tee|cp|mv|ln|install|rsync|ditto|cd|chmod|true|:|\[\[)$/;
+// A line where a command that runs doesn't show that those before it did: ||, if, for, a function, ! and &.
+const BRANCHES = /\|\||\(\s*\)|(?:^|[^&>])&(?![&>])|(?:^|[;&|({\n])\s*(?:!|if|for|while|until|case|select|function)\s/;
 
 // The project paths a shell command would change (best effort; reads are never counted). '.' means
-// "anything": a whole-tree git discard, a stash.
-/** @param {string} command @param {{ root: string, cwd?: string }} opts @returns {string[]} */
-export function bashWrites(command, { root, cwd }) {
+// "anything": a whole-tree git discard, a stash. 'src/*': something in src, the line doesn't say what.
+// alone: git run in a repo inside this one changes nothing here, and a folder's content not known counts less (writesIn).
+/** @param {string} command @param {{ root: string, cwd?: string, alone?: boolean }} opts @returns {string[]} */
+export function bashWrites(command, { root, cwd, alone = false }) {
   const out = new Set();
   let here = cwd || root;
   /** @type {Record<string, string[]>} */
   const vars = {};
   const patchFiles = (/** @type {string|null|undefined} */ f) => (f ? patchFilesAt(path.resolve(here, f)) : ['.']);
-  const add = (/** @type {string|null|undefined} */ p) => {
+  const top = realish(root);
+  /** @type {Map<string, string>} */
+  const folders = new Map();
+  const budget = { left: MANY };
+  let names = 10 * MANY; // what the patterns in the line may stand for, counted apart: a big folder must not hide them
+  // Taken away or replaced earlier in the line: a link that was there leads nowhere any more.
+  /** @type {Set<string>} */
+  const cut = new Set();
+  const full = (/** @type {string} */ p) => path.resolve(here, p.replace(/^~(?=\/|$)/, process.env.HOME || '~'));
+  const isCut = (/** @type {string} */ abs) => { for (let p = abs, up = ''; cut.size && p !== up; up = p, p = path.dirname(p)) if (cut.has(p)) return true; return false; };
+  // What the line removed. sure: that certainly happened, as rm and all after it are joined by &&. maybe: it may have failed
+  // or not have run (rm x; …), so it counts only for what can't be told anyway, the names in a folder copied under its own
+  // name or by rsync, and a folder on hold as a whole stays refused.
+  let turn = 0;
+  /** @type {Map<string, number>} */
+  const turns = new Map();
+  const sure = new Removed(root, turns), maybe = new Removed(root, turns);
+  // "build/*" in quotes is no pattern, and the shell's * leaves out .env.
+  const pathsOf = (/** @type {Command} */ c, /** @type {string[]} */ list) => list.flatMap((p) => (!GLOB.test(p) ? [full(p)] : /["'\\{]|\*\*/.test(c.text) ? []
+    : expandGlob(root, here, p, { most: MANY, all: true, made: out }).filter((r) => !/(?:^|\/)\./.test(r)).map((r) => path.join(root, r))));
+  const lose = (/** @type {Command} */ c, /** @type {string[]} */ paths) => {
+    turn++;
+    for (const r of certain && c.text.replace(/^[\s({]+/, '').startsWith(c.argv[0]) ? [sure, maybe] : [maybe]) for (const p of paths) r.gone.set(p, turn);
+  };
+  const wholeTree = (/** @type {string} */ p) => isWorktree(full(p)) && realish(full(p)) === top;
+  const take = (/** @type {string[]} */ list) => { for (const p of list) for (const x of GLOB.test(p) ? expandGlob(root, here, p).map((r) => path.join(root, r)) : [full(p)]) cut.add(x); };
+  // A path as it is written, and where it is when a link leads there. itself: the link is what changes, not what it leads to.
+  const put = (/** @type {string} */ p, itself = false) => {
+    const abs = full(p), dir = path.dirname(abs);
+    const found = (/** @type {string} */ from, /** @type {string} */ to) => { const r = path.relative(from, to); if (r.startsWith('..') || path.isAbsolute(r)) return; const n = r.split(path.sep).join('/') || '.'; out.add(n); turns.set(n, ++turn); };
+    found(root, abs);
+    if (isCut(abs)) return;
+    let real = folders.get(dir);
+    if (!real) folders.set(dir, real = realish(dir));
+    const at = path.join(real, path.basename(abs));
+    found(top, itself && !p.endsWith('/') ? at : linked(at));
+  };
+  const add = (/** @type {string|null|undefined} */ p, itself = false) => {
     if (!p || p.startsWith('-')) return;
-    if (GLOB.test(p)) { for (const r of expandGlob(root, here, p)) out.add(r); return; }
-    const r = toRel(root, here, p); if (r !== null) out.add(r || '.');
+    if (GLOB.test(p)) for (const r of expandGlob(root, here, p)) put(path.join(root, r), itself); else put(p, itself);
+  };
+  // What a folder's content, or an archive's, becomes where it lands.
+  const land = (/** @type {import('./writes.js').Written['lands'][0]} */ { from, to, fresh, all }, itself = false) => {
+    if (toRel(root, here, to) === null) return;
+    const names = from ? filesIn(full(from), budget) : null;
+    const read = (/** @type {Removed} */ r) => (from ? [...(names || []).filter((n) => !r.has(path.join(full(from), n))), ...putIn(path.relative(root, full(from)), out, r)] : []);
+    const certainly = read(sure), there = all ? certainly : read(maybe);
+    for (const n of there.filter((x) => !SOMETHING.test(x))) if (!fresh || isCut(full(to)) || maybe.has(path.join(full(to), n)) || !fs.existsSync(path.join(full(to), n))) put(path.join(to, n), itself);
+    if (there.length !== certainly.length) put(path.join(to, '*'), itself);
+    if (!names || there.some((x) => SOMETHING.test(x))) put(isDir(to) && (!all || alone) ? path.join(to, '*') : to, itself);
   };
   const exists = (/** @type {string} */ p) => { if (GLOB.test(p)) return expandGlob(root, here, p).length > 0; try { fs.statSync(path.resolve(here, p)); return true; } catch { return false; } };
-  const isDir = (/** @type {string} */ p) => { try { return fs.statSync(path.resolve(here, p)).isDirectory(); } catch { return false; } };
+  const isDir = (/** @type {string} */ p, noLink = false) => { try { return !isCut(full(p)) && (noLink ? fs.lstatSync : fs.statSync)(full(p)).isDirectory(); } catch { return false; } };
   // What a command substitution runs writes too: $(…), `…` and <(…) are looked at on their own.
   let line = String(command);
   const SUB = /\$\(([^()]*)\)|`([^`]*)`|<\(([^()]*)\)/;
   for (let n = 0, m = SUB.exec(line); n < 8 && m; n++, m = SUB.exec(line)) {
-    for (const r of bashWrites(m[1] ?? m[2] ?? m[3] ?? '', { root, cwd })) out.add(r);
+    for (const r of bashWrites(m[1] ?? m[2] ?? m[3] ?? '', { root, cwd, alone })) out.add(r);
     line = `${line.slice(0, m.index)}"$SUB"${line.slice(m.index + m[0].length)}`;
   }
   const { text, bodies } = heredocs(line);
-  const cs = commands(text);
+  const cs = commands(text), certain = !BRANCHES.test(text);
   cs.forEach((c, ci) => {
     // for VAR in <words>; do … "$VAR" …: the loop variable stands for its words.
     if (c.argv[0] === 'for' && c.argv[2] === 'in') { vars[c.argv[1]] = c.argv.slice(3); return; }
@@ -318,88 +444,114 @@ export function bashWrites(command, { root, cwd }) {
         if (cs[k].op !== '|') break;
       }
     }
-    step(c, a);
+    step(c, a, cs[ci - 1]);
   });
   return [...out];
 
-  /** @param {Command} c @param {string[]} a */
-  function step(c, a) {
+  /** @param {Command} c @param {string[]} a @param {Command} [before] */
+  function step(c, a, before) {
     const cmd = path.basename(a[0] || '');
+    if (c.op !== '&&') sure.gone.clear();
+    if ((c.op === '||' && cmd !== 'true') || !(PLAIN.test(cmd) || READERS.has(cmd)) || /[$`]|^\s*xargs\b|\s--(?:parents|relative)\b/.test(c.text) || (cmd === 'rsync' && a.some((x) => /^-\w*R/.test(x)))) { sure.gone.clear(); maybe.gone.clear(); }
     if ((cmd === 'cd' || cmd === 'pushd') && a[1] && a[1] !== '-') { here = path.resolve(here, a[1].replace(/^~(?=\/|$)/, process.env.HOME || '~')); return; }
     // Redirections, read from the text with quoted parts taken out (grep '>' is not a redirect).
     for (const t of redirects(c.text)) add(t);
     const args = a.slice(1);
     // Plain arguments: no options, no redirections and their targets (< in, > out, 2>&1).
-    let files = args.filter((x, i) => x && !x.startsWith('-') && !/^\d?[<>]|^&>/.test(x) && !/^\d?[<>]{1,2}[|&]?$|^&>>?$/.test(args[i - 1] || ''));
+    const given = args.filter((x, i) => x && !/^\d?[<>]|^&>/.test(x) && !/^\d?[<>]{1,2}[|&]?$|^&>>?$/.test(args[i - 1] || '')), files = given.filter((x) => !x.startsWith('-'));
     // Inline scripts and heredocs fed to an interpreter: the paths they name, when they write.
     if (INTERPRETERS.has(cmd) || /^(?:ba|z|da|k)?sh$/.test(cmd)) {
       const code = [optValue(args, ['-e', '-c', '--eval', '-p', '--print', '-E', '-pe', '-ne', '-r']), ...(/<</.test(c.text) ? bodies : [])].filter(Boolean).join('\n');
       const inPlace = (cmd === 'perl' || cmd === 'ruby') && args.some((x) => /^-\w*i/.test(x));
-      if (/^(?:ba|z|da|k)?sh$/.test(cmd) && /<</.test(c.text) && !optValue(args, ['-c'])) { for (const b of bodies) for (const w of bashWrites(b, { root, cwd: here })) out.add(w); return; }
+      if (/^(?:ba|z|da|k)?sh$/.test(cmd) && /<</.test(c.text) && !optValue(args, ['-c'])) { for (const b of bodies) for (const w of bashWrites(b, { root, cwd: here, alone })) out.add(w); return; }
       if (code || inPlace) {
-        if (code && WRITES_CODE.test(code)) literals(code).forEach(add);
-        if (inPlace) files.filter((x) => exists(x)).forEach(add);
+        if (code && WRITES_CODE.test(code)) literals(code).forEach((x) => add(x));
+        if (inPlace) files.filter((x) => exists(x)).forEach((x) => add(x, true));
         return;
       }
     }
     if (READERS.has(cmd)) return;
     if (cmd === 'sed' || cmd === 'ruby' || cmd === 'awk' || cmd === 'gawk') {
       const inPlace = args.some((x) => /^-[a-zA-Z]*i/.test(x) || /^--in-place(?:=|$)/.test(x) || x === 'inplace');
-      if (inPlace) files.filter((x) => exists(x)).forEach(add);
+      if (inPlace) files.filter((x) => exists(x)).forEach((x) => add(x, !args.includes('--follow-symlinks')));
       return;
     }
     if (['rm', 'rmdir', 'touch', 'truncate', 'tee', 'shred', 'unlink', 'patch'].includes(cmd) || EDITORS.has(cmd)) {
-      if (cmd === 'patch' && !files.length) { const src = (c.text.match(/<\s*(\S+)/) || [])[1] || optValue(args, ['-i', '--input']); patchFiles(src).forEach(add); return; }
-      (EDITORS.has(cmd) ? files.filter((x) => exists(x)) : files).forEach(add);
-    } else if (cmd === 'mv' || cmd === 'cp' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') {
-      // -t DIR / --target-directory=DIR names the target first; then every file is a source.
-      const t = optValue(args, ['-t', '--target-directory']) ?? (args.find((x) => x.startsWith('--target-directory=')) || '').slice(19);
-      if (t) { files.filter((x) => x !== t).forEach((x) => add(path.join(t, path.basename(x)))); add(t); if (cmd === 'mv') files.filter((x) => x !== t).forEach(add); return; }
-      const target = files[files.length - 1];
-      const srcs = files.slice(0, -1);
-      if (target && (isDir(target) || target.endsWith('/'))) srcs.forEach((x) => add(path.join(target, path.basename(x))));
-      else add(target);
-      if (cmd === 'mv') srcs.forEach(add);
+      if (cmd === 'patch' && !files.length) { const src = (c.text.match(/<\s*(\S+)/) || [])[1] || optValue(args, ['-i', '--input']); patchFiles(src).forEach((x) => add(x)); return; }
+      (EDITORS.has(cmd) ? files.filter((x) => exists(x)) : files).forEach((x) => { if (cmd !== 'rm' || !wholeTree(x)) add(x, REMOVES.has(cmd)); });
+      if (cmd === 'rm' || cmd === 'unlink') take(files);
+      if ((cmd === 'rm' && args.every((x) => !x.startsWith('-') || /^(?:-[rRfvd]+|--|--recursive|--force|--verbose)$/.test(x))) || cmd === 'unlink') lose(c, pathsOf(c, files));
+    } else if (cmd === 'apply_patch' || cmd === 'applypatch') {
+      patched(String(command)).forEach((x) => add(x));
+    } else if (PLACES.test(cmd)) {
+      // The files a pattern stands for are what gets a name in the folder they go to.
+      const w = writtenBy(cmd, given.flatMap((x) => {
+        if (x.startsWith('-') || !GLOB.test(x)) return [x];
+        const read = { most: names, all: cmd !== 'ln' || !x.includes('{'), made: out, lost: sure }, all = expandGlob(root, here, x, read);
+        names -= all.length;
+        return [...all.map((r) => path.join(root, r)), ...(all.length && read.all ? [] : [x])]; // not all of them known, or {a,b} for a link to nothing: the pattern counts too, in the folder it goes to
+      }), isDir);
+      // This ln runs only where there is no link; the rest of the line also where there is one.
+      const none = cmd === 'ln' && onlyIfNone(c, before, files.at(-1)) && !isCut(full(files[files.length - 1])), gone = new Set(w?.gone);
+      if (none) take(files.slice(-1));
+      const moved = cmd === 'mv' && w?.gone.length && args.every((x) => !x.startsWith('-') || /^(?:-[fvhT]+|--|--force|--verbose|--no-target-directory)$/.test(x)) ? pathsOf(c, files.slice(0, -1)) : [];
+      w?.sure.forEach((x) => { if (names <= 0 && GLOB.test(x)) put(x, true); if (!gone.has(x) || !wholeTree(x)) add(x, REMOVES.has(cmd)); });
+      w?.lands.forEach((x) => (cmd === 'mv' && x.from && isWorktree(full(x.from)) ? add(x.to, true) : land(x, REMOVES.has(cmd))));
+      if (none) cut.delete(full(files[files.length - 1]));
+      if (w && (w.gone.length || (cmd === 'ln' && !none && args.some((x) => /^-[A-Za-z]*f|^--force$/.test(x))))) take(w.sure);
+      if (moved.length) lose(c, moved);
     } else if (cmd === 'find' && (args.includes('-delete') || args.some((x, i) => (x === '-exec' || x === '-execdir') && /^(?:rm|mv|sed|perl|truncate|shred)$/.test(path.basename(args[i + 1] || ''))))) {
       const dir = files[0] || '.';
       const name = optValue(args, ['-name', '-iname', '-path']);
       if (name) { for (const r of expandGlob(root, here, path.posix.join(dir, '**', name))) out.add(r); for (const r of expandGlob(root, here, path.posix.join(dir, name))) out.add(r); }
       else add(dir);
-    } else if (cmd === 'dd') {
-      args.filter((x) => x.startsWith('of=')).forEach((x) => add(x.slice(3)));
-    } else if (cmd === 'curl' || cmd === 'wget') {
-      add(optValue(args, ['-o', '--output', '-O', '--output-document']));
     } else if (cmd === 'sort') {
       add(optValue(args, ['-o', '--output']));
     } else if (cmd === 'prettier' || cmd === 'eslint' || cmd === 'stylelint' || cmd === 'black' || cmd === 'ruff' || cmd === 'gofmt' || cmd === 'rustfmt') {
-      if (args.some((x) => ['--write', '-w', '--fix', 'format'].includes(x)) || cmd === 'black' || cmd === 'rustfmt') (files.filter((x) => !['format', 'check'].includes(x)).length ? files.filter((x) => !['format', 'check'].includes(x)) : ['.']).forEach(add);
+      if (args.some((x) => ['--write', '-w', '--fix', 'format'].includes(x)) || cmd === 'black' || cmd === 'rustfmt') (files.filter((x) => !['format', 'check'].includes(x)).length ? files.filter((x) => !['format', 'check'].includes(x)) : ['.']).forEach((x) => add(x));
     } else if (cmd === 'git') {
       const gc = a.indexOf('-C');
       if (gc > 0 && a[gc + 1]) here = path.resolve(here, a[gc + 1]);
-      if (toRel(root, here, '.') === null) return; // another repository
+      if (toRel(root, here, '.') === null || (alone && chainOf(here)[0] !== top)) return; // another repository
       const g = canonical(a).slice(1);
       const sub = g[0];
       const rest = g.slice(1);
       const dd = rest.indexOf('--');
       const paths = dd >= 0 ? rest.slice(dd + 1) : null;
       const plain = (/** @type {string[]} */ skip) => rest.filter((x, i) => !x.startsWith('-') && !skip.includes(rest[i - 1]));
-      const discard = (/** @type {string[]} */ list) => list.forEach((x) => (x === '.' && toRel(root, here, '.') === '' ? out.add(DISCARD) : add(x)));
+      const own = (/** @type {string} */ x) => add(x, true); // git changes a link, never what it leads to
+      const discard = (/** @type {string[]} */ list) => list.forEach((x) => (x === '.' && toRel(root, here, '.') === '' ? out.add(DISCARD) : own(x)));
       if (sub === 'checkout' || sub === 'restore') {
         if (rest.includes('--staged') && !rest.includes('--worktree') && !rest.includes('-W')) return; // the index only
         discard(paths || plain(['-b', '-B', '--orphan', '-s', '--source', '-c']).filter((x) => x === '.' || exists(x)));
-      } else if (sub === 'rm' || sub === 'mv') {
-        (paths || plain([])).forEach(add);
+      } else if (sub === 'rm') {
+        (paths || plain([])).forEach(own);
+        if (!rest.some((x) => /^(?:--cached|--dry-run|-[a-z]*n[a-z]*)$/.test(x))) take(paths || plain([]));
+      } else if (sub === 'mv') {
+        const w = writtenBy('mv', rest.filter((x) => x !== '--'), (p) => isDir(p, true));
+        w?.sure.forEach(own); w?.lands.forEach((x) => land(x, true));
+        if (w?.gone.length) take(w.sure);
       } else if (sub === 'reset') {
         if (rest.includes('--hard') || rest.includes('--merge') || rest.includes('--keep')) out.add(DISCARD);
       } else if (sub === 'clean') {
         if (rest.some((x) => /^-\w*f/.test(x) || x === '--force')) {
           const list = paths || plain(['-e', '--exclude']);
           const all = rest.some((x) => /^-\w*[xX]/.test(x));
-          if (list.length) list.forEach(add); else out.add(all ? DISCARD_ALL : DISCARD);
+          if (list.length) list.forEach(own); else out.add(all ? DISCARD_ALL : DISCARD);
         }
       } else if (sub === 'stash') {
-        const verb = rest.find((x) => !x.startsWith('-')) || 'push';
-        if (['push', 'save'].includes(verb) || rest.every((x) => x.startsWith('-'))) discard(paths && paths.length ? paths : ['.']);
+        // git stash -- <file>, git stash -m <text>: with no word first it is a push.
+        const verb = rest[0] && !rest[0].startsWith('-') ? rest[0] : 'push';
+        if (verb === 'push' || verb === 'save') {
+          const list = verb === 'save' ? [] : paths || plain(['-m', '--message', '--pathspec-from-file']).filter((x) => x !== 'push');
+          // From any folder of the repo it takes every change; from a folder it is given, the changes in that one.
+          if (!list.length) { if (chainOf(here)[0] === top) out.add(DISCARD); else own('.'); }
+          for (const x of list) {
+            const all = rest.some((o) => /^(?:-\w*[ua]|--include-untracked|--all)$/.test(o));
+            const changed = isDir(x, true) && chainOf(here)[0] === top ? git(here, ['status', '--porcelain', '-z', '--no-renames', `--untracked-files=${all ? 'all' : 'no'}`, '--', x]) : null;
+            if (changed === null) own(x); else for (const n of changed.split('\0')) if (n) out.add(n.slice(3));
+          }
+        }
         else if (['pop', 'apply'].includes(verb)) {
           const ref = rest.filter((x) => !x.startsWith('-'))[1];
           const names = git(root, ['stash', 'show', '--name-only', '--include-untracked', ...(ref ? [ref] : [])]);
@@ -408,7 +560,7 @@ export function bashWrites(command, { root, cwd }) {
       } else if (sub === 'apply' || sub === 'am') {
         if (!rest.some((x) => ['--check', '--stat', '--numstat', '--summary', '--cached'].includes(x))) {
           const list = plain(['-p', '--directory', '--exclude', '--include']);
-          if (sub === 'apply' && list.length) list.forEach((f) => patchFiles(f).forEach(add)); else add('.');
+          if (sub === 'apply' && list.length) list.forEach((f) => patchFiles(f).forEach((x) => add(x))); else add('.');
         }
       }
     } else if (PM.has(cmd)) {
@@ -423,10 +575,19 @@ export function bashWrites(command, { root, cwd }) {
       else if (verb === 'version' && names.length) manifest();
     } else if (cmd === 'composer' && ['require', 'remove', 'update'].includes(files[0])) { add('composer.json'); add('composer.lock'); }
     else if (cmd === 'composer' && files[0] === 'install') add('composer.lock');
-    else if (['pip', 'pip3', 'poetry', 'uv'].includes(cmd) && ['add', 'remove', 'lock'].includes(files[0])) ['requirements.txt', 'pyproject.toml', 'poetry.lock', 'uv.lock'].forEach(add);
+    else if (['pip', 'pip3', 'poetry', 'uv'].includes(cmd) && ['add', 'remove', 'lock'].includes(files[0])) ['requirements.txt', 'pyproject.toml', 'poetry.lock', 'uv.lock'].forEach((x) => add(x));
     else if (cmd === 'go' && (files[0] === 'get' || (files[0] === 'mod' && ['tidy', 'edit'].includes(files[1])))) { add('go.mod'); add('go.sum'); }
     else if (cmd === 'sqlite3' && args.some((x) => /\b(?:drop|delete|truncate|update|insert|alter|replace|vacuum)\b/i.test(x))) add(files[0]);
   }
+}
+
+/** Checkouts of a repo that a line reaches from another folder (a worktree, or another repo), and the line as it was typed. @typedef {{ cwd: string, command: string, roots: string[] }} Checkouts */
+/** What a shell command would change in a repo, in every checkout of it the line reaches: the path, and the root it is in. @param {string} command @param {{ root: string, cwd?: string }} here @param {Checkouts} [others] */
+export function writesIn(command, here, others) {
+  const out = bashWrites(command, here).map((p) => ({ p, at: here.root }));
+  // One checkout may be inside another: what is written belongs to the nearest.
+  for (const at of others?.roots || []) for (const p of bashWrites(others?.command || '', { root: at, cwd: others?.cwd, alone: true })) if (p.startsWith(':') || chainOf(path.join(at, p))[0] === realish(at)) out.push({ p, at });
+  return out;
 }
 
 // --- moments ----------------------------------------------------------------------------------------
