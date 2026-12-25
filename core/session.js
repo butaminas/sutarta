@@ -852,7 +852,7 @@ function checkCall(ctx, call) {
     if (rule) { remember(rule.keys); return rule.out; }
     // What comes up below goes along with the question, but isn't counted as given: on a no, the agent
     // never sees it. Better twice than not at all.
-    const ask = askPerson(ctx, command);
+    const ask = askPerson(ctx, command) || switchedOff(ctx, call);
     if (ask?.deny) return ask;
     noteWrites(ctx, pathsIn(command, ctx.cwd));
     /** @type {string[]} */
@@ -916,8 +916,18 @@ function checkCall(ctx, call) {
     const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? relSubject(root, ctx.cwd, call.file) : subjectIn(r), { ...opts, file: r.file, text: call.text });
     if (n) texts.push(n);
   }
-  texts.push(...pendingReached(ctx, rs, session));
-  return texts.length ? contextOut(texts.join('\n')) : null;
+  const ask = switchedOff(ctx, call);
+  texts.push(...pendingReached(ctx, rs, session, !ask));
+  return texts.length ? { ...ask, ...contextOut(texts.join('\n')) } : ask;
+}
+// Whether sutarta runs is the person's to say, so a call that would switch it off is put to them. After every check
+// that refuses: on their yes, the call runs as it is.
+/** @param {Ctx} ctx @param {ToolCall} call @returns {Result|null} */
+function switchedOff({ host, cwd }, call) {
+  if (!host.asks || !host.switchesOff) return null;
+  let does = null;
+  try { does = host.switchesOff(call, cwd || ''); } catch { /* it can't be told */ }
+  return does ? { ask: `sutarta: this ${does}. Holds and blocks may stop working. It runs only if a person approves it here.` } : null;
 }
 // Where the person's repos share rules is theirs to choose. The setting is changed only through
 // `sutarta shared use`, never directly (the host knows its own settings and commands).

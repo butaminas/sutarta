@@ -40,6 +40,7 @@
  *                                    there needs no other yes
  * @property {(value: string) => SaveResult} [saveShared]  save that setting
  * @property {(on: boolean) => SaveResult} [saveStats]  save "Keep usage stats" (usage_stats); env SUTARTA_STATS=on is the setting as read
+ * @property {(call: ToolCall, cwd: string) => string|null} [switchesOff]  what a call would do that switches sutarta off in this CLI ("this …"): with `asks`, the person is asked first
  * @property {(call: ToolCall, cwd: string) => string|null} [guardSetting]  why a call may not run: it would change that
  *                                    setting some other way
  * @property {() => string[]} [agentFolders]  sutarta's data folders in the agent CLIs on this machine, there or not yet: the agent changes none

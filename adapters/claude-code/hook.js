@@ -61,7 +61,7 @@ function render(event, r, input) {
   if (!r) return null;
   if (r.deny) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: r.deny } };
   // Claude Code shows its permission prompt in every mode, bypassPermissions too; with no one to ask (claude -p) it refuses the call.
-  if (r.ask) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: r.ask, updatedInput: { ...input.tool_input, command: r.command }, ...(r.context ? { additionalContext: r.context } : {}) } };
+  if (r.ask) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: r.ask, ...(r.command ? { updatedInput: { ...input.tool_input, command: r.command } } : {}), ...(r.context ? { additionalContext: r.context } : {}) } };
   if (r.allow) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'allow', permissionDecisionReason: r.allow } };
   /** @type {HookOutput} */
   const out = {};

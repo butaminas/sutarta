@@ -200,6 +200,53 @@ export function writesInto(command, cwd, dirs, inner = []) {
 }
 export const OVER = `${P}this puts a whole folder, or an archive, over one that also holds what is the person's to choose in sutarta, or sutarta's own files, and what it changes there can't be seen. Put it in a folder of its own first, then copy what is needed from there by name.`;
 
+// --- the copy of sutarta an agent CLI installed ---------------------------------------------------
+
+// git changes the files of the folder it is in, which may stand in a cd before it.
+const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
+
+/** Can a find that names what it looks for come upon one of these, or something in them? @param {string[]} args @param {string[]} held */
+function finds(args, held) {
+  const names = args.flatMap((w, i) => (/^-i?(?:name|path|wholename)$/.test(w) ? [{ whole: !/name$/.test(w) || /whole/.test(w), text: args[i + 1] || '' }] : []));
+  // Without a name, or with one that isn't all it goes by, it may take anything.
+  if (!names.length || args.some((w) => /^(?:!|-not|-o|-or|,|-i?regex)$/.test(w))) return true;
+  const all = held.flatMap((d) => { try { return [d, ...fs.readdirSync(d, { recursive: true }).map((f) => path.join(d, String(f)))]; } catch { return [d]; } });
+  return names.every(({ whole, text }) => {
+    const is = new RegExp(`(?:^|/)${text.replace(/^\.\//, '').replace(/[.+^${}()|\\]/g, '\\$&').replace(/\[[^\]]*\]?|\?/g, '.').replace(/\*/g, whole ? '.*' : '[^/]*')}${whole ? '$' : '(?:/|$)'}`, 'i');
+    return all.some((f) => is.test(f));
+  });
+}
+/**
+ * Does it remove, move or close (chmod) a folder that holds one of these? Core asks that of an archive that is unpacked
+ * over such a folder, so each folder that goes is put to it as one.
+ * @param {string} command @param {string} cwd @param {string[]} held
+ */
+function takesAway(command, cwd, held) {
+  const line = commands(command).map(({ argv, text }) => {
+    const at = argv.findIndex((w) => !/^(?:sudo|env|command|nice|nohup)$/.test(path.basename(w))), name = path.basename(argv[at] || ''), args = argv.slice(at + 1);
+    if (/^(?:cd|pushd)$/.test(name)) return text;
+    const tar = /^(?:bsd|g)?tar$/.test(name) && args.some((w) => /^--rem/.test(w));
+    if ((!tar && !/^(?:rm|mv|find|trash|chmod)$/.test(name)) || (name === 'find' && !finds(args, held))) return '';
+    const files = name === 'trash' ? args : writtenBy(name, args)?.files || [];
+    // mv: the folder it goes to only gets something.
+    const gone = name === 'mv' ? files.slice((files.length + 1) / 2) : files;
+    return gone.filter((w) => w && !w.startsWith('-')).map((w) => `tar xf - -C ${quoted(w)}`).join('\n');
+  });
+  return !!writesInto(line.filter(Boolean).join('\n'), cwd, held);
+}
+const quoted = (/** @type {string} */ w) => `'${w.replaceAll("'", "'\\''")}'`;
+
+/**
+ * Does a line change the copy of sutarta that an agent CLI installed, or take it or one of these files away? home: the
+ * CLI's own folder; copy: null for one the person works on, a project like any other.
+ * @param {string} command @param {string} cwd @param {{ home: string, copy: string|null, files: string[] }} at
+ */
+export function undoes(command, cwd, { home, copy, files }) {
+  if (copy && writesInto(command, cwd, [], [copy])) return true;
+  if (copy && GIT.test(command) && command.includes(path.relative(realish(home), realish(copy)).replace(/^(?:\.\.\/)+/, ''))) return true;
+  return takesAway(command, cwd, [...files, ...(copy ? [copy] : [])]);
+}
+
 // Copying plainly: with these programs, and no option but these. Others write to more places than the copy (a log, a list),
 // or give what is copied a second name (cp -l and -s; rsync's -l only copies links as links).
 /** @type {Record<string, RegExp>} */

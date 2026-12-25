@@ -66,6 +66,13 @@ test('one that slept just before its lock was there does not wake with one that 
   assert.equal(slept, 1);
 });
 
+test('one that slept there leaves its grave: another one may have found its lock stale in between', () => {
+  const { dir, lock } = setUp(), rename = fs.renameSync;
+  fs.renameSync = (from, to) => { rename(from, to); if (to === lock) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60); };
+  try { dirLock(lock, () => {}, { staleMs: 100 }); } finally { fs.renameSync = rename; }
+  assert.match(fs.readdirSync(dir).join(), /^\.lock\.stale\.[^,]+$/);
+});
+
 test('a lock with no name in it (killed in between) is waited for, and taken once it is old', () => {
   const { lock, owner } = setUp();
   fs.mkdirSync(lock);

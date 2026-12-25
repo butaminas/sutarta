@@ -46,7 +46,7 @@ You talk to Claude as usual. Claude runs sutarta for you.
 | "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
 
-Saving a new rule never asks you anything. When Claude is about to end or weaken a rule, take one out of a shared space, drop one another repo asked this repo to follow, remove a shared space, install or remove the commit check, turn usage stats off, or share rules in a place you didn't choose, Claude Code shows you the command to approve first.
+Saving a new rule never asks you anything. When Claude is about to end or weaken a rule, take one out of a shared space, drop one another repo asked this repo to follow, remove a shared space, install or remove the commit check, turn usage stats off, switch sutarta itself off, or share rules in a place you didn't choose, Claude Code shows you the command to approve first.
 
 Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit").
 

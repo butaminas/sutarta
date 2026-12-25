@@ -254,6 +254,18 @@ These take a protection away or change how the repo works, so when Claude is abo
 
 <a id="codex-experimental"></a>
 
+#### Switching sutarta off
+
+In Claude Code you are also asked before Claude switches sutarta off. On your yes, the call runs as it is; it needs no call of its own.
+
+- **Commands:** `claude plugin disable` and `uninstall` (`remove`, `rm`) for sutarta, `disable --all`, `prune`, and `claude plugin marketplace remove` for the marketplace it came from.
+- **Settings:** a change that turns sutarta off in `enabledPlugins`, sets `disableAllHooks`, or changes where its marketplace is, in your settings, the project's, or `settings.local.json`.
+- **The installed copy:** changing, moving or deleting it, or Claude Code's list of installed plugins.
+
+Without a question: reading any of these, `plugin list`, `update`, `install`, `enable`, `marketplace update`, other plugins, other settings.
+
+**Not seen,** as plain commands are read and this is no sandbox: what a script, a variable or inline code (`node -e`, `python -c`) does; a shell command that rewrites a project's settings without naming what it leaves out; what git changes in settings files (`git rm`, `git checkout`); and another Claude started without hooks (`claude --bare`, `--safe-mode`, `--settings`, `--setting-sources`). Your own `/plugin` and `/config` never ask. In Codex, `codex plugin remove` and its settings aren't guarded.
+
 ## Codex
 
 Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small model `gpt-6-luna`, macOS): [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
@@ -294,7 +306,7 @@ The same holds for [pi](#pi), as a third one or in place of either. With sutarta
 - **An older version in one of them.** With a version from before this in one, nothing is shared until it is updated (Codex asks you to approve the hooks again then). If you go back to such a version after the rules were shared, that one goes on with the rules it had on the day sharing began: its sessions start with a rule that has it tell you so. Holds and blocks said since then are **not** known there. What you record there is kept, and comes along when you update. A rule you end there holds again after the update, so end it once more: you are told once which ones those are. 0.6.0 and older don't know that a block or note can end by itself, so there it goes on.
 - **A rule that can't be copied keeps the two apart.** That is a file or folder that can't be read, a file that is a link, or one with a key or password in it, put there by hand. Each tool then keeps its own rules, and you are told once which file it is, without the value; `sutarta status` says it too. Once it is put right, they share from the next session on.
 - **When the shared rules can't be read** (a damaged `project.json`, a link in place of the folder, missing rights), each session start and `sutarta status` say so and name the cause. Until then only the rules from before sharing began hold, and nothing in the folder is written over.
-- **What the agent may not touch:** the shared folder, sutarta's data folder in each tool (also in one that hasn't been started yet), and what is about sutarta in Claude Code's `settings.json` (`pluginConfigs` for sutarta, `SUTARTA_` variables). So neither tool can give itself a yes in the other's name. The rest of `settings.json` it changes with its editing tool; a shell command that writes the file is refused, since what it changes can't be seen, and so is one that puts a whole folder or an archive over a folder above these. Reading or copying the file is fine. This reads plain commands and is no sandbox: a script, a variable, or a program sutarta doesn't know as one that writes can still get there.
+- **What the agent may not touch:** the shared folder, sutarta's data folder in each tool (also in one that hasn't been started yet), and what is about sutarta in Claude Code's `settings.json` (`pluginConfigs` for sutarta, `SUTARTA_` variables). So neither tool can give itself a yes in the other's name. The rest of `settings.json` it changes with its editing tool; a shell command that writes the file is refused, since what it changes can't be seen (in Claude Code, one that says it is about [switching sutarta off](#switching-sutarta-off) is put to you), and so is one that puts a whole folder or an archive over a folder above these. Reading or copying the file is fine. This reads plain commands and is no sandbox: a script, a variable, or a program sutarta doesn't know as one that writes can still get there.
 - **Uninstalling one** leaves the shared rules to the other. Installed again with the same data folder, it shares them again. With a new one it keeps its own rules and says why, since that could be another profile. Uninstalling both leaves the folder: delete it when you no longer use sutarta. Deleting it while you do takes away what was recorded since sharing began, and each goes on with its rules from that day.
 
 ## Requirements

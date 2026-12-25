@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **Claude can no longer switch sutarta off without asking you.** Claude Code shows you its approval prompt first when Claude is about to disable or uninstall sutarta, remove its marketplace, turn it or all hooks off in a settings file, or change the installed copy. Listing, updating, other plugins and other settings go on without a question. What isn't seen: [reference](docs/reference.md#switching-sutarta-off).
+
 ## [0.10.1] - 2026-12-25
 
 ### Fixed

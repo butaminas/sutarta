@@ -253,6 +253,8 @@ const configures = (/** @type {string} */ command) => /configure|--config/i.test
   const rest = a.slice(1).join(' ');
   return (path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '')) && /\bplugins?\b/.test(rest) && /\bconfigure\b|--config\b/.test(rest) && /sutarta|[$`]/i.test(rest);
 });
+/** The line without what a quoted heredoc holds: that is no command, unless it is given to a program that runs it. @param {string} command */
+export const withoutTexts = (command) => command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w)))) ? all : line));
 // What a shell command does to a settings file: 'set' (with Claude Code's own command), 'in' (writes it), 'over' (puts a
 // folder over one above it), 'untold' (it names the file, and what it does can't be told), or null: nothing. A script that
 // never names the file isn't seen here.
@@ -260,8 +262,7 @@ const configures = (/** @type {string} */ command) => /configure|--config/i.test
 function shellChanges(command, cwd, file, strict = false) {
   if (configures(command)) return 'set';
   if (plainlyReads(command)) return null;
-  // What a quoted heredoc holds is no command, unless it is given to a program that runs it.
-  const text = command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w)))) ? all : line));
+  const text = withoutTexts(command);
   const into = writesInto(text, cwd, [file]);
   if (into) return into;
   // strict: whichever settings.json it is, as its path may not resolve here, and a heredoc's text that writes there: the line may run it.
