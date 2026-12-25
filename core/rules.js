@@ -53,10 +53,10 @@ const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /** @param {string} d */
 const validDay = (d) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
 
-/** When a rule ends. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'last_day'>} End */
+/** When a rule ends. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'tag'|'last_day'>} End */
 // What ends a rule, as the agent gives it: its last day (YYYY-MM-DD), a branch (once it is merged into the
-// default one, or "<branch> into <other>"), or both with a comma. null: one of them is no real day or no branch here, or
-// there are two days or two branches.
+// default one, or "<branch> into <other>"), "tag <name>" (once git has it; it needn't yet), or a day and one of these with
+// a comma. null: one of them is no real day, no branch here or no name for a tag, or there are two of a sort.
 /** @param {string} ends @param {{ root: string }} at @returns {End|null} */
 export function endsOn(ends, { root }) {
   /** @type {End} */
@@ -66,6 +66,12 @@ export function endsOn(ends, { root }) {
   const tipOf = (/** @type {string|null} */ b) => { const ref = b && names.get(b); return ref ? git(root, ['rev-parse', '--verify', '-q', ref]) : null; };
   for (const part of parts) {
     if (validDay(part)) { out.last_day = part; continue; }
+    const tag = /^tag\s+(\S+)$/i.exec(part)?.[1]; // no branch has a space in its name
+    if (tag) {
+      if (newestTags(root) === null || git(root, ['check-ref-format', `refs/tags/${tag}`]) === null) return null;
+      out.tag = tag;
+      continue;
+    }
     const [branch, into = defaultBranch(root, names)] = part.split(/\s+into\s+/);
     const tip = tipOf(branch), intoTip = into !== branch ? tipOf(into) : null;
     if (!tip || !intoTip) return null;
@@ -73,6 +79,14 @@ export function endsOn(ends, { root }) {
   }
   return out;
 }
+
+/** The newest tags here, or null without a git repo. @param {string} root */
+export const newestTags = (root) => git(root, ['for-each-ref', '--sort=-creatordate', '--count=3', '--format=%(refname)', 'refs/tags'])?.split('\n').filter(Boolean).map((r) => r.slice(10)) ?? null;
+// By the name git gives back: a pattern also finds v1/x for v1, and a file name V1 for v1 where case doesn't count.
+/** @param {string} root @param {string} tag */
+const hasTag = (root, tag) => (git(root, ['for-each-ref', '--format=%(refname)', `refs/tags/${tag}`]) || '').split('\n').includes(`refs/tags/${tag}`);
+/** Does something in git end it, which only the repo it is in can see? @param {Partial<Meta>} meta */
+export const endsInGit = (meta) => !!(meta.branch || meta.tag);
 
 /** @param {string[]} globs */
 const pathspecs = (globs) => (globs || []).flatMap(expandBraces).map((g) => (/[*?[]/.test(g) ? `:(glob)${g}` : g));
@@ -136,18 +150,27 @@ function branchMerged(meta, root, cache) {
 /** @param {Partial<Meta>} meta @param {{ root: string, now?: Date, cache?: BranchCache|null }} opts */
 export function conditionMet(meta, { root, now = new Date(), cache = null }) {
   if (dayOver(meta, now)) return `the day it was for (${meta.last_day}) is over`;
+  if (meta.tag && hasTag(root, meta.tag)) return `the tag ${meta.tag} is there`;
   if (meta.branch) return branchMerged({ ...meta, branch: meta.branch }, root, cache);
   return null;
 }
 /** Its last day has passed: the part of an end that every repo can tell. @param {Partial<Meta>} meta @param {Date} [now] */
 export const dayOver = (meta, now = new Date()) => !!meta.last_day && localDate(now) > meta.last_day;
 
-// The same for a rule of any kind as a repo reads it (home: this repo's name in its shared space). A branch lives
-// in one repo (ends_in): elsewhere only the day counts, and the rule ends there once that repo sees the merge.
+// The same for a rule of any kind as a repo reads it (home: this repo's name in its shared space). A branch or a
+// tag lives in one repo (ends_in): elsewhere only the day counts, and the rule ends there once that repo sees it.
 /** @param {Memory} m @param {{ root: string, home?: string, now?: Date, cache?: BranchCache|null }} at */
 export function over(m, { root, home = '', ...at }) {
-  const away = m.meta.branch && m.meta.ends_in && !(m.room ? m.room.names : [home]).includes(m.meta.ends_in);
-  return conditionMet(away ? { ...m.meta, branch: null } : m.meta, { root, ...at });
+  return conditionMet(elsewhere(m, home) ? { ...m.meta, branch: null, tag: null } : m.meta, { root, ...at });
+}
+/** @param {Memory} m @param {string} home */
+const elsewhere = (m, home) => endsInGit(m.meta) && !!m.meta.ends_in && !(m.room ? m.room.names : [home]).includes(m.meta.ends_in);
+/** Is the branch that ends it gone from this repo, which had it, with no merge to see? Then nothing ends it. For a rule that isn't over. @param {Memory} m @param {{ root: string, home?: string }} at */
+export function branchGone(m, { root, home = '' }) {
+  const { branch, into, branch_tip: tip } = m.meta;
+  if (!branch || !into || !tip || elsewhere(m, home)) return false;
+  const names = branchRefs(root);
+  return names.has(into) && !names.has(branch) && git(root, ['cat-file', '-e', `${tip}^{commit}`]) !== null;
 }
 
 // --- holds ----------------------------------------------------------------------------------------

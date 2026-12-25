@@ -250,14 +250,14 @@ contract('only the day or branch given ends a hold: words that name one don\'t, 
   s.says('Leave docs alone until after the demo, not on Friday.');
   for (const [i, until] of ['after the demo, not on Friday', 'until the release on friday is out', 'iki penktadienio', 'when demo is merged'].entries()) {
     const r = ok(s.sutarta('remember', '--kind', 'hold', '--text', `Leave part ${i} alone`, '--who', 'me', '--why', 'none', '--until', until, '--paths', `docs/${i}/**`));
-    assert.match(r.stdout, /No day or branch ends it by itself, so it stays until: sutarta end/, until);
+    assert.match(r.stdout, /No day, branch or tag ends it by itself, so it stays until: sutarta end/, until);
   }
   for (const ends of ['friday', '2026-13-45', 'no-such-branch', '2099-01-01, nope', '']) {
     const r = hold(s, 'docs/**', { until: 'x', ends });
     assert.equal(r.status, 2, ends);
-    assert.match(r.stderr, /is neither a day \(YYYY-MM-DD\) nor a branch git knows here/, ends);
+    assert.match(r.stderr, /is neither a day \(YYYY-MM-DD\), a branch git knows here, nor 'tag <name>'/, ends);
   }
-  assert.match(hold(s, 'docs/**', { ends: '2020-01-01' }).stderr, /already over or merged/);
+  assert.match(hold(s, 'docs/**', { ends: '2020-01-01' }).stderr, /already over, merged or tagged/);
   assert.match(ok(hold(s, 'ui/**', { until: 'the demo, at the latest New Year', ends: 'demo, 2099-01-01' })).stdout, /once demo is merged into main or after 2099-01-01/);
   // A day or a branch as the --until itself.
   assert.match(ok(s.sutarta('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', '2099-01-01', '--paths', 'server/**')).stdout, /ends by itself after Thursday 2099-01-01/);

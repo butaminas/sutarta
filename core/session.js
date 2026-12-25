@@ -28,7 +28,7 @@ import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, noteMatches, subjectWords } from './rules.js';
 import { staleLines, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
+import { refresh, endedNotice, goneLine, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { base, dataFolders } from './machine.js';
 import { apartNews, brokenLine, connectOffer, endedNews, envFor, heldNews, joinedNews, leftNews, noteAgent, sharedLine, unreadLines } from './together.js';
 import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
@@ -625,9 +625,10 @@ export function sessionStart(ctx, { source = null } = {}) {
     } catch { /* the rules still apply */ }
     try { const a = aboutLine(store, project); if (a) lines.push(a); } catch { /* asked next time */ }
   }
-  // Two questions for the person, each asked once: only where one is there to answer.
+  // Questions for the person, each asked once: only where one is there to answer.
   if (host.attended !== false && source !== 'clear' && source !== 'compact') {
     try { lines.push(takenOutLine(takenOut(store, host), host)); } catch { /* not asked */ }
+    try { lines.push(goneLine(store, project.root)); } catch { /* next session */ }
     if (source !== 'resume') { try { lines.push(unusedLine(store, host)); } catch { /* next session */ } }
     try { lines.push(connectOffer(store, host)); } catch { /* next session */ }
   }
@@ -647,9 +648,17 @@ export function sessionStart(ctx, { source = null } = {}) {
   return Object.keys(out).length ? out : null;
 }
 
-// After each hook's work: what it brought up is kept (unused.js).
-/** @param {Ctx} ctx */
-export function after(ctx) { if (cameUp.size) try { keepCameUp(ctx.store); } catch { /* counted next time */ } }
+// After each hook's work, given its result: what it brought up is kept (unused.js), and the person is told of a hold or
+// block that a merge or a tag ended, in any repo the session reached. That goes with an answer that has room for it, and
+// waits while no person is here, or in a helper, whose messages they may not see. Returns the result to send.
+/** @param {Ctx} ctx @param {Result|null} r @returns {Result|null} */
+export function after(ctx, r) {
+  if (cameUp.size) try { keepCameUp(ctx.store); } catch { /* counted next time */ }
+  if (ctx.helper || ctx.host.attended === false || r?.deny || r?.ask || r?.allow) return r;
+  const stores = new Set([ctx.store, ...[...(ctx._scopes?.values() || [])].map((s) => s.store)]);
+  const ended = [...stores].flatMap((s) => { try { return endedNotice(s) || []; } catch { return []; } });
+  return ended.length ? { ...r, notice: [r?.notice, ...ended].filter(Boolean).join('\n') } : r;
+}
 
 const nudgeOff = (/** @type {Host} */ host) => /^(?:off|0|false|no)$/i.test(String((host.env || {}).SUTARTA_STOP_NUDGE || ''));
 // Did a person type this message? The host knows its own wrappers; a scheduled prompt comes without

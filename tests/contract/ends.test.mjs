@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { KEPT, ONLY_FOR } from '../../core/cli.js';
 import { KINDS, TEXT_MAX } from '../../core/team.js';
-import { add, contract, drivers, git, idIn, ok } from './drivers.mjs';
+import { add, contract, drivers, edit, git, idIn, ok, shell } from './drivers.mjs';
+import { tmpdir } from '../helpers.mjs';
 import { EVERY, TEXT, TODAY, repos, save } from './kinds.mjs';
 
 // The day passes: its last day moved back, in a new file as an update writes it.
@@ -63,8 +64,109 @@ for (const [kind, { line, onlyShared, inForce }] of Object.entries(EVERY)) {
       assert.doesNotMatch(inForce(at), new RegExp(TEXT));
       assert.match(at.files()[0].text, /ended_why: "the branch new-login was merged/);
     });
+    contract(`${kind}, ${where}: in force until its tag is there, listed with it, and gone after`, (host) => {
+      const at = repos(host, shared), { web } = at;
+      git(web, 'tag', 'v1.3.0');
+      const s = at.here(), past = save(s, kind, '--until', '1.3 is tagged', '--ends', 'tag v1.3.0');
+      assert.equal(past.status, 2, past.stdout);
+      assert.match(past.stderr, /already/);
+      assert.equal(at.files().length, 0, 'nothing is saved');
+
+      const r = ok(save(s, kind, '--until', '1.4 is tagged', '--ends', 'tag v1.4.0')), id = idIn(r);
+      assert.match(r.stdout, /ends by itself once git here has the tag v1\.4\.0 \(its newest: v1\.3\.0\)/);
+      assert.match(s.sutarta('list').stdout, new RegExp(`${id}.*ends when the tag v1\\.4\\.0 is there`));
+      // Not another one, not a branch of that name, and a repo that isn't the tag's ends nothing.
+      for (const t of ['v1.4', 'v1.4.0-rc.1', 'V1.4.0', 'x/v1.4.0']) git(web, 'tag', t);
+      git(web, 'branch', 'v1.4.0');
+      if (shared) git(at.api, 'tag', 'v1.4.0');
+      at.there();
+      assert.match(inForce(at), new RegExp(TEXT));
+
+      git(web, 'tag', '-d', 'V1.4.0'); // the same file as v1.4.0 where case doesn't count
+      git(web, 'tag', 'v1.4.0');
+      assert.doesNotMatch(s.sutarta('list').stdout, new RegExp(id));
+      at.here();
+      assert.doesNotMatch(inForce(at), new RegExp(TEXT));
+      assert.match(at.files()[0].text, /ended_why: "the tag v1\.4\.0 is there/);
+      git(web, 'tag', '-d', 'v1.4.0');
+      at.here();
+      assert.doesNotMatch(inForce(at), new RegExp(TEXT), 'an end is for good');
+    });
   }
 }
+
+// The agent can merge a branch or make a tag itself: what stopped it is then over, and the person hears so from sutarta,
+// not only from the agent.
+for (const kind of ['hold', 'block']) for (const [how, ends, make] of [
+  ['tag', 'tag v1.4.0', (web) => git(web, 'tag', 'v1.4.0')],
+  ['branch', 'new-login', (web) => git(web, 'merge', '-q', '--no-ff', 'new-login', '-m', 'merge')],
+]) for (const shared of [false, true]) {
+  contract(`${kind}, ${shared ? 'shared' : 'own'}: ended by a ${how}, the person is told, once`, (host) => {
+    const at = repos(host, shared), { web } = at;
+    git(web, 'switch', '-q', '-c', 'new-login'); add(web, 'README.md', '\nmore\n'); git(web, 'commit', '-qam', 'wip'); git(web, 'switch', '-q', 'main');
+    const s = at.here(), call = kind === 'hold' ? edit('docs/CONTRIBUTING.md') : shell('npm run db:fresh');
+    ok(save(s, kind, '--until', 'that is done', '--ends', ends));
+    s.says('go on');
+    assert.notEqual(s.tries(call).refused, '');
+    make(web);
+    if (host.can.includes('helpers')) assert.equal(s.tries(call, 'helper-1').notice, '', 'in a helper it could be missed');
+    const r = s.tries(call);
+    assert.equal(r.refused, '');
+    assert.match(r.notice, new RegExp(`${TEXT}.*(?:tag v1\\.4\\.0 is there|new-login was merged)`));
+    assert.equal(s.tries(call).notice, '');
+    assert.equal(s.says('and now?').notice, '');
+  });
+}
+
+contract('a tag made while no person is there: the next session with one tells them', (host) => {
+  const root = host.project(), data = tmpdir(), start = (attended) => host.session(root, { data, env: { CLAUDE_CODE_SESSION_ATTENDED: attended } });
+  ok(save(start('1'), 'block', '--until', '1.4 is tagged', '--ends', 'tag v1.4.0'));
+  const alone = start('0');
+  git(root, 'tag', 'v1.4.0');
+  assert.deepEqual([alone.says('go on').notice, alone.tries(shell('npm run db:fresh')).refused], ['', '']);
+  assert.match(start('1').first.notice, /the block .* is over: the tag v1\.4\.0 is there/);
+  assert.doesNotMatch(start('1').first.notice, /is over/);
+}, { on: drivers.filter((d) => d.name === 'claude-code') });
+
+for (const shared of [false, true]) contract(`${shared ? 'shared' : 'own'}: a branch deleted without a merge ends nothing, and the person is asked, once`, (host) => {
+  const at = repos(host, shared), { web } = at, asks = /branch is gone.*\n.*waiting for new-login.*\nAsk the person, once/;
+  git(web, 'switch', '-q', '-c', 'new-login'); add(web, 'README.md', '\nmore\n'); git(web, 'commit', '-qam', 'wip'); git(web, 'switch', '-q', 'main');
+  const id = idIn(ok(save(at.here(), 'hold', '--until', 'the new login is merged', '--ends', 'new-login')));
+  assert.doesNotMatch(at.here().first.context, asks);
+  git(web, 'branch', '-qD', 'new-login');
+  assert.doesNotMatch(at.there().first.context, asks, 'a repo that never had it knows nothing');
+  const { first } = at.here();
+  assert.match(first.context, asks);
+  assert.ok(first.context.includes(`hold ${id}, waiting`));
+  assert.doesNotMatch(at.here().first.context, asks);
+  assert.match(EVERY.hold.inForce(at), new RegExp(TEXT));
+});
+
+contract('a rule for several repos ends by the tag of the one it was said in', (host) => {
+  const at = repos(host, true), s = at.here(), there = () => at.there().tries(edit('docs/CONTRIBUTING.md')).refused;
+  const only = ok(save(s, 'hold', '--until', '1.4 is tagged', '--ends', 'tag v1.4.0', '--repos', 'api'));
+  assert.match(only.stdout, /v1\.4\.0 is a tag of this repo, which is not one of the repos it applies in, .*it stays until/);
+  ok(s.personRuns('end', idIn(only), '--why', 'said again'));
+  ok(save(s, 'hold', '--until', '1.4 is tagged', '--ends', 'tag v1.4.0', '--repos', 'all'));
+  git(at.api, 'tag', 'v1.4.0');
+  assert.notEqual(there(), '', "its own tag of that name isn't meant");
+  git(at.web, 'tag', 'v1.4.0');
+  at.here();
+  assert.equal(there(), '');
+});
+
+contract('a tag end is written as one, exactly, and one of a branch or a tag at most', (host) => {
+  const at = repos(host, false), s = at.here();
+  for (const ends of ['tag', 'tag ', 'tag v1 v2', 'tag a..b', 'tag v1, tag v2', 'tag v1, main', 'v9.9.9']) {
+    const r = save(s, 'hold', '--until', 'later', '--ends', ends);
+    assert.equal(r.status, 2, `${ends}: ${r.stdout}`);
+    assert.match(r.stderr, /'tag <name>'/);
+  }
+  assert.equal(at.files().length, 0);
+  // Which name it will have is the agent's to settle: words alone name no tag.
+  assert.match(ok(save(s, 'task', '--until', 'v1.4.0 is tagged')).stdout, /No day, branch or tag ends it/);
+  assert.match(ok(save(s, 'block', '--until', '1.4 or New Year', '--ends', 'tag v1.4.0, 2099-01-01')).stdout, /has the tag v1\.4\.0.* or after 2099-01-01/);
+}, { on: drivers.slice(0, 1) });
 
 contract('a note is for other repos: without a shared space it is refused, its end or not', (host) => {
   const r = save(repos(host, false).here(), 'note', '--until', 'for this week', '--ends', TODAY);
