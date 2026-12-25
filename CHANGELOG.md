@@ -4,6 +4,16 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- **In Codex and pi, the commands sutarta gives you for your own terminal work there.** Removing a shared space was refused with "only the person can remove a shared space", to you as well. For turning on usage stats, and for a shared space that couldn't be saved, you got a bare `sutarta …`, which your terminal doesn't know; now it is the whole command.
+- In Claude Code, when sutarta leaves a command to you to run in your own terminal, it gives the whole command there too.
+- In Codex and pi, an agent could turn usage stats on by taking the session's variable out of its command. That is refused now.
+- **An agent can't pass for you by naming another agent.** From Claude Code, a command that said it came from Codex or pi could end a rule without asking you; the same from Codex and pi. Now a command run by any of the three is never taken for yours.
+- When you run a command from sutarta in a terminal that was opened from inside a coding agent, it is refused, and now it says what helps: a terminal of its own.
+- In Claude Code started from inside Codex or pi, a command you type after `!` is refused, as it can't be told from that agent's: ask Claude to do it, and you get the prompt.
+- When an agent goes to another folder first, the command you get names that folder.
+
 ## [0.14.0] - 2026-12-25
 
 ### Fixed

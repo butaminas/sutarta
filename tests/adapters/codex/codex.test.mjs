@@ -278,7 +278,7 @@ test('a shared space: the agent gets the command, the person runs it once, and e
 
 test('usage stats are turned on by the person, and kept', () => {
   const s = start(); s.says('Turn on sutarta usage stats');
-  assert.match(s.sutarta('stats', 'on').stdout, /Not turned on from here: tell the person to run "sutarta stats on" in their own terminal/);
+  assert.match(s.sutarta('stats', 'on').stdout, /Not turned on from here: tell the person to run this in their own terminal:\nSUTARTA_HOST=codex .*scripts\/sutarta stats on$/m);
   ok(s.personRuns('stats', 'on'));
   s.says('go on');
   assert.match(ok(s.sutarta('stats')).stdout, /This project/);

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { calls } from '../../core/approval.js';
 import { writeEnvFile } from '../../core/store.js';
-import { KNOWN_HOSTS, dataFolder, fromAnother, ownEnv } from '../index.js';
+import { KNOWN_HOSTS, dataFolder, fromAnother, isNested, ownEnv } from '../index.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
@@ -77,8 +77,8 @@ export const words = {
   create: 'with Write',
   longFile: (n) => `Claude Code's docs suggest under ${n}; longer files are followed less closely`,
   noData: 'the plugin data folder is unknown (run inside a Claude Code session with the plugin enabled)',
-  statsOn: 'tell Claude "turn on sutarta usage stats", or /config → sutarta → Keep usage stats',
-  setStats: () => 'open /config → sutarta → Keep usage stats',
+  statsOn: () => 'tell Claude "turn on sutarta usage stats", or /config → sutarta → Keep usage stats.',
+  setStats: () => 'open /config → sutarta → Keep usage stats.',
   typedHere: 'after ! in this session',
   teamOff: 'Ask the person which folder or git URL their repos should share rules in; once they name it in their own message: sutarta shared use <it>.',
   setByHand: (where) => `This Claude Code can't save the setting from here (that needs ${MIN_VERSION} or newer). Tell the person this one step: run /plugin configure sutarta@sutarta, put ${where} in "Share rules with your other repos?", save, and start a new session.`,
@@ -98,6 +98,7 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     env: coreEnv(env, transcriptPath),
     attended: attended(env),
     asks: true,
+    nested: isNested(given, NAME),
     folderRules: scopedRules,
     agentCommit: /^\s*Co-Authored-By:.*(?:\bClaude\b|@anthropic\.com)|Generated with \[?Claude Code/im,
     pluginDir: path.resolve(HERE, '../..'),
@@ -121,7 +122,7 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     personPart,
     typedTurn: (turnId) => typedTurn(transcriptPath, turnId),
     // The Bash tool and a command typed after ! get the same environment; only the prompt history tells them apart.
-    byPerson: (argv) => !(env.CLAUDECODE || env.SUTARTA_SESSION) || justTyped(transcriptPath, (text) => /^\s*!/.test(text) && calls(text.replace('!', ''), process.cwd()).some((a) => isDeepStrictEqual(a, argv))),
+    typedByPerson: (argv) => justTyped(transcriptPath, (text) => /^\s*!/.test(text) && calls(text.replace('!', ''), process.cwd()).some((a) => isDeepStrictEqual(a, argv))),
     judges: () => judges(coreEnv(env, transcriptPath), { root: env.CLAUDE_PROJECT_DIR || process.cwd() }),
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),

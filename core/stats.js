@@ -208,7 +208,7 @@ function rows({ counts: c, holdsEnded, drafts, neverCameUp }) {
 }
 
 /** @param {string} how  the host's way to turn them on */
-export const statsOff = (how) => `Usage stats are off, so nothing is counted. To keep them (numbers only, on this machine): ${how}.`;
+export const statsOff = (how) => `Usage stats are off, so nothing is counted. To keep them (numbers only, on this machine): ${how}`;
 
 /** @param {Summary} s @param {{ title: string }} o */
 export function statsText(s, { title }) {

@@ -59,9 +59,11 @@ export function replacing(host, project, store = () => openStore(project, { data
 // repo's settings: a place in the setting the person saved, or one they said yes to before, is theirs; an
 // address merely mentioned is not. For any other the prompt asks them, naming it and who reads the rules
 // there. null: nothing to ask, or the command itself refuses it, with the same reading of the setting.
+/** What comes after `shared` and does that. */
+export const PLACES = ['use', 'cover', 'connect', 'accept'];
 /** @param {Args} args @param {At} at @returns {Unnamed|null} */
 function unnamed({ pos: [name, sub, what], opt }, { host, project }) {
-  if (!/^(?:shared|team)$/.test(name) || !/^(?:use|cover|connect|accept)$/.test(sub)) return null;
+  if (!/^(?:shared|team)$/.test(name) || !PLACES.includes(sub)) return null;
   const dataRoot = host.dataRoot || '', texts = host.texts ? host.texts() : null;
   const readers = (/** @type {boolean} */ folder) => (folder ? 'a folder: every agent and person who can open it reads them' : 'everyone who can read that git repo reads them');
   const unread = "what the person writes can't be read here";
@@ -132,9 +134,9 @@ const QUOTED = /\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/.source;
 /** Is it written plainly, so that what is read here is what runs? */
 export const plain = sutartaSafe;
 /** @param {string} w */
-const word = (w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+const word = (w) => (/^(?!=)[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
 /** Where the person can run such a command without being asked. @param {Host} host @param {Sensitive|Unnamed|Lessened|undefined} s */
-export const where = (host, s) => (s?.here && host.words.typedHere) || 'in their own terminal';
+export const where = (host, s) => (!s?.here || !host.words.typedHere ? 'in their own terminal' : host.nested ? `${host.words.typedHere.replace('this session', 'a session')} that wasn't started from inside another agent` : host.words.typedHere);
 const COMMAND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/sutarta');
 /** A sutarta command for the person's own terminal, which has nothing of the session's. @param {Host} host @param {string[]} argv */
 export function inTerminal(host, argv) {
@@ -142,16 +144,28 @@ export function inTerminal(host, argv) {
   const env = Object.entries(set).flatMap(([k, v]) => (v ? [`${k}=${word(v)}`] : []));
   return [...env, 'sh', word(COMMAND), ...argv.map(word)].join(' ');
 }
-/** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv */
-export function leftToThem(host, argv) {
-  if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
-  // Ending a rule takes a reason: without one, the command would only fail in their terminal.
-  const whole = argv[0] === 'end' && !argv.some((a) => /^--why(?:=|$)/.test(a)) ? [...argv, '--why', 'the person ended it'] : argv;
-  return `Tell the person what it does; they can run it themselves, in their own terminal, in this folder:\n${inTerminal(host, whole)}`;
+// Ending a rule takes a reason: without one, or with an empty one, the command would only fail in their terminal.
+/** @param {string[]} argv */
+function reasoned(argv) {
+  const why = argv[0] === 'end' ? parseArgs(argv).opt.why : 'n/a';
+  if (typeof why === 'string' && why.trim()) return argv;
+  return [...argv.filter((a, i) => !/^--why(?:=|$)/.test(a) && !(argv[i - 1] === '--why' && !a.trim())), '--why', 'the person ended it'];
 }
-/** The same, for sharing with a place they didn't choose. @param {Host} host @param {Unnamed} s @param {string[]} argv */
-export function nameIt(host, { place, owner }, argv) {
-  if (!host.texts) return argv[1] === 'use' && place && !host.saveShared ? host.words.setByHand(place) : leftToThem(host, argv);
+/** Which folder that is: for a line with more in it, a cd may stand before the command. */
+export const HERE = 'in this folder', THERE = 'in the folder that line would have run it in';
+/** How the person runs it themselves, with the whole command: their terminal has no sutarta of its own. @param {Host} host @param {Sensitive|Unnamed|Lessened|undefined} s @param {string[]} argv @param {string} [folder] */
+export function themselves(host, s, argv, folder = HERE) {
+  if (s?.here && host.words.typedHere) return `${where(host, s)}.`;
+  return `in their own terminal, ${folder}:\n${inTerminal(host, reasoned(argv))}`;
+}
+/** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv @param {string} [folder] @param {Sensitive|Lessened} [s] */
+export function leftToThem(host, argv, folder, s) {
+  if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
+  return `Tell the person what it does; they can run it themselves, ${themselves(host, s, argv, folder)}`;
+}
+/** The same, for sharing with a place they didn't choose. @param {Host} host @param {Unnamed} s @param {string[]} argv @param {string} [folder] */
+export function nameIt(host, { place, owner }, argv, folder) {
+  if (!host.texts) return argv[1] === 'use' && place && !host.saveShared ? host.words.setByHand(place, inTerminal(host, argv), folder || HERE) : leftToThem(host, argv, folder);
   const what = [...(place ? ['the address of the place'] : []), ...(owner ? ['the owner'] : [])].join(' and ');
   const first = place && argv[1] !== 'use' ? `run ${['sutarta', 'shared', 'use', place].map(word).join(' ')}, which saves it as their choice, and then this again` : 'run this again';
   return `Ask them, in a plain message, to write ${what} themselves if they want it (a yes to a suggestion doesn't name it), then ${first}.`;
