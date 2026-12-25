@@ -52,6 +52,15 @@ for (const [title, old, change, asked] of [
   ['a day beside the branch', { ...HOLD, ends: 'new-login' }, { ends: `${DAY}, new-login` }, SOONER],
   ['only the branch of a branch and a day', { ...HOLD, ends: `${DAY}, new-login` }, { ends: 'new-login' }, ''],
   ['only the day of a branch and a day', { ...HOLD, ends: `${DAY}, new-login` }, { ends: DAY }, ''],
+  ['the same tag', { ...HOLD, ends: 'tag v1.4.0' }, {}, ''],
+  ['another tag', { ...HOLD, ends: 'tag v1.4.0' }, { ends: 'tag v1.3.9' }, SOONER],
+  ['a tag for a day', HOLD, { ends: 'tag v1.4.0' }, SOONER],
+  ['a tag beside the day', HOLD, { ends: `${DAY}, tag v1.4.0` }, SOONER],
+  ['a tag for a branch', { ...HOLD, ends: 'new-login' }, { ends: 'tag new-login' }, SOONER],
+  ['a branch for a tag', { ...HOLD, ends: 'tag new-login' }, { ends: 'new-login' }, SOONER],
+  ['a day beside the tag', { ...HOLD, ends: 'tag v1.4.0' }, { ends: `tag v1.4.0, ${DAY}` }, SOONER],
+  ['only the day of a tag and a day', { ...HOLD, ends: `${DAY}, tag v1.4.0` }, { ends: DAY }, ''],
+  ['a tag where there was no end', { ...HOLD, ends: 'none' }, { ends: 'tag v1.4.0' }, SOONER],
   ['a day where there was none', { ...HOLD, ends: 'none' }, { ends: DAY }, SOONER],
   ['for one agent only', HOLD, { for: 'one' }, AGENTS],
   ['for the agent it was for', { ...HOLD, for: 'one' }, { for: 'one,two' }, ''],
@@ -101,7 +110,7 @@ test('the table below has every kind there is', () => assert.deepEqual(Object.ke
 for (const [kind, { base, narrower, wider }] of Object.entries(EVERY)) test(`${kind}: free only when nothing is lost`, () => {
   for (const [change, why] of narrower) assert.equal(asked(kind, base, change), less(why), `narrower: ${JSON.stringify(change)}`);
   for (const [other, { base: its }] of Object.entries(EVERY)) if (other !== kind) assert.equal(asked(kind, base, { ...its, kind: other }), less('is of another kind'), other);
-  for (const [had, gets] of [[JUNE, { ends: '2099-06-23' }], [JUNE, { ends: 'new-login' }], [{ until: 'June', ends: 'none' }, JUNE], ...(kind === 'hold' ? [] : [[{ until: undefined, ends: undefined }, JUNE]])]) assert.equal(asked(kind, { ...base, ...had }, { ...had, ...gets }), less(SOONER), `sooner: ${JSON.stringify([had, gets])}`);
+  for (const [had, gets] of [[JUNE, { ends: '2099-06-23' }], [JUNE, { ends: 'new-login' }], [JUNE, { ends: 'tag v1.4.0' }], [{ until: 'June', ends: 'none' }, JUNE], ...(kind === 'hold' ? [] : [[{ until: undefined, ends: undefined }, JUNE]])]) assert.equal(asked(kind, { ...base, ...had }, { ...had, ...gets }), less(SOONER), `sooner: ${JSON.stringify([had, gets])}`);
   assert.equal(asked(kind, base, { for: 'one' }), less(AGENTS), 'other scope');
   for (const change of [...wider, { ends: '2099-06-25' }, { ends: 'none' }, { text: kind === 'task' || kind === 'note' ? 'the  OLD one ' : 'In other words' }, {}]) assert.equal(asked(kind, base, change), '', `free: ${JSON.stringify(change)}`);
   assert.equal(asked(kind, { ...base, for: 'one' }, { for: undefined }), '', 'for every agent');

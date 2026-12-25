@@ -186,7 +186,7 @@ command copies from another file into code or docs, or for a file outside the pr
 
 ## Not planned: rules that hold only while something is true
 
-"While the freeze is on", back and forth: every end is one way, so this would need a rule that pauses and comes back, and an agent that changes the condition itself would lift a hold or block unasked. Ends (a day, a merged branch) and task rules cover what people have said so far.
+"While the freeze is on", back and forth: every end is one way, so this would need a rule that pauses and comes back, and an agent that changes the condition itself would lift a hold or block unasked. Ends (a day, a merged branch, a tag) and task rules cover what people have said so far.
 
 ## Future: a strict mode for weaker agents
 

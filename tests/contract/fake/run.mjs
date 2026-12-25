@@ -38,7 +38,6 @@ else {
   const { FAKE_JUDGE } = process.env;
   if (FAKE_JUDGE) host.judges = () => [{ by: 'fake', shell: FAKE_JUDGE }];
   const ctx = engine.context(host, { cwd: e.cwd, sessionId: e.session, turnId: e.turn, helper: e.helper });
-  const r = events[e.event](ctx, e);
-  engine.after(ctx);
+  const r = engine.after(ctx, events[e.event](ctx, e));
   process.stdout.write(JSON.stringify(r || {}));
 }

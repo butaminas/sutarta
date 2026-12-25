@@ -50,7 +50,7 @@ Saving a new rule never asks you anything. When Claude is about to end or weaken
 
 Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit").
 
-Any of these can be for a while only: "for six months", "until Friday", "until the release branch is merged". Sutarta then ends the rule by itself, whether it is a hold, a block, a fact for your other repos, or a rule for a task or a moment. A line in `CLAUDE.md` stays until someone takes it out, so a rule with an end is kept in sutarta instead.
+Any of these can be for a while only: "for six months", "until Friday", "until the release branch is merged", "until 1.4 is tagged". Sutarta then ends the rule by itself, whether it is a hold, a block, a fact for your other repos, or a rule for a task or a moment. A line in `CLAUDE.md` stays until someone takes it out, so a rule with an end is kept in sutarta instead.
 
 Correct a rule ("not until Friday, until Monday") and the new one takes its place; say it twice and it is kept once. You are asked only when the old rule would lose something: the new one covers less, may end sooner, or is a task rule or a fact for other repos that now says something else. Claude is shown what is kept about the same topic, file, command or task, and judges whether it is the same rule.
 
