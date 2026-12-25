@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-26
+
 ### Fixed
 
 - **An agent can't pass for you by naming another agent.** In all three, it could end a rule or change a setting that way without asking you.
@@ -441,7 +443,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/butaminas/sutarta/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/butaminas/sutarta/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/butaminas/sutarta/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/butaminas/sutarta/compare/v0.11.0...v0.12.0
