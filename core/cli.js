@@ -859,7 +859,7 @@ const commands = {
     // A rule kept for other repos (said here, or in a repo this session reaches): found in any room.
     const found = ruleOf({ pos: ['end', ...pos], opt }, { store, dataRoot, env: host.env });
     const cur = found?.m, away = found?.room ? { room: found.room } : null;
-    if (store.unread().includes(`${id}.md`)) throw new Refusal(2, `sutarta end: the file of ${id} is damaged or closed, so it can't be marked as ended. The person can repair or delete it: ${path.join(store.memDir, `${id}.md`)}`);
+    if (store.unread().includes(`${id}.md`) || (!cur && active.some((m) => m.meta.id === id))) throw new Refusal(2, `sutarta end: the file of ${id} is damaged or closed, so it can't be marked as ended. The person can repair or delete it: ${path.join(store.memDir, `${id}.md`)}`);
     if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");

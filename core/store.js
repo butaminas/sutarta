@@ -509,7 +509,12 @@ export class Store {
     const cached = readJson(`${base}.all.json`, /** @type {ScanFile|null} */ (null));
     const old = cached && cached.v === 3 && Array.isArray(cached.items) ? cached.items : null;
     let names;
-    try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch { return []; }
+    try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch {
+      // Closed, or a file in its place: what was last read of the rules holds, whenever the folder last changed (damage.js says so).
+      const last = this.unskip(old || []);
+      this._scan = { key, all: last, active: last.filter((i) => i.meta.status === 'active'), checked: true };
+      return this._scan[which] || [];
+    }
     const known = new Map((old || []).map((i) => [i.f, i]));
     /** @type {ScanItem[]} */
     const items = [];

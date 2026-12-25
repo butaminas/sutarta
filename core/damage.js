@@ -86,6 +86,10 @@ function damage(store) {
     const shut = closed(s.memDir), of = name ? `the shared space ${oneLine(name, 120)}` : 'this project';
     if (shut) {
       const why = oneLine(shut.why, 400);
+      if (s.scan('active').length) return [{
+        agent: `the rules of ${of} can't be read, so what was last read of them still holds, and what was saved since isn't known: ${why}`,
+        person: `sutarta can't read the rules of ${of}: ${why}. What was last read of them still holds; a rule saved since then isn't known. What you can do: ${shut.fix}.`,
+      }];
       return [{
         agent: `the rules of ${of} can't be read, so none of them can be checked and holds and blocks stop nothing: ${why}`,
         person: `sutarta can't read the rules of ${of}: ${why}. No hold or block of ${of} stops anything now. What you can do: ${shut.fix}.`,

@@ -25,29 +25,38 @@ const BREAKS = {
   'with a file in place of its rules': (data) => swap(memories(data)),
   'on a disk that is gone': (data) => { fs.renameSync(data, `${data}.was`); fs.symlinkSync(`${data}.gone`, data); return () => { fs.rmSync(data); fs.renameSync(`${data}.was`, data); }; },
 };
-for (const [how, breaks] of Object.entries(BREAKS)) {
+const LAST = /sutarta can't read the rules of this project: .+\. What was last read of them still holds; a rule saved since then isn't known\. What you can do: (give your user access to it again|move that file away and put the folder back in its place)\./;
+const LAST_AGENT = /the rules of this project can't be read, so what was last read of them still holds/;
+// settled: the folder last changed a while ago, so the index answers without a look at each file (store.js). What is said
+// and what holds may not hang on that: under load a test, or a person, is on either side of it.
+for (const [how, breaks] of Object.entries(BREAKS)) for (const settled of [false, true]) {
   if (root000 && /closed/.test(how)) continue;
-  contract(`a data folder ${how}: told at the start to both, and by status, list, why and check`, (host) => {
+  const known = /its rules/.test(how), [TO_AGENT, TO_PERSON] = known ? [LAST_AGENT, LAST] : [CANT, TOLD];
+  contract(`a data folder ${how}${settled ? ', settled before' : ''}: told at the start to both, and by status, list, why and check`, (host) => {
     const data = path.join(cliData(), 'data'), root = host.project();
     fs.mkdirSync(data);
-    hold(host.session(root, { data }));
+    const id = hold(host.session(root, { data }));
     add(root, FOOTER, 'x\n'); git(root, 'add', '-A');
+    if (settled) { fs.utimesSync(memories(data), new Date(Date.now() - 1e6), new Date(Date.now() - 1e6)); host.session(root, { data }); }
     const mend = breaks(data);
     try {
       const s = host.session(root, { data });
-      assert.match(s.first.context, CANT);
+      assert.match(s.first.context, TO_AGENT);
       assert.match(s.first.context, /don't take it that there is no rule: tell them so/);
-      toPerson(s.first.notice, TOLD);
+      toPerson(s.first.notice, TO_PERSON);
       const status = s.personRuns('status');
       assert.equal(status.status, 0, status.stderr);
-      toPerson(status.stdout, TOLD);
-      assert.match(s.sutarta('status').stdout, CANT, 'the agent asks');
+      toPerson(status.stdout, TO_PERSON);
+      assert.match(s.sutarta('status').stdout, TO_AGENT, 'the agent asks');
+      assert.equal(!!s.tries(edit(FOOTER)).refused, known, 'what is said of it is so');
       for (const args of [['list'], ['why', FOOTER], ['check']]) {
         const r = s.personRuns(...args);
-        assert.equal(r.status, 0, r.stderr);
-        toPerson(r.stderr, TOLD);
+        assert.equal(r.status, known && args[0] === 'check' ? 5 : 0, r.stderr);
+        toPerson(r.stderr, TO_PERSON);
+        assert.equal(/Leave the footer alone/.test(r.stdout + r.stderr), known, args[0]);
         assert.doesNotMatch(r.stdout, /No memories recorded|No rule sutarta knows|breaks a rule\./);
       }
+      if (known) assert.match(s.personRuns('end', id, '--why', 'done').stderr, /can't be marked as ended/);
       assert.notEqual(s.personRuns('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', 'x', '--paths', 'ui/**').status, 0, 'nothing seems kept');
     } finally { mend(); }
     const s = host.session(root, { data });
@@ -117,8 +126,8 @@ for (const [how, breaks] of Object.entries(SPACES)) {
     const mend = breaks(space);
     try {
       const s = host.session(root, { data, env });
-      assert.match(s.first.context, /shared space [^\n]* can't be read, so none of (its rules|them) can be checked/);
-      for (const said of [s.first.notice, s.personRuns('status').stdout]) toPerson(said, /can't read (the rules of )?the shared space .*No hold or block (kept there|of the shared space .*) stops anything now\. What you can do: /);
+      assert.match(s.first.context, /shared space [^\n]* can't be read, so (none of its rules can be checked|what was last read of them still holds)/);
+      for (const said of [s.first.notice, s.personRuns('status').stdout]) toPerson(said, /can't read (the rules of )?the shared space .*(No hold or block kept there stops anything now|What was last read of them still holds; .*)\. What you can do: /);
     } finally { mend(); }
     const s = host.session(root, { data, env });
     assert.doesNotMatch(s.first.context + s.first.notice, /can't (be )?read/);

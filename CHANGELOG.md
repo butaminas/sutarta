@@ -14,7 +14,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - A hold or a block on `src/footer.js` now also stops a change to `SRC/Footer.js` where the disk takes the two for one file, as macOS and Windows do by default. The same goes for the project folder's own spelling and for é written as one character or two, in Claude Code, Codex and pi: edits, shell commands, reads, `sutarta check --staged`, `sutarta why`, rules for a folder, shared spaces and `--replaces`. Where the disk keeps two files that differ only in case, a rule on one still leaves the other alone.
-- When sutarta can't read its rules (the data folder or a shared space is closed to you, a file is in its place, a rule's file is damaged), you are told so at the session start and in `sutarta status`: why, what it means for your holds and blocks, and what you can do. The agent is told too. Before, it looked as if there were no rules. A single damaged rule keeps holding as it was last read.
+- When sutarta can't read its rules (the data folder or a shared space is closed to you, a file is in its place, a rule's file is damaged), you are told so at the session start and in `sutarta status`: why, what it means for your holds and blocks, and what you can do. The agent is told too. Before, it looked as if there were no rules. A damaged rule, or a closed folder of rules, keeps holding as it was last read.
 
 ## [0.9.2] - 2026-12-25
 

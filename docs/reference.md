@@ -155,7 +155,7 @@ The plugin itself edits instruction and memory files (these, plans, Claude's aut
 
 Nothing stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
 
-**When the rules can't be read** (the folder is closed to you, a file is in its place, a rule's file is damaged), you are told at every session start and in `sutarta status`: why, what it means for your holds and blocks, and what you can do. The agent is told at the start too. A single damaged rule holds as it was last read, until you repair or delete its file. If the whole folder can't be read, no rule can be checked, so none stops anything.
+**When the rules can't be read** (the folder is closed to you, a file is in its place, a rule's file is damaged), you are told at every session start and in `sutarta status`: why, what it means for your holds and blocks, and what you can do. The agent is told at the start too. A single damaged rule holds as it was last read, until you repair or delete its file. If the folder with the rules is closed, they hold as they were last read. If all of sutarta's data folder is, no rule can be checked, so none stops anything.
 
 **On uninstall**, Claude Code deletes the plugin's data folder when the plugin is removed from its last scope, and with it the holds, task and moment rules, blocks and anything not yet sent to a shared space. To keep it: `claude plugin uninstall sutarta@sutarta --keep-data`. Claude Code does not delete a folder set with `SUTARTA_DATA`. What lives in your repos stays either way:
 
