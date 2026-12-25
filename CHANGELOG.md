@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-25
+
 ### Fixed
 
 - **A block on a command in a submodule's folder now stops every way to run it there.** Saved in the main repo with `packages/submodule-c` as its path, it let `npm --prefix packages/submodule-c run reset`, `pnpm --filter`, the script's own path and `git submodule foreach` through. Blocks you saved earlier start working as they are.
@@ -415,7 +417,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/butaminas/sutarta/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/butaminas/sutarta/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/butaminas/sutarta/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/butaminas/sutarta/compare/v0.10.0...v0.10.1
