@@ -97,7 +97,7 @@ export const endsInGit = (meta) => !!(meta.branch || meta.tag);
 /** @param {string[]} globs @param {string} root */
 const pathspecs = (globs, root) => {
   const icase = foldsCase(spellingAt(root));
-  return (globs || []).flatMap(expandBraces).flatMap((g) => readings(g, root))
+  return (globs || []).flatMap(expandBraces).flatMap(readings)
     // git takes a pattern for the folder it names only, not for what is in it.
     .flatMap((g) => (g.includes('[') && !/[*?]$/.test(g) ? [g, `${g.replace(/\/$/, '')}/**`] : [g])).map((g) => {
     if (icase && g.includes('[')) return `:(glob)${butClasses(g, (x) => x.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`))}`;
@@ -391,14 +391,14 @@ export function bashWrites(command, { root, cwd, alone = false }) {
   const turns = new Map();
   const sure = new Removed(root, turns), maybe = new Removed(root, turns);
   // "build/*" in quotes is no pattern, and the shell's * leaves out .env.
-  const pathsOf = (/** @type {Command} */ c, /** @type {string[]} */ list) => list.flatMap((p) => (!GLOB.test(p) ? [full(p)] : /["'\\{]|\*\*/.test(c.text) ? []
+  const pathsOf = (/** @type {Command} */ c, /** @type {string[]} */ list) => list.flatMap((p) => (!GLOB.test(p) ? [full(p)] : /["'\\{]|\*\*/.test(c.text) || twoWays(p) ? []
     : expandGlob(root, here, p, { most: MANY, all: true, made: out }).filter((r) => !/(?:^|\/)\./.test(r)).map((r) => path.join(root, r))));
   const lose = (/** @type {Command} */ c, /** @type {string[]} */ paths) => {
     turn++;
     for (const r of certain && c.text.replace(/^[\s({]+/, '').startsWith(c.argv[0]) ? [sure, maybe] : [maybe]) for (const p of paths) r.gone.set(p, turn);
   };
   const wholeTree = (/** @type {string} */ p) => isWorktree(full(p)) && realish(full(p)) === top;
-  const take = (/** @type {string[]} */ list) => { for (const p of list) for (const x of GLOB.test(p) ? expandGlob(root, here, p).map((r) => path.join(root, r)) : [full(p)]) cut.add(x); };
+  const take = (/** @type {string[]} */ list) => { for (const p of list) if (!twoWays(p)) for (const x of GLOB.test(p) ? expandGlob(root, here, p).map((r) => path.join(root, r)) : [full(p)]) cut.add(x); };
   // A path as it is written, and where it is when a link leads there. itself: the link is what changes, not what it leads to.
   const put = (/** @type {string} */ p, itself = false) => {
     const abs = full(p), dir = path.dirname(abs);
@@ -427,6 +427,8 @@ export function bashWrites(command, { root, cwd, alone = false }) {
   };
   // pages/[id].vue: quoted it is that file, and unquoted too when no other fits. Any other pattern only where a file is called so.
   const isName = (/** @type {string} */ p) => !/[*?{]/.test(p) || fs.existsSync(full(p));
+  // Does it stand for other files too? Quotes are gone here, so which the shell took can't be told: what it writes counts both ways, what it takes away neither.
+  const twoWays = (/** @type {string} */ p) => p.includes('[') && isName(p) && expandGlob(root, here, p).some((r) => path.join(root, r) !== full(p));
   const exists = (/** @type {string} */ p) => { if (GLOB.test(p)) return expandGlob(root, here, p).length > 0; try { fs.statSync(path.resolve(here, p)); return true; } catch { return false; } };
   const isDir = (/** @type {string} */ p, noLink = false) => { try { return !isCut(full(p)) && (noLink ? fs.lstatSync : fs.statSync)(full(p)).isDirectory(); } catch { return false; } };
   // What a command substitution runs writes too: $(…), `…` and <(…) are looked at on their own.
@@ -490,12 +492,16 @@ export function bashWrites(command, { root, cwd, alone = false }) {
       patched(String(command)).forEach((x) => add(x));
     } else if (PLACES.test(cmd)) {
       // The files a pattern stands for are what gets a name in the folder they go to.
-      const w = writtenBy(cmd, given.flatMap((x) => {
-        if (x.startsWith('-') || !GLOB.test(x)) return [x];
+      const both = given.some((x) => !x.startsWith('-') && twoWays(x));
+      const from = (/** @type {boolean} */ asNames) => writtenBy(cmd, given.flatMap((x) => {
+        if (x.startsWith('-') || !GLOB.test(x) || (asNames && isName(x))) return [x];
         const read = { most: names, all: cmd !== 'ln' || !x.includes('{'), made: out, lost: sure }, all = expandGlob(root, here, x, read);
         names -= all.length;
         return [...all.map((r) => path.join(root, r)), ...(all.length && read.all ? [] : [x])]; // not all of them known, or {a,b} for a link to nothing: the pattern counts too, in the folder it goes to
       }), isDir);
+      const w = from(false), named = both ? from(true) : null; // 'app/[slug]/page.tsx' is that file, whatever else is in app/s
+      named?.sure.forEach((x) => (isName(x) ? put(x, REMOVES.has(cmd)) : add(x, REMOVES.has(cmd))));
+      named?.lands.forEach((x) => land(x, REMOVES.has(cmd)));
       // This ln runs only where there is no link; the rest of the line also where there is one.
       const none = cmd === 'ln' && onlyIfNone(c, before, files.at(-1)) && !isCut(full(files[files.length - 1])), gone = new Set(w?.gone);
       if (none) take(files.slice(-1));

@@ -1,15 +1,16 @@
 // Nuxt, Next and SvelteKit name files and folders with brackets: pages/users/[id].vue, app/[slug]/page.tsx. A rule on one
-// is about that file, everywhere rules and paths are compared; a set of letters (file[12].js) goes on being one.
+// is about that file, everywhere rules and paths are compared; a set of letters (file[12].js) goes on being one. Both count at
+// once, whatever is on the disk, so files that the letters match (LETTERS) are held too, and never hide the named one.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { tmpdir } from '../helpers.mjs';
 import { add, contract, edit, get, git, idIn, ok, put, quiet, read, shell, write } from './drivers.mjs';
 
 const VUE = 'pages/users/[id].vue', PAGE = 'app/[slug]/page.tsx', REST = 'app/docs/[[...rest]]/page.tsx', KIT = 'src/routes/[user-id]/+page.svelte';
-const NEAR = ['pages/users/i.vue', 'pages/users/index.vue', 'app/s/page.tsx', 'app/about/page.tsx'];
+const NEAR = ['pages/users/index.vue', 'app/about/page.tsx'], LETTERS = ['pages/users/i.vue', 'app/s/page.tsx', 'app/docs/r/page.tsx'];
 function site(host) {
   const root = host.project();
-  for (const f of [VUE, PAGE, REST, KIT, ...NEAR, 'file1.js', 'file3.js']) put(root, f, 'a\n');
+  for (const f of [VUE, PAGE, REST, KIT, ...NEAR, ...LETTERS, 'a.txt', 'file1.js', 'file3.js']) put(root, f, 'a\n');
   git(root, 'add', '-A'); git(root, 'commit', '-qm', 'site');
   return root;
 }
@@ -24,8 +25,9 @@ for (const [paths, file] of [[VUE, VUE], [PAGE, PAGE], ['app/[slug]/**', PAGE], 
     stopped(s, edit(file)); stopped(s, write(file, 'x'));
     const escaped = file.replace(/[[\]]/g, '\\$&');
     for (const c of [`rm '${file}'`, `rm "${file}"`, `rm ${escaped}`, `rm ${file}`, `echo x > '${file}'`, `sed -i '' s/a/b/ '${file}'`, `cd '${path.dirname(file)}' && rm '${path.basename(file)}'`, `git rm '${file}'`]) stopped(s, shell(c), c);
-    // Behind a wildcard no one path tells which is meant: both are held.
-    for (const f of NEAR.filter((x) => !paths.startsWith('**') || x !== NEAR[0])) { assert.equal(s.tries(edit(f)).refused, '', f); assert.equal(s.tries(shell(`rm ${f}`)).refused, '', f); }
+    const dir = path.dirname(file);
+    for (const c of [`cp a.txt '${file}'`, `cp a.txt "${file}"`, `install -m 644 a.txt '${file}'`, `rsync a.txt '${file}'`, `ln -sf a.txt '${file}'`, `ditto a.txt '${file}'`, `mv a.txt '${file}'`, `mv '${file}' b.txt`, `curl -o '${file}' https://example.invalid/a`, `cd '${dir}' && cp ${dir.split('/').map(() => '..').join('/')}/a.txt '${path.basename(file)}'`]) stopped(s, shell(c), c);
+    for (const f of NEAR) { assert.equal(s.tries(edit(f)).refused, '', f); assert.equal(s.tries(shell(`rm ${f}`)).refused, '', f); }
     add(s.root, file, 'b\n');
     stopped(s, shell('git checkout .'), 'a change in it that git would discard');
   });
@@ -38,6 +40,33 @@ contract('brackets in a name: with the folder on hold, a command that names such
   for (const c of [`rm '${PAGE}'`, `cat '${VUE}'`]) assert.equal(s.tries(shell(c)).refused, '', c);
 });
 
+contract('brackets in a name: something copied into such a folder, with another one there that the letters match', (host) => {
+  const s = host.session(site(host));
+  put(s.root, 'src/new/x.ts', 'a\n');
+  hold(s, 'app/[slug]/**');
+  for (const c of ["cp a.txt 'app/[slug]'", "cp a.txt 'app/[slug]/new.txt'", "cp -r src/. 'app/[slug]'", "rsync -a src/ 'app/[slug]/'", "mv a.txt 'app/[slug]/'", "tar xf x.tar -C 'app/[slug]'", "ln -s ../../a.txt 'app/[slug]/l.txt'", "touch 'app/[slug]/new.txt'"]) stopped(s, shell(c), c);
+  for (const c of ['cp a.txt app/about', "cp 'app/[slug]/page.tsx' b.tsx", 'cp -r src/. app/about/']) assert.equal(s.tries(shell(c)).refused, '', c);
+});
+
+contract('a rule saved as a set of letters does not lapse when something of that very name appears', (host) => {
+  const s = host.session(site(host));
+  put(s.root, 'pkg1/a.js', 'a\n'); put(s.root, 'pkg2/a.js', 'a\n'); put(s.root, 'pkg3/a.js', 'a\n'); git(s.root, 'add', '-A'); git(s.root, 'commit', '-qm', 'pkgs');
+  const id = idIn(hold(s, 'pkg[12]/**,file[12].js'));
+  const holds = () => {
+    for (const f of ['pkg1/a.js', 'pkg2/a.js', 'file1.js']) { stopped(s, edit(f), f); stopped(s, shell(`rm ${f}`), f); stopped(s, shell(`cp a.txt ${f}`), f); }
+    for (const c of ['rm -r pkg[12]', 'rm file[12].js']) stopped(s, shell(c), c);
+    for (const f of ['pkg3/a.js', 'file3.js']) assert.equal(s.tries(edit(f)).refused, '', f);
+  };
+  holds();
+  put(s.root, 'pkg[12]/b.js', 'a\n'); put(s.root, 'file[12].js', 'a\n'); // the person did it
+  holds();
+  stopped(s, edit('pkg[12]/b.js')); stopped(s, edit('file[12].js')); stopped(s, shell("cp a.txt 'pkg[12]/b.js'"));
+  add(s.root, 'pkg1/a.js', 'b\n'); git(s.root, 'add', 'pkg1');
+  assert.equal(s.sutarta('check', '--staged').status, 5);
+  stopped(s, shell('git checkout HEAD -- .'), 'a change in pkg1 that git would discard');
+  assert.match(s.sutarta('why', 'pkg1/a.js').stdout, new RegExp(id));
+});
+
 contract('a set of letters goes on being one, in a rule and in the shell', (host) => {
   const s = host.session(site(host));
   hold(s, 'file[12].js');
@@ -48,10 +77,10 @@ contract('a set of letters goes on being one, in a rule and in the shell', (host
 contract('brackets in a name: a block, why, the check before a commit, and what a new rule covers', (host) => {
   const s = host.session(site(host)), id = idIn(hold(s, 'app/[slug]/**'));
   assert.match(ok(s.sutarta('why', PAGE)).stdout, /On hold/);
-  assert.doesNotMatch(s.sutarta('why', 'app/s/page.tsx').stdout, /On hold/);
+  assert.doesNotMatch(s.sutarta('why', 'app/about/page.tsx').stdout, /On hold/);
   add(s.root, PAGE, 'b\n'); git(s.root, 'add', '-A');
   assert.equal(s.sutarta('check', '--staged').status, 5);
-  git(s.root, 'commit', '-qnm', 'x'); add(s.root, 'app/s/page.tsx', 'b\n'); git(s.root, 'add', '-A');
+  git(s.root, 'commit', '-qnm', 'x'); add(s.root, 'app/about/page.tsx', 'b\n'); git(s.root, 'add', '-A');
   assert.equal(s.sutarta('check', '--staged').status, 0);
   const swap = (paths) => s.tries(shell(`sutarta ${args(paths, '--replaces', id).map((a) => `'${a}'`).join(' ')}`));
   for (const less of [PAGE, 'app/s/**']) { const r = swap(less); assert.ok(r.refused || r.asks, less); }

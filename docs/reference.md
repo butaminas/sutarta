@@ -237,7 +237,7 @@ One match among several patterns or commands is enough. A rule for other repos, 
 
 **Paths** are read from the project's root. `/ui/footer.html`, when there is no such file on the machine, and a whole path into the project (`~/shop/ui/**`) are read from there too, and the answer says so. A path outside the project (`/etc/hosts`, `~/.zshrc`, `../other/**`) can't be held, and one of another repo (`api:src/**`) needs `--repos`: both are refused with the reason.
 
-**Names with brackets.** `pages/users/[id].vue`, `app/[slug]/**` and `[[...rest]]` name the file or folder that is called so. `file[12].js` is `file1.js` and `file2.js`, unless there is a file of exactly that name. Where nothing of that name is there, or it stands behind a wildcard (`**/[id].vue`), both readings are covered.
+**Names with brackets.** `pages/users/[id].vue`, `app/[slug]/**` and `[[...rest]]` name the file or folder that is called so, and `file[12].js` is `file1.js` and `file2.js`. Both readings always count, whatever is on the disk, so a hold on `pages/users/[id].vue` also covers a `pages/users/i.vue`.
 
 **The day.** Without `--when`, a rule is dated today. When a date is given that is a week or more past, the answer says how many days ago that is, and that `--when` is left out for something said now.
 
