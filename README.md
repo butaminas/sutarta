@@ -132,8 +132,6 @@ claude plugin marketplace update sutarta
 claude plugin update sutarta@sutarta
 ```
 
-Or let Claude Code do it, which is off until you turn it on, once: `/plugin` → **Marketplaces** → `sutarta`. It then updates sutarta after a session starts, and the new version loads with `/reload-plugins` or at the next start.
-
 Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
 
 Five optional settings in `/config` (search "sutarta"): the shared space, the reminder of unsaved rules, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
