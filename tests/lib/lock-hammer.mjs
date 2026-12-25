@@ -39,43 +39,53 @@ async function worker(mode, dir, store, staleMs) {
     }
   };
   const parent = process.ppid;
+  if (mode === 'kills') await new Promise((r) => { process.send('ready', r); });
   if (mode === 'kills') while (process.ppid === parent) { once(Math.random() < 0.02, 5); spin(Math.random()); }
   process.on('message', (when) => { spin(when - Date.now()); while (!once(false, 1000)); process.send('done'); });
   process.on('disconnect', () => process.exit());
   process.send('ready');
 }
 
-/** @param {'kills'|'dead'} mode @param {{ rounds: number, stores?: string[], workers?: number, staleMs?: number, ms?: number, aged?: boolean }} o ms: stop after that long; aged: the dead locks are old */
+/** @param {'kills'|'dead'} mode @param {{ rounds: number, stores?: string[], workers?: number, staleMs?: number, ms?: number, aged?: boolean }} o ms: stop that long after all are up, but not before an update went through; aged: the dead locks are old */
 export async function hammer(mode, { rounds, stores = [OURS], workers = mode === 'kills' ? 12 : 8, staleMs = 10000, ms = Infinity, aged = false }) {
-  const dir = fs.mkdtempSync(at(os.tmpdir(), 'sutarta-hammer-')), stop = performance.now() + ms, lock = lockOf(dir);
-  let n = 0, empty = 0, stopped = false;
+  const dir = fs.mkdtempSync(at(os.tmpdir(), 'sutarta-hammer-')), lock = lockOf(dir);
+  let stop = Infinity, n = 0, empty = 0, stopped = false;
   const start = (i) => fork(ME, ['worker', mode, dir, stores[i % stores.length], String(staleMs)], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  const said = (w) => new Promise((r) => { w.once('message', r); });
+  // One killed before its name was in the lock leaves a lock that all wait for as long as staleMs: that is no time to stop.
+  // Where none gets through for much longer, the lock is broken, and updates stays 0.
+  const more = () => n < rounds && (performance.now() < stop || (performance.now() < stop + 6 * staleMs && !fs.existsSync(at(dir, 'given'))));
+  /** Those that are up: one killed while it starts has tried nothing. */
+  const up = new Set();
+  const ready = (w) => said(w).then(() => { up.add(w); });
   const all = Array.from({ length: workers }, (_, i) => start(i));
   try {
     if (mode === 'kills') {
       const again = (i) => all[i].on('exit', () => {
         if (stopped) return;
-        n++; all[i] = start(i); again(i);
+        n++; all[i] = start(i); ready(all[i]); again(i);
       });
       all.forEach((_, i) => again(i));
+      await Promise.all(all.map(ready));
+      stop = performance.now() + ms;
       // A lock with nobody's name in it for longer than any process needs: its maker was killed before it wrote one.
       let bare = 0;
-      while (n < rounds && performance.now() < stop) {
+      while (more()) {
         await new Promise((r) => { setTimeout(r, Math.random() * 35); });
         const ino = (() => { try { return fs.readdirSync(lock).length ? 0 : fs.statSync(lock).ino; } catch { return 0; } })();
         if (ino && ino !== bare) { await new Promise((r) => { setTimeout(r, 300); }); try { if (fs.statSync(lock).ino === ino && !fs.readdirSync(lock).length) { empty++; bare = ino; } } catch { /* gone */ } }
         const w = all[Math.floor(Math.random() * workers)];
-        if (alive(w.pid) && Math.random() < 0.7) w.kill('SIGKILL');
+        if (up.has(w) && alive(w.pid) && Math.random() < 0.7) w.kill('SIGKILL');
       }
     } else {
-      const said = (w) => new Promise((r) => { w.once('message', r); });
       await Promise.all(all.map(said));
       // How the first version writes its name in a lock, from one that is gone.
       fs.mkdirSync(path.dirname(lock), { recursive: true });
       spawnSync(process.execPath, ['--input-type=module', '-e', `import { dirLock } from ${JSON.stringify(stores[0])}; dirLock(${JSON.stringify(lock)}, () => process.kill(process.pid, 'SIGKILL'))`]);
       const [pid, , ...where] = text(at(lock, 'owner')).split('.');
       fs.rmSync(lock, { recursive: true });
-      for (; n < rounds && performance.now() < stop; n++) {
+      stop = performance.now() + ms;
+      for (; more(); n++) {
         fs.mkdirSync(lock);
         fs.writeFileSync(at(lock, 'owner'), [pid, `d${n}`, ...where].join('.'));
         if (aged) { const old = new Date(Date.now() - staleMs * 2); fs.utimesSync(lock, old, old); }
