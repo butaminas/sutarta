@@ -297,7 +297,7 @@ export function readsOnly(argv) {
 // …and that can't be made to run what they are given either: text naming a command is only text there.
 const FILTERS = new Set(['cut', 'tr', 'nl', 'basename', 'dirname', 'which', 'type']);
 /** @param {string[]} argv */
-function onlyShows(argv) {
+export function onlyShows(argv) {
   const name = path.basename(argv[0] || ''), rest = argv.slice(1);
   if (name === 'sed') return rest[0] === '-n' && /^[\d,$]+p$/.test(rest[1] || '') && !rest.slice(2).some((w) => w.startsWith('-'));
   if (name === 'sort') return !rest.some((w) => /^-\w*[oT]|^--/.test(w));

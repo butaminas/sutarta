@@ -14,13 +14,15 @@ shell command has to be read.
 3. **Read plain commands** (chosen).
 
 ## Decision
-Option 3, in `writesInto` (core/guards.js) and `guardOther` (adapters/claude-code/setting.js). It is there to stop an
+Option 3, in `writesInto` (core/guards.js) and `shellChanges` (adapters/claude-code/setting.js). It is there to stop an
 agent that takes a short way on its own, not one that wants to get around it. It is no sandbox.
 
 - **Refused:** a write, copy, move, link, unpack or download that lands on such a path, and a whole folder or an
   archive put over a folder above one. For `settings.json` also a line that names it where what it does can't be told.
 - **Passes:** reading, copying elsewhere, a mention in a text.
-- **Not seen:** what a script, a variable or a program it doesn't know as one that writes does with a path it doesn't show.
+- **Not seen:** what a script, a variable or a program it doesn't know as one that writes does with a path it doesn't show; and, on a
+  `settings.json` that isn't the session's own, a script written and run in one line, the other outputs of `curl`, `wget`
+  and `rsync` (headers, a log), and `tar` extracting onto the file by its name.
 
 ## Consequences
 - **It isn't extended case by case.** Another way around it is expected, and no reason for another rule. A false alarm
@@ -28,4 +30,5 @@ agent that takes a short way on its own, not one that wants to get around it. It
   tests/adapters/claude-code/onboarding.test.mjs.
 - If a yes ever has to be safe from an agent that means to plant one, keep it where the agent can't write. Don't make this
   reading longer.
-- Claude Code's check on its own session's `settings.json` is older and stricter ([roadmap](../roadmap.md)).
+- Claude Code's check on its own session's `settings.json` is the same reading with one thing more: next to a line that
+  names the file, the other commands must also plainly have nothing to do with it.

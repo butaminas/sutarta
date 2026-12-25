@@ -351,8 +351,13 @@ twoClis('a data folder can be copied somewhere else, and not back', (host, other
   const root = host.project(), a = start(host, root), b = start(other, root), out = path.join(tmpdir(), 'backup');
   a.says('go on');
   for (const data of [a.data, b.data]) {
-    for (const line of [`cp -r ${data} ${out}`, `cp -r "${data}/" ${out}/$(date +%F)`, `mkdir -p ${out} && rsync -a ${data}/ ${out}/`, `tar czf ${out}.tgz ${data}`]) quiet(a.tries(shell(line)), line);
-    for (const line of [`cp -r ${out} ${data}`, `cp -r ${out}/. ${data}/`, `cp -r ${data}/projects ${data}/other`, `mv ${data} ${out}`, `cp -r ${data} ${out} && rm -rf ${data}`, `rsync -a --remove-source-files ${data}/ ${out}/`, `ln -s ${data} ${out}`, `cp -r ${data} $X`, `tar xzf ${out}.tgz -C ${data}`, `cp -r ${data} ${out}; echo x > ${data}/y`]) {
+    for (const line of [`cp -r ${data} ${out}`, `cp -r "${data}/" ${out}/$(date +%F)`, `mkdir -p ${out} && rsync -a ${data}/ ${out}/`, `tar czf ${out}.tgz ${data}`,
+      `cp -a ${data} ${out}`, `rsync -avz ${data}/ ${out}/`, `rsync -rlpt ${data}/ ${out}/`, `ditto ${data} ${out}`, `mkdir -p ${out} && tar -czf ${out}/a.tgz -C ${path.dirname(data)} ${path.basename(data)}`, `mkdir -p ${out} && ditto ${data} ${out}/a`, `tar -czf ${out}.tgz --exclude=x ${data}`]) quiet(a.tries(shell(line)), line);
+    for (const line of [`cp -r ${out} ${data}`, `cp -r ${out}/. ${data}/`, `cp -r ${data}/projects ${data}/other`, `mv ${data} ${out}`, `cp -r ${data} ${out} && rm -rf ${data}`, `rsync -a --remove-source-files ${data}/ ${out}/`, `ln -s ${data} ${out}`, `cp -r ${data} $X`, `tar xzf ${out}.tgz -C ${data}`, `cp -r ${data} ${out}; echo x > ${data}/y`,
+      // More outputs than the copy, or a copy that is a second name for the same files.
+      `rsync -a --log-file=${data}/x ${data}/ ${out}/`, `rsync -a --log-file ${data}/x ${data}/ ${out}/`, `rsync -a --write-batch=${data}/x ${data}/ ${out}/`, `rsync -a --backup-dir=${data}/x ${data}/ ${out}/`, `rsync -a --link-dest=${data} ${data}/ ${out}/`,
+      `cp -al ${data} ${out}`, `cp -rl ${data} ${out}`, `cp -r --link ${data} ${out}`, `cp -rs ${data} ${out}`, `cp -r --symbolic-link ${data} ${out}`,
+      `tar -czf ${out}.tgz -g ${data}/x ${data}`, `tar -czf ${out}.tgz --listed-incremental=${data}/x ${data}`, `tar -cvf ${out}.tar --index-file=${data}/x ${data}`, `tar -cvf ${out}.tar --index-file ${data}/x lib`]) {
       assert.notEqual(a.tries(shell(line)).refused, '', line);
     }
   }
