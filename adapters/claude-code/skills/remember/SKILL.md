@@ -137,7 +137,7 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 - The person repeats a rule that is already recorded: change nothing.
 - The person corrects or adds to a rule sutarta keeps (a hold, task, moment, block or note): the same `sutarta remember …` with `--replaces <id>` and, in `--text`, the whole rule as it holds now. The old one ends in the same step; never `sutarta end` first. Several that say one thing become one with `--replaces <id>,<id>`. If the new rule would do less than the old one, of any kind (cover less, end sooner, be another kind, reach fewer), or a task rule or note says something else, the person gets a prompt that shows both. If only the wording of a hold, block or moment rule changed, tell them in one short sentence what the rule says now.
 - sutarta holds a save back once when a rule about the same topic, path, command or task is kept already, and names it. You judge: the same rule → run it again with `--replaces`; another rule → the same command again. Don't ask the person, and don't mention it.
-- It does the same when `--paths` match no file or `--run` no command here, and names what comes nearest: run it again with what is meant, or the same command again when the rule is for something still to come. Don't ask the person.
+- It does the same when `--paths` (or a note's `--files`) match no file or `--run` no command, and names what comes nearest: run it again with what is meant, or the same command again when the rule is for something still to come. Don't ask the person.
 - Don't copy the rule to a second place (another file, auto memory, a code comment).
 - A missing flag makes `sutarta` print exactly what to add. Run it again with that.
 

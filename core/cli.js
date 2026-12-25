@@ -25,7 +25,7 @@ import { markRoomAccepted, yesAddress, clearLock, removeDir, removeFile, moveDir
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { parse as parseMemory } from './frontmatter.js';
-import { reposUnder, rootOf, realish } from './repos.js';
+import { identityOf, reposUnder, rootOf, realish } from './repos.js';
 import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
@@ -43,7 +43,7 @@ import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, us
 /** @import { Args, KeptKind } from './args.js' */
 
 import { splitGlobs, validGlob } from './glob.js';
-import { anyFileMatches, nothingHere, onPath, replacesBare, severalRepos } from './here.js';
+import { anyFileMatches, nothingHere, onPath, replacesBare, severalRepos, wouldIgnore } from './here.js';
 import { fromHere } from './within.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
 
@@ -280,7 +280,7 @@ const nameIn = (/** @type {string|null} */ key) => nameInRooms(dataRoot, host.en
 /** @param {Project} project @param {Plan} plan @param {string[]|undefined} globs */
 function matchEcho(project, plan, globs) {
   if (!Array.isArray(globs) || !globs.length) return '';
-  const names = [...new Set(plan.parts.flatMap((p) => p.names))].filter((n) => n !== '*');
+  const names = scopeOf(plan);
   const near = nearbyNamed(project);
   const none = [];
   for (const n of names) {
@@ -290,6 +290,20 @@ function matchEcho(project, plan, globs) {
     if (mine.length && !anyFileMatches(r.root, mine)) none.push(`${n} (${mine.join(', ')})`);
   }
   return none.length ? ` No file matches --paths in ${none.join('; ')}: check the folder names there (a path from this repo's root is read from each repo's root), and record it again if they are wrong.` : '';
+}
+/** The repos a plan names. @param {Plan} plan */
+const scopeOf = (plan) => [...new Set(plan.parts.flatMap((p) => p.names))].filter((n) => n !== '*');
+// For a note whose --files are in none of the repos it is for: the question before it is saved, once, or ''. Only when each
+// of them is on this disk (one the session reaches, or next to this repo under its name). What git ignores there may come.
+/** @param {Project} project @param {Store} store @param {Plan} plan @param {string[]|undefined} globs @param {string} text */
+function filesAsk(project, store, plan, globs, text) {
+  const names = scopeOf(plan);
+  if (!globs?.length || !names.length || plan.parts.some((p) => p.names.includes('*'))) return '';
+  const near = nearbyNamed(project);
+  const roots = names.map((n) => near.find((x) => x.name === n)?.root || [path.join(path.dirname(project.root), n)].find((d) => fs.existsSync(path.join(d, '.git')) && nameIn(identityOf(d, dataRoot).key) === n));
+  const there = (/** @type {string} */ root, /** @type {string[]} */ mine) => anyFileMatches(root, mine) || mine.some((g) => wouldIgnore(root, g.replace(/\*\*\/?/g, '').replace(/[*?]/g, 'x')));
+  if (roots.some((r, i) => !r || there(r, pathsFor(globs, [names[i]]))) || !asksOnce(store, 'bare', ['note', text, ...globs])) return '';
+  return `nothing was saved yet: no file in ${names.join(' or ')} matches --files ${globs.map((g) => `'${oneLine(g, 80)}'`).join(', ')}, so the note would not come up on them. Each is read from the root of the repo it is in (charts/**, not deploy/charts/**). Run it again with what is meant; if it is for something still to come, run the same command again and it is saved. You judge which; don't ask the person.`;
 }
 // The repos this session reaches, with their names in the rooms: [{ root, name }].
 /** @param {Project} project @returns {{ root: string, name: string }[]} */
@@ -813,7 +827,8 @@ const commands = {
     // A project of several repos (one entry of repos.json) shares its rules: one may be about the files of another of them.
     const several = !plan && meta.audience === 'team' && severalRepos(store);
     const bare = plan ? null : nothingHere(project.root, { kind, text, paths: meta.paths, runs: [meta.run || []].flat(), several }, store);
-    const asks = [near.length && !olds.length ? askWhich(near, text, store) : '', bare?.ask() || ''].filter(Boolean);
+    const lost = plan && kind === 'note' ? (() => { try { return filesAsk(project, store, plan, meta.files, text); } catch { return ''; } })() : '';
+    const asks = [near.length && !olds.length ? askWhich(near, text, store) : '', bare?.ask() || lost].filter(Boolean);
     if (asks.length) throw new Refusal(4, `sutarta remember: ${asks.join('\nAlso: ')}`);
     if (bare?.note) ends = bare.note + ends.replace(' It is in force now: what it covers is stopped before it runs.', ' From then on it is stopped before it runs.').replace(' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.', ' From then on it is held back once as a reminder; if it is broken again it is blocked.');
     if (from?.moved.length) ends = ` Read from ${plan ? "each repo's" : "this project's"} root: --paths ${from.moved.map((g) => `'${oneLine(g, 120)}'`).join(', ')}.${ends}`;

@@ -11,6 +11,7 @@ import { shortHash } from './store.js';
 import { sameTopic, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { commands, words } from './shell.js';
+import { withoutTexts } from './strict.js';
 import { realish } from './repos.js';
 import { writtenBy } from './writes.js';
 
@@ -140,8 +141,9 @@ const STORE_WRITE = /(?:>>?|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+(?:-\w*i|--in-p
 // Does the command name one of these folders: as written, from the home folder (~, $HOME), or through
 // the variable the session exports for it?
 /** @param {string} c @param {(string|null|undefined)[]} dirs */
-function storeNamed(c, dirs) {
-  if (/\$\{?SUTARTA_DATA\b/.test(c)) return true;
+const storeNamed = (c, dirs) => /\$\{?SUTARTA_DATA\b/.test(c) || dirNamed(c, dirs);
+/** @param {string} c @param {(string|null|undefined)[]} dirs */
+function dirNamed(c, dirs) {
   const home = os.homedir();
   return dirs.filter(Boolean).some((d) => {
     const s = String(d).replace(/\/+$/, '');
@@ -223,7 +225,10 @@ function copiesOut(c, cwd, data, dirs) {
 /** @param {{ host: Host, command: string, cwd?: string, envValues: EnvEntry[], data: string|null, spaces?: string[], rooms?: string[] }} input rooms: shared folders, maybe inside the project */
 export function checkBash({ host, command, cwd, envValues, data, spaces = [], rooms = [] }) {
   const c = String(command || '');
-  const into = !(data || spaces.length || rooms.length) ? null : STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces, ...rooms]) && !copiesOut(c, cwd, data, [...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(c) || BRINGS.test(c) ? writesInto(withData(c, data), cwd, [data, ...spaces], rooms) : null;
+  const dirs = [data, ...spaces, ...rooms];
+  // A text that is only written to a file writes nothing here, unless it has the folder's own path in it.
+  const l = !STORE_WRITE.test(c) || dirNamed(c, dirs) ? c : withoutTexts(c);
+  const into = !dirs.some(Boolean) ? null : STORE_WRITE.test(l) && storeNamed(l, dirs) && !copiesOut(l, cwd, data, [...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(l) || BRINGS.test(l) ? writesInto(withData(l, data), cwd, [data, ...spaces], rooms) : null;
   if (into) {
     return deny(into === 'over' ? OVER : P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }

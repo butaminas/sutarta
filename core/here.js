@@ -60,7 +60,7 @@ const ignoredHere = (root) => git(root, ['ls-files', '-z', '--others', '--ignore
 /** @param {string} root */
 const submodules = (root) => git(root, ['ls-files', '-z', '-s'], { timeout: 10000 })?.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1)).slice(0, 200) ?? [];
 /** Would git ignore it by its name, were it there? A .gitignore that starts with everything (/*) and lists what is kept says nothing about a name. @param {string} root @param {string} rel */
-function wouldIgnore(root, rel) {
+export function wouldIgnore(root, rel) {
   const by = rel ? git(root, ['check-ignore', '-v', '--', rel]) : null, pattern = by && /^.*?:\d+:(.*)\t/.exec(by)?.[1];
   return !!pattern && !pattern.startsWith('!') && !/^[/*]*$/.test(pattern);
 }

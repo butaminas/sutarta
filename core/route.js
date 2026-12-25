@@ -26,6 +26,7 @@ import { teamConfig, manifest, repoMatch, repoKey, inReach } from './team.js';
 /** left: the repos no readable room lists. @typedef {{ parts: PlanPart[], left: string[], error?: undefined }} Plan */
 /** tie: the person has to say which room. @typedef {{ error: string, rooms: string[], tie?: boolean }} NoPlan */
 /** A piece of a command line and the folder it runs in. every: in every package there. @typedef {{ dir: string, text: string, every?: boolean }} Part */
+import { matches, globPrefix } from './glob.js';
 import { transportFor } from './transports/index.js';
 import { asSpelled } from './disk.js';
 import { repoChain, chainOf, identityOf, submodules, realish, gitDirs } from './repos.js';
@@ -295,6 +296,29 @@ export function partsBlocked(parts, runs, root) {
     }
   }
   return null;
+}
+
+// The commands of a block kept in `root`, as they are spelled in a repo inside it (a submodule), where the block holds
+// too: with that folder, or something in it, under --paths, each of its commands; and a command that runs there itself
+// (npm --prefix packages/x run reset). [] when it doesn't reach that repo.
+/** @param {string[]} runs @param {string[]} paths @param {string} root @param {string} inside its root, real @returns {string[]} */
+export function runsInside(runs, paths, root, inside) {
+  const top = realish(root), rel = path.relative(top, inside).split(path.sep).join('/');
+  const named = paths.some((g) => matches(g, rel, top) || matches(g, `${rel}/x`, top) || repoAt(g, top) === inside);
+  return runs.flatMap((r) => {
+    const parts = partsOf(r, top), at = parts.map((p) => chainOf(realish(p.dir))[0]);
+    const there = parts.filter((_, i) => at[i] === inside).map((p) => p.text);
+    const elsewhere = at.some((x) => x && x !== top && x !== inside);
+    if (there.length && !elsewhere && (there.length === parts.length || commands(r).length === 1)) return [there.join(' && ')];
+    return named && !there.length && !elsewhere ? [r] : [];
+  });
+}
+/** The repo that what a glob names is in. @param {string} glob @param {string} top */
+const repoAt = (glob, top) => chainOf(realish(path.join(top, globPrefix(glob))))[0];
+/** Is each of these paths the whole folder of a repo inside this one? @param {string[]} paths @param {string} root */
+export function onlyRepos(paths, root) {
+  const top = realish(root);
+  return paths.length > 0 && paths.every((g) => { const f = g.trim().replace(/\/(?:\*\*(?:\/\*)?)?$/, ''), at = realish(path.join(top, f)); return at !== top && !/[*?{]/.test(f) && chainOf(at)[0] === at; });
 }
 
 // Simple commands with the subshells open around each, by number ("(cd x && y); (z)": y in [1], z in [2]).

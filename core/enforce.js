@@ -10,7 +10,8 @@ import { over, branchGone, dayOver, endsInGit, holdFor, writesIn, triggerIndex, 
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
-import { partsBlocked, namesPackage, scriptBlocked } from './route.js';
+import { partsBlocked, namesPackage, scriptBlocked, runsInside, onlyRepos } from './route.js';
+import { chainOf, realish } from './repos.js';
 import { unhidden } from './team.js';
 import { cameUp } from './unused.js';
 
@@ -19,7 +20,7 @@ import { cameUp } from './unused.js';
 /** @import { Part } from './route.js' */
 /** What a moment in a session gives back (session.js); null: nothing to say. ask: the host asks the person, and on their yes runs `command` instead. @typedef {{ deny?: string, allow?: string, ask?: string, command?: string, context?: string, notice?: string }} Result */
 /** A refusal, and the refuse-once keys to keep. @typedef {{ out: Result, keys?: string[] }} Refused */
-/** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. others: other checkouts of it that a shell command reaches. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null, others?: import('./rules.js').Checkouts }} Where */
+/** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. others: other checkouts of it that a shell command reaches. inner: the parts of the command that run in a repo inside it. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null, inner?: Part[], others?: import('./rules.js').Checkouts }} Where */
 
 const P = 'sutarta: ';
 const KEPT = ['hold', 'moment', 'task', 'block'];
@@ -236,16 +237,38 @@ export function checkTaskTrigger({ rules, root, command, session, repo = null })
 // with nothing said about it in advance. Watched (an unwritten rule, broken once): the first attempt
 // in a turn is held back as a reminder; running it anyway is the second breach, and it blocks.
 const EVERYTHING = /^(?:\.\/?|\*+(?:\/\*+)*)$/;
+/** Does the command, or a part of it, run one of these? @param {string} command @param {Part[]|undefined} parts @param {string[]} runs @param {string} root @param {string} [cwd] */
+const runHit = (command, parts, runs, root, cwd = root) => (runs.length ? scriptBlocked(parts || [{ dir: cwd, text: command }], runs, root)
+  || runsBlocked(command, parts ? runs.filter((x) => !namesPackage(x, root) || runsScript(x, root)) : runs, root)
+  || partsBlocked(parts || [], runs.filter((x) => !runsScript(x, root)), root) : null);
+/** @param {Part[]} parts */
+const lineOf = (parts) => parts.map((p) => p.text).join(' && ');
+// A block's commands, in the repo it is kept in and in the repos inside it. A submodule's folder under --paths is a repo
+// of its own: a command is matched there as if the block were kept in it. When --paths are such folders and nothing else,
+// the command in another submodule is not what the block is about.
+/** @param {{ runs: string[], paths: string[], root: string, cwd?: string, command: string, parts?: Part[], inner?: Part[] }} input @returns {string|null} */
+function runsHit({ runs, paths, root, cwd, command, parts, inner = [] }) {
+  if (!runs.length) return null;
+  /** @type {Map<string, Part[]>} */
+  const repos = new Map();
+  for (const p of inner) { const r = chainOf(realish(p.dir))[0]; if (r) repos.set(r, [...(repos.get(r) || []), p]); }
+  let other = false; // it runs in a submodule the block isn't about
+  for (const [r, ps] of repos) {
+    const there = runsInside(runs, paths, root, r), hit = runHit(lineOf(ps), ps, there, r);
+    if (hit) return hit;
+    other ||= !there.length && !!runHit(lineOf(ps), ps, runs, r);
+  }
+  if (other && onlyRepos(paths, root)) return parts ? runHit(lineOf(parts), parts, runs, root, cwd) : null;
+  return runHit(command, parts, runs, root, cwd);
+}
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null }} input @returns {{ b: Memory, what: string }|null} */
-function blockHit({ rules, root, cwd, command, parts, others, file }) {
+function blockHit({ rules, root, cwd, command, parts, inner, others, file }) {
   if (command && /^\s*sutarta\b/.test(command)) return null; // the plugin's own command: never blockable
   for (const b of rules.block) {
     const runs = runsOf(b);
     const paths = (b.meta.paths || []).filter((g) => typeof g === 'string' && !EVERYTHING.test(g.trim()));
     if (command) {
-      const r = runs.length ? scriptBlocked(parts || [{ dir: cwd || root, text: command }], runs, root)
-        || runsBlocked(command, parts ? runs.filter((x) => !namesPackage(x, root) || runsScript(x, root)) : runs, root)
-        || partsBlocked(parts || [], runs.filter((x) => !runsScript(x, root)), root) : null;
+      const r = runsHit({ runs, paths, root, cwd, command, parts, inner });
       if (r) return { b, what: `\`${r}\`` };
       for (const { p, at } of paths.length ? writesIn(command, { root, cwd }, others) : []) { const g = hitsPath(p, paths, at); if (g) return { b, what: p.startsWith(':') || p === '.' ? `this command (it would change ${g})` : p }; }
     }
@@ -264,9 +287,9 @@ const blockedText = (b, root, what, repo, asks) => `${P}stopped before it ran: $
 const watchText = (b, root, what, repo) => `${P}held back: ${what} would break a rule recorded for ${repo || 'this project'}: ${said(b, root)}. Tell the person. If they have changed the rule, record that (sutarta end ${b.meta.id}); running it anyway counts as breaking it again, and from then on it is blocked.`;
 
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null, session: SessionState, turnKey: string, asks?: boolean }} input @returns {Refused|null} */
-export function checkBlock({ rules, root, cwd, command, parts, others, file, session, turnKey, repo = null, asks = true }) {
+export function checkBlock({ rules, root, cwd, command, parts, inner, others, file, session, turnKey, repo = null, asks = true }) {
   if (!rules.block.length) return null;
-  const hit = blockHit({ rules, root, cwd, command, parts, others, file });
+  const hit = blockHit({ rules, root, cwd, command, parts, inner, others, file });
   if (!hit) return null;
   if (hit.b.meta.state === 'active') return { out: denyOut(blockedText(hit.b, root, hit.what, repo, asks)) };
   const key = `b:${turnKey}:${hit.b.meta.id}`;
@@ -276,9 +299,9 @@ export function checkBlock({ rules, root, cwd, command, parts, others, file, ses
 
 // After a command or write went through: a watched block it broke becomes active.
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null, store: Store }} input */
-export function blockBookkeeping({ rules, root, cwd, command, parts, others, file, store }) {
+export function blockBookkeeping({ rules, root, cwd, command, parts, inner, others, file, store }) {
   if (!rules.block.length || store.readOnly) return;
-  const hit = blockHit({ rules, root, cwd, command, parts, others, file });
+  const hit = blockHit({ rules, root, cwd, command, parts, inner, others, file });
   if (!hit || hit.b.meta.state === 'active') return;
   try { store.update(hit.b.meta.id, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString(), ...(store.hostName ? { breach_host: store.hostName } : {}) })); } catch { /* next time */ }
 }

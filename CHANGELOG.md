@@ -7,16 +7,21 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - A hold, a block or a "before you commit" rule that matches no file and no command of the project is no longer saved as if it worked. The agent is told once what isn't covered and what comes nearest (`ui/footer.html`, `npm run reset`), and corrects it or saves it for later. You aren't asked. Rules for other repos, ignored files and programs from elsewhere are saved as before.
+- The same goes for a note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`). It used to be saved without a word, and never came up on those files.
+- A block on a command and a submodule's folder no longer stops that command in the other submodules: with `git clean` blocked for `packages/submodule-b`, it runs in `submodule-a`. In the main repo itself it stays stopped.
 - A hold or block on a path outside the project (`/etc/hosts`, `~/.zshrc`), or on another repo's without naming that repo, is refused with the reason. Before, it was saved and stopped nothing.
 
 ### Fixed
 
+- **A block on a command in a submodule's folder now stops every way to run it there.** Saved in the main repo with `packages/submodule-c` as its path, it let `npm --prefix packages/submodule-c run reset`, `pnpm --filter`, the script's own path and `git submodule foreach` through. Blocks you saved earlier start working as they are.
+- A rule that the agent writes into `CLAUDE.md` or `AGENTS.md` with a script (`python3 - <<EOF`) counts as recorded. Before, the agent was told in a later session that it wasn't, and wrote it again.
 - **Holds and blocks now work on Nuxt, Next.js and SvelteKit pages with brackets in their name.** A hold on `pages/users/[id].vue`, `app/[slug]/page.tsx` or `app/[slug]/**` was saved and stopped nothing, since `[id]` was read as "an i or a d". And with `pages/**` on hold, `rm 'pages/users/[id].vue'` went through. Rules you saved earlier start working as they are. `file[12].js` still means `file1.js` and `file2.js` too.
 - A path given as `/ui/footer.html` or as a whole path into the project is read from the project's root. Before, such a rule stopped nothing.
 - A day that isn't in the calendar (`2026-02-30`) is refused.
 - When a rule that covers nothing is saved all the same, the answer says that it covers nothing here yet, not that what it covers is held back.
 - An agent that made up a date for something you just said is told how many days ago that is, and to leave the date out. The skills no longer ask for one.
 - In pi, a sutarta command that doesn't exist, run by its whole path, gets the usage error and is no longer refused as "switching off sutarta".
+- A shell command that only writes a text with `$SUTARTA_DATA` in it to a file is no longer refused as a change to sutarta's own data. It still is when the same command could run that text, or when the text has the folder's own path in it.
 
 ## [0.10.1] - 2026-12-25
 

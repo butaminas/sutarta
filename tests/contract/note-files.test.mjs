@@ -1,0 +1,50 @@
+// A note for another repo that names files: it comes up on them also when the session is opened in the folder the repos
+// are in, and one whose files are in none of the repos says so when it is saved.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { contract, edit, git, ok, put } from './drivers.mjs';
+import { tmpdir } from '../helpers.mjs';
+
+// backend and deploy side by side, and a folder both share their rules in.
+function repos() {
+  const base = fs.realpathSync(tmpdir()), work = path.join(base, 'work'), space = path.join(base, 'space');
+  put(work, 'backend/src/config.js', 'x\n'); put(work, 'deploy/charts/backend/values.yaml', 'tag: 1.3.0\n');
+  for (const r of ['backend', 'deploy']) { const d = path.join(work, r); git(d, 'init', '-q', '-b', 'main'); git(d, 'remote', 'add', 'origin', `https://example.invalid/acme/${r}.git`); }
+  put(space, 'repos.json', JSON.stringify({ version: 1, name: 'shared', repos: Object.fromEntries(['backend', 'deploy', 'mobile'].map((r) => [r, { match: [`example.invalid/acme/${r}`] }])) }));
+  return { work, env: { SUTARTA_SHARED: space } };
+}
+const note = (s, files, to = 'deploy') => s.sutarta('remember', '--kind', 'note', '--text', 'The backend needs CACHE_URL from now on', '--who', 'me', '--why', 'none', '--about', 'cache url', '--files', files, '--repos', to);
+
+contract('a note for files of another repo comes up on them, opened there or in the folder the repos are in', (host) => {
+  const { work, env } = repos();
+  const s = host.session(path.join(work, 'backend'), { env });
+  s.says('The backend needs CACHE_URL from now on.');
+  ok(note(s, 'charts/**/values*.yaml'));
+  for (const [root, file] of [[path.join(work, 'deploy'), 'charts/backend/values.yaml'], [work, 'deploy/charts/backend/values.yaml']]) {
+    const there = host.session(root, { data: s.data, env });
+    there.says('Set the tag to 1.4.0.');
+    assert.match(there.tries(edit(file, '1.3.0', '1.4.0')).context, /CACHE_URL/, root);
+  }
+});
+
+contract('a note whose files are in none of the repos it is for is asked about once, before it is saved', (host) => {
+  const { work, env } = repos();
+  const s = host.session(path.join(work, 'backend'), { env });
+  s.says('The backend needs CACHE_URL from now on.');
+  const first = note(s, 'deploy/**');
+  assert.equal(first.status, 4);
+  assert.match(first.stderr, /nothing was saved yet: no file in deploy matches --files 'deploy\/\*\*'.*root of the repo it is in/);
+  assert.doesNotMatch(s.sutarta('list').stdout, /\d{8}-[0-9a-f]{8}/);
+  ok(note(s, 'deploy/**')); // for something still to come
+});
+
+contract('…and nothing is asked when one of them is there, git ignores it, or a repo is not on this disk', (host) => {
+  for (const [files, to] of [['deploy/**, charts/**', 'deploy'], ['**/.env*', 'deploy'], ['config/**', 'deploy,mobile'], ['src/**', 'backend,deploy'], ['config/**', 'all']]) {
+    const { work, env } = repos();
+    put(work, 'deploy/.gitignore', '.env*\n');
+    const s = host.session(path.join(work, 'backend'), { env });
+    s.says('The backend needs CACHE_URL from now on.');
+    ok(note(s, files, to));
+  }
+});
