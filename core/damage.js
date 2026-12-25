@@ -38,7 +38,7 @@ export function closed(dir) {
   }
 }
 
-/** One thing that can't be read, in the words for the agent and for the person. @typedef {{ agent: string, person: string }} Said */
+/** One thing that can't be read, in the words for the agent and for the person. waits: nothing is damaged. @typedef {{ agent: string, person: string, waits?: boolean }} Said */
 /** The shared spaces of which it can't be told whether this project is in them. @param {Store} store @returns {Said[]} */
 function closedSpaces(store) {
   const cfg = teamConfig(store.env, { dataRoot: store.data });
@@ -60,9 +60,29 @@ function closedSpaces(store) {
   });
 }
 
+// Rules that are still where versions up to 0.9.2 kept them (former.js). They may be whole and the only copy, so nobody is
+// told that they are damaged, or to delete them. Whether they hold is said where it is known.
+/** @param {Store} store @returns {Said[]} */
+function notYet(store) {
+  /** @type {Map<string, typeof store.left>} */
+  const by = new Map();
+  for (const l of store.left) by.set(l.why, [...(by.get(l.why) || []), l]);
+  return [...by.values()].map((l) => {
+    const many = l.length > 1, [{ why, fix, busy }] = l, files = filesOf(l.map((x) => x.file)), them = many ? 'them' : 'it';
+    const what = `${many ? `${l.length} files` : 'a file'} with rules of this project`, because = oneLine(why, 400), off = busy ? '' : ` Until then what is in ${them} stops nothing.`;
+    return {
+      waits: true,
+      agent: `${what}, kept in another place by versions up to 0.9.2, couldn't be brought over yet (${because}): ${files}. sutarta tries again at the next start.${off} Don't delete ${them}: ${many ? 'they' : 'it'} may be the only copy`,
+      person: `sutarta couldn't bring over ${what} yet, from where versions up to 0.9.2 kept ${them}: ${files} (${because}). It tries again at the next start.${off} Don't delete ${them}: ${many ? 'they' : 'it'} may be the only copy.${fix ? ` What you can do: ${fix}.` : ''}`,
+    };
+  });
+}
+/** @param {string[]} l */
+const filesOf = (l) => `${l.slice(0, 5).join(', ')}${l.length > 5 ? ` and ${l.length - 5} more` : ''}`;
+
 /** What can't be read of a project's rules. @param {Store} store @returns {Said[]} */
 function damage(store) {
-  return [...closedSpaces(store), ...[{ store, name: '' }, ...store.rooms.map((r) => ({ store: r.store, name: r.url }))].flatMap(({ store: s, name }) => {
+  return [...closedSpaces(store), ...notYet(store), ...[{ store, name: '' }, ...store.rooms.map((r) => ({ store: r.store, name: r.url }))].flatMap(({ store: s, name }) => {
     const shut = closed(s.memDir), of = name ? `the shared space ${oneLine(name, 120)}` : 'this project';
     if (shut) {
       const why = oneLine(shut.why, 400);
@@ -71,13 +91,13 @@ function damage(store) {
         person: `sutarta can't read the rules of ${of}: ${why}. No hold or block of ${of} stops anything now. What you can do: ${shut.fix}.`,
       }];
     }
-    const all = s.scan('all'), bad = [...s.unread(), ...s.left];
+    const all = s.scan('all'), bad = s.unread();
     if (!bad.length) return [];
     // One that had ended stops nothing, readable or not: nothing to tell.
     const was = bad.map((f) => ({ f, m: all.find((i) => i.f === f) })).filter((x) => !x.m || x.m.meta.status === 'active');
     return [was.filter((x) => x.m), was.filter((x) => !x.m)].flatMap((l, lost) => {
       if (!l.length) return [];
-      const files = `${l.slice(0, 5).map((x) => path.resolve(s.memDir, x.f)).join(', ')}${l.length > 5 ? ` and ${l.length - 5} more` : ''}`, many = l.length > 1;
+      const files = filesOf(l.map((x) => path.join(s.memDir, x.f))), many = l.length > 1;
       const file = `${many ? 'files' : 'file'} of ${many ? `${l.length} rules` : 'a rule'} of ${of}`;
       return [{
         agent: `the file of ${many ? `${l.length} rules` : 'a rule'} of ${of} is damaged or closed, so ${lost ? "it isn't known what it says, and it stops nothing" : 'what was last read of it still holds'}: ${files}`,
@@ -92,7 +112,7 @@ function damage(store) {
 export function damageSaid(store) {
   const all = damage(store);
   return {
-    agent: all.length ? `${all.map((x) => P + x.agent).join('.\n')}. Until the person puts that right (or deletes a rule's damaged file), don't take it that there is no rule: tell them so before you change anything.` : '',
+    agent: all.length ? `${all.map((x) => P + x.agent).join('.\n')}. ${all.every((x) => x.waits) ? 'Until that is done' : "Until the person puts that right (or deletes a rule's damaged file)"}, don't take it that there is no rule: tell ${all.every((x) => x.waits) ? 'the person' : 'them'} so before you change anything.` : '',
     person: all.map((x) => x.person).join('\n'),
   };
 }

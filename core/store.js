@@ -75,6 +75,7 @@ function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
+export const LOCKED = 'store is locked';
 // Run fn while holding a lock folder. A lock older than staleMs was left by a process that died.
 /** @template T @param {string} lock @param {() => T} fn @param {{ staleMs?: number, tries?: number }} [opts] @returns {T} */
 export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
@@ -91,7 +92,7 @@ export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
           continue;
         }
       } catch { continue; }
-      if (i > tries) throw new Error('store is locked');
+      if (i > tries) throw new Error(LOCKED);
       sleep(20);
     }
   }
@@ -230,7 +231,7 @@ export class Store {
     this.rooms = [];
     /** @type {Room|null} */
     this.team = null;
-    /** The files of rules kept under the project's former key that couldn't be taken over (former.js). @type {string[]} */
+    /** The files of rules kept under the project's former key that couldn't be brought over yet (former.js). @type {import('./former.js').Left[]} */
     this.left = [];
     /** This store holds a shared space's memories. */
     this.shared = false;

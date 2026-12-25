@@ -38,7 +38,7 @@ You talk to Claude as usual. Claude runs sutarta for you.
 
 | You say | What happens |
 |---|---|
-| "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**. Edits to the footer are refused, in this session and the next ones. When the branch merges, the hold ends by itself. |
+| "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**. Edits to the footer are refused, in this session and the next ones. When the branch merges, the hold ends by itself, and you are told. "Until 1.4 is tagged" and "until Friday" work too. |
 | "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md` (or in `AGENTS.md`, when Claude reads that), with who said it, the date and the reason. An old line on the same subject is edited, not duplicated. |
 | "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a package script, or spelled differently. Only you can lift it: when you ask Claude to, Claude Code shows you the command to approve first. |
 | In `backend`: "The API moves to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your **shared space** for `frontend` and `deploy`. The next session in each gets it, with who decided it and why. |
@@ -173,7 +173,7 @@ Then start `codex`. It says that hooks need your review: choose "Trust all and c
 
 Sutarta also has an extension for [pi](https://pi.dev). **No real session has been held with it yet.** It has run in pi 1.11.0 on macOS with a script in the model's place, on 2026-12-25: a hold was kept, and stopped an edit, a shell command and a script's call. How a real model takes what sutarta tells it isn't known.
 
-It needs Node.js 22+ and git 2.34+. In a terminal, with the newest [release](https://github.com/butaminas/sutarta/releases) in place of `vX.Y.Z` (0.9.1 and older hold nothing for pi):
+It needs Node.js 22+ and git 2.34+. In a terminal, with the newest [release](https://github.com/butaminas/sutarta/releases) in place of `vX.Y.Z` (0.9.2 and older hold nothing for pi):
 
 ```
 pi install git:github.com/butaminas/sutarta@vX.Y.Z
