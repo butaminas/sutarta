@@ -4,7 +4,8 @@
 // installed. A plain call that changes one of these is refused. What a script or another extension does isn't seen.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OVER, writesInto, writtenBy } from '../../core/guards.js';
+import { OVER, writesInto } from '../../core/guards.js';
+import { writtenBy } from '../../core/writes.js';
 import { commands } from '../../core/shell.js';
 import { guardOther } from '../claude-code/setting.js';
 

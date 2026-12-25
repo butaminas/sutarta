@@ -10,7 +10,8 @@ import { spawnSync } from 'node:child_process';
 import { commands } from '../../core/shell.js';
 import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
-import { writesInto, writtenBy, copiesPlainly, OVER } from '../../core/guards.js';
+import { writesInto, copiesPlainly, OVER } from '../../core/guards.js';
+import { writtenBy } from '../../core/writes.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
