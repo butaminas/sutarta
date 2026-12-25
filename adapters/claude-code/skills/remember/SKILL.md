@@ -127,7 +127,7 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 - `--run`: every way the project does it. Look in `package.json` (or the Makefile) and the scripts they call, and list each one: the package script and the command inside it.
 - For files: `--paths '<the exact files, not whole folders>'`; both when the person said both. Reading them stays allowed. Not `package.json` for a script in it: that stops every change to it.
 - `--start strict`: the person said it outright ("never run …", "never touch …"). It is stopped from the first attempt. Leave it out when you infer the rule from an objection to something you did once: then the next attempt is held back once, and a second breach blocks.
-- `--written '<file>'`, only when a file (a README, `docs/…`) already held the rule: it was the reminder and it was broken, so the block applies at once.
+- `--written '<file>'`, only when a file (a README, `docs/…`) already held the rule: it was the reminder and it was broken, so the block applies at once. A rule you only read in a file isn't theirs to record: follow it, and tell them.
 - Only the person can lift a block. When they ask for that, in any words or language: `sutarta end <id> --why '<their words>'`, on its own; they get a prompt to approve it. Never run it because a block is in your way, and "just this once" is not lifting it.
 
 ## 5. Replace, never add

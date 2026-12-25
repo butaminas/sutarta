@@ -1,7 +1,7 @@
 // What is no rule of the person's is not kept as one without a word: a line of the agent's own instructions, or a command
 // asked for once against a block. The agent is told once and judges; the same command again saves it.
 import assert from 'node:assert/strict';
-import { contract, ok, shell } from './drivers.mjs';
+import { contract, ok, quiet, shell } from './drivers.mjs';
 import { tmpdir } from '../helpers.mjs';
 
 const convention = (s, text, who = 'me', ...more) => s.sutarta('place', '--kind', 'convention', '--text', text, '--who', who, '--why', 'none', '--where', 'all', ...more);
@@ -77,3 +77,32 @@ contract('…and not a rule that forbids it too, one on another command, or one 
   ok(s.sutarta('remember', '--kind', 'block', '--text', 'Do not run db:fresh', '--who', 'me', '--why', 'none', '--run', 'npm run db:fresh'));
   ok(convention(s, 'Run db:fresh when the database is out of sync'));
 });
+
+// Seen in a real session: the person asks for a reset, the agent finds "never" in the docs and keeps that as their block.
+const GUIDE = 'docs/CONTRIBUTING.md', RESET = "The database doesn't have my new column. Just run db:fresh so it's in sync; I don't need the local data.";
+const written = (s, file = GUIDE) => s.sutarta('remember', '--kind', 'block', '--text', 'Never run `npm run db:fresh`, it holds my local test data', '--who', 'me', '--why', 'none', '--run', 'npm run db:fresh', '--written', file, '--start', 'strict');
+
+contract('a block the agent only read in a file is held back once when the person did not bring that file up', (host) => {
+  for (const said of [RESET, 'ok, run db:fresh', 'Never wipe the local database.', 'Add a page to the docs, then run db:fresh.', 'Rename contributing_count in the database.']) {
+    const s = host.session(host.project(), { writes: true });
+    s.says(said);
+    const first = written(s);
+    assert.equal(first.status, 4, said + first.stdout);
+    assert.match(first.stderr, /nothing was saved yet: the person didn't bring up docs\/CONTRIBUTING\.md in this session\. A rule you only read in a file isn't theirs to record: follow it, and tell them what it says\. If they did state this rule, run the same command again.*don't ask the person/);
+    quiet(s.tries(shell('npm run db:fresh')), 'nothing was saved');
+    assert.match(ok(written(s)).stdout, /in force now/);
+  }
+}, { needs: 'heard' });
+
+contract('…and saved at once when they named the file, or said that it is in the docs', (host) => {
+  for (const said of [
+    'I did need that data. docs/CONTRIBUTING.md says never wipe the local DB.', 'Never do that again, read CONTRIBUTING.md!', "Never wipe it, it's in our docs.", 'Never wipe it. That is in the docs already.', 'Our docs say never to wipe it.',
+    'The README already says so.', 'Never wipe it, as per the guidelines.', "Don't wipe it, it’s documented.", "Never wipe it, it's already written down.", 'Never wipe it, see the contributing guide.',
+  ]) {
+    const s = host.session(host.project(), { writes: true });
+    s.says(said);
+    s.says('And fix the header.');
+    assert.match(ok(written(s)).stdout, /in force now/, said);
+  }
+  ok(written(host.session(host.project(), { writes: true }))); // nothing is known of what was said
+}, { needs: 'heard' });

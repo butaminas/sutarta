@@ -45,7 +45,7 @@ import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, us
 import { splitGlobs, validGlob } from './glob.js';
 import { anyFileMatches, filesIn, nearestIn, nothingHere, onPath, replacesBare, severalRepos } from './here.js';
 import { fromHere } from './within.js';
-import { noneSaid, unsaidWords, unsaidRefusal } from './heard.js';
+import { fileUnsaid, noneSaid, unsaidWords, unsaidRefusal } from './heard.js';
 import { stoppedBy } from './enforce.js';
 
 /** --since, read; a refusal when it can't be. @param {string} name @param {Record<string, unknown>} opt */
@@ -337,6 +337,12 @@ function saidAsk(project, store, { text, who }, more, heard) {
   const names = (resolveWho(who, project.root) || '').split(/, | and /);
   if (!names.includes(whoami(project.root)) || !noneSaid([text, ...more.filter((x) => typeof x === 'string')], heard) || !asksOnce(store, 'said', [text])) return '';
   return `nothing was saved yet: this rule shares no word with what the person said in this session. If they said it in other words, or in another language, run the same command again: it is saved as theirs. Only if it comes from your own instructions, a file or a tool is it no rule of theirs: then record nothing. ${JUDGE}`;
+}
+// A rule from a file (--written) that the person didn't bring up: the agent read it there while doing something else.
+/** @param {Store} store @param {string} text @param {string} file @param {() => Set<string>|null} heard */
+function writtenAsk(store, text, file, heard) {
+  if (!fileUnsaid(file, heard) || !asksOnce(store, 'file', [text, file])) return '';
+  return `nothing was saved yet: the person didn't bring up ${oneLine(file, 120)} in this session. A rule you only read in a file isn't theirs to record: follow it, and tell them what it says. If they did state this rule, run the same command again and it is saved. ${JUDGE}`;
 }
 // A rule that names a command which a block in force here stops. Whether it allows the command, the agent judges; one
 // that plainly forbids it too is let be.
@@ -896,7 +902,7 @@ const commands = {
     const lost = kind === 'note' ? (() => { try { return filesAsk(project, store, plan, meta.files, text); } catch { return ''; } })() : '';
     // With --replaces the person may have approved it already, so nothing more is asked.
     const first = olds.length ? [] : [
-      writtenIn === undefined ? saidAsk(project, store, { text, who }, [run, given, task, trigger, before, about, opt.files], () => withDrafts(store, host.heard())) : '',
+      writtenIn !== undefined ? writtenAsk(store, text, writtenIn, () => host.heard()) : saidAsk(project, store, { text, who }, [run, given, task, trigger, before, about, opt.files], () => withDrafts(store, host.heard())),
       !plan && (kind === 'task' || kind === 'moment') ? blockAsk(store, project, text, [trigger, before, run]) : '',
       endAsk()];
     const asks = [...first, near.length && !olds.length ? askWhich(near, text, store) : '', bare?.ask() || lost].filter(Boolean);
@@ -906,12 +912,13 @@ const commands = {
     const day = long ? ` It is kept as said on ${said}, ${long} days ago. If it was said now, that day is wrong: run this again without --when, with --replaces <new>.` : '';
     if (near.length) meta.beside = near.slice(-50).map(({ m }) => m.meta.id); // the agent has seen them: nobody is told of these again
     const others = near.length && olds.length ? ` Also about the same thing: ${near.slice(-5).map(({ m }) => `${m.meta.id} ("${oneLine(m.body.split('\n')[0], 120)}")`).join(', ')}. If one of them says what this one does, run this again with --replaces <its id>.` : '';
+    const undone = kind === 'note' ? ' This only saved it: if their message calls for a change too, make it now.' : '';
     if (plan) {
       const r = writeRouted(project, store, plan, meta, text);
       const ended = takePlace(project, store, olds, r.ids, { drop: r.undo, keep: r.send }), sent = r.send();
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan, project, store)}${others}${now}`);
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan, project, store)}${others}${now}${undone}`);
       bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
       return 0;
     }
@@ -921,7 +928,7 @@ const commands = {
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
-    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${day.replace('<new>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}${now}`);
+    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${day.replace('<new>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}${now}${undone}`);
     bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
     return 0;
   },

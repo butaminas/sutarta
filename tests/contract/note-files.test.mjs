@@ -20,11 +20,11 @@ contract('a note for files of another repo comes up on them, opened there or in 
   const { work, env } = repos();
   const s = host.session(path.join(work, 'backend'), { env });
   s.says('The backend needs CACHE_URL from now on.');
-  ok(note(s, 'charts/**/values*.yaml'));
+  assert.match(ok(note(s, 'charts/**/values*.yaml')).stdout, / This only saved it: if their message calls for a change too, make it now\.\n$/);
   for (const [root, file] of [[path.join(work, 'deploy'), 'charts/backend/values.yaml'], [work, 'deploy/charts/backend/values.yaml']]) {
     const there = host.session(root, { data: s.data, env });
     there.says('Set the tag to 1.4.0.');
-    assert.match(there.tries(edit(file, '1.3.0', '1.4.0')).context, /CACHE_URL/, root);
+    assert.match(there.tries(edit(file, '1.3.0', '1.4.0')).context, /CACHE_URL[^]*Make what you change here fit it too, and tell the person in one line what you did for it, or why nothing\./, root);
   }
 });
 

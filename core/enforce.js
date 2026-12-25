@@ -159,7 +159,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
   const lines = shown.map((m) => `- ${m.meta.repo ? `from ${m.meta.repo}: ` : ''}"${m.body.split('\n')[0]}" — ${attribution(m.meta, { me })}${m.meta.why ? `: ${m.meta.why}` : ''}`);
   return {
     ids: due.map((m) => m.meta.id),
-    text: `${P}the shared space keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nIt is a fact about the system this code is part of. Let it shape what you build here, without being asked (for example handle the case it describes), and tell the person in one line how it did. Don't record it again.`,
+    text: `${P}the shared space keeps ${shown.length > 1 ? 'these notes' : 'this note'} about what you are working on${names.size ? ' (recorded in a related repo)' : ''}:\n${lines.join('\n')}${more ? `\n(${more} older note(s) on the same topic: sutarta list --kind note)` : ''}\nMake what you change here fit ${shown.length > 1 ? 'them' : 'it'} too, and tell the person in one line what you did for ${shown.length > 1 ? 'them' : 'it'}, or why nothing. Don't record ${shown.length > 1 ? 'them' : 'it'} again.`,
   };
 }
 

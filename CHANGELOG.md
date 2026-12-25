@@ -8,6 +8,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said (the agent's own instructions, say), the agent is told once that such a thing is no rule of yours; it drops it, or saves it if you did say it in other words. The same when a new rule is about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it. You aren't asked.
 - A note whose `--files` are words and no path (`--files 'deploy values'`), or that is for every repo and matches a file in none, is asked about once too; the agent is told which files come nearest. You aren't asked.
+- **A rule the agent only read in a file is no longer recorded as yours without a word.** Asked to reset the database, an agent found "never reset it" in the docs and kept that as a firm block in your name. When you brought up neither that file nor your docs, it is now told once that such a rule is to be followed, not recorded; the same command again saves it. You aren't asked.
+- When a note from another repo comes up, the agent is told to make its change fit the note and to say in one line what it did for it, or why nothing. After saving a note it is told to go on with what your message also calls for.
 
 ### Fixed
 

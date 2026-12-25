@@ -43,7 +43,7 @@ test('notes: a fact said in the API reaches Claude in the UI when the work touch
   const c = ctxOf(web.prompt('Add a "remember me" checkbox to the login page.')) || '';
   assert.match(c, /from api: "User sessions are short now/);
   assert.match(c, /security review asked for it/);
-  assert.match(c, /Let it shape what you build here/);
+  assert.match(c, /Make what you change here fit it too, and tell the person in one line what you did for it, or why nothing\. Don't record it again\./);
   // Once per session.
   assert.doesNotMatch(ctxOf(web.pre('Edit', { file_path: path.join(webRoot, 'src/pages/auth/LoginForm.vue'), old_string: 'a', new_string: 'b' })) || '', /quick logouts/);
   // A fresh session where only a file touches it: the path brings it up (auth/, LoginForm).

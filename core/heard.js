@@ -3,6 +3,7 @@
 // never gave is worse than none ("why?" would get a guess back as their reason). The words come from
 // the host (host.heard: the person's messages this session, as text.js tokens), read in memory;
 // nothing is kept.
+import path from 'node:path';
 import { tokens } from './text.js';
 
 // Words that add no claim of their own to a reason ("not merged yet").
@@ -24,17 +25,27 @@ export function unsaidWords(why, heardFn) {
 }
 
 // What the readers of a conversation add to its words (no word has a "!"): the person agreed to something, so a rule may be
-// in the agent's words; they wrote letters English doesn't have, so it may be a translation.
-export const YES_MARK = 'yes!', OTHER_MARK = 'other!';
+// in the agent's words; they wrote letters English doesn't have, so it may be a translation; they said that something stands in the project's docs.
+export const YES_MARK = 'yes!', OTHER_MARK = 'other!', DOCS_MARK = 'docs!';
 export const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
+const DOCS = '(?:docs?|documentation|readme|contributing|guidelines?|handbook|wiki|(?:agents|claude)\\.md)';
+const IN_DOCS = new RegExp(`\\b${DOCS}\\b[^.,;\\n]{0,20}\\b(?:says?|said|states?|forbids?|tells?|warns?)\\b`
+  + `|\\b(?:it['’]?s|(?:that|this)(?:['’]s| is)|it is|is|stands?|written|noted|says? so|see|as|per|according to)\\s+(?:(?:already|also|right there|in|to|the|our|my|your|project) *){0,4}\\b${DOCS}\\b`
+  + "|\\b(?:is|it['’]?s|already)\\s+(?:already\\s+)?(?:documented|written down)\\b", 'i');
 /** @param {string} text */
-export const marksIn = (text) => [...(AGREE.test(text) ? [YES_MARK] : []), ...(/(?![\x00-\x7f])\p{L}/u.test(text) ? [OTHER_MARK] : [])];
+export const marksIn = (text) => [...(AGREE.test(text) ? [YES_MARK] : []), ...(/(?![\x00-\x7f])\p{L}/u.test(text) ? [OTHER_MARK] : []), ...(IN_DOCS.test(text) ? [DOCS_MARK] : [])];
 /** Did the person say not one word of this rule? No, too, where that can't be told. @param {(string|undefined)[]} rule @param {(() => Set<string>|null)|null} [heardFn] */
 export function noneSaid(rule, heardFn) {
   const heard = heardFn ? heardFn() : null, words = [...tokens(rule.filter(Boolean).join(' '))];
   if (!heard || !words.length || heard.has(YES_MARK) || heard.has(OTHER_MARK)) return false;
   const stems = new Set([...heard].map((w) => w.slice(0, 4)));
   return stems.size > 0 && !words.some((w) => stems.has(w.slice(0, 4)));
+}
+
+/** Did the person not bring up this file, nor say that it is in the docs? No, too, where nothing is known of what they said. @param {string} file @param {(() => Set<string>|null)|null} [heardFn] */
+export function fileUnsaid(file, heardFn) {
+  const heard = heardFn ? heardFn() : null;
+  return !!heard && heard.size > 0 && !heard.has(DOCS_MARK) && !heard.has(`=${path.basename(file).toLowerCase()}`);
 }
 
 /** @param {string} cmd @param {string} why */
