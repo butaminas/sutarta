@@ -10,7 +10,8 @@ import { over, branchGone, dayOver, endsInGit, holdFor, writesIn, triggerIndex, 
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
-import { partsBlocked, namesPackage, scriptBlocked, runsInside, onlyRepos } from './route.js';
+import { partsBlocked, namesPackage, scriptBlocked, runsInside } from './route.js';
+import { plainlyElsewhere } from './elsewhere.js';
 import { chainOf, realish } from './repos.js';
 import { unhidden } from './team.js';
 import { cameUp } from './unused.js';
@@ -245,21 +246,21 @@ const runHit = (command, parts, runs, root, cwd = root) => (runs.length ? script
 const lineOf = (parts) => parts.map((p) => p.text).join(' && ');
 // A block's commands, in the repo it is kept in and in the repos inside it. A submodule's folder under --paths is a repo
 // of its own: a command is matched there as if the block were kept in it. When --paths are such folders and nothing else,
-// the command in another submodule is not what the block is about.
-/** @param {{ runs: string[], paths: string[], root: string, cwd?: string, command: string, parts?: Part[], inner?: Part[] }} input @returns {string|null} */
-function runsHit({ runs, paths, root, cwd, command, parts, inner = [] }) {
+// the command in another submodule is not what the block is about: only for a line that plainly runs there (elsewhere.js).
+/** @param {{ runs: string[], paths: string[], root: string, cwd?: string, command: string, parts?: Part[], inner?: Part[], typed?: { cwd: string, command: string } }} input @returns {string|null} */
+function runsHit({ runs, paths, root, cwd, command, parts, inner = [], typed }) {
   if (!runs.length) return null;
   /** @type {Map<string, Part[]>} */
   const repos = new Map();
   for (const p of inner) { const r = chainOf(realish(p.dir))[0]; if (r) repos.set(r, [...(repos.get(r) || []), p]); }
-  let other = false; // it runs in a submodule the block isn't about
   for (const [r, ps] of repos) {
     const there = runsInside(runs, paths, root, r), hit = runHit(lineOf(ps), ps, there, r);
     if (hit) return hit;
-    other ||= !there.length && !!runHit(lineOf(ps), ps, runs, r);
   }
-  if (other && onlyRepos(paths, root)) return parts ? runHit(lineOf(parts), parts, runs, root, cwd) : null;
-  return runHit(command, parts, runs, root, cwd);
+  const hit = runHit(command, parts, runs, root, cwd);
+  if (!hit || !inner.length || parts?.length) return hit;
+  const hits = (/** @type {string} */ text, /** @type {string} */ dir) => !!runHit(text, [{ dir, text }], runs, chainOf(dir)[0] || dir);
+  return plainlyElsewhere({ line: typed?.command ?? command, cwd: typed?.cwd ?? cwd ?? root, root, paths, hits }) ? null : hit;
 }
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null }} input @returns {{ b: Memory, what: string }|null} */
 function blockHit({ rules, root, cwd, command, parts, inner, others, file }) {
@@ -268,7 +269,7 @@ function blockHit({ rules, root, cwd, command, parts, inner, others, file }) {
     const runs = runsOf(b);
     const paths = (b.meta.paths || []).filter((g) => typeof g === 'string' && !EVERYTHING.test(g.trim()));
     if (command) {
-      const r = runsHit({ runs, paths: (b.meta.paths || []).filter((g) => typeof g === 'string'), root, cwd, command, parts, inner });
+      const r = runsHit({ runs, paths: (b.meta.paths || []).filter((g) => typeof g === 'string'), root, cwd, command, parts, inner, typed: others });
       if (r) return { b, what: `\`${r}\`` };
       for (const { p, at } of paths.length ? writesIn(command, { root, cwd }, others) : []) { const g = hitsPath(p, paths, at); if (g) return { b, what: p.startsWith(':') || p === '.' ? `this command (it would change ${g})` : p }; }
     }

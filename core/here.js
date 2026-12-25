@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { list } from './args.js';
 import { asksOnce, drafted } from './replace.js';
-import { globPrefix, globToRegExp, matches, matchesAny, reaches } from './glob.js';
+import { expandBraces, globPrefix, globToRegExp, matches, matchesAny, reaches } from './glob.js';
 import { git } from './git.js';
+import { gitlinks } from './repos.js';
 import { UNKNOWN, asScript, canonical, fileAt, stem, taskWords } from './rules.js';
 import { findSecrets } from './secrets.js';
 import { commands, isShell, scriptName } from './shell.js';
@@ -58,9 +59,9 @@ const gitFiles = (root) => git(root, ['ls-files', '-z', '--cached', '--others', 
 /** @param {string} root */
 const ignoredHere = (root) => git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'], { timeout: 10000 })?.split('\0').filter(Boolean).map((f) => f.replace(/\/$/, '')) ?? [];
 /** @param {string} root */
-const submodules = (root) => git(root, ['ls-files', '-z', '-s'], { timeout: 10000 })?.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1)).slice(0, 200) ?? [];
+const submodules = (root) => gitlinks(root).slice(0, 200);
 /** Would git ignore it by its name, were it there? A .gitignore that starts with everything (/*) and lists what is kept says nothing about a name. @param {string} root @param {string} rel */
-export function wouldIgnore(root, rel) {
+function wouldIgnore(root, rel) {
   const by = rel ? git(root, ['check-ignore', '-v', '--', rel]) : null, pattern = by && /^.*?:\d+:(.*)\t/.exec(by)?.[1];
   return !!pattern && !pattern.startsWith('!') && !/^[/*]*$/.test(pattern);
 }
@@ -129,6 +130,12 @@ function coversFile(glob, here) {
   if (fs.existsSync(path.join(root, g.replace(/(?:\/\*+)+$/, '')))) return true;
   if (ignoredHere(root).some((f) => reaches(g, f, root) || matches(g, f, root) || (globPrefix(g) + '/').startsWith(`${f}/`))) return true;
   return wouldIgnore(root, g.replace(/\*+/g, 'x').replace(/[?[\]{}]/g, 'x'));
+}
+
+/** Does a repo have a file one of these patterns covers, also one git ignores, or would, were it there? Git's own list, so a build or vendor folder that is committed counts. @param {string} root @param {string[]} globs */
+export function filesIn(root, globs) {
+  const here = project(root);
+  return globs.flatMap(expandBraces).some((g) => coversFile(g, here) || ['', 'x'].some((x) => wouldIgnore(root, g.replace(/^\.\//, '').replace(/\*\*\//g, '').replace(/\/\*\*$/, '/x').replace(/[*?]+/g, x).replace(/\/$/, ''))));
 }
 
 // Programs that are also everyday words, so that what a person calls something reads as a command: "reset db".

@@ -43,7 +43,7 @@ import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, us
 /** @import { Args, KeptKind } from './args.js' */
 
 import { splitGlobs, validGlob } from './glob.js';
-import { anyFileMatches, nothingHere, onPath, replacesBare, severalRepos, wouldIgnore } from './here.js';
+import { anyFileMatches, filesIn, nothingHere, onPath, replacesBare, severalRepos } from './here.js';
 import { fromHere } from './within.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
 
@@ -301,8 +301,7 @@ function filesAsk(project, store, plan, globs, text) {
   if (!globs?.length || !names.length || plan.parts.some((p) => p.names.includes('*'))) return '';
   const near = nearbyNamed(project);
   const roots = names.map((n) => near.find((x) => x.name === n)?.root || [path.join(path.dirname(project.root), n)].find((d) => fs.existsSync(path.join(d, '.git')) && nameIn(identityOf(d, dataRoot).key) === n));
-  const there = (/** @type {string} */ root, /** @type {string[]} */ mine) => anyFileMatches(root, mine) || mine.some((g) => wouldIgnore(root, g.replace(/\*\*\/?/g, '').replace(/[*?]/g, 'x')));
-  if (roots.some((r, i) => !r || there(r, pathsFor(globs, [names[i]]))) || !asksOnce(store, 'bare', ['note', text, ...globs])) return '';
+  if (roots.some((r, i) => !r || filesIn(r, pathsFor(globs, [names[i]]))) || !asksOnce(store, 'bare', ['note', text, ...globs])) return '';
   return `nothing was saved yet: no file in ${names.join(' or ')} matches --files ${globs.map((g) => `'${oneLine(g, 80)}'`).join(', ')}, so the note would not come up on them. Each is read from the root of the repo it is in (charts/**, not deploy/charts/**). Run it again with what is meant; if it is for something still to come, run the same command again and it is saved. You judge which; don't ask the person.`;
 }
 // The repos this session reaches, with their names in the rooms: [{ root, name }].

@@ -315,11 +315,6 @@ export function runsInside(runs, paths, root, inside) {
 }
 /** The repo that what a glob names is in. @param {string} glob @param {string} top */
 const repoAt = (glob, top) => chainOf(realish(path.join(top, globPrefix(glob))))[0];
-/** Is each of these paths the whole folder of a repo inside this one? @param {string[]} paths @param {string} root */
-export function onlyRepos(paths, root) {
-  const top = realish(root);
-  return paths.length > 0 && paths.every((g) => { const f = g.trim().replace(/\/(?:\*\*(?:\/\*)?)?$/, ''), at = realish(path.join(top, f)); return at !== top && !/[*?{]/.test(f) && chainOf(at)[0] === at; });
-}
 
 // Simple commands with the subshells open around each, by number ("(cd x && y); (z)": y in [1], z in [2]).
 /** @param {string} line */

@@ -48,3 +48,14 @@ contract('…and nothing is asked when one of them is there, git ignores it, or 
     ok(note(s, files, to));
   }
 });
+
+contract("a note's --files count by git's own list: committed build folders, and what git ignores, there or not", (host) => {
+  const { work, env } = repos(), at = path.join(work, 'deploy');
+  for (const f of ['build/webpack.config.js', 'vendor/acme/lib.php', 'target/site/index.html']) put(at, f, 'x\n');
+  git(at, 'add', '-A');
+  put(at, '.gitignore', '.env\ndist\n/out/\n');
+  const s = host.session(path.join(work, 'backend'), { env });
+  s.says('The backend needs CACHE_URL from now on.');
+  for (const files of ['build/webpack.config.js', 'vendor/**', 'target/**', '**/vendor/**', '.env*', '**/.env*', '{dist,out}/**', 'dist', 'out/**/*.js', '**/dist/**']) assert.doesNotMatch(note(s, files).stderr, /no file in deploy/, files); // that it is about the same topic is another question
+  for (const files of ['builds/**', '{src,lib}/**', 'deploy/vendor/**']) assert.match(note(s, files).stderr, /no file in deploy/, files);
+});

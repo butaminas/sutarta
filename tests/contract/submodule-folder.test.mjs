@@ -1,9 +1,10 @@
 // A block kept in a repo, on the folder of one of its submodules (--run and --paths together): that folder is a repo
 // of its own, and a command is matched there as if the rule were kept in it. Real git repos, on every driver.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { contract, edit, ok, shell } from './drivers.mjs';
-import { workspace } from '../lib/workspace.mjs';
+import { sh, workspace } from '../lib/workspace.mjs';
 import { tmpdir } from '../helpers.mjs';
 import { checkBlock } from '../../core/enforce.js';
 import { realish } from '../../core/repos.js';
@@ -61,4 +62,51 @@ contract('a block on a command and on a file: each by itself, in a submodule too
   assert.ok(main.tries(shell('cd packages/submodule-a && npm run reset')).refused, 'a file limits no command');
   assert.ok(main.tries(shell('rm packages/submodule-c/data/app.db')).refused);
   assert.equal(main.tries(edit(path.join('packages', 'submodule-c', 'src/user/profile.js'), 'name', 'id')).refused, '');
+});
+
+// Only a line that plainly runs in another submodule, and nowhere else, is let go; in doubt it is stopped.
+contract('a line in another submodule that could lead to the blocked one is stopped', (host) => {
+  const w = workspace(), link = path.join(w.base, 'to-b');
+  fs.symlinkSync(w.b, link);
+  const main = host.session(w.main);
+  main.says('Never run git clean in submodule-b.');
+  block(main, 'git clean', 'packages/submodule-b');
+  const a = host.session(w.a, { data: main.data });
+  a.says('Clean up.');
+  const away = ['env -C ../submodule-b git clean -fd', 'eval "cd ../submodule-b && git clean -fd"', 'echo ../submodule-b | xargs -I{} git -C {} clean -fd', 'GIT_DIR=../submodule-b/.git GIT_WORK_TREE=../submodule-b git clean -fd',
+    'git --git-dir=$B/.git --work-tree=$B clean -fd', `git --git-dir=${link}/.git --work-tree=${link} clean -fd`, `git -c core.worktree=${link} clean -fd`, 'git -C ~/b clean -fd', 'sh -c "cd $B; git clean -fd"', 'cd $B; git clean -fd', 'cd nowhere; git clean -fd',
+    `git config core.worktree ${link} && git clean -fd`, 'export GIT_DIR=x && git clean -fd', 'git clean -fd node_modules/@acme/submodule-b', 'git clean -fd && sh x.sh', 'for d in x; do git clean -fd; done', 'git clean -fd $(cat x)', 'cd ../submodule-c && git clean -fd'];
+  for (const c of away) {
+    assert.ok(a.tries(shell(c)).refused, `from submodule-a: ${c}`);
+    if (!c.startsWith('cd ')) assert.ok(main.tries(shell(`cd packages/submodule-a && ${c}`)).refused, `from main: ${c}`);
+  }
+  for (const c of ['cd packages/submodule-a || git clean -fd', 'cd packages/submodule-a | git clean -fd', 'cd packages/submodule-a & git clean -fd']) assert.ok(main.tries(shell(c)).refused, c);
+  for (const c of ['git clean -fd', 'git clean -fd src 2>&1 | tail -5', 'git status && git clean -fd']) assert.equal(a.tries(shell(c)).refused, '', `from submodule-a: ${c}`);
+  for (const c of [`cd ${w.a} && git clean -fd`, 'cd packages/submodule-a; git clean -fdx', `git -C '${w.a}' clean -fd`]) assert.equal(main.tries(shell(c)).refused, '', `from main: ${c}`);
+});
+
+contract("a package's script that leaves its folder is stopped there too", (host) => {
+  for (const scripts of [{ reset: 'cd ../submodule-c && npm run reset' }, { reset: 'node scripts/reset.mjs', prereset: 'npm --prefix ../submodule-c run reset' }]) {
+    const w = workspace(), main = host.session(w.main);
+    main.says('Never run the reset in submodule-c.');
+    block(main, 'npm run reset', 'packages/submodule-c');
+    fs.writeFileSync(path.join(w.a, 'package.json'), JSON.stringify({ name: '@acme/submodule-a', scripts }));
+    assert.ok(main.tries(shell('cd packages/submodule-a && npm run reset')).refused, JSON.stringify(scripts));
+    assert.equal(main.tries(shell('cd packages/submodule-b && npm run reset')).refused, '');
+  }
+});
+
+contract('a link to another repo, or a clone that only lies there, is no submodule: the block counts everywhere', (host) => {
+  const w = workspace(), root = realish(w.main);
+  fs.symlinkSync(w.backend, path.join(w.main, 'linked'));
+  sh(w.main, 'clone', '-q', w.backend, 'nested');
+  const inner = [{ dir: path.join(root, 'packages/submodule-a'), text: 'npm run reset' }];
+  for (const [paths, stops] of [[['linked'], true], [['nested/**'], true], [['nested', 'packages/submodule-c'], true], [['packages/submodule-c'], false]]) {
+    const b = { meta: { id: '20261201-aaaaaaaa', kind: 'block', state: 'active', run: ['npm run reset'], paths, decided_by: ['Ana'], said_at: '2026-12-01' }, body: 'Never reset' };
+    assert.equal(!!checkBlock({ rules: { hold: [], moment: [], task: [], block: [b] }, root, cwd: root, command: 'cd packages/submodule-a && npm run reset', inner, session: {}, turnKey: 't' }), stops, JSON.stringify(paths));
+  }
+  const s = host.session(w.main);
+  s.says('Never reset the nested one.');
+  block(s, 'npm run reset', 'nested/**');
+  assert.ok(s.tries(shell('cd packages/submodule-a && npm run reset')).refused);
 });

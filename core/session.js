@@ -27,7 +27,7 @@ import { damageSaid } from './damage.js';
 import { cue, statements, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
-import { bashWrites, noteMatches, subjectWords } from './rules.js';
+import { bashWrites, writesWith, noteMatches, subjectWords } from './rules.js';
 import { staleLines, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, endedNotice, goneLine, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { base, dataFolders } from './machine.js';
@@ -1140,9 +1140,9 @@ export function afterTool(ctx, call) {
     if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; if (host.writesKnowledge.test(c)) saves = 1; }
     else { try { if (bashWrites(c, { root: project.root, cwd: ctx.cwd }).some(codeEdit)) edited = true; } catch { /* not parsed */ } } // sed -i fixes count as edits
     // A script that wrote a rule into an instruction file (python3 - <<EOF): what is in the file now says so, when the
-    // command holds that line. One that only came in with it (git pull) records nothing.
-    const flat = (/** @type {string} */ x) => x.replace(/[\\'"`]/g, ''), typed = flat(c);
-    const mine = rulesIn.filter((l) => ruleFile(l.file) && typed.includes(flat(l.text.trim()))).map((l) => l.text);
+    // command that wrote it holds that line. One that only came in (git pull && grep '<line>' …) records nothing.
+    const flat = (/** @type {string} */ x) => x.replace(/[\\'"`]/g, ''), at = { root: project.root, cwd: ctx.cwd };
+    const mine = rulesIn.filter((l) => ruleFile(l.file) && writesWith(c, (x) => flat(x).includes(flat(l.text.trim())), relPath(project.root, l.file) || '', at)).map((l) => l.text);
     if (mine.length) { if (!saves) ruleKept(mine); inProject = true; placedHere(ctx, mine.join('\n')); }
     const output = String(call.output || '');
     masked = !edited && maskedFailure(c, output);

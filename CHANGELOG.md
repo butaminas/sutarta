@@ -11,7 +11,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- A block on a command whose paths are only submodule folders no longer stops that command in the other submodules: with `git clean` blocked for `packages/submodule-b`, it runs in `submodule-a`. In the main repo itself it stays stopped. With any other path beside them, or none, the command is stopped everywhere, as before.
+- A block on a command whose paths are only submodule folders no longer stops that command in the other submodules: with `git clean` blocked for `packages/submodule-b`, `cd packages/submodule-a && git clean -fd` runs. That holds only for a line that plainly runs in the other submodule and nowhere else; one that could lead out of it (a variable, `eval`, `xargs`, `--git-dir`, `..`, a script that leaves its folder) is stopped, as before. So is the command in the main repo itself, and everywhere when the block has any other path beside them, or none.
 - A note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`) is no longer saved without a word: the agent is told once, and corrects it or saves it for later. You aren't asked.
 
 ## [0.11.0] - 2026-12-25
