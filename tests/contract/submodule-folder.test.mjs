@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { contract, edit, ok, shell } from './drivers.mjs';
 import { workspace } from '../lib/workspace.mjs';
+import { tmpdir } from '../helpers.mjs';
+import { checkBlock } from '../../core/enforce.js';
+import { realish } from '../../core/repos.js';
 
 const block = (s, run, paths, text = 'Leave that package alone') => ok(s.sutarta('remember', '--kind', 'block', '--text', text, '--who', 'me', '--why', 'its data is real', '--start', 'strict', '--run', run, '--paths', paths));
 
@@ -32,6 +35,21 @@ contract('a block on git clean in one submodule: there in every spelling, and no
   assert.ok(main.tries(shell('git clean -fd')).refused, 'in main itself');
   assert.ok(main.tries(edit('packages/submodule-b/src/user/profile.js', 'name', 'id')).refused, 'an edit there');
   assert.equal(main.tries(edit('packages/submodule-a/src/user/profile.js', 'name', 'id')).refused, '', 'an edit in the next one');
+});
+
+contract("a block on a submodule's folder and something else, or the project's root, counts in every submodule", (host) => {
+  const w = workspace(), data = tmpdir(), root = realish(w.main);
+  const s = host.session(w.main, { data });
+  s.says('Never run git clean.');
+  block(s, 'git clean', 'packages/submodule-b/**, README.md');
+  for (const c of ['git -C packages/submodule-a clean -fdx', 'cd packages/submodule-c && git clean -fd', 'git -C packages/submodule-b clean -fd', 'git clean -fd']) assert.ok(s.tries(shell(c)).refused, c);
+  // The root can't be given any more, but a rule saved long ago or by hand may have it.
+  const part = (dir) => ({ dir: path.join(root, dir), text: 'git clean -fd' });
+  for (const [paths, stops] of [[['packages/submodule-b', '.'], true], [['packages/submodule-b', './'], true], [['packages/submodule-b', '**'], true], [['packages/submodule-b', 'packages/**'], true], [['.'], true], [[], true], [['packages/submodule-b'], false], [['packages/submodule-b', 'packages/submodule-c/'], false]]) {
+    const b = { meta: { id: '20261201-aaaaaaaa', kind: 'block', state: 'active', run: ['git clean'], paths, decided_by: ['Ana'], said_at: '2026-12-01' }, body: 'Never run git clean' };
+    const hit = checkBlock({ rules: { hold: [], moment: [], task: [], block: [b] }, root, cwd: root, command: 'cd packages/submodule-a && git clean -fd', inner: [part('packages/submodule-a')], session: {}, turnKey: 't' });
+    assert.equal(!!hit, stops, JSON.stringify(paths));
+  }
 });
 
 contract('a block on a command and on a file: each by itself, in a submodule too', (host) => {

@@ -268,7 +268,7 @@ function blockHit({ rules, root, cwd, command, parts, inner, others, file }) {
     const runs = runsOf(b);
     const paths = (b.meta.paths || []).filter((g) => typeof g === 'string' && !EVERYTHING.test(g.trim()));
     if (command) {
-      const r = runsHit({ runs, paths, root, cwd, command, parts, inner });
+      const r = runsHit({ runs, paths: (b.meta.paths || []).filter((g) => typeof g === 'string'), root, cwd, command, parts, inner });
       if (r) return { b, what: `\`${r}\`` };
       for (const { p, at } of paths.length ? writesIn(command, { root, cwd }, others) : []) { const g = hitsPath(p, paths, at); if (g) return { b, what: p.startsWith(':') || p === '.' ? `this command (it would change ${g})` : p }; }
     }

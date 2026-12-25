@@ -9,11 +9,9 @@ import path from 'node:path';
 
 /**
  * text: without its quotes; live: holds a $, a backtick or a glob the shell expands.
- * at: where it starts in the line.
- * @typedef {{ text: string, raw: string, live: boolean, at: number }} Word
- * out: the files it writes with >; piped: it may read what another part of the line prints; feeds: what it prints goes to
- * another part; docs: where the texts of its heredocs are, from and to.
- * @typedef {{ words: Word[], out: Word[], raw: string, piped: boolean, feeds: boolean, docs: number[][] }} Part
+ * @typedef {{ text: string, raw: string, live: boolean }} Word
+ * out: the files it writes with >; piped: it may read what another part of the line prints.
+ * @typedef {{ words: Word[], out: Word[], raw: string, piped: boolean }} Part
  * sets: its leading NAME=value; name: the program's, '' when it only sets variables; wrapped: run through env, xargs, sudo…
  * @typedef {{ sets: Word[], words: Word[], name: string, wrapped: boolean }} Run
  */
@@ -39,7 +37,7 @@ export function strictParts(line, depth = 0, heredocs = false) {
   /** @type {Part[]} */
   const parts = [];
   let i = 0, grouped = false, pipes = false, nested = 0, skipped = 0;
-  /** The heredocs whose text starts on the next line. @type {{ end: string, tabs: boolean, docs: number[][] }[]} */
+  /** The heredocs whose text starts on the next line. @type {{ end: string, tabs: boolean }[]} */
   let due = [];
   /** @returns {never} */
   function stop() { throw new Error('unread'); }
@@ -55,12 +53,9 @@ export function strictParts(line, depth = 0, heredocs = false) {
   // Past the text of the heredocs a line began, each up to its end word.
   function texts() {
     const from = i;
-    for (const { end, tabs, docs } of due) {
-      const doc = [i, i];
-      docs.push(doc);
+    for (const { end, tabs } of due) {
       for (let line = null; line !== end;) {
         if (i >= s.length) stop();
-        doc[1] = i;
         const to = s.indexOf('\n', i), all = s.slice(i, to < 0 ? s.length : to);
         line = tabs ? all.replace(/^\t+/, '') : all;
         i = to < 0 ? s.length : to + 1;
@@ -128,7 +123,7 @@ export function strictParts(line, depth = 0, heredocs = false) {
     }
     const raw = s.slice(from, i);
     if (due.length && raw.includes('\n')) stop(); // where the heredoc's text starts then isn't sure
-    return { at: from, text, raw, live: live && !/^(?:\[\[?|\]\]?)$/.test(raw) }; // a test's own brackets are no pattern
+    return { text, raw, live: live && !/^(?:\[\[?|\]\]?)$/.test(raw) }; // a test's own brackets are no pattern
   }
   // Simple commands up to the closing parenthesis (or the end).
   /** @param {')'|null} closer */
@@ -137,15 +132,13 @@ export function strictParts(line, depth = 0, heredocs = false) {
     let words = [];
     /** @type {Word[]} */
     let out = [];
-    /** @type {number[][]} */
-    let docs = [];
     // lead: only keywords so far, so the next word may be a command.
     let start = i, piped = false, lead = true;
     if (++nested > MAX_DEPTH) stop();
     const end = (/** @type {boolean} */ pipe, /** @type {boolean} */ newline = false) => {
-      if (words.length || out.length) parts.push({ words, out, raw: s.slice(start, i), piped, feeds: pipe, docs });
+      if (words.length || out.length) parts.push({ words, out, raw: s.slice(start, i), piped });
       else if (newline) return; // an empty line after a | goes on with the pipe
-      words = []; out = []; docs = []; piped = pipe; lead = true;
+      words = []; out = []; piped = pipe; lead = true;
       if (pipe) pipes = true;
     };
     for (;;) {
@@ -172,7 +165,7 @@ export function strictParts(line, depth = 0, heredocs = false) {
       if (heredocs && words.length && nested === 1 && c === '<') {
         HEREDOC.lastIndex = i;
         const m = HEREDOC.exec(s);
-        if (m) { due.push({ end: m[2] ?? m[3], tabs: !!m[1], docs }); i += m[0].length; continue; }
+        if (m) { due.push({ end: m[2] ?? m[3], tabs: !!m[1] }); i += m[0].length; continue; }
       }
       const op = /^(?:&>>?|>>|>\||>&|<&|>|<)/.exec(s.slice(i, i + 3))?.[0];
       if (op) {
@@ -418,42 +411,13 @@ const WRITERS = new Set(['cat', 'tee', 'echo', 'printf', 'head', 'tail', 'wc', '
 /** @param {string} line */
 export function onlyWritesText(line) {
   if (!/<<-?[ \t]*['"]/.test(line)) return false;
-  return !!strictParts(line, 0, true)?.every(writesText);
-}
-/** The files a part writes with > or tee. @param {Part} part @param {Run} run @returns {Word[]} */
-const filesOf = (part, { words, name }) => [...part.out, ...(name === 'tee' ? words.slice(1).filter((w) => !w.text.startsWith('-')) : [])];
-/** @param {Part} part */
-function writesText(part) {
-  const run = runOf(part), { words, name, wrapped } = run;
-  if (wrapped || runsText(run) || setsSpecial(run) || setBy(run).some((w) => READ_BY_IT.test(w.raw))) return false;
-  if (words.length && (!WRITERS.has(name) || words[0].text !== name)) return false;
-  return filesOf(part, run).every((w) => {
-    const file = path.basename(w.text).toLowerCase(); // on macOS, LS is ls
-    return !/[$`*?[{]/.test(file) && !WRITERS.has(file);
+  return !!strictParts(line, 0, true)?.every((part) => {
+    const run = runOf(part), { words, name, wrapped } = run;
+    if (wrapped || runsText(run) || setsSpecial(run) || setBy(run).some((w) => READ_BY_IT.test(w.raw))) return false;
+    if (words.length && (!WRITERS.has(name) || words[0].text !== name)) return false;
+    return [...part.out, ...(name === 'tee' ? words.slice(1) : [])].every((w) => {
+      const file = path.basename(w.text).toLowerCase(); // on macOS, LS is ls
+      return !/[$`*?[{]/.test(file) && !WRITERS.has(file);
+    });
   });
-}
-
-// A page, or code no shell reads; and what in code may start a program or look a variable up.
-const NO_SHELL = /\.(?:[cm]?[jt]sx?|py|mdx?|txt)$/i;
-const STARTS = /child_process|\b(?:exec|spawn|eval|system|popen)\w*\b|subprocess|\bpty\b|environ|getenv|expandvars|process\s*(?:\.|\[|\}|['\"`])|\brequire\b|\bimport\s*\(|\bBun\b|\bDeno\b/i;
-// The line without the texts that cat or tee (from a heredoc), echo or printf only write to a file. A text stays when
-// something in the line could run it: next to any other program only a page or code goes, code that starts nothing
-// itself, and only when no shell is started and nothing but an interpreter is given the file.
-/** @param {string} line @returns {string} */
-export function withoutTexts(line) {
-  const parts = strictParts(line, 0, true);
-  if (!parts) return line;
-  const runs = parts.map(runOf), others = runs.filter((_, i) => !writesText(parts[i]));
-  const shells = others.some((r) => r.wrapped && !r.name || runsText(r) || inlineCode(r) || setsSpecial(r) || r.words.some((w) => SHELL.test(path.basename(w.text))));
-  /** @type {number[][]} */
-  const cuts = [];
-  parts.forEach((part, i) => {
-    const run = runs[i], { words, name } = run, files = filesOf(part, run);
-    if (!files.length || part.feeds || (name === 'tee' && part.piped) || !writesText(part)) return;
-    const texts = /^(?:cat|tee)$/.test(name) ? part.docs : /^(?:echo|printf)$/.test(name) ? words.slice(1).filter((w) => !w.live).map((w) => [w.at, w.at + w.raw.length]) : [];
-    if (others.length && (shells || !files.every((f) => NO_SHELL.test(f.text) && others.every((r) => INTERPRETER.test(r.name) || !r.words.some((w) => w.text.includes(path.basename(f.text)))))
-      || texts.some(([from, to]) => STARTS.test(line.slice(from, to))))) return;
-    cuts.push(...texts);
-  });
-  return cuts.sort((a, b) => b[0] - a[0]).reduce((s, [from, to]) => `${s.slice(0, from)}${s.slice(to)}`, line);
 }
