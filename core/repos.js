@@ -142,6 +142,8 @@ export function resolveSubmoduleUrl(url, parentRaw) {
   return u.join('/');
 }
 
+/** The folders git itself has as submodules (gitlinks in its index): not a link to another repo, nor a clone that only lies there. @param {string} root @returns {string[]} */
+export const gitlinks = (root) => git(root, ['ls-files', '-z', '-s'], { timeout: 10000 })?.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1)) ?? [];
 // The submodules a repo declares: [{ name, path (from the root), url, key, initialised }]. An
 // initialised one's key is its own origin (what it really is); an empty one's comes from .gitmodules,
 // resolved against the parent's origin. .gitmodules is read with one git call and cached (with data)

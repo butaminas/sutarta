@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sweepLines, lineHash, shortHash } from './store.js';
 import { KIND } from './secrets.js';
+import { PROV } from './text.js';
 import { markOf, marksIn, forgetGone } from './guess.js';
 
 /** @import { SecretKind, BaselineFile } from './types.js' */
@@ -32,10 +33,10 @@ function entry(store, file, text) {
 
 // mode 'baseline': take what is there as the person's. mode 'sweep': redact lines added since.
 // Only files whose mtime or size changed since the baseline are read. Returns what was removed, and the
-// guesses left in place (line numbers, 1-based). some: files is not the whole list, so nothing in it tells what is gone.
-/** @param {import('./store.js').Store} store @param {string|null} sessionId @param {string[]} files @param {'baseline'|'sweep'} mode @param {{ some?: boolean }} [opts] @returns {{ removed: Swept[], guesses: Guess[] }} */
+// guesses left in place (line numbers, 1-based), and the lines added since that are rules with who and when. some: files is not the whole list, so nothing in it tells what is gone.
+/** @param {import('./store.js').Store} store @param {string|null} sessionId @param {string[]} files @param {'baseline'|'sweep'} mode @param {{ some?: boolean }} [opts] @returns {{ removed: Swept[], guesses: Guess[], rules: { file: string, text: string }[] }} */
 export function syncKnowledge(store, sessionId, files, mode, { some = false } = {}) {
-  if (!sessionId) return { removed: [], guesses: [] };
+  if (!sessionId) return { removed: [], guesses: [], rules: [] };
   const base = store.getBaseline(sessionId);
   // No baseline yet (the plugin was turned on mid-session, or the session start failed): nothing
   // tells the agent's lines from the person's, so take a baseline rather than sweep.
@@ -45,6 +46,8 @@ export function syncKnowledge(store, sessionId, files, mode, { some = false } = 
   const removed = [];
   /** @type {Guess[]} */
   const guesses = [];
+  /** @type {{ file: string, text: string }[]} */
+  const rules = [];
   // The strings of that sort the files held before, whichever file or line they are in now.
   const before = new Set(Object.values(base).flatMap((b) => (typeof b === 'object' && b.g) || []));
   const taken = base._t || (base._t = Date.now());
@@ -65,6 +68,8 @@ export function syncKnowledge(store, sessionId, files, mode, { some = false } = 
       if (r.removed) removed.push({ file, lines: r.lines, kinds: r.kinds });
       for (const { line, value } of r.guesses) { const h = markOf(store, value); if (!before.has(h)) guesses.push({ file, line, h }); }
       text = r.text;
+      const had = new Set(b?.h);
+      for (const l of text.split('\n')) if (PROV.test(l) && !had.has(lineHash(l))) rules.push({ file, text: l });
     } else {
       try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
     }
@@ -77,7 +82,7 @@ export function syncKnowledge(store, sessionId, files, mode, { some = false } = 
     if (!store.readOnly) forgetGone(store, here);
   }
   if (changed) { try { store.setBaseline(sessionId, base); } catch { /* next time */ } }
-  return { removed, guesses };
+  return { removed, guesses, rules };
 }
 
 // What a sweep removed, said in the hook's output: never silent. abs → how to show a path.
