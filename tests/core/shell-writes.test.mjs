@@ -4,12 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { gitRepo, tmpdir } from '../helpers.mjs';
+import { gitRepo, tmpdir, worked } from '../helpers.mjs';
 import { put } from '../contract/drivers.mjs';
 import { checkHoldBash } from '../../core/enforce.js';
 import { bashWrites } from '../../core/rules.js';
 
-const FILES = ['src/z.txt', 'src/footer.js', 'src/sub/deep.js', 'lib/z.txt', 'lib/a.js', 'other/b.js', 'z.txt', 'a.txt', 'footer.js', 'tree/src/z.txt', 'tree/b.txt', 'docs/[id].md', 'more/[id].md'];
+const FILES = ['src/z.txt', 'src/footer.js', 'src/sub/deep.js', 'lib/z.txt', 'lib/a.js', 'other/b.js', 'z.txt', 'a.txt', 'footer.js', 'tree/src/z.txt', 'tree/b.txt', 'docs/[id].md', 'more/[id].md', 'docs/api.md', 'dist/docs/api.md', 'dist/app.js', 'releases/2/app.js'];
 function project() {
   const top = tmpdir(), root = path.join(top, 'app');
   fs.mkdirSync(root);
@@ -20,6 +20,8 @@ function project() {
   fs.symlinkSync('src/z.txt', path.join(root, 'zlink'));
   fs.symlinkSync('src/new.txt', path.join(root, 'newlink'));
   fs.symlinkSync(path.join(root, 'src'), path.join(top, 'outside'));
+  // Links that a deploy or a change of layout replaces; docs is what they lead to.
+  for (const [at, to] of [['public/docs', '../docs'], ['AGENTS.md', 'docs/api.md'], ['current', 'docs'], ['next', 'releases/2']]) { fs.mkdirSync(path.dirname(path.join(root, at)), { recursive: true }); fs.symlinkSync(to, path.join(root, at)); }
   put(root, 'src/z.txt', 'changed\n'); put(root, 'a.txt', 'changed\n');
   return root;
 }
@@ -79,4 +81,37 @@ test('other kinds of globs: only what the names in the line meet', () => {
   table(['docs/[[]id].md'], { stops: ['cp -r more/. docs/'], passes: ['cp -r lib/. docs/'] });
   table(['src/footer.js'], { stops: ['cp footer.js src/', 'git stash -- src/footer.js'], passes: ['cp a.txt src/', 'git stash', 'git stash -- src', 'git stash -u -- src', 'cp -r lib/. src/'] });
   table(['link/z.txt'], { stops: ['echo x > link/z.txt'], passes: ['cp a.txt lib/'] });
+});
+
+test('a link that the line replaces is not followed any more; one that stays is', () => table(['docs/**'], {
+  passes: [
+    'rm public/docs && ln -s ../lib public/docs', 'rm -f public/docs; ln -s ../docs public/docs', 'unlink public/docs && ln -s ../docs public/docs', 'cd public && rm docs && ln -s ../lib docs', 'git rm -q public/docs && cp -r lib public/docs',
+    'rm AGENTS.md && cp api.md AGENTS.md', 'rm AGENTS.md && echo x > AGENTS.md', 'mv AGENTS.md old.md && cp a.txt AGENTS.md', 'git mv AGENTS.md old.md && cp a.txt AGENTS.md',
+    'rm -rf current && cp -r lib current', 'rm -rf current && mkdir current && cp -r lib/. current/', 'rm -rf current && cp -rn lib/. current', 'rm current && tar xf x.tar -C current', 'rm -rf public/* && cp -r dist/. public/', 'rm -rf public && cp -r dist public', 'mv public old && mv dist public',
+    // How a deploy moves the link on.
+    'ln -sfn releases/2 current', 'ln -sfT releases/2 current', 'ln -s releases/2 tmp && mv -Tf tmp current', 'mv -fh next current', 'mv -T next current', 'ln -nfs ../releases/2 public/docs', 'rm -f current && ln -s releases/2 current && cp a.txt current/',
+    '[ -L public/docs ] || ln -s ../docs public/docs', 'test -e public/docs || ln -s ../docs public/docs', '[[ -L public/docs ]] || ln -s ../docs public/docs', '[ ! -L public/docs ] && ln -s ../docs public/docs', 'if [ ! -e public/docs ]; then ln -s ../docs public/docs; fi', 'if ! [ -L public/docs ]; then ln -s ../docs public/docs; fi',
+  ],
+  stops: [
+    'cp a.txt public/docs/', 'cp a.txt AGENTS.md', 'cp -r lib/. current', 'cp -r dist/. public/', 'mv next current', 'ln -s ../docs public/docs', '[ -L public/docs ] && ln -s ../lib public/docs', '[ -L current ] || ln -s ../docs public/docs',
+    'rm public/docs/api.md', 'rm current/api.md && cp a.txt current/api.md', 'rm public/docs && cp a.txt current/', 'cp a.txt public/docs/ && rm public/docs', 'rm AGENTS.md && cp a.txt docs/api.md', 'mv -t public/docs a.txt && cp a.txt public/docs/',
+    // The value of an option may be a name that comes again.
+    'rsync -a --exclude docs ./ docs', 'rsync -a --exclude app.js dist/docs .', 'rsync -a --exclude app.js lib/. docs/', 'rsync -a --exclude lib lib docs/', 'unzip x.zip -d docs docs',
+  ],
+}));
+
+test('many copies in one line are read up to a point, and in time', () => {
+  const root = project();
+  for (let i = 0; i < 1900; i++) put(root, `big/d${i % 40}/f${i}.js`, '');
+  const times = (c) => Array.from({ length: 300 }, (_, i) => c(i)).join(' && ');
+  const before = worked();
+  // Past the point a copy counts for a folder on hold, and not for one file in it.
+  assert.equal(held(root, ['src/z.txt'], times((i) => `cp -r big out${i}`)), '');
+  assert.equal(held(root, ['src/z.txt'], `${times((i) => `cp big/d1/* out${i}/`)} && cp big/*/* src/`), '');
+  assert.equal(held(root, ['src/z.txt'], `cp -r big out && cp -r big out2 && rsync -a lib/ src/`), '');
+  for (let i = 0; i < 2100; i++) put(root, `huge/src/f${i}.js`, '');
+  assert.match(held(root, ['src/z.txt'], 'cp -r huge/src .'), /on hold/, 'a folder put over the one it is in');
+  assert.match(held(root, ['src/**'], `${times((i) => `cp -r big out${i}`)} && rsync -a big/ src/`), /on hold/);
+  assert.match(held(root, ['src/z.txt'], `${times((i) => `cp -r big out${i}`)} && cp z.txt src/`), /on hold/, 'a file the line names is always seen');
+  assert.ok(worked() - before < 6000, `took ${Math.round(worked() - before)} ms`);
 });

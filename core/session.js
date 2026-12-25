@@ -229,7 +229,7 @@ export function shellRoutes(ctx, command) {
     if (out.length >= MAX_SCOPES) break;
     const sc = scopeOf(ctx, r), same = out.find((o) => o.s.project.key === sc.project.key);
     // Another checkout of a repo that is in already (a worktree): the same rules, for what the line writes there.
-    if (same) { (same.others ||= { cwd, command, roots: [] }).roots.push(sc.root); continue; }
+    if (same) { const { roots } = same.others ||= { cwd, command, roots: [] }; if (roots.length < MAX_SCOPES) roots.push(sc.root); continue; }
     // Its parts say what runs in it; what the line writes there is read from the line as typed, with the folder it starts in.
     out.push({ s: sc, cwd: e.cwd, command: e.texts ? e.texts.join(' && ') : command, parts: e.parts, ...(e.texts ? { others: { cwd, command, roots: [sc.root] } } : {}) });
   }

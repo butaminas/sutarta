@@ -21,11 +21,11 @@ function given(args, letter, long) {
  * The guard's, where a doubt counts as a write: files, under these names (one may be a pattern); trees, a whole folder's
  * content, or an archive's, lands in these.
  * A hold's, where only what the line says counts: sure, these are written; lands, what is in the folder `from` goes into
- * `to` (fresh: only what isn't there yet), or something not named in the line does (no `from`).
- * @typedef {{ files: string[], trees: string[], sure: string[], lands: { from?: string, to: string, fresh?: boolean }[] }} Written
+ * `to` (fresh: only what isn't there yet; all: if its names can't be read, anything in `to` counts), or something not named in the line does (no `from`); gone, these aren't there after it.
+ * @typedef {{ files: string[], trees: string[], sure: string[], lands: { from?: string, to: string, fresh?: boolean, all?: boolean }[], gone: string[] }} Written
  */
-/** @type {(files: string[], trees?: string[], sure?: string[], lands?: Written['lands']) => Written} */
-const wrote = (files, trees = [], sure = files, lands = []) => ({ files, trees, sure, lands });
+/** @type {(files: string[], trees?: string[], sure?: string[], lands?: Written['lands'], gone?: string[]) => Written} */
+const wrote = (files, trees = [], sure = files, lands = [], gone = []) => ({ files, trees, sure, lands, gone });
 
 /** null: it isn't known to write any. isDir: is this a folder; noLink: and not a link to one. @param {string} name @param {string[]} args @param {(w: string, noLink?: boolean) => boolean} [isDir] @returns {Written|null} */
 export function writtenBy(name, args, isDir = () => true) {
@@ -69,13 +69,13 @@ export function writtenBy(name, args, isDir = () => true) {
   }
   if (name === 'unzip') {
     if (has(/^-[A-Za-z]*[lptvzZ]/)) return wrote([]);
-    const to = given(args, 'd', '') || '.', some = plain.filter((w, i) => i && !/^-[A-Za-z]*d$/.test(args[args.indexOf(w) - 1] || ''));
+    const to = given(args, 'd', '') || '.', some = args.filter((w, i) => !w.startsWith('-') && !/^-[A-Za-z]*d$/.test(args[i - 1] || '')).slice(1);
     return wrote([], [to], [], into(to, has(/^-[A-Za-z]*[xj]/) ? [] : some));
   }
   if (!WRITERS.test(name) && !(/^(?:sed|perl)$/.test(name) && has(/^(?:-\w*i|--in-place)/))) return null;
   if (!COPIES.test(name)) return wrote(args.flatMap((w) => [w, w.replace(/^[\w-]+=/, '')]));
   const dir = /^(?:cp|mv|ln|install)$/.test(name) ? given(args, 't', 'target-directory') : undefined;
-  const words = plain.filter((w) => !(name === 'rsync' && /^(?:-e|-f|--(?:rsh|filter|exclude|include|exclude-from|include-from|files-from))$/.test(args[args.indexOf(w) - 1] || '')));
+  const words = args.filter((w, i) => !w.startsWith('-') && !(name === 'rsync' && /^(?:-e|-f|--(?:rsh|filter|exclude|include|exclude-from|include-from|files-from))$/.test(args[i - 1] || '')));
   const to = dir ?? (name === 'ln' && words.length === 1 ? '.' : words[words.length - 1]);
   if (!to) return wrote([]);
   const from = dir ? words.filter((w) => w !== dir) : words.length > 1 ? words.slice(0, -1) : words[0] === to ? [] : words;
@@ -93,21 +93,21 @@ export function writtenBy(name, args, isDir = () => true) {
   if (name === 'ditto' && has(/^-[A-Za-z]*x/)) return wrote(files, trees, [], into(to));
   const some = name === 'rsync' && has(/^-[A-Za-z]*[fFC]|^--(?:filter|exclude|include|files-from|cvs-exclude|existing)/);
   const fresh = has(name === 'rsync' ? /^--ignore-existing$/ : /^-[A-Za-z]*n|^--no-clobber$/);
-  const inDir = !(asName && /^(?:cp|mv|ln|install)$/.test(name)) && (dir !== undefined || /\/$/.test(to) || isDir(to, name === 'ln' && has(/^-[A-Za-z]*[nh]|^--no-dereference$/)));
+  const inDir = !(asName && /^(?:cp|mv|ln|install)$/.test(name)) && (dir !== undefined || /\/$/.test(to) || isDir(to, (name === 'ln' && has(/^-[A-Za-z]*[nh]|^--no-dereference$/)) || (name === 'mv' && has(/^-[A-Za-z]*h/))));
   /** @type {string[]} */
   const sure = [...gone];
   /** @type {Written['lands']} */
   const lands = [];
   if (!from.length && !inDir) sure.push(to);
   for (const w of from) {
-    const at = inDir ? under(to, w) : to, folder = whole && name !== 'ln' && (isDir(w) || (/\/\.?$/.test(w)));
+    const at = inDir ? under(to, w) : to, folder = whole && name !== 'ln' && (isDir(w, name === 'mv') || (/\/\.?$/.test(w)));
     if (!folder) { if (name !== 'rsync' || whole || has(/^--|^-[A-Za-z]*d/) || !isDir(w)) sure.push(at); continue; } // rsync leaves a folder out without -r
     // GNU cp puts x/ there under its own name, the one on macOS what is in it.
     const open = inDir && spilled(w) && !(name === 'cp' && process.platform === 'linux' && !/(?:^|\/)\.{1,2}\/?$/.test(w));
-    lands.push({ ...(some ? {} : { from: w }), to: open ? to : at, ...(fresh ? { fresh } : {}) });
+    lands.push({ ...(some ? {} : { from: w }), to: open ? to : at, ...(fresh ? { fresh } : {}), ...(!open || /(?:^|\/)\.{1,2}\/?$/.test(w) ? { all: true } : {}) }); // all: a folder over one of its own name, or x/.
     if (!some && has(/^--del/)) sure.push(`${open ? to : at}/`); // rsync: what isn't in the folder it comes from is deleted
   }
-  return wrote(files, trees, sure, lands);
+  return wrote(files, trees, sure, lands, name === 'mv' && !fresh ? from : []);
 }
 /** What an archive puts in a folder: these names, or any. @param {string} dir @param {string[]} [names] @returns {Written['lands']} */
 const into = (dir, names = []) => (names.length && !names.some((w) => /[*?[]/.test(w)) ? names.map((w) => ({ to: `${dir}/${w}` })) : [{ to: dir }]);

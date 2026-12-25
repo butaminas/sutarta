@@ -45,6 +45,25 @@ contract('a hold covers the same file in another worktree of the repo, and nothi
   stops(t, 'cp README.md ../../docs/');
 });
 
+contract('a worktree can be cleaned up or moved whole, whatever is on hold', (host) => {
+  const root = host.project(), top = tmpdir(), beside = path.join(top, 'app-wt'), other = host.project();
+  git(root, 'worktree', 'add', '-q', beside); git(root, 'worktree', 'add', '-q', path.join(root, '.trees/inner'));
+  const s = host.session(root);
+  s.says('Leave the docs alone until I say so.');
+  hold(s, 'docs/**,**/*.md');
+  for (const c of [`rm -rf ${beside}`, `rm -rf ${beside}/ && git worktree prune`, `mv ${beside} ${top}/app-old`, `cd ${top} && rm -rf app-wt`, 'rm -rf .trees/inner', 'mv .trees/inner .trees/old', `git worktree remove ${beside}`, `rsync -a --delete --exclude .git ./ ${beside}/`]) passes(s, c);
+  for (const c of [`rm -rf ${beside}/docs`, `mv ${beside}/docs ${top}/`, `rm -rf ${beside} docs`, `mv ${beside} docs/`, `mv README.md ${beside}/`, `rm -rf ${root}`]) stops(s, c);
+  const t = host.session(beside, { data: s.data });
+  t.says('go on');
+  passes(t, `cd .. && rm -rf ${beside}`);
+  stops(t, `rm -rf ${root}`);
+  // Another repo isn't a worktree of anything: its rules hold for the whole of it.
+  const u = host.session(other, { data: s.data });
+  u.says('Leave the docs alone until I say so.');
+  hold(u, 'docs/**');
+  stops(s, `rm -rf ${other}`);
+});
+
 contract('a block on a folder sees the same writes as a hold', (host) => {
   const root = host.project();
   fs.symlinkSync('docs', path.join(root, 'papers'));
