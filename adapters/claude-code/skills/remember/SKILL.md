@@ -56,9 +56,9 @@ sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the k
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
-- A hold stops every change to its files, new code too. Do they mean only something in the files ("no new spelling in the old error messages", "the tests there keep their format for now")? That is a convention: what is there stays as it is, new work goes on.
+- A hold stops every change to its files, new code too. Only something in them ("no new spelling in the old error messages", "the tests there keep their format for now") is a convention: what is there stays, new work goes on.
 - `--until`: what ends it, in their words. A hold always has one. Every other kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("just for today", "for six months").
-- A line in `CLAUDE.md` can't end: a decision or convention that holds only for a while is one of these kinds, mostly a task rule.
+- A line in `CLAUDE.md` can't end: a convention for a while is mostly a task rule.
 - `--ends`: the same as something sutarta can check, so the rule ends by itself: its last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch, as git names it, whose merge ends it (`new-header`, or `new-header into release`), or the tag that ends it once git has it ("until 1.4 is tagged": `tag v1.4.0`, named exactly as this repo names its tags; `git tag` shows how). `none` when it is neither ("after the demo", "until Ana says so"): it then stays until the person ends it.
 - `--text`: at most 600 characters. sutarta refuses what it can't keep whole and says why: fix that and run it again, or tell the person what isn't saved.
 - `--paths`: the files or folders it covers (globs, comma-separated; a single file is fine), from the project's root: look where they are first (`ui/footer.html`, not `footer*`).
@@ -136,9 +136,8 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 - A line on the same topic exists: change that line. One rule, one line, one place.
 - The person reverses a rule: the old line goes. Don't keep both and don't mark the old one.
 - The person repeats a rule that is already recorded: change nothing.
-- The person corrects or adds to a rule sutarta keeps (a hold, task, moment, block or note): the same `sutarta remember …` with `--replaces <id>` and, in `--text`, the whole rule as it holds now. The old one ends in the same step; never `sutarta end` first. Several that say one thing become one with `--replaces <id>,<id>`. If the new rule would do less than the old one, of any kind (cover less, end sooner, be another kind, reach fewer), or a task rule or note says something else, the person gets a prompt that shows both. If only the wording of a hold, block or moment rule changed, tell them in one short sentence what the rule says now.
-- sutarta holds a save back once when a rule about the same topic, path, command or task is kept already, and names it. You judge: the same rule → run it again with `--replaces`; another rule → the same command again. Don't ask the person, and don't mention it.
-- It does the same when `--paths` (or a note's `--files`) match no file or `--run` no command, and names what comes nearest: run it again with what is meant, or the same command again when the rule is for something still to come. Don't ask the person.
+- The person corrects or adds to a rule sutarta keeps (a hold, task, moment, block or note): the same `sutarta remember …` with `--replaces <id>` and, in `--text`, the whole rule as it holds now. The old one ends in the same step; never `sutarta end` first. Several that say one thing become one with `--replaces <id>,<id>`. If the new rule would do less than the old one (cover less, end sooner), or a task rule or note says something else, the person gets a prompt that shows both. If only the wording of a hold, block or moment rule changed, tell them in one short sentence what the rule says now.
+- sutarta may hold a save back once and say why: a rule like it is kept already, nothing here matches, it would stop a lot. You judge: run it again with what is meant (`--replaces` for the same rule), or the same command again, which saves it. Don't ask the person, and don't mention it.
 - Don't copy the rule to a second place (another file, auto memory, a code comment).
 - A missing flag makes `sutarta` print exactly what to add. Run it again with that.
 
