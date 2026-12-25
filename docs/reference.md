@@ -237,7 +237,7 @@ One match among several patterns or commands is enough. A rule for other repos, 
 
 **Paths** are read from the project's root. `/ui/footer.html`, when there is no such file on the machine, and a whole path into the project (`~/shop/ui/**`) are read from there too, and the answer says so. A path outside the project (`/etc/hosts`, `~/.zshrc`, `../other/**`) can't be held, and one of another repo (`api:src/**`) needs `--repos`: both are refused with the reason.
 
-**Names with brackets.** `pages/users/[id].vue`, `app/[slug]/**` and `[[...rest]]` name the file or folder that is called so. `file[12].js` is `file1.js` and `file2.js`, unless there is a file of exactly that name. Where nothing of that name is there, or it stands behind a wildcard (`**/[id].vue`), both readings are covered.
+**Names with brackets.** `pages/users/[id].vue`, `app/[slug]/**` and `[[...rest]]` name the file or folder that is called so, and `file[12].js` is `file1.js` and `file2.js`. Both readings always count, whatever is on the disk, so a hold on `pages/users/[id].vue` also covers a `pages/users/i.vue`.
 
 **The day.** Without `--when`, a rule is dated today. When a date is given that is a week or more past, the answer says how many days ago that is, and that `--when` is left out for something said now.
 
@@ -283,10 +283,12 @@ Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small mo
 - **When a check fails or takes over 30 seconds,** the command or patch is refused, not let through. A patch sutarta can't read is refused as well.
 - **Not in this version:** the background check of your messages; a warning when `AGENTS.md` grows long (Codex reads 32 KB); a check of instruction files outside the project; the names in `project_doc_fallback_filenames`.
 - **Not seen:** what is typed into a program that already runs, and files a script changes.
+- **Not stopped yet:** the agent can take sutarta out with `codex plugin remove`.
+- **After `codex plugin remove`,** holds, blocks and notes stay in `~/.codex/plugins/data/sutarta-sutarta/` until you delete them.
 
 ## pi
 
-Tried only with a script in the model's place (pi 1.11.0, macOS, 2026-12-25): [what was seen](design/pi-adapter.md). How to install it, and what it can't stop: [README](../README.md#pi).
+A preview: tried with a script in the model's place, and in one short real session (pi 1.11.0, `gpt-6-luna`, macOS, 2026-12-25): [design and tests](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
 
 - **Where things are kept.** Lasting rules: in each folder pi reads one file, the first of `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` that is there, and a rule goes into that one. pi loads those of the folder it starts in and of the folders above; sutarta hands over the one of a folder below when work reaches it. Holds, blocks, notes and settings: `~/.pi/agent/sutarta/`, or `sutarta/` in the folder `PI_CODING_AGENT_DIR` or `--agent-dir` names.
 - **What needs you.** The same as [in Codex](#codex): sutarta refuses, and gives the command for your own terminal. After `!` in pi it is refused too.
@@ -296,6 +298,19 @@ Tried only with a script in the model's place (pi 1.11.0, macOS, 2026-12-25): [w
 - **Text before a call** can't be given in pi without refusing it: the agent gets it with the result.
 - **Without a person** (`pi -p`, `--mode json`), the same checks run. What is said there isn't taken for a remark of yours. Over RPC (an editor, say) it is: a remark is kept the same way as one you type, whoever sent it. The text of a file given with `@` isn't taken for your words.
 - **Not in this version:** the background check of your messages, answering sutarta's questions in pi, helper agents that run inside the same process.
+- **Which version you get.** Without `@vX.Y.Z` in the install line: what is on `main`, released or not. 0.9.2 and older hold nothing for pi.
+- **When sutarta itself fails,** no call runs until it works again, and the agent is told why. Everything else in the session goes on.
+- **Switching sutarta off:** the agent's plain calls that would do it are refused. That is `pi remove` and `pi config`, changing what is about sutarta in pi's `settings.json` or the installed copy, and removing or moving a folder that holds them.
+- **After `pi remove`,** what sutarta kept stays in `~/.pi/agent/sutarta` until you delete it.
+
+### What it can't stop in pi
+
+- **Other extensions.** They run in the same process and can do anything, also change a command after sutarta has checked it. The agent can write one, and a repo can bring one in `.pi/`. So look at a repo's `.pi/` before you tell pi to trust it: its `settings.json` can also leave sutarta out, or put something in front of every shell command.
+- **A script written to get around it,** one that changes those files or takes the session out of its environment.
+- **Another pi,** started with `--no-extensions` or another `--agent-dir`. When an extension can't be loaded, pi stops at its start and suggests `pi -ne`: that one is without sutarta too.
+- **Claude Code or Codex beside pi.** Sutarta there doesn't stop them from switching it off in pi: with `pi remove`, or by changing pi's `settings.json` or the installed copy.
+- **A missing copy.** When sutarta's files are gone and pi can't fetch them again (offline), it starts without sutarta, with a warning at most.
+- **Tools from MCP servers and other extensions.** Holds and blocks don't cover what they change.
 
 ## Claude Code and Codex in one project
 

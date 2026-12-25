@@ -8,9 +8,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - A hold, a block or a "before you commit" rule that matches no file and no command of the project is no longer saved as if it worked. The agent is told once what isn't covered and what comes nearest (`ui/footer.html`, `npm run reset`), and corrects it or saves it for later. You aren't asked. Rules for other repos, ignored files and programs from elsewhere are saved as before.
 - A hold or block on a path outside the project (`/etc/hosts`, `~/.zshrc`), or on another repo's without naming that repo, is refused with the reason. Before, it was saved and stopped nothing.
+
 ### Fixed
 
-- **Holds and blocks now work on Nuxt, Next.js and SvelteKit pages with brackets in their name.** A hold on `pages/users/[id].vue`, `app/[slug]/page.tsx` or `app/[slug]/**` was saved and stopped nothing, since `[id]` was read as "an i or a d". And with `pages/**` on hold, `rm 'pages/users/[id].vue'` went through. Rules you saved earlier start working as they are. `file[12].js` still means `file1.js` and `file2.js`.
+- **Holds and blocks now work on Nuxt, Next.js and SvelteKit pages with brackets in their name.** A hold on `pages/users/[id].vue`, `app/[slug]/page.tsx` or `app/[slug]/**` was saved and stopped nothing, since `[id]` was read as "an i or a d". And with `pages/**` on hold, `rm 'pages/users/[id].vue'` went through. Rules you saved earlier start working as they are. `file[12].js` still means `file1.js` and `file2.js` too.
 - A path given as `/ui/footer.html` or as a whole path into the project is read from the project's root. Before, such a rule stopped nothing.
 - "Never run the reset script" no longer also stops every change to `package.json`: the skills now ask for the command or the files, whichever the rule is about.
 - The first reply after the install also says that your rule was kept, not only that sutarta is on.

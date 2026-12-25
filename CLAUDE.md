@@ -4,6 +4,13 @@
 
 - **"We should not try to replace AI capabilities, we should try to expand them":** before adding a list or a pattern that judges meaning, ask whether the agent can judge it; code decides only what it can know exactly. The models are already good at this and get better: sutarta won't detect a secret better than the model itself. — Mindaugas, 2026-12-23
 
+## The README
+
+- **It is the public face of the plugin, not a log:** short, structured, clear from the first lines. Keep the structure it has: what it does, what you can say, install with one section per agent, then what is the same for all agents (several agents, shared spaces, your data), proof. — Mindaugas, 2026-12-25
+- **Change a line before you add one.** Something new goes into the table, picture or section it belongs to. Options and rare cases go into an expandable part or the reference.
+- **No test notes, no "not tried" lists, nothing that reads like a message to Mindaugas.** Those go into docs/design and docs/proof. A limit someone would run into stays, in one sentence.
+- **Pictures before paragraphs**, in the style of `assets/readme/shared-space-light.svg`, light and dark. Example names that work internationally. Every badge fully true.
+
 ## Releasing
 
 - **Bump only when what users run changes:** `core/`, `adapters/` (hooks, the skill), `scripts/` (not `scripts/release*`), `.claude-plugin/plugin.json` or `marketplace.json`, `.codex-plugin/plugin.json`. Patch for fixes, minor for features. Docs, README, tests and CI: no bump. Never 1.0.0 unless Mindaugas says so (`--owner-approved`).

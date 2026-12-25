@@ -11,7 +11,7 @@ What a CLI must be able to do is in [adapters.md](adapters.md#what-the-cli-must-
 | CLI | How | What is missing or needs care |
 |---|---|---|
 | OpenCode (v2) | A [server plugin](https://opencode.ai/docs/build/plugins/server/): the `prompt` hook sees messages, `context` adds text for the model, `execute.before` and `execute.after` see tool calls and failures, the permission hook `evaluate` can deny with a reason. An [event](https://opencode.ai/docs/build/api/) says that a run ended. | The page doesn't say that `execute.before` can refuse a call. `evaluate` can, but its fields are the action and its target, not the text of an edit, so the two would have to work together. |
-| pi | Built, as an [extension](https://pi.dev/docs/latest/extensions) that starts a process per event: [how to install it](../README.md#pi), [design](design/pi-adapter.md). | A real session. Until one has worked, pi stays on this list. |
+| pi | Built, as an [extension](https://pi.dev/docs/latest/extensions) that starts a process per event: [how to install it](../README.md#pi), [design](design/pi-adapter.md). | Real sessions. Until a few have worked, it is a preview. |
 | Antigravity CLI | [Hooks](https://antigravity.google/docs/hooks/): `PreInvocation` gets the last message and can add text, `PreToolUse` can deny or ask, `PostToolUse` gives the error, `Stop` fires when the turn ends. | A hook that crashes or times out lets the call run. `SessionStart` runs only for a new conversation, so what a resumed or compacted one needs has to go through `PreInvocation`. |
 
 **Not planned as things stand:**

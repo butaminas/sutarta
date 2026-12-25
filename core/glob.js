@@ -1,9 +1,8 @@
 // @ts-check
 // A small glob matcher (no dependencies; the built-in glob helpers print warnings on Node 22).
 // Supports **, *, ?, [abc], {a,b}. Paths are relative, with forward slashes.
-// Nuxt, Next and SvelteKit name files and folders pages/[id].vue, app/[slug] and [[...rest]]. So [id] is read both ways,
-// as that name and as one of these letters; and where a file or folder of that name is there, only as the name.
-import fs from 'node:fs';
+// Nuxt, Next and SvelteKit name files and folders pages/[id].vue, app/[slug] and [[...rest]]. So [id] is always read both
+// ways, as that name and as one of these letters: what is on the disk doesn't decide, or a rule would lapse with a mkdir.
 import path from 'node:path';
 import { foldsCase, foldsForm, meets, spellingAt } from './disk.js';
 
@@ -29,23 +28,14 @@ export const butClasses = (glob, as) => glob.split(/(\[[^\]]*\])/).map((x, i) =>
 const BRACKET = '[[]';
 /** @param {string} letters what stands in [...] */
 const classOf = (letters) => { const x = `[${letters.replace(/^!/, '^').replace(/\\/g, '\\\\')}]`; try { return new RegExp(x) && x; } catch { return null; } }; // [user-id]: r-i is no range
-/** The glob with each part that names a file or folder which is there read as that name only. @param {string} glob @param {string} root */
-export function asNamed(glob, root) {
-  if (!glob.includes('[')) return glob;
-  const parts = glob.split('/'), out = [...parts];
-  for (let i = 0; i < parts.length && !/[*?{]/.test(parts[i]); i++) {
-    if (!parts[i].includes('[') || parts[i].includes(BRACKET)) continue;
-    if (!fs.existsSync(path.join(root, ...parts.slice(0, i + 1)))) break;
-    out[i] = parts[i].replaceAll('[', BRACKET);
+/** Every way to read the glob, for a program that knows [...] only as one of these letters (git). @param {string} glob @returns {string[]} */
+export function readings(glob) {
+  let out = [''];
+  for (const x of glob.split(/(\[[^\]]*\])/)) {
+    const name = x.replaceAll('[', BRACKET), ways = !/^\[.*\]$/.test(x) || x === BRACKET ? [x] : classOf(x.slice(1, -1)) ? [x, name] : [name];
+    out = out.flatMap((o) => (out.length > 32 ? ways.slice(-1) : ways).map((w) => o + w));
   }
-  return out.join('/');
-}
-/** Every way to read the glob, for a program that knows [...] only as one of these letters (git). @param {string} glob @param {string} root @returns {string[]} */
-export function readings(glob, root) {
-  const own = asNamed(glob, root), at = /\[(?!\[\])([^\]]+)\]/.exec(own.replaceAll(BRACKET, '\0\0\0'));
-  if (!at) return [own];
-  const names = own.split(BRACKET).map((x) => x.replaceAll('[', BRACKET)).join(BRACKET);
-  return classOf(at[1]) ? [own, names] : [names];
+  return out;
 }
 
 /** @param {string} glob @param {boolean} [anyCase] its letters in any case, but for those in [...] @returns {GlobRegExp} */
@@ -102,7 +92,7 @@ export function matches(glob, relPath, root) {
   let g = glob.replace(/\/+$/, '');
   if (!g.includes('[')) return meets(at, g, p, (a, b) => globToRegExp(a).test(b));
   if (!globToRegExp(g.normalize('NFC'), true).test(p.normalize('NFC'))) return false; // no reading of it meets this path
-  g = asNamed(g.replace(/^\.\//, ''), root);
+  g = g.replace(/^\.\//, '');
   // comp/[A-Z]*.tsx is about Index.tsx and not index.tsx on every disk: only what is around the [...] is read loosely.
   const fits = (/** @type {boolean} */ cases, /** @type {boolean} */ forms) => globToRegExp(forms ? g.normalize('NFC') : g, cases).test(forms ? p.normalize('NFC') : p);
   if (fits(false, false)) return true;
