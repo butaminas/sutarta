@@ -52,7 +52,7 @@ export function whyPath(target, { host, own }) {
     }
     // Rules in the instruction files: the ones for this folder in full, the project-wide ones by number.
     for (const f of host.folderRules ? host.folderRules(root) : []) {
-      if (!matchesAny(f.paths, rel) && !matchesAny(f.paths, `${rel}/x`)) continue;
+      if (!matchesAny(f.paths, rel, root) && !matchesAny(f.paths, `${rel}/x`, root)) continue;
       const body = stripFrontmatter(f.body).split('\n').map((l) => l.trim()).filter((l) => l && !/^#/.test(l));
       for (const l of body.slice(0, 12)) out.push(`- A rule for this folder${where}, in ${f.file}: ${said(l, me)}`);
     }

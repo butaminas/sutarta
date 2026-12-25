@@ -3,8 +3,9 @@
 // one step (--replaces); and rules about the same exact thing are shown to the agent, which judges whether they
 // are one. Code compares only what it can know exactly (a topic, a path, a command, a task's name, an end), never
 // the wording. What a new rule may take the place of without the person's approval is decided here too.
+import { spellingAt } from './disk.js';
 import { complete, isKept, list } from './args.js';
-import { expandBraces, splitGlobs } from './glob.js';
+import { butClasses, expandBraces, splitGlobs } from './glob.js';
 import { attribution } from './render.js';
 import { findInRooms, globsFor, nameIn, planRooms, rebaseGlobs, repoSpec, roomAccepted, roomStore, runIn, siblings } from './route.js';
 import { canonical, endsInGit, endsOn, noteTopics, over, stem } from './rules.js';
@@ -12,6 +13,7 @@ import { commands, spelled } from './shell.js';
 import { ID_RE, doublesTold, markDoubles, shortHash } from './store.js';
 import { oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
 
+/** @import { Spelling } from './disk.js' */
 /** @import { Env } from './host.js' */
 /** @import { KeptKind } from './args.js' */
 /** @import { Options } from './place.js' */
@@ -46,19 +48,20 @@ const runs = (/** @type {unknown} */ run) => (Array.isArray(run) ? run.filter((r
 
 // The paths some globs cover, as far as that is exact: each glob as it is written, and every folder one names whole.
 const plainGlob = (/** @type {string} */ g) => g.replace(/^\.\//, '').replace(/\/+$/, '');
-/** @param {string[]} globs */
-const covering = (globs) => { const whole = globs.map(plainGlob); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?[\]{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
+// as: two spellings that the disk takes for one count as one (./disk.js).
+/** @param {string[]} globs @param {Spelling} as */
+const covering = (globs, as) => { const whole = globs.map((g) => butClasses(plainGlob(g), as)); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?[\]{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
 // A glob to look for in them: as it is written, and for each path it stands for, the folders it lies in and itself.
-/** @param {string} g */
-const lookedFor = (g) => { const whole = plainGlob(g), all = expandBraces(whole); return { g, whole, under: all.some((x) => /(?:^|\/)\.\.(?:\/|$)/.test(x)) ? [] : all.map((x) => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))) }; };
+/** @param {string} g @param {Spelling} as */
+const lookedFor = (g, as) => { const whole = butClasses(plainGlob(g), as), all = expandBraces(whole); return { g, whole, under: all.some((x) => /(?:^|\/)\.\.(?:\/|$)/.test(x)) ? [] : all.map((x) => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))) }; };
 /** @param {ReturnType<typeof covering>} have @param {ReturnType<typeof lookedFor>} want */
 const covers = (have, want) => have.whole.has(want.whole) || (want.under.length > 0 && want.under.every((ways) => ways.some((f) => have.folders.has(f))));
-/** Do these globs cover every path those do? Exact, or no: the same glob, or a folder it lies in. @param {string[]} have @param {string[]} want */
-export const pathsCover = (have, want) => { const h = covering(have); return want.every((w) => covers(h, lookedFor(w))); };
+/** Do these globs cover every path those do? Exact, or no: the same glob, or a folder it lies in. @param {string[]} have @param {string[]} want @param {Spelling} [as] */
+export const pathsCover = (have, want, as = (x) => x) => { const h = covering(have, as); return want.every((w) => covers(h, lookedFor(w, as))); };
 
 /** What two rules can share: key → how it is called, and the paths they cover. @typedef {{ keys: Map<string, string>, have: ReturnType<typeof covering>, want: ReturnType<typeof lookedFor>[] }} Facts */
-/** @param {Partial<Meta>} meta @param {string} body @returns {Facts} */
-function factsOf(meta, body) {
+/** @param {Partial<Meta>} meta @param {string} body @param {Spelling} as @returns {Facts} */
+function factsOf(meta, body, as) {
   /** @type {Map<string, string>} */
   const keys = new Map([[`text ${said(body)}`, 'the same words']]);
   const command = (/** @type {string} */ c) => { keys.set(`run ${spelled(c)}`, `the command "${oneLine(c, 60)}"`); };
@@ -71,7 +74,7 @@ function factsOf(meta, body) {
   if (meta.kind === 'moment' && meta.before) command(meta.before);
   if (meta.kind === 'block') runs(meta.run).forEach(command);
   const globs = (meta.kind === 'note' ? meta.files : meta.paths) || [];
-  return { keys, have: covering(globs), want: globs.map(lookedFor) };
+  return { keys, have: covering(globs, as), want: globs.map((g) => lookedFor(g, as)) };
 }
 /** What two rules are both about, or ''. @param {Facts} a @param {Facts} b */
 function shared(a, b) {
@@ -123,7 +126,8 @@ export function already(drafts, text, replaced, at) {
   const each = kept.map(({ d, all }) => all.filter((m) => says(d.meta, text, m)));
   const same = each.every((ms) => ms.length) ? each.map((ms) => ms[0]) : null;
   const twins = [...new Map(each.flat().map((m) => [m.meta.id, m])).values()];
-  const near = kept.flatMap(({ d, all }) => { const f = factsOf(d.meta, text); return all.flatMap((m) => { const both = replaced.includes(m.meta.id) ? '' : shared(f, factsOf(m.meta, m.body)); return both ? [{ m, both }] : []; }); });
+  const as = spellingAt(at.project.root);
+  const near = kept.flatMap(({ d, all }) => { const f = factsOf(d.meta, text, as); return all.flatMap((m) => { const both = replaced.includes(m.meta.id) ? '' : shared(f, factsOf(m.meta, m.body, as)); return both ? [{ m, both }] : []; }); });
   return { same, twins, near };
 }
 /** A convention or decision kept for other repos, said again as it is: those there are, one for each part, or null. @param {Draft[]} drafts @param {string} text @param {At} at */
@@ -169,8 +173,8 @@ function finder(all) {
 // The rules this session sees that are about the same thing as another one, and not told of yet: each with those.
 /** @param {Store} store */
 function* doubles(store) {
-  const home = store.team?.name || '';
-  const all = [...store.list({ kind: ['hold', 'task', 'moment', 'block'] }), ...store.notes()].map((m) => ({ m, scope: `${m.meta.kind}|${scopeKey(m.meta, home, m.room?.names)}`, facts: factsOf(m.meta, m.body) }));
+  const home = store.team?.name || '', as = spellingAt(store.project.root);
+  const all = [...store.list({ kind: ['hold', 'task', 'moment', 'block'] }), ...store.notes()].map((m) => ({ m, scope: `${m.meta.kind}|${scopeKey(m.meta, home, m.room?.names)}`, facts: factsOf(m.meta, m.body, as) }));
   /** @type {Map<string, Seen[]>} */
   const groups = new Map();
   for (const x of all) { const g = groups.get(x.scope); if (g) g.push(x); else groups.set(x.scope, [x]); }
@@ -246,20 +250,20 @@ const COVER = 'may not cover all that the old one covers';
 const otherWords = (neu, body) => (said(neu.text).toLowerCase() === said(body).toLowerCase() ? [] : ['says something else']);
 // What a new rule of the same kind does less than the old one, its end and its reach aside. One entry for every kind:
 // a kind without one can't be compared, so it is asked about.
-/** @type {Record<KeptKind, (neu: Drafted, o: Meta, paths: string[], body: string) => string[]>} */
+/** @type {Record<KeptKind, (neu: Drafted, o: Meta, paths: string[], body: string, as: Spelling) => string[]>} */
 const LESS = {
-  hold: (neu, o, paths) => (pathsCover(paths, o.paths || []) ? [] : [COVER]),
-  block: (neu, o, paths) => [
-    ...(pathsCover(paths, o.paths || []) && runs(o.run).every((r) => neu.runs.includes(spelled(r))) ? [] : [COVER]),
+  hold: (neu, o, paths, _, as) => (pathsCover(paths, o.paths || [], as) ? [] : [COVER]),
+  block: (neu, o, paths, _, as) => [
+    ...(pathsCover(paths, o.paths || [], as) && runs(o.run).every((r) => neu.runs.includes(spelled(r))) ? [] : [COVER]),
     ...(o.state === 'active' && neu.watch ? ['only reminds the first time'] : [])],
   moment: (neu, o) => [...(comesBefore(neu.before, o.before) ? [] : [COVER]), ...(spelled(neu.run) === spelled(o.run) ? [] : ['may not have the same command run first'])],
   task: (neu, o, _, body) => {
     const has = new Set(list(neu.trigger).map((t) => JSON.stringify(lead(t))));
     return [...(named(neu.task) && named(neu.task) === named(o.task) && list(o.trigger || '').every((t) => has.has(JSON.stringify(lead(t)))) ? [] : [COVER]), ...otherWords(neu, body)];
   },
-  note: (neu, o, paths, body) => {
+  note: (neu, o, paths, body, as) => {
     const has = new Set(noteTopics(neu.about).map(named));
-    return [...(noteTopics(o.about).every((t) => has.has(named(t))) && pathsCover(paths, o.files || []) ? [] : [COVER]), ...otherWords(neu, body)];
+    return [...(noteTopics(o.about).every((t) => has.has(named(t))) && pathsCover(paths, o.files || [], as) ? [] : [COVER]), ...otherWords(neu, body)];
   },
 };
 
@@ -285,7 +289,8 @@ function lost(neu, { m, room }, { store, project, dataRoot }) {
   if (!reaches || (neu.hosts && !(o.for?.length && o.for.every((h) => neu.hosts?.includes(h))))) less.push("doesn't apply everywhere the old one does");
   if (neu.kind !== o.kind) return [...less, 'is of another kind'];
   const compare = Object.hasOwn(LESS, o.kind) ? LESS[/** @type {KeptKind} */ (o.kind)] : () => ["is of a kind that can't be compared"];
-  less.push(...compare(neu, o, part ? globsFor(neu.paths, part.names) : neu.paths, m.body));
+  // A rule in a shared space also holds on other people's disks, which may tell apart what this one doesn't.
+  less.push(...compare(neu, o, part ? globsFor(neu.paths, part.names) : neu.paths, m.body, room ? (x) => x : spellingAt(project.root)));
   // Where its branch is: a note for the whole space says so too.
   const endsIn = (part ? part.home : neu.kind === 'note' ? store.team?.name : null) ?? null;
   const { end } = neu, day = end?.last_day, { branch, tag } = end || {}, there = endsIn === (o.ends_in ?? null);

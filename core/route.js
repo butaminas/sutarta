@@ -27,6 +27,7 @@ import { teamConfig, manifest, repoMatch, repoKey, inReach } from './team.js';
 /** tie: the person has to say which room. @typedef {{ error: string, rooms: string[], tie?: boolean }} NoPlan */
 /** A piece of a command line and the folder it runs in. every: in every package there. @typedef {{ dir: string, text: string, every?: boolean }} Part */
 import { transportFor } from './transports/index.js';
+import { asSpelled } from './disk.js';
 import { repoChain, chainOf, identityOf, submodules, realish, gitDirs } from './repos.js';
 import { commands, splitCommands, simple, expand, scriptName } from './shell.js';
 import { asScript, fileAt, UNKNOWN, canonical, covers, spellings } from './rules.js';
@@ -213,7 +214,7 @@ export function partsOf(line, cwd, depth = 0, opts = {}) {
       if (!r || r === home) return;
       const subs = elsewhere.get(r) || [];
       elsewhere.set(r, subs);
-      subs.push([x, path.relative(r, realOr(abs)) || '.']);
+      subs.push([x, path.relative(r, realish(abs)) || '.']);
     });
     for (const [r, subs] of elsewhere) {
       let t = text;
@@ -241,10 +242,11 @@ function sameFile(at, file, root) {
   const it = id(at), mine = path.join(root, file);
   if (!it) return at.endsWith(`/${file}`);
   if (it === id(mine)) return true;
-  if (path.basename(at) !== path.basename(file)) return false;
+  const name = path.basename(asSpelled(at));
+  if (name !== path.basename(file)) return false;
   const dir = realish(path.dirname(at)), top = chainOf(dir)[0];
   const common = (/** @type {string} */ r) => { const d = gitDirs(r); return d && realish(d.common); };
-  return !!top && path.relative(top, path.join(dir, path.basename(at))) === file && !!common(root) && common(top) === common(root);
+  return !!top && path.relative(top, path.join(dir, name)) === file && !!common(root) && common(top) === common(root);
 }
 // A block on a file of the project covers that file, from whichever folder it is started. Only a path known to be
 // another file goes free: with a variable in it, or in a folder that isn't known, a file of that name counts.
@@ -272,7 +274,7 @@ export function partsBlocked(parts, runs, root) {
   const fromRoot = (/** @type {string[]} */ argv, /** @type {string} */ dir) => argv.map((x, i) => {
     if (!i || /^-/.test(x)) return x;
     const abs = path.resolve(dir, x);
-    return abs.startsWith(top + path.sep) && fs.existsSync(abs) ? path.relative(top, abs) : x;
+    return abs.startsWith(top + path.sep) && fs.existsSync(abs) ? path.relative(top, asSpelled(abs)) : x;
   });
   const have = parts.map((p) => {
     const dir = realish(p.dir);
@@ -294,8 +296,6 @@ export function partsBlocked(parts, runs, root) {
   }
   return null;
 }
-/** @param {string} p */
-function realOr(p) { try { return fs.realpathSync(p); } catch { return realish(p); } }
 
 // Simple commands with the subshells open around each, by number ("(cd x && y); (z)": y in [1], z in [2]).
 /** @param {string} line */

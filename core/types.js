@@ -79,7 +79,7 @@
 /** One entry of the scan index. @typedef {{ f: string, t: number, n: number, meta: Meta, body: string, skip?: undefined }} ScanItem */
 /** An entry kept by name only (its text looked like a secret). @typedef {{ f: string, t: number, n: number, skip: true }} SkippedItem */
 
-/** The index of a memory folder. @typedef {{ v: number, key: string, items: Array<ScanItem|SkippedItem> }} ScanFile */
+/** The index of a memory folder. @typedef {{ v: number, key: string, items: Array<ScanItem|SkippedItem>, bad?: string[] }} ScanFile */
 
 // --- a session's scratch (sessions/<id>.json) ------------------------------------------------------
 
@@ -149,6 +149,7 @@
  * @property {string|null} origin       host/owner/name
  * @property {string|null} rootCommit
  * @property {boolean} [shallow]
+ * @property {string} [was]            the key that versions up to 0.9.2 gave it, where that is another one (former.js)
  */
 /** project.json @typedef {Partial<Project> & { format?: number, first_seen?: string, last_seen?: string }} ProjectFile */
 /**

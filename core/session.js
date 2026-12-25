@@ -23,6 +23,7 @@ import { later, toTell, judgeLine, markOf } from './guess.js';
 import { jobFor, start } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, keepRemark, dropRemarks, settleRemarks, takeRemarks, quoted } from './remarks.js';
+import { damageSaid } from './damage.js';
 import { cue, statements, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
@@ -105,7 +106,7 @@ function dueNotes(store, root, sid, subject, { scratch = store, file = null, tex
     if (!subject && !file) return '';
     const have = subjectWords(`${subject || ''} ${String(text || '').slice(0, 4096)}`);
     const names = new Set(store.rooms.flatMap((r) => r.names));
-    const named = (/** @type {Memory} */ m) => filesHit(m.meta.files, file, names);
+    const named = (/** @type {Memory} */ m) => filesHit(m.meta.files, file, names, root);
     const notes = store.notes((m) => noteMatches(have, unhidden(m.meta.about)) || named(m));
     if (!notes.length) return '';
     const told = sid ? scratch.getSession(sid).notes || [] : [];
@@ -116,13 +117,13 @@ function dueNotes(store, root, sid, subject, { scratch = store, file = null, tex
 }
 // Does a path (relative to its repo) fall under one of a note's --files globs? `<repo>:glob` counts
 // only in that repo (names: this repo's names in its rooms).
-/** @param {string[]|undefined} globs @param {string|null} file @param {Set<string>} names */
-function filesHit(globs, file, names) {
+/** @param {string[]|undefined} globs @param {string|null} file @param {Set<string>} names @param {string} root */
+function filesHit(globs, file, names, root) {
   if (!file || !Array.isArray(globs)) return false;
   return globs.some((g) => {
     const m = /^([a-z0-9._-]{1,40}):(.+)$/.exec(String(g));
     if (m && !names.has(m[1])) return false;
-    try { return matches(m ? m[2] : String(g), file); } catch { return false; }
+    try { return matches(m ? m[2] : String(g), file, root); } catch { return false; }
   });
 }
 
@@ -602,6 +603,10 @@ export function sessionStart(ctx, { source = null } = {}) {
     } catch { /* shown next time */ }
   }
   const lines = [staleLines(project.root, host.files.list), sharedLine(store, host)];
+  try {
+    const hurt = damageSaid(store);
+    if (hurt.agent) { lines.unshift(hurt.agent); if (host.attended !== false) out.notice = [out.notice, hurt.person].filter(Boolean).join('\n'); }
+  } catch { /* the rules that can be read hold all the same */ }
   try {
     const news = joinedNews(store, host, () => doubleIds(store));
     if (news) lines.push(news.line);

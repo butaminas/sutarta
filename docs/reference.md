@@ -95,6 +95,8 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 **Notes.** When something said in one repo is a fact the others must account for, Claude records a note with the topics (`--about 'login, logout, session'`) and, when it knows them, the files in the other repos it concerns (`--files '**/values*.yaml'`). In the other repos it goes into Claude's context, with the repo it came from, who said it, when and why, when your prompt names a topic or Claude reads, edits or runs something that does, or touches one of its files. At most the 3 newest matching notes, once per session.
 
+**Spelling of a path.** Where the disk takes `SRC/Footer.js` and `src/footer.js` for one file (macOS and Windows by default), a rule on one holds for both; where it keeps two files (Linux by default), it doesn't. sutarta asks the disk, not the system's name. The same goes for é written as one character or two.
+
 **Submodules and linked repos.** A file or command is checked as the repo it really is in: a submodule path, a symlink to another checkout (resolved first, so an orchestrator repo's link counts as the linked repo), `node_modules/@scope/pkg` linked to a sibling, `cd x && …`, `npm --prefix`, `pnpm --filter`, `git -C`, `make -C`. A rule for `submodule-b` applies when Claude edits it from the main repo, and a block on its reset script stops every one of those spellings.
 
 **What a hold sees in a shell command.** Files the line names, and those it doesn't: what `cp`, `mv`, `rsync`, a download or a patch puts into a folder on hold, through a link or in another worktree too. Reading and copying out pass, and so does a write next to the file on hold. A link that the line itself removes or replaces isn't followed, and removing or moving a whole linked worktree passes.
@@ -156,6 +158,8 @@ The plugin itself edits instruction and memory files (these, plans, Claude's aut
 | `removed/<name>-<date>-…/` | What `sutarta shared remove` moved out of a shared space folder (`repos.json`, `memories/`), so it can be put back | Until you delete it |
 
 Nothing stored holds a command's output, a file's contents or a `.env` value. Memories are plain Markdown with front matter: `sutarta list --all` shows them, and you can read or delete them by hand.
+
+**When the rules can't be read** (the folder is closed to you, a file is in its place, a rule's file is damaged), you are told at every session start and in `sutarta status`: why, what it means for your holds and blocks, and what you can do. The agent is told at the start too. A single damaged rule holds as it was last read, until you repair or delete its file. If the whole folder can't be read, no rule can be checked, so none stops anything.
 
 **On uninstall**, Claude Code deletes the plugin's data folder when the plugin is removed from its last scope, and with it the holds, task and moment rules, blocks and anything not yet sent to a shared space. To keep it: `claude plugin uninstall sutarta@sutarta --keep-data`. Claude Code does not delete a folder set with `SUTARTA_DATA`. What lives in your repos stays either way:
 

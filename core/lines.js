@@ -3,6 +3,7 @@
 // and which folder a line is about. Which files are instruction files is the host's (host.files).
 import fs from 'node:fs';
 import path from 'node:path';
+import { realPath } from './disk.js';
 import { PROV } from './text.js';
 
 /** A line of an instruction file. @typedef {{ file: string, line: number, text: string }} FileLine */
@@ -13,18 +14,6 @@ const SKIP_TOP = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', '.g
 /** @param {string} file */
 export function readSafe(file) { try { return fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } }
 
-// The real path of a file that may not exist yet: the nearest existing ancestor resolved.
-/** @param {string} abs */
-export function realAbs(abs) {
-  let dir = abs; const rest = [];
-  while (true) {
-    try { return path.join(fs.realpathSync(dir), ...rest); } catch { /* not there yet */ }
-    const up = path.dirname(dir);
-    if (up === dir) return abs;
-    rest.unshift(path.basename(dir)); dir = up;
-  }
-}
-
 // The project-relative path of a file, or null outside the project. Symlinked paths count.
 /** @param {string} root @param {string} file @param {string} [cwd] */
 export function rel(root, file, cwd = root) {
@@ -32,9 +21,7 @@ export function rel(root, file, cwd = root) {
   const inside = (/** @type {string} */ r) => !(r.startsWith('..') || path.isAbsolute(r));
   let r = path.relative(root, abs);
   if (!inside(r)) {
-    let realRoot = root;
-    try { realRoot = fs.realpathSync(root); } catch { /* as is */ }
-    r = path.relative(realRoot, realAbs(abs));
+    r = path.relative(realPath(root), realPath(abs));
   }
   return inside(r) ? r.split(path.sep).join('/') : null;
 }

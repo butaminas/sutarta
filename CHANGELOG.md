@@ -15,6 +15,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **Holds and blocks on files now see shell commands that write there without spelling the file out.** With `src/` on hold, these used to pass: a write through a link in the project or into another worktree of the repo, `git stash -- <file>`, `apply_patch` typed in the shell, `tar`, `unzip`, `scp` and `ditto`, most downloads with `curl` and `wget`, and the content of a folder copied with `rsync`. What an archive holds isn't read, so unpacking one is refused in a folder that is on hold, not when only a file in it is.
 - Fewer false alarms from holds: `cp -r lib/. src/`, `cp lib/* src/`, `git mv a.txt src/` and `git stash -- src` are refused only when they change a file on hold, and `rsync -n` never is.
+- A hold or a block on `src/footer.js` now also stops a change to `SRC/Footer.js` where the disk takes the two for one file, as macOS and Windows do by default. The same goes for the project folder's own spelling and for é written as one character or two, in both Claude Code and Codex: edits, shell commands, reads, `sutarta check --staged`, `sutarta why`, rules for a folder, shared spaces and `--replaces`. Where the disk keeps two files that differ only in case, a rule on one still leaves the other alone.
+- When sutarta can't read its rules (the data folder or a shared space is closed to you, a file is in its place, a rule's file is damaged), you are told so at the session start and in `sutarta status`: why, what it means for your holds and blocks, and what you can do. The agent is told too. Before, it looked as if there were no rules. A single damaged rule keeps holding as it was last read.
 
 ## [0.9.2] - 2026-12-25
 

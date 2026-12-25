@@ -167,6 +167,10 @@ more. Some take time that grows with the square of the length. It shows only on 
   `[.!?]+$`, `\/+$`), look for a backtick pair (`core/lines.js`, `core/guards.js`), a folder's name (`core/lines.js`),
   or a write to an instruction file (`adapters/claude-code/knowledge.js`).
 
+## Known: a moment rule on a script in another case
+
+On a disk that ignores case, a moment rule on `node scripts/foot.mjs` doesn't come up for `node Scripts/Foot.mjs`. Holds and blocks do hold there.
+
 ## Known: a removed key can leave no copy
 
 When Claude moves a key in a known format, or a `.env` value, out of a scratch file and sutarta removes it at the

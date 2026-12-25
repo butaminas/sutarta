@@ -14,6 +14,7 @@ import { provenanceLines } from './lines.js';
 import { certainAt, maybeSecrets } from './secrets.js';
 import { asked, markOf } from './guess.js';
 import { PROV, rulePart, normLine } from './text.js';
+import { damageSaid } from './damage.js';
 import { endsOn, endsInGit, newestTags, conditionMet, noteTopics, over, taskWords } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, asScript, tooBroad } from './rules.js';
@@ -289,8 +290,8 @@ function anyFileMatches(root, globs) {
     for (const e of entries) {
       if (++seen > 20000) return true;
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) { if (!SKIP.has(e.name) && (matchesAny(globs, r) || walk(path.join(dir, e.name), r))) return true; }
-      else if (matchesAny(globs, r)) return true;
+      if (e.isDirectory()) { if (!SKIP.has(e.name) && (matchesAny(globs, r, root) || walk(path.join(dir, e.name), r))) return true; }
+      else if (matchesAny(globs, r, root)) return true;
     }
     return false;
   };
@@ -556,6 +557,11 @@ function aboutRepo({ pos }) {
 /** What sutarta place keeps of its options. @param {Args['opt']} opt @returns {[string, unknown][]} */
 const placed = (opt) => ['text', 'who', 'why', 'where', 'failed'].map((k) => [`--${k}`, opt[k]]);
 
+/** What can't be read of the rules (damage.js), in the words for who runs the command. @param {Store} store */
+const hurtIn = (store) => damageSaid(store)[process.env.SUTARTA_SESSION ? 'agent' : 'person'];
+/** The same, said beside a command's answer. @param {Store} store */
+function warned(store) { const hurt = hurtIn(store); if (hurt) err(hurt); return !!hurt; }
+
 /** The commands: each returns the exit code. @type {Record<string, (args: Args) => number>} */
 const commands = {
   help() { out(HELP(host.words.title)); return 0; },
@@ -563,8 +569,9 @@ const commands = {
   status() {
     const project = projectHere();
     const store = open(project, { push: 'none' });
-    const active = store.list().length, all = store.list({ status: null }).length;
-    out(`project: ${project.root}\nstore: ${store.dir}${togetherStatus(store, host)}\nmemories: ${active} active, ${all - active} ended\nnode: ${process.version}\n${spaces(project)}`);
+    store.deep = true; for (const r of store.rooms) r.store.deep = true;
+    const hurt = hurtIn(store), active = store.list().length, all = store.list({ status: null }).length;
+    out(`project: ${project.root}\nstore: ${store.dir}${togetherStatus(store, host)}${hurt ? `\n${hurt}` : ''}\nmemories: ${hurt ? 'as far as they can be read: ' : ''}${active} active, ${all - active} ended\nnode: ${process.version}\n${spaces(project)}`);
     return 0;
   },
 
@@ -852,6 +859,7 @@ const commands = {
     // A rule kept for other repos (said here, or in a repo this session reaches): found in any room.
     const found = ruleOf({ pos: ['end', ...pos], opt }, { store, dataRoot, env: host.env });
     const cur = found?.m, away = found?.room ? { room: found.room } : null;
+    if (store.unread().includes(`${id}.md`)) throw new Refusal(2, `sutarta end: the file of ${id} is damaged or closed, so it can't be marked as ended. The person can repair or delete it: ${path.join(store.memDir, `${id}.md`)}`);
     if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
@@ -1006,8 +1014,8 @@ const commands = {
   why({ pos }) {
     if (!pos[0]) throw new Refusal(2, 'sutarta why: name the file or folder, e.g. sutarta why src/billing/invoice.js');
     const project = projectHere();
-    const { lines, shown } = whyPath(path.resolve(pos[0]), { host, own: project.root });
-    out(lines.length ? `Rules about ${shown}:\n${lines.join('\n')}` : `No rule sutarta knows is about ${shown}, or about the whole project.`);
+    const { lines, shown } = whyPath(path.resolve(pos[0]), { host, own: project.root }), hurt = warned(open(project, { push: 'none' }));
+    out(lines.length ? `Rules about ${shown}:\n${lines.join('\n')}` : `No rule sutarta ${hurt ? 'can read' : 'knows'} is about ${shown}, or about the whole project.`);
     return 0;
   },
 
@@ -1017,10 +1025,10 @@ const commands = {
     /** @type {Store|null} */
     let store = null;
     try { if (dataRoot) { const project = identify(root); store = openStore(project, { data: dataRoot, env: envFor(host, project).env, push: 'none', hostName: host.name }); } } catch { /* the index alone */ }
-    const r = checkStaged({ root, store, host });
+    const hurt = !!store && warned(store), r = checkStaged({ root, store, host });
     if (!r) { err('sutarta check: git could not list what is staged.'); return 2; }
     for (const m of r.own) out(`sutarta check: "${m.body.split('\n')[0]}" doesn't stop you: it waits for the branch you are on (${m.meta.branch}).`);
-    if (!r.broken.length) { out(r.files.length ? 'sutarta check: nothing staged breaks a rule.' : 'sutarta check: nothing is staged.'); return 0; }
+    if (!r.broken.length) { out(r.files.length ? `sutarta check: nothing staged breaks a rule${hurt ? ' that can be read' : ''}.` : 'sutarta check: nothing is staged.'); return 0; }
     /** @type {Map<Memory, string[]>} */
     const by = new Map();
     for (const b of r.broken) by.set(b.rule, [...(by.get(b.rule) || []), b.file]);
@@ -1101,7 +1109,7 @@ const commands = {
     const project = projectHere();
     const store = open(project, { push: 'none' });
     const kind = textOf('list', opt, 'kind');
-    const items = store.list({ status: opt.all ? null : 'active', kind: kind || null });
+    const hurt = warned(store), items = store.list({ status: opt.all ? null : 'active', kind: kind || null });
     // Team notes from the team's other repos (active ones), after this project's own.
     if (!kind || kind === 'note') { try { const have = new Set(items.map((m) => m.meta.id)); items.push(...store.notes().filter((m) => !have.has(m.meta.id))); } catch { /* none */ } }
     // One whose end has come since the last session is over, though only a session marks it so.
@@ -1128,7 +1136,7 @@ const commands = {
     // Remarks that seemed to hold a rule and weren't saved (remarks.js); --all: also those skipped in 0.4.0 and before.
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
     if (about && !items.some((m) => isAbout(m.meta))) { out(`No task rule here matches '${oneLine(asked, 200)}'. All of them: sutarta list --kind task`); return 0; }
-    if (!items.length && !native.length && !drafts.length) { out('No memories recorded for this project.'); return 0; }
+    if (!items.length && !native.length && !drafts.length) { if (!hurt) out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
     for (const { meta, body } of items) {
       if (!isAbout(meta)) continue;

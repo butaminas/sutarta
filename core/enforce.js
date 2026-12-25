@@ -116,7 +116,7 @@ export function contextOut(text) { return { context: text }; }
 export function checkHoldWrite({ rules, root, cwd, file, repo = null }) {
   if (!rules.hold.length || !file) return null;
   const r = relPath(root, path.resolve(cwd || root, file));
-  const h = holdFor(rules.hold, r);
+  const h = holdFor(rules.hold, r, root);
   return h && r ? denyOut(holdNote(h, root, r, repo)) : null;
 }
 
@@ -132,7 +132,7 @@ export function endedHoldNote({ store, root, cwd, file, told = [], now = new Dat
   let ended = [];
   try { ended = store.list({ status: 'ended', kind: ['hold'] }); } catch { return null; }
   const recent = ended.filter((m) => m.meta.ended_at && now.getTime() - new Date(m.meta.ended_at).getTime() < ENDED_DAYS * 864e5 && !told.includes(m.meta.id));
-  const h = holdFor(recent, r);
+  const h = holdFor(recent, r, root);
   if (!h) return null;
   return { id: h.meta.id, text: `${P}${r} was on hold: ${said(h, root)}. That hold ended on ${String(h.meta.ended_at).slice(0, 10)} (${h.meta.ended_why || 'lifted'}), so this change can go ahead. Tell the person in one line that the hold is over and why.` };
 }
@@ -165,7 +165,7 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
 export function checkHoldRead({ rules, root, cwd, file, repo = null }) {
   if (!rules.hold.length || !file) return null;
   const r = relPath(root, path.resolve(cwd || root, file));
-  const h = holdFor(rules.hold, r);
+  const h = holdFor(rules.hold, r, root);
   return h && r ? contextOut(holdNote(h, root, r, repo)) : null;
 }
 
