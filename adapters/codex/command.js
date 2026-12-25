@@ -5,7 +5,7 @@
 // becomes one that prints its answer. In a longer line sutarta is only made findable, and stays in the sandbox.
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { calls } from '../../core/approval.js';
+import { calls, plain } from '../../core/approval.js';
 import { teamConfig } from '../../core/team.js';
 
 /** @import { Ctx } from '../../core/session.js' */
@@ -46,9 +46,11 @@ export function inPlaceOf(ctx, command, here) {
   if (!found.length) return null;
   const vars = handed(ctx), plugin = ctx.host.pluginDir || '';
   if (!here || found.length > 1) {
-    return instead(command, `export ${Object.entries(vars).map(([k, v]) => `${k}=${q(v)}`).join(' ')} PATH=${q(path.join(plugin, 'scripts'))}:"$PATH"\n${command}`);
+    // For the error when it can't save: is it worth running again on its own, or is it one the hook leaves here anyway?
+    const SUTARTA_SANDBOX = plain(byName(command, plugin)) ? 'theirs' : 'again';
+    return instead(command, `export ${Object.entries({ ...vars, SUTARTA_SANDBOX }).map(([k, v]) => `${k}=${q(v)}`).join(' ')} PATH=${q(path.join(plugin, 'scripts'))}:"$PATH"\n${command}`);
   }
-  const r = spawnSync(process.execPath, [path.join(plugin, 'core/entry.cjs'), 'cli', ...found[0]], { cwd: ctx.cwd, env: { ...process.env, ...vars }, encoding: 'utf8', timeout: 25000, maxBuffer: 1024 * 1024 });
+  const r = spawnSync(process.execPath, [path.join(plugin, 'core/entry.cjs'), 'cli', ...found[0]], { cwd: ctx.cwd, env: { ...process.env, ...vars, SUTARTA_SANDBOX: '' }, encoding: 'utf8', timeout: 25000, maxBuffer: 1024 * 1024 });
   const say = (/** @type {string} */ text, /** @type {string} */ to) => (text ? `printf '%s' ${q(text)}${to}\n` : '');
   return instead(command, `${say(r.stdout || '', '')}${say(r.error ? `sutarta didn't finish: ${r.error.message}\n` : r.stderr || '', ' >&2')}exit ${r.status ?? 1}`);
 }

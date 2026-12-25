@@ -144,3 +144,13 @@ contract('place: --where . on a lesson says where it goes anyway, and is no reas
   assert.match(ok(lesson('.')).stdout, /learned when/);
   assert.equal(lesson('server').status, 2);
 });
+
+contract('a rule that names a blocked command in backticks is recorded, and the command isn\'t taken for run', (host) => {
+  const root = host.project(), s = host.session(root), text = 'Seed with `npm run seed`, never `npm run reset`; prices start with $';
+  s.says('Never run npm run reset. And seed with npm run seed.');
+  ok(s.sutarta('remember', '--kind', 'block', '--text', 'Never reset', '--who', 'me', '--why', 'none', '--run', 'npm run reset', '--start', 'strict'));
+  const tries = (said) => s.tries(shell(`sutarta remember --kind hold --text '${said}' --who me --why none --until 'x' --ends none --paths 'server/**'`));
+  assert.deepEqual(tries(text), tries('Seed first'), 'the same as for any other rule');
+  ok(s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', 'me', '--why', 'none', '--until', 'x', '--ends', 'none', '--paths', 'server/**'));
+  assert.ok(ok(s.sutarta('list')).stdout.includes(text));
+});

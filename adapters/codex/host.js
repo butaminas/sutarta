@@ -51,6 +51,14 @@ const words = {
   setStats: (_, run) => `run this in their own terminal:\n${run}`,
 };
 
+// Set by command.js in front of a call that stays in the sandbox, and emptied for the one the hook runs itself outside
+// it. CODEX_TOOL_CALL_ID can't say which it is: the hook has it too when Codex was started from an agent's shell.
+/** @param {string|undefined} mark @returns {Host['words']['inSandbox']} */
+const inSandbox = (mark) => (mark === 'again' || mark === 'theirs' ? {
+  where: "Codex's sandbox",
+  again: mark === 'again' ? "Run the same sutarta command again as a call of its own, on one line, with each text in single quotes ('\\'' for one inside): sutarta then runs it outside the sandbox." : '',
+} : undefined);
+
 /** @param {{ env?: Env, transcriptPath?: string|null }} [from] @returns {Host} */
 export function createHost({ env: given = process.env, transcriptPath = null } = {}) {
   const env = ownEnv(given, NAME), data = dataFolder(env, NAME) || env.PLUGIN_DATA || null;
@@ -84,6 +92,6 @@ export function createHost({ env: given = process.env, transcriptPath = null } =
     byPerson: () => !(env.SUTARTA_SESSION || env.CODEX_TOOL_CALL_ID),
     heard: () => heardWords(transcriptPath),
     handOff() { /* Codex has no way to give the agent's shell anything at the start: command.js does it per call */ },
-    words,
+    words: { ...words, inSandbox: inSandbox(env.SUTARTA_SANDBOX) },
   };
 }

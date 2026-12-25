@@ -327,20 +327,23 @@ export function checkBash({ host, command, cwd, envValues, data, spaces = [], ro
 
 // sutarta commands the agent runs to record: approved without a prompt (no pipes, redirects or substitutions).
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
-// $, a backtick and a new line are refused anywhere, and so is a quote that never closes.
+// $ and a backtick are text inside single quotes only, and refused anywhere else, escaped or not. So is a new line
+// anywhere, and a quote that never closes: what counts here may be run outside a CLI's sandbox.
 const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook|stats)\b/;
 /** @param {string} command */
 export function sutartaSafe(command) {
   const s = String(command);
-  if (!SUTARTA_HEAD.test(s) || /[$`\n]/.test(s)) return false;
+  if (!SUTARTA_HEAD.test(s) || s.includes('\n')) return false;
   let quote = '';
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (quote) {
-      if (quote === '"' && c === '\\') i++; // \" doesn't close it
-      else if (c === quote) quote = '';
-    } else if (c === '\\') {
-      if (++i >= s.length || /[;&|<>()]/.test(s[i])) return false;
+    if (quote === "'") {
+      if (c === quote) quote = '';
+    } else if (/[$`]/.test(c)) return false;
+    else if (c === '\\') { // \" doesn't close a quote; a blank after \ is easily misread at the end or before a #
+      if (++i >= s.length || (!quote && /^\s+(?:#|$)/.test(s.slice(i))) || (quote ? /[$`]/ : /[$`;&|<>()]/).test(s[i])) return false;
+    } else if (quote) {
+      if (c === quote) quote = '';
     } else if (c === "'" || c === '"') quote = c;
     else if (/[;&|<>()]/.test(c)) return false;
   }

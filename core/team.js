@@ -431,7 +431,7 @@ export function connectsTo(data, cfg, key, team) {
  * @property {EnvValue[]} [envValues]
  */
 /** @typedef {{ dir: string, id: string, name: string, url: string, already?: boolean, inFolder: boolean, pushed?: boolean, pushError?: string, error?: undefined, refused?: undefined, listedIn?: undefined }} Connected */
-/** @typedef {{ error: string, refused?: boolean, listedIn?: string }} NotConnected */
+/** @typedef {{ error: string, refused?: boolean, listedIn?: string, unreached?: boolean }} NotConnected unreached: git couldn't, not a mistake in the command */
 /** @param {string} data @param {TeamConfig} cfg @param {Project} project @param {ConnectOptions} [opts] @returns {Connected|NotConnected} */
 export function connect(data, cfg, project, { name = null, join = null, as = null, team = null, envValues = [] } = {}) {
   const key = repoKey(project);
@@ -442,7 +442,7 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
   if (best && best.id !== t.id && best.exact) return { error: `${best.url} already lists this project by name, and a listed repo wins over a pattern only, not over another listed repo. Remove it from that repos.json first, or share it there: sutarta shared connect --team ${best.url}`, listedIn: best.url };
   const transport = transportFor(t, data);
   const c = transport.ensure({ envValues });
-  if (c.error !== undefined) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the shared space: ${c.error}` };
+  if (c.error !== undefined) return { error: `can't ${c.step === 'fetch' ? 'fetch' : 'reach'} the shared space: ${c.error}`, unreached: true };
   if (as) {
     const near = nearMisses(manifest(c.dir).repos, key, { rootCommit: project.root ? firstCommit(project.root) : null });
     if (!near.some((n) => n.name === as)) return { error: `--as ${as}: "${as}" in that shared space doesn't look like this repo (${key}): --as is only for the same repo under another URL (an ssh host alias) or an entry an older version wrote. A different repo is listed on its own: sutarta shared connect`, refused: true };
@@ -456,7 +456,7 @@ export function connect(data, cfg, project, { name = null, join = null, as = nul
   if (r.already) return { dir: c.dir, id: t.id, name: r.name, url: t.url, already: true, inFolder };
   const n = r.name;
   const cm = transport.record(`sutarta: share ${n}`, { envValues });
-  if (cm.error) return { error: cm.error };
+  if (cm.error) return { error: cm.error, unreached: true };
   const ps = transport.send({ envValues });
   return { dir: c.dir, id: t.id, name: n, url: t.url, pushed: !ps.error, pushError: ps.error, inFolder };
 }

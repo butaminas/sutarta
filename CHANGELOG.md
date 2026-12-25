@@ -4,17 +4,20 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
-### Changed
-
-- **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said (the agent's own instructions, say), the agent is told once that such a thing is no rule of yours; it drops it, or saves it if you did say it in other words. The same when a new rule is about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it. You aren't asked.
-- A note whose `--files` are words and no path (`--files 'deploy values'`), or that is for every repo and matches a file in none, is asked about once too; the agent is told which files come nearest. You aren't asked.
-
 ### Fixed
 
-- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, or "Friday 31 December" is a Thursday, the agent is told once and picks. You aren't asked.
+- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day don't agree, or "until Friday" is said on a Friday, the agent is told once and picks. You aren't asked.
+- **In Codex, a rule with a backtick or a `$` in its text can be saved,** such as "Use `member`, not user". In Claude Code, such a rule no longer brings up a permission prompt.
+- When a sutarta command can't save from inside Codex's sandbox, the agent is told what helps: to run it on its own, or to give you the command for your own terminal (`shared connect` to a git repo, `shared accept`). It took the error for a fault of the disk.
 - **In Codex and pi, the commands sutarta gives you for your own terminal work there.** Removing a shared space was refused with "only the person can remove a shared space", to you as well. For turning on usage stats, and for a shared space that couldn't be saved, you got a bare `sutarta …`, which your terminal doesn't know; now it is the whole command.
 - In Claude Code, when sutarta leaves a command to you to run in your own terminal, it gives the whole command there too.
 - In Codex and pi, an agent could turn usage stats on by taking the session's variable out of its command. That is refused now.
+
+### Changed
+
+- **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said, the agent is told once; it drops the rule, or saves it if you said it in other words. You aren't asked.
+- The same for a new rule about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it.
+- A note whose `--files` are words and no path (`--files 'deploy values'`), or that is for every repo and matches a file in none, is asked about once too. The agent is told which files come nearest. You aren't asked.
 
 ## [0.13.0] - 2026-12-25
 
