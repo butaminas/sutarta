@@ -47,7 +47,7 @@ export function inPlaceOf(ctx, command, here) {
   const vars = handed(ctx), plugin = ctx.host.pluginDir || '';
   if (!here || found.length > 1) {
     // For the error when it can't save: is it worth running again on its own, or is it one the hook leaves here anyway?
-    const SUTARTA_SANDBOX = plain(command) ? 'theirs' : 'again';
+    const SUTARTA_SANDBOX = plain(byName(command, plugin)) ? 'theirs' : 'again';
     return instead(command, `export ${Object.entries({ ...vars, SUTARTA_SANDBOX }).map(([k, v]) => `${k}=${q(v)}`).join(' ')} PATH=${q(path.join(plugin, 'scripts'))}:"$PATH"\n${command}`);
   }
   const r = spawnSync(process.execPath, [path.join(plugin, 'core/entry.cjs'), 'cli', ...found[0]], { cwd: ctx.cwd, env: { ...process.env, ...vars, SUTARTA_SANDBOX: '' }, encoding: 'utf8', timeout: 25000, maxBuffer: 1024 * 1024 });

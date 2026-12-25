@@ -201,8 +201,9 @@ test('a plain command that the hook leaves in the sandbox is given to the person
   git(src, 'init', '-q', '-b', 'main'); git(src, 'add', '-A'); git(src, 'commit', '-qm', 'start'); git(src, 'clone', '-q', '--bare', src, bare);
   const s = start({}, root); s.says('go on');
   const lock = (how) => assert.equal(spawnSync('chmod', ['-R', how, s.data]).status, 0);
-  const theirs = (...args) => {
-    const line = `sutarta ${args.join(' ')}`;
+  const file = path.join(PLUGIN, 'scripts/sutarta');
+  const theirs = (args, by = 'sutarta') => {
+    const line = `${by} ${args}`;
     assert.equal(s.tries(shell(line)).refused, '', line);
     lock('a-w');
     try {
@@ -212,7 +213,7 @@ test('a plain command that the hook leaves in the sandbox is given to the person
       assert.doesNotMatch(stderr, /Run the same|EPERM|EACCES|permission denied/i, line);
       const run = stderr.trim().split('\n').at(-1);
       assert.match(stderr, /in their own terminal, in this folder:\n/, line);
-      assert.ok(run.startsWith('SUTARTA_HOST=codex SUTARTA_DATA=') && run.endsWith(`/scripts/sutarta ${args.join(' ')}`), run);
+      assert.ok(run.startsWith('SUTARTA_HOST=codex SUTARTA_DATA=') && run.endsWith(`/scripts/sutarta ${args}`), run);
       // In a longer line it is told to run on its own first, and then the same as above.
       assert.match(s.agentShell(`true && ${line}`).stderr, /Run the same sutarta command again as a call of its own/, line);
       lock('u+w');
@@ -221,9 +222,10 @@ test('a plain command that the hook leaves in the sandbox is given to the person
     } finally { lock('u+w'); }
   };
   ok(s.personRuns('shared', 'use', `file://${bare}`));
-  theirs('shared', 'connect'); // no copy of the space here yet
-  theirs('shared', 'connect');
-  theirs('shared', 'accept', 'team');
+  theirs('shared connect'); // no copy of the space here yet
+  theirs('shared connect');
+  theirs('shared accept team');
+  for (const by of [file, `sh ${file}`, `'${file}'`]) { theirs("shared connect --name 'x y'", by); theirs('shared accept team', by); }
 });
 
 test('when Codex only looks at a call, nothing is saved', () => {
