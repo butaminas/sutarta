@@ -15,7 +15,7 @@ test('a find is judged by what it comes upon: skipped folders, names in brackets
   for (const c of [
     `find . -name '*.md' -not -path './.conf/*' ${SED}`, `find . -not -path './.conf/*' -type f ${SED}`, `find . ! -path '*/.conf/*' -delete`, `find . -not -path '*/.*' -type f -delete`, `find . -path ./.conf -prune -o -type f ${SED}`,
     `find . -name .conf -prune -o -type f -exec rm {} \\;`, `find . \\( -name .git -o -name .conf \\) -prune -o -type f ${SED}`, `find . \\( -name '*.md' -o -name '*.txt' \\) -not -path './x/*' ${SED}`, "find . -path ./.conf -prune -o -name '*.log' -delete",
-    `find . -type f -name '*.md' -mtime +3 ${SED}`, `find . -maxdepth 1 -type f ${SED}`, `find src -type f ${SED}`, `find . -type f -print`, 'find . -name .conf -exec chmod 755 {} +', "find . -name '.con?' -exec rm {} +", `cd /tmp && find . -type f ${SED}`,
+    `find . -type f -name '*.md' -mtime +3 ${SED}`, `find . -maxdepth 1 -type f ${SED}`, `find src -type f ${SED}`, `find . -type f -print`, 'find . -name .conf -exec chmod 755 {} +', "find . -name '.con?' -exec rm {} +", `cd ${tmpdir()} && find . -type f ${SED}`,
   ]) assert.equal(hits(c), false, c);
   for (const c of [
     `find . -type f ${SED}`, 'find . -type f -delete', `find . -not -name '*.md' -type f ${SED}`, `find . -not -path './other/*' -name '*.json' -delete`, `find . \\( -name '*.md' -o -name '*.json' \\) ${SED}`, `find . -path ./other -prune -o -type f ${SED}`,
