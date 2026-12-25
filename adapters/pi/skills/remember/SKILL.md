@@ -13,7 +13,7 @@ Record it now, in this turn, without asking first: the person sees it and can un
 
 Never record a secret (a key, token, password or `.env` value), even when the person says it. Tell them the value isn't kept; record the rest only if it still says something useful, naming the secret instead ("the staging DB password"). If sutarta says part of a text may be a secret, run the same command again when you know it is harmless (an id, a hash, a link); otherwise leave the value out. If it says so about a file, say nothing about a harmless value; take out a real one, or ask the person, naming the file and line, never the value.
 
-If it only matters for the task at hand, or is recorded already, record nothing. A remark that holds for a time ("just for today", "until Friday") is a hold with that end.
+If it only matters for the task at hand, or is recorded already, record nothing. What holds for a time ("just for today", "until Friday") is recorded with that end.
 
 `--why` is the reason the person gave, in their words; if they gave none, `--why none`. Never supply one yourself. A lesson is the exception: its reason is the cause the failure showed.
 
@@ -24,7 +24,7 @@ If it only matters for the task at hand, or is recorded already, record nothing.
 | A choice the team made | `decision` | "we agreed to stop using library X" |
 | How things are done here | `convention` | "tests sit next to the code" |
 | How the project really works, learned from a failure | `lesson` | "build before running the tests" |
-| Hands off something until a condition is met | `hold` | "leave the header alone until the redesign is merged" |
+| Whole files nobody may touch until a condition is met | `hold` | "leave the header alone until the redesign is merged" |
 | Only for one kind of task | `task` | "every hotfix also gets a changelog line" |
 | Only at one moment | `moment` | "run the linter before any commit" |
 | A command that must never run, or files that must never change; or a rule you broke and the person objects | `block` | "never run the reset script: it wipes the data" |
@@ -52,6 +52,7 @@ sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<c
 
 - `--ends`: its last day ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it, as git names it, or the tag that ends it once git has it ("until 1.4 is tagged": `tag v1.4.0`, named exactly as this repo names its tags; `git tag` shows how). `none` when it is neither ("after the demo"): it stays until the person ends it. Every kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("for six months"); a line in `AGENTS.md` can't end, so a convention for a while is mostly a task rule.
 - `--text`: at most 600 characters. sutarta refuses what it can't keep whole and says why: fix that and run it again, or tell the person what isn't saved.
+- A hold stops every change to its files, new code too. Do they mean only something in the files ("no new spelling in the old error messages", "the tests there keep their format for now")? That is a convention: what is there stays as it is, new work goes on.
 - `--paths`: the files or folders it covers (globs, comma-separated), from the project's root: look where they are first (`ui/footer.html`, not `footer*`).
 - `--trigger`, `--before`: the command itself, not a description. `--run` may chain steps with `&&`; all of them must run.
 

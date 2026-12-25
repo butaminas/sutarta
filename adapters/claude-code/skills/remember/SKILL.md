@@ -7,7 +7,7 @@ description: Record what should outlast this task. Use when the person, in passi
 
 Record it now, in this turn, without asking first: the person sees the edit and can undo it. When sutarta's output says to ask the person, ask them and wait for their answer.
 Never record a secret (a key, token, password or `.env` value), even when the person says it in passing. Tell them the value isn't kept. Record the rest only if it still says something useful without it, naming the secret instead ("the staging DB password"). sutarta stops by itself only what it can be sure of (`.env` values, keys in a known format, a password in a URL); the rest is yours to judge, and nobody checks it after you. If a sutarta command says part of the text may be a secret, run the same command again when you know it is harmless (an id, a hash, a link, a public key, an example); otherwise leave the value out. If sutarta says such a value was written in a file, say nothing about one you know is harmless; take out one that is or could be a real secret, or ask the person in one sentence, naming the file and line, never the value.
-If it only matters for the task at hand, or it is already recorded as it stands, record nothing. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is a hold, ending then (a task or moment rule said for a while gets the same `--until`).
+If it only matters for the task at hand, or it is already recorded as it stands, record nothing. A remark that holds for a time ("just for today", "until Friday") is not only for the task at hand: it is recorded with that end.
 `--why` is the reason the person gave, in their words. If they gave none, `--why none`. Never supply one yourself, however obvious it seems: a guess comes back later as their reason. sutarta refuses a reason that isn't in what they said.
 A lesson is the exception: nobody said it, so its `--why` is the cause the failure showed (what the command printed, or what the code does), never a guess; `--why none` only if the failure showed no cause.
 
@@ -18,7 +18,7 @@ A lesson is the exception: nobody said it, so its `--why` is the cause the failu
 | A choice the team made | `decision` | "we agreed to stop using library X" |
 | How things are done here | `convention` | "tests sit next to the code" |
 | How the project really works, learned from a failure | `lesson` | "build before running the tests" |
-| Hands off something until a condition is met | `hold` | "leave the header alone until the redesign is merged" |
+| Whole files nobody may touch until a condition is met | `hold` | "leave the header alone until the redesign is merged" |
 | Only for one kind of task | `task` | "every hotfix also gets a changelog line" |
 | Only at one moment | `moment` | "run the linter before any commit" |
 | A command that must never run, or files that must never change, said outright; or a rule you broke and the person objects ("again?!") | `block` | "never run the reset script: it wipes the data" |
@@ -56,6 +56,7 @@ sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the k
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
+- A hold stops every change to its files, new code too. Do they mean only something in the files ("no new spelling in the old error messages", "the tests there keep their format for now")? That is a convention: what is there stays as it is, new work goes on.
 - `--until`: what ends it, in their words. A hold always has one. Every other kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("just for today", "for six months").
 - A line in `CLAUDE.md` can't end: a decision or convention that holds only for a while is one of these kinds, mostly a task rule.
 - `--ends`: the same as something sutarta can check, so the rule ends by itself: its last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch, as git names it, whose merge ends it (`new-header`, or `new-header into release`), or the tag that ends it once git has it ("until 1.4 is tagged": `tag v1.4.0`, named exactly as this repo names its tags; `git tag` shows how). `none` when it is neither ("after the demo", "until Ana says so"): it then stays until the person ends it.
@@ -72,7 +73,7 @@ When the person lifts a hold or drops a rule: `sutarta end <id> --why '…'` (`s
 
 sutarta may note, in your context, that a message may hold a rule, that something said before wasn't recorded, or that a command failed and another way worked. The person doesn't see these notes. You judge:
 
-- **Record** only what the person said or the failure showed, never a guess, with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task: it is a hold with that end.
+- **Record** only what the person said or the failure showed, never a guess, with this skill; don't ask first. A remark that holds for a time ("just for today", "until Friday", "until X is merged") outlasts the task.
 - **Go on** when it only concerned its task or is already recorded: in the project's instruction files or in sutarta. Say nothing about it, not even that it isn't saved.
 - **Later**: when you agreed to record something at a later moment ("once this is merged"), record nothing now. When the moment comes, record it once, with everything said about it since.
 - **A lesson** (a command failed, then something else worked): record it only if the next session would hit the same failure because of how this project works. A fix that sits in the code or a script (`npm test` sets it, the guard prints it) is not a record: the next session runs the command itself and hits the failure. `sutarta place --kind lesson … --failed '<the command that failed>'`: the step and the command it must come before, as a plain rule with no condition the next session can't check (not "on a fresh checkout"), with the cause the failure showed as its reason (not `none`) and no value from the output. Not a typing mistake, a one-off, or a failure you removed by changing the code so it no longer happens.
