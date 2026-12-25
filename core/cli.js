@@ -21,7 +21,7 @@ import { canonical, asScript, tooBroad } from './rules.js';
 import { envFor, noteAgent, togetherStatus } from './together.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, manifest, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX, TEXT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, repoSpec, nameIn as nameInRooms, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
-import { markRoomAccepted, yesAddress, removeDir, removeFile, moveDir, markHere, messageOf } from './store.js';
+import { markRoomAccepted, yesAddress, clearLock, removeDir, removeFile, moveDir, markHere, messageOf } from './store.js';
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
 import { parse as parseMemory } from './frontmatter.js';
@@ -982,6 +982,7 @@ const commands = {
         }
         if (failed.length) throw new Refusal(1, `sutarta shared remove: couldn't move ${failed.join(' and ')} out of ${r.dir}${moved.length ? ` (${moved.join(' and ')} went to ${to}; move it back to undo)` : ''}. ${r.name} is still in use; nothing else was removed.`);
         removeDir(path.join(r.dir, '.lock'));
+        clearLock(path.join(r.dir, '.lock'));
         // The README only if it is the one sutarta wrote; a person's own stays.
         /** @type {string|null} */
         let readme = null;

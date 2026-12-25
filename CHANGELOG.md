@@ -13,6 +13,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - When such a rule is saved all the same, the answer says that it covers nothing here yet, not that what it covers is held back.
 - An agent that made up a date for something you just said is told how many days ago that is, and to leave the date out. The skills no longer ask for one.
 - In pi, a sutarta command that doesn't exist, run by its whole path, gets the usage error and is no longer refused as "switching off sutarta".
+- When the folder with your rules can be listed but its files can't be opened (say after `chmod 600` on it), your holds and blocks go on as they were last read, and you are told. Before, they all stopped without a word.
+- Once a rule's file can be read again, sutarta stops saying that it can't, also when you only gave back its permissions.
+- When a session was killed while it saved something, the next one no longer waits several seconds at its start.
+- When a session was killed while it saved something and several others came next at the same moment, two of them could write at once and one saved change could be lost. No longer.
+- The notice about a closed folder also says that a rule ended since then isn't known.
 
 ## [0.10.0] - 2026-12-25
 

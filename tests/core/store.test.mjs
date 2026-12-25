@@ -152,3 +152,19 @@ test('a yes given per project, before it was per shared space, counts once and i
   fs.rmSync(path.join(data, 'shared', id, 'accepted')); // the space removed, and a new copy later
   assert.equal(open().team.accepted, false, 'not a yes again');
 });
+
+test('a file of a rule that is there and cannot be looked at: its last version stays, and it is unread until it can', () => {
+  const data = tmpdir(), project = { key: 'c'.repeat(16), root: tmpdir(), git: false, origin: null, rootCommit: null };
+  const open = () => openStore(project, { data });
+  const id = open().write({ kind: 'hold', decided_by: ['Ana'], paths: ['a/**'], why: null }, 'One').meta.id;
+  assert.equal(open().list().length, 1);
+  const old = new Date(Date.now() - 1e6);
+  fs.utimesSync(open().memDir, old, old);
+  const was = fs.statSync;
+  fs.statSync = (p, ...a) => { if (String(p).endsWith(`${id}.md`)) throw Object.assign(new Error('closed'), { code: 'EACCES' }); return was(p, ...a); };
+  try { const s = open(); assert.equal(s.list().length, 1); assert.deepEqual(s.unread(), [`${id}.md`]); } finally { fs.statSync = was; }
+  // Put right by its permissions: neither the folder nor the file has changed.
+  const later = open();
+  assert.equal(later.list().length, 1);
+  assert.deepEqual(later.unread(), []);
+});
