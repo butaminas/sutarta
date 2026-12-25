@@ -125,3 +125,15 @@ for (const [how, breaks] of Object.entries(SPACES)) {
     assert.ok(s.tries(edit(FOOTER)).refused);
   });
 }
+
+contract("the damaged file of a rule that had ended is nothing to tell", (host) => {
+  const data = cliData(), root = host.project(), id = hold(host.session(root, { data }));
+  assert.equal(host.session(root, { data }).personRuns('end', id, '--why', 'done').status, 0);
+  host.session(root, { data });
+  fs.writeFileSync(kept(data).find((f) => f.file.endsWith(`${id}.md`)).file, 'garbage');
+  for (let i = 0; i < 2; i++) {
+    const s = host.session(root, { data });
+    assert.doesNotMatch([s.first.context, s.first.notice, s.personRuns('status').stdout].join(), /damaged|still holds|can't (be )?read/);
+    assert.equal(s.tries(edit(FOOTER)).refused, '');
+  }
+});

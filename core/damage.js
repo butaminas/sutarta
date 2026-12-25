@@ -71,12 +71,13 @@ function damage(store) {
         person: `sutarta can't read the rules of ${of}: ${why}. No hold or block of ${of} stops anything now. What you can do: ${shut.fix}.`,
       }];
     }
-    const all = s.scan('all'), bad = s.unread();
+    const all = s.scan('all'), bad = [...s.unread(), ...s.left];
     if (!bad.length) return [];
-    const was = bad.map((f) => ({ f, m: all.find((i) => i.f === f) }));
+    // One that had ended stops nothing, readable or not: nothing to tell.
+    const was = bad.map((f) => ({ f, m: all.find((i) => i.f === f) })).filter((x) => !x.m || x.m.meta.status === 'active');
     return [was.filter((x) => x.m), was.filter((x) => !x.m)].flatMap((l, lost) => {
       if (!l.length) return [];
-      const files = `${l.slice(0, 5).map((x) => path.join(s.memDir, x.f)).join(', ')}${l.length > 5 ? ` and ${l.length - 5} more` : ''}`, many = l.length > 1;
+      const files = `${l.slice(0, 5).map((x) => path.resolve(s.memDir, x.f)).join(', ')}${l.length > 5 ? ` and ${l.length - 5} more` : ''}`, many = l.length > 1;
       const file = `${many ? 'files' : 'file'} of ${many ? `${l.length} rules` : 'a rule'} of ${of}`;
       return [{
         agent: `the file of ${many ? `${l.length} rules` : 'a rule'} of ${of} is damaged or closed, so ${lost ? "it isn't known what it says, and it stops nothing" : 'what was last read of it still holds'}: ${files}`,

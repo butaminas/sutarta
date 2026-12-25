@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from '../helpers.mjs';
 import { asSpelled, meets, realPath, spellingAt } from '../../core/disk.js';
+import { onOneCaseDisk } from '../lib/one-case.mjs';
 import { matches, reaches } from '../../core/glob.js';
 
 const same = (a, b) => a === b;
@@ -38,4 +39,46 @@ test('a path not there yet is read by its nearest folder, a link is followed, an
   const was = fs.lstatSync; let asked = 0;
   fs.lstatSync = (...a) => { asked++; return was(...a); };
   try { matches('docs/**', 'src/a.js', dir); matches('src/**', 'src/a.js', dir); assert.equal(asked, 0); matches('SRC/**', 'src/a.js', dir); assert.ok(asked > 0); } finally { fs.lstatSync = was; }
+});
+
+test('ẞ, ß and ss are one letter where the disk ignores case', () => onOneCaseDisk(() => {
+  const dir = tmpdir();
+  fs.mkdirSync(path.join(dir, 'legal'));
+  assert.equal(matches('legal/stra\u00dfe/**', 'legal/STRA\u1e9eE/x.md', dir), true);
+  assert.equal(matches('legal/STRA\u1e9eE/**', 'legal/stra\u00dfe/x.md', dir), true);
+}));
+
+test('[...] is about the letters as they are written, on a disk that ignores case too', () => onOneCaseDisk(() => {
+  const dir = tmpdir();
+  for (const d of ['comp', 'caf\u00e9']) fs.mkdirSync(path.join(dir, d));
+  for (const [glob, file, is] of [
+    ['comp/[A-Z]*.tsx', 'comp/index.tsx', false], ['comp/[A-Z]*.tsx', 'comp/Index.tsx', true], ['comp/[A-Z]*.tsx', 'COMP/Index.TSX', true],
+    ['Comp/[!A-Z]*.tsx', 'comp/Index.tsx', false], ['Comp/[!A-Z]*.tsx', 'comp/index.tsx', true], ['caf\u00e9/[a-c]*/**', 'CAFE\u0301/b/x', true], ['caf\u00e9/[a-c]*/**', 'CAFE\u0301/B/x', false],
+  ]) assert.equal(matches(glob, file, dir), is, `${glob} and ${file}`);
+}));
+
+test('a folder on which another disk begins: what is in it tells, not the disk above', () => {
+  // Above, case doesn't count; on the disk that begins at repo it does.
+  const dir = tmpdir(), repo = path.join(dir, 'repo'), was = { lstatSync: fs.lstatSync, readdirSync: fs.readdirSync };
+  const files = { [repo]: 2, [path.join(repo, '.git')]: 3, [path.join(dir, 'REPO')]: 2 };
+  fs.lstatSync = (p, ...a) => {
+    if (!p.startsWith(dir) || p === dir) return was.lstatSync(p, ...a);
+    if (!files[p]) throw Object.assign(new Error('none'), { code: 'ENOENT' });
+    return { dev: 7, ino: files[p], isDirectory: () => true };
+  };
+  try {
+    assert.equal(matches('src/footer.js', 'src/footer.js', repo), true);
+    assert.equal(matches('src/footer.js', 'SRC/Footer.js', repo), false);
+    assert.equal(spellingAt(repo)('A'), 'A');
+  } finally { Object.assign(fs, was); }
+});
+
+test('many files in one folder: the disk is asked once for the folder', () => {
+  const dir = tmpdir();
+  fs.mkdirSync(path.join(dir, 'src'));
+  for (let i = 0; i < 50; i++) fs.writeFileSync(path.join(dir, 'src', `f${i}.js`), '');
+  const was = fs.lstatSync; let asked = 0;
+  fs.lstatSync = (...a) => { asked++; return was(...a); };
+  try { for (let i = 0; i < 50; i++) matches('SRC/**', `src/f${i}.js`, dir); } finally { fs.lstatSync = was; }
+  assert.ok(asked < 100, `${asked} questions for 50 files`);
 });

@@ -5,7 +5,7 @@
 // the wording. What a new rule may take the place of without the person's approval is decided here too.
 import { spellingAt } from './disk.js';
 import { complete, isKept, list } from './args.js';
-import { expandBraces, splitGlobs } from './glob.js';
+import { butClasses, expandBraces, splitGlobs } from './glob.js';
 import { attribution } from './render.js';
 import { findInRooms, globsFor, nameIn, planRooms, rebaseGlobs, repoSpec, roomAccepted, roomStore, runIn, siblings } from './route.js';
 import { canonical, endsInGit, endsOn, noteTopics, over, stem } from './rules.js';
@@ -50,10 +50,10 @@ const runs = (/** @type {unknown} */ run) => (Array.isArray(run) ? run.filter((r
 const plainGlob = (/** @type {string} */ g) => g.replace(/^\.\//, '').replace(/\/+$/, '');
 // as: two spellings that the disk takes for one count as one (./disk.js).
 /** @param {string[]} globs @param {Spelling} as */
-const covering = (globs, as) => { const whole = globs.map((g) => as(plainGlob(g))); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?[\]{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
+const covering = (globs, as) => { const whole = globs.map((g) => butClasses(plainGlob(g), as)); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?[\]{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
 // A glob to look for in them: as it is written, and for each path it stands for, the folders it lies in and itself.
 /** @param {string} g @param {Spelling} as */
-const lookedFor = (g, as) => { const whole = as(plainGlob(g)), all = expandBraces(whole); return { g, whole, under: all.some((x) => /(?:^|\/)\.\.(?:\/|$)/.test(x)) ? [] : all.map((x) => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))) }; };
+const lookedFor = (g, as) => { const whole = butClasses(plainGlob(g), as), all = expandBraces(whole); return { g, whole, under: all.some((x) => /(?:^|\/)\.\.(?:\/|$)/.test(x)) ? [] : all.map((x) => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))) }; };
 /** @param {ReturnType<typeof covering>} have @param {ReturnType<typeof lookedFor>} want */
 const covers = (have, want) => have.whole.has(want.whole) || (want.under.length > 0 && want.under.every((ways) => ways.some((f) => have.folders.has(f))));
 /** Do these globs cover every path those do? Exact, or no: the same glob, or a folder it lies in. @param {string[]} have @param {string[]} want @param {Spelling} [as] */

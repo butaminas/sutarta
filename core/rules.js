@@ -8,9 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
-import { matches, reaches, globToRegExp, expandBraces } from './glob.js';
+import { butClasses, matches, reaches, globToRegExp, expandBraces } from './glob.js';
 import { rel } from './lines.js';
-import { asSpelled, realPath, spellingAt } from './disk.js';
+import { asSpelled, foldsCase, realPath, spellingAt } from './disk.js';
 import { commands, expand, isShell, normalise, scriptName, words } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
@@ -91,10 +91,15 @@ const hasTag = (root, tag) => (git(root, ['for-each-ref', '--format=%(refname)',
 /** Does something in git end it, which only the repo it is in can see? @param {Partial<Meta>} meta */
 export const endsInGit = (meta) => !!(meta.branch || meta.tag);
 
+// git's icase would read [A-Z] in either case too, so a glob with one spells its other letters both ways instead.
 /** @param {string[]} globs @param {string} root */
 const pathspecs = (globs, root) => {
-  const icase = spellingAt(root)('A') === 'a';
-  return (globs || []).flatMap(expandBraces).map((g) => { const how = [/[*?[]/.test(g) ? 'glob' : '', icase ? 'icase' : ''].filter(Boolean).join(); return how ? `:(${how})${g}` : g; });
+  const icase = foldsCase(spellingAt(root));
+  return (globs || []).flatMap(expandBraces).map((g) => {
+    if (icase && g.includes('[')) return `:(glob)${butClasses(g, (x) => x.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`))}`;
+    const how = [/[*?[]/.test(g) ? 'glob' : '', icase ? 'icase' : ''].filter(Boolean).join();
+    return how ? `:(${how})${g}` : g;
+  });
 };
 
 // A branch that had nothing of its own and then only took `into` in (git merge main: a fast-forward)

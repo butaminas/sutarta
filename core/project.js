@@ -33,19 +33,26 @@ export function normaliseRemote(url) {
   return u.toLowerCase();
 }
 
+// Up to 0.9.2 a path counted as it was typed, or as git had noted it: a worktree goes on naming its repo App/.git after
+// that folder was renamed to app. The rules kept under that key are taken over (former.js).
+/** @param {string} p */
+const asTyped = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+/** @param {string} kind @param {string} now @param {string} typed */
+const keys = (kind, now, typed) => ({ key: hash(kind + now), ...(asTyped(typed) !== now ? { was: hash(kind + asTyped(typed)) } : {}) });
+
 /** @param {string} [cwd] @returns {import('./types.js').Project} */
 export function identify(cwd) {
   const dir = realPath(cwd || process.cwd());
   const top = git(dir, ['rev-parse', '--show-toplevel']);
   if (top === null) {
-    return { key: hash('dir:' + dir), root: dir, git: false, origin: null, rootCommit: null };
+    return { ...keys('dir:', dir, cwd || process.cwd()), root: dir, git: false, origin: null, rootCommit: null };
   }
   let common = git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!common) common = path.join(top, '.git');
   // Its name across machines (repos.js): the origin, else the first commit (never in a shallow clone).
   const f = facts(realPath(top));
   return {
-    key: hash('git:' + realPath(common)),
+    ...keys('git:', realPath(common), common),
     root: realPath(top),
     git: true,
     origin: f.origin,

@@ -2,15 +2,29 @@
 // A small glob matcher (no dependencies; the built-in glob helpers print warnings on Node 22).
 // Supports **, *, ?, [abc], {a,b}. Paths are relative, with forward slashes.
 import path from 'node:path';
-import { meets } from './disk.js';
+import { foldsCase, foldsForm, meets, spellingAt } from './disk.js';
+
+/** @import { Spelling } from './disk.js' */
 
 /** A glob as a RegExp; ok: it compiled. @typedef {RegExp & { ok: boolean }} GlobRegExp */
 /** @type {Map<string, GlobRegExp>} */
 const cache = new Map();
 
-/** @param {string} glob @returns {GlobRegExp} */
-export function globToRegExp(glob) {
-  const hit = cache.get(glob);
+// A letter as a disk that ignores case finds it. ı is a letter of its own.
+/** @param {string} c */
+function anyCaseOf(c) {
+  if (c === 'ı') return c;
+  const all = new Set([c, c.toLowerCase(), c.toUpperCase(), c.toLowerCase().toUpperCase(), c.toUpperCase().toLowerCase()]);
+  if (all.has('σ')) all.add('ς');
+  if (all.has('ß')) all.add('ẞ');
+  return all.size > 1 ? `(?:${[...all].join('|')})` : null;
+}
+/** A glob's text changed but for its [...]: what is in there is about the letters as they are written. @param {string} glob @param {Spelling} as */
+export const butClasses = (glob, as) => glob.split(/(\[[^\]]*\])/).map((x, i) => (i % 2 ? x : as(x))).join('');
+
+/** @param {string} glob @param {boolean} [anyCase] its letters in any case, but for those in [...] @returns {GlobRegExp} */
+export function globToRegExp(glob, anyCase = false) {
+  const id = anyCase ? `i:${glob}` : `:${glob}`, hit = cache.get(id);
   if (hit) return hit;
   let re = '', i = 0, depth = 0;
   let g = glob.replace(/^\.\//, '');
@@ -35,7 +49,7 @@ export function globToRegExp(glob) {
     if (c === '{') { re += '(?:'; depth++; i++; continue; }
     if (c === '}' && depth) { re += ')'; depth--; i++; continue; }
     if (c === ',' && depth) { re += '|'; i++; continue; }
-    re += c.replace(/[.+^${}()|\\]/g, '\\$&');
+    re += (anyCase && anyCaseOf(c)) || c.replace(/[.+^${}()|\\]/g, '\\$&');
     i++;
   }
   re += ')'.repeat(depth); // an unclosed {
@@ -43,7 +57,7 @@ export function globToRegExp(glob) {
   let rx;
   try { rx = new RegExp('^' + re + (tail || (/[*?\]]$/.test(g) ? '' : '(?:/.*)?')) + '$'); } catch { rx = /(?!)/; } // a glob that can't compile matches nothing
   const out = Object.assign(rx, { ok: rx.source !== '(?!)' });
-  cache.set(glob, out);
+  cache.set(id, out);
   return out;
 }
 
@@ -52,8 +66,14 @@ const plain = (p) => String(p).replace(/\\/g, '/').replace(/^\.\//, '');
 // root: the folder both are relative to; the disk there says whether two spellings are one file.
 /** @param {string} glob @param {string} relPath @param {string} root */
 export function matches(glob, relPath, root) {
-  const p = plain(relPath);
-  return meets(path.join(root, p), glob.replace(/\/+$/, ''), p, (g, x) => globToRegExp(g).test(x));
+  const p = plain(relPath), g = glob.replace(/\/+$/, ''), at = path.join(root, p);
+  if (!g.includes('[')) return meets(at, g, p, (a, b) => globToRegExp(a).test(b));
+  // comp/[A-Z]*.tsx is about Index.tsx and not index.tsx on every disk: only what is around the [...] is read loosely.
+  const fits = (/** @type {boolean} */ cases, /** @type {boolean} */ forms) => globToRegExp(forms ? g.normalize('NFC') : g, cases).test(forms ? p.normalize('NFC') : p);
+  if (fits(false, false)) return true;
+  if (!fits(true, true)) return false;
+  const as = spellingAt(at);
+  return fits(foldsCase(as), foldsForm(as));
 }
 
 /** @param {string[]|null|undefined} globs @param {string} relPath @param {string} root */

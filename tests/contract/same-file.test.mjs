@@ -66,6 +66,18 @@ contract('one case: why, the check before a commit, and what a new rule covers',
   assert.equal(same.refused + same.asks, '', 'the same file in another spelling is covered');
 }));
 
+contract('one case: a hold on [A-Z]*.js is about the files that begin with a capital', (host) => onOneCaseDisk(() => {
+  const root = app(host), s = host.session(root);
+  put(root, 'comp/index.js', 'a\n'); put(root, 'comp/Menu.js', 'a\n'); git(root, 'add', '-A'); git(root, 'commit', '-qm', 'comp');
+  const id = /\d{8}-[0-9a-f]{8}/.exec(hold(s, 'comp/[A-Z]*.js').stdout)[0];
+  quiet(s.tries(edit('comp/index.js')));
+  for (const f of ['comp/Menu.js', 'COMP/Menu.js', 'Comp/New.js']) assert.ok(s.tries(write(f, 'x')).refused, f);
+  add(root, 'comp/index.js', 'b\n');
+  assert.equal(s.tries(shell('git checkout .')).refused, '', 'the change that goes is in another file');
+  const other = s.tries(shell(`sutarta remember --kind hold --text 'Leave comp/[A-Z]*.js alone' --who Ana --why none --until 'she says so' --paths 'comp/[a-z]*.js' --replaces ${id}`));
+  assert.ok(other.refused || other.asks, 'it covers other files');
+}));
+
 contract('one case: a shared space, and a note about a file', (host) => onOneCaseDisk(() => {
   const root = app(host), space = tmpdir();
   git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');

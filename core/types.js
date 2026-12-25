@@ -149,6 +149,7 @@
  * @property {string|null} origin       host/owner/name
  * @property {string|null} rootCommit
  * @property {boolean} [shallow]
+ * @property {string} [was]            the key that versions up to 0.9.2 gave it, where that is another one (former.js)
  */
 /** project.json @typedef {Partial<Project> & { format?: number, first_seen?: string, last_seen?: string }} ProjectFile */
 /**

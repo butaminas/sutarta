@@ -19,7 +19,8 @@ import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost, inReach, TEXT_MAX } from './team.js';
 import { dayOver } from './rules.js';
 import { NOTE, joinedAt } from './machine.js';
-import { spellingAt } from './disk.js';
+import { foldsCase, foldsForm, spellingAt } from './disk.js';
+import { takeOver } from './former.js';
 
 /** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SecretKind, SkippedItem, TeamMatch } from './types.js' */
 /** @import { SendResult } from './transports/index.js' */
@@ -32,7 +33,7 @@ const SESSION_TTL_MS = 3 * 24 * 3600 * 1000;
 // src/footer.js: a letter in either case, and * for what isn't plain ASCII.
 /** @param {string[]} lines @param {string} root */
 function otherSpellings(lines, root) {
-  const as = spellingAt(root), cases = as('A') === 'a', forms = as('e\u0301') !== 'e\u0301';
+  const as = spellingAt(root), cases = foldsCase(as), forms = foldsForm(as);
   return lines.filter((l) => l.startsWith('/') && (cases || (forms && /[^\x00-\x7f]/.test(l))))
     .map((l) => [...l].map((c) => (cases && /[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : /[\w/ .-]/.test(c) ? c : '*')).join(''))
     .map((p) => `~${p}\n~${p}/*\n`).join('');
@@ -229,6 +230,8 @@ export class Store {
     this.rooms = [];
     /** @type {Room|null} */
     this.team = null;
+    /** The files of rules kept under the project's former key that couldn't be taken over (former.js). @type {string[]} */
+    this.left = [];
     /** This store holds a shared space's memories. */
     this.shared = false;
     /** Check each memory file at the next scan. */
@@ -312,6 +315,7 @@ export class Store {
     /** @type {ProjectFile} */
     const next = this.clean({ ...prev, ...this.project, format: FORMAT, first_seen: prev.first_seen || new Date().toISOString() });
     delete next.last_seen;
+    delete next.was;
     if (JSON.stringify(prev, Object.keys(prev).sort()) !== JSON.stringify(next, Object.keys(next).sort())) {
       this.safeWrite(file, JSON.stringify(next, null, 2) + '\n');
     }
@@ -834,8 +838,10 @@ export function sweepLines(file, envValues, keep = null) {
 export function openStore(project, { data, env = process.env, push = 'later', hostName = null } = {}) {
   if (!data) throw new Error('the data folder is unknown');
   const envValues = storeSecrets(project.root), guardValues = guardSecrets(project.root);
+  const left = takeOver(project, data);
   const store = new Store({ data, project, envValues, guardValues, hostName });
   store.env = env;
+  store.left = left;
   // Each shared space that lists the project: a second store over its memories/. Sending memory to
   // a git repo needs the person's yes, given once per shared space on this machine (sutarta shared
   // accept, or connect); a folder stays on this machine, so being listed is the yes.

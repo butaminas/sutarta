@@ -24,37 +24,64 @@ export function realPath(p) {
 /** A name as it is compared. @typedef {(name: string) => string} Spelling */
 /** @type {Spelling} */
 const exact = (s) => s;
-// Upper case first: it makes one of what a disk takes for one (ß and ss, σ and ς). The ı without a dot is a letter of its own.
+// By way of upper case, which makes one of what a disk takes for one (ẞ, ß and ss; σ and ς). The ı without a dot is a letter of its own.
 /** @type {Spelling} */
-const oneCase = (s) => (/^[\x00-\x7f]*$/.test(s) ? s.toLowerCase() : s.split('ı').map((x) => x.toUpperCase().toLowerCase()).join('ı').replace(/ς/g, 'σ'));
+const oneCase = (s) => (/^[\x00-\x7f]*$/.test(s) ? s.toLowerCase() : s.split('ı').map((x) => x.toLowerCase().toUpperCase().toLowerCase()).join('ı').replace(/ς/g, 'σ'));
 /** @type {Spelling} */
 const oneForm = (s) => s.normalize('NFC');
 /** @type {Spelling} */
 const loose = (s) => oneForm(oneCase(s.normalize('NFD')));
 
 /** @param {string} p */
-const idOf = (p) => { try { const s = fs.lstatSync(p); return `${s.dev}:${s.ino}`; } catch { return null; } };
-// Does the disk find the nearest thing there is under another spelling too? null: no name on the way has one.
-/** @param {string} abs @param {Spelling} other */
-function alsoAs(abs, other) {
-  for (let p = path.resolve(abs); p !== path.dirname(p); p = path.dirname(p)) {
-    const name = path.basename(p), as = other(name), id = as === name ? null : idOf(p);
-    if (id) return idOf(path.join(path.dirname(p), as)) === id;
-  }
-  return null;
-}
+const statOf = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
 /** @type {Spelling} */
 const otherCase = (s) => s.replace(/[a-z]+|[A-Z]+/g, (x) => (x < 'a' ? x.toLowerCase() : x.toUpperCase()));
 /** @type {Spelling} */
 const otherForm = (s) => (s.normalize('NFC') === s ? s.normalize('NFD') : s.normalize('NFC'));
 
-/** How names are compared at this place: two that the disk takes for one come out the same. @param {string} abs @returns {Spelling} */
+
+/** Whether names that differ in case, or in the form of an accented letter, are one; null: nothing there tells. @typedef {{ cases: boolean|null, forms: boolean|null }} Loose */
+/** Does the disk find this name in the folder under its other spelling too? null: it has none, or isn't there. @param {string} dir @param {string} name @param {Spelling} other */
+function alsoAs(dir, name, other) {
+  const as = other(name), one = as === name ? null : statOf(path.join(dir, name));
+  if (!one) return null;
+  const two = statOf(path.join(dir, as));
+  return !!two && two.dev === one.dev && two.ino === one.ino;
+}
+// Asked once for each folder: a commit of thousands of files asks about a few.
+/** @type {Map<string, Loose & { above?: Loose }>} */
+const known = new Map();
+/** How the disk takes the names in this folder, asked by this one (or by the folder's own name). @param {string} dir @param {string} [name] @returns {Loose} */
+function inside(dir, name) {
+  const had = known.get(dir), k = had || { cases: null, forms: null };
+  if (!had) { if (known.size > 5000) known.clear(); known.set(dir, k); }
+  const ask = (/** @type {string} */ n) => { k.cases ??= alsoAs(dir, n, otherCase); k.forms ??= alsoAs(dir, n, otherForm); };
+  if (name) ask(name);
+  if ((k.cases === null || k.forms === null) && !k.above) {
+    const up = path.dirname(dir);
+    k.above = { cases: null, forms: null };
+    if (up !== dir && statOf(up)?.dev === statOf(dir)?.dev) k.above = inside(up, path.basename(dir));
+    else { // another disk begins here, and the folder's own name is on the one above: a name in it tells
+      ask('.git');
+      if (k.cases === null) { try { for (const n of fs.readdirSync(dir)) { ask(n); if (k.cases !== null) break; } } catch { /* can't be told */ } }
+    }
+  }
+  return { cases: k.cases ?? k.above?.cases ?? null, forms: k.forms ?? k.above?.forms ?? null };
+}
+
+/** How names are compared at this place (a folder: in it): two that the disk takes for one come out the same. @param {string} abs @returns {Spelling} */
 export function spellingAt(abs) {
-  const cases = alsoAs(abs, otherCase) === true;
+  let at = path.resolve(abs), s = statOf(at);
+  while (!s && at !== path.dirname(at)) { at = path.dirname(at); s = statOf(at); }
+  const { cases, forms: f } = s?.isDirectory() ? inside(at) : inside(path.dirname(at), path.basename(at));
   // With no accented name on the way there is nothing to ask about, and macOS does it on every disk of its own.
-  const forms = alsoAs(abs, otherForm) ?? process.platform === 'darwin';
+  const forms = f ?? process.platform === 'darwin';
   return cases && forms ? loose : cases ? oneCase : forms ? oneForm : exact;
 }
+/** Does it take two cases of a name for one? @param {Spelling} as */
+export const foldsCase = (as) => as('A') === 'a';
+/** And the two forms of an accented letter? @param {Spelling} as */
+export const foldsForm = (as) => as('e\u0301') !== 'e\u0301';
 
 /** Does this hold of two names as they are written, or of the names the disk at abs takes them for? @param {string} abs @param {string} a @param {string} b @param {(a: string, b: string) => boolean} test */
 export function meets(abs, a, b, test) {
