@@ -17,7 +17,10 @@ import { realish } from './repos.js';
  */
 function pattern(text, anyCase) {
   const plain = (/** @type {string} */ c) => c.replace(/[\\^$.*+?()[\]{}|/-]/, '\\$&');
-  let exact = '', wide = '', ranges = false;
+  // The parts between the *s: each is looked for where it comes first, so many of them take no longer.
+  const exact = [''], wide = [''];
+  let ranges = false;
+  const add = (/** @type {string} */ a, b = a) => { exact[exact.length - 1] += a; wide[wide.length - 1] += b; };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     const set = c === '[' ? /^\[([!^]?)(\]?[^\]]*)\]/.exec(text.slice(i)) : null;
@@ -26,15 +29,14 @@ function pattern(text, anyCase) {
       if (/[\\]|\[[:.=]/.test(set[2])) return () => null; // [[:upper:]] and the like
       const chars = set[2].replace(/[\\^[\]]/g, '\\$&').replace(/^-|-$/g, '\\-'), other = chars.replace(/([a-z])-([a-z])/gi, (m) => m + (m === m.toLowerCase() ? m.toUpperCase() : m.toLowerCase()));
       if (/[^-]-[^-]/.test(set[2]) && !/^(?:[^-]|0-9)*$/.test(set[2])) ranges = true;
-      exact += `[${set[1] && '^'}${chars}]`; wide += `[${set[1] && '^'}${other}]`;
+      add(`[${set[1] && '^'}${chars}]`, `[${set[1] && '^'}${other}]`);
       i += set[0].length - 1;
       continue;
     }
-    const one = c === '*' ? '.*' : c === '?' ? '.' : plain(c === '\\' ? text[++i] : c);
-    exact += one; wide += one;
+    if (c === '*') { exact.push(''); wide.push(''); } else add(c === '?' ? '.' : plain(c === '\\' ? text[++i] : c));
   }
   try {
-    const [a, b] = [exact, wide].map((r) => new RegExp(`^${r}$`, anyCase ? 'is' : 's'));
+    const [a, b] = [exact, wide].map(([first, ...rest]) => new RegExp(`^${first}${rest.slice(0, -1).filter(Boolean).map((part, k) => `(?=(.*?${part}))\\${k + 1}`).join('')}${rest.length ? `.*${rest[rest.length - 1]}` : ''}$`, anyCase ? 'is' : 's'));
     return (s) => (a.test(s) !== b.test(s) || (ranges && /[^\0-\x7f]/.test(s)) ? null : a.test(s));
   } catch { return () => null; }
 }
@@ -58,13 +60,13 @@ const agreed = (all) => (all.every((x) => x === all[0]) ? all[0] : null);
 /**
  * What find does with one file or folder it comes upon.
  * @param {string[]} tests what stands after the folders it starts in @param {Item} item
- * @param {(run: string[], dir: boolean) => boolean} changes does this program change what it is given?
+ * @param {(run: string[], dir: boolean, inDir: boolean) => boolean} changes does this program change what it is given? inDir: started in its folder
  */
 function meets(tests, item, changes) {
   let i = 0, hit = false, pruned = false;
   const run = (/** @type {number} */ from) => { const end = tests.findIndex((x, k) => k >= from && (x === ';' || (x === '+' && tests[k - 1] === '{}'))); return { end, words: tests.slice(from, end < 0 ? undefined : end) }; };
   // Not read any further: it may do all that stands in the line.
-  const lost = () => { i = tests.length; if (tests.some((w, k) => (w === '-delete' && !item.dir) || (RUNS.test(w) && changes(run(k + 1).words, item.dir)))) hit = true; return null; };
+  const lost = () => { i = tests.length; if (tests.some((w, k) => (w === '-delete' && !item.dir) || (RUNS.test(w) && changes(run(k + 1).words, item.dir, w.endsWith('dir'))))) hit = true; return null; };
   /** @param {Maybe} live is this part looked at? @returns {Maybe} */
   const one = (live) => {
     const w = tests[i++] ?? '';
@@ -76,7 +78,7 @@ function meets(tests, item, changes) {
     if (RUNS.test(w)) {
       const { end, words } = run(i);
       i = end < 0 ? tests.length : end + 1;
-      if (live !== false && changes(words, item.dir)) hit = true;
+      if (live !== false && changes(words, item.dir, w.endsWith('dir'))) hit = true;
       return tests[end] === '+' ? true : null;
     }
     if (w === '-depth' && NUMBER.test(tests[i] || '')) { // macOS: at this depth
@@ -140,7 +142,7 @@ export const startsOf = (args) => parts(args).starts;
 const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
 /**
  * @param {string[]} args @param {string[]} held the files and folders asked about @param {(w: string) => string} full a word as a path
- * @param {(run: string[], dir: boolean) => boolean} changes @returns {boolean}
+ * @param {(run: string[], dir: boolean, inDir: boolean) => boolean} changes @returns {boolean}
  */
 export function comesUpon(args, held, full, changes) {
   const { options, starts, tests } = parts(args);

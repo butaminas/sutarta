@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { commands, substitutions } from '../../core/shell.js';
+import { commands, inQuotes, simple, splitCommands, substitutions } from '../../core/shell.js';
 import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
 import { writesInto, copiesPlainly, OVER } from '../../core/guards.js';
@@ -254,11 +254,17 @@ const configures = (/** @type {string} */ command) => /configure|--config/i.test
   const rest = a.slice(1).join(' ');
   return (path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '')) && /\bplugins?\b/.test(rest) && /\bconfigure\b|--config\b/.test(rest) && /sutarta|[$`]/i.test(rest);
 });
+/** Is a heredoc in this line given to a program that runs it? @param {string} line */
+const givenTo = (line) => commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w)))) || splitCommands(line).some(({ text }) => /^(?:eval|source|\.)$/.test(simple(text).argv[0] || ''));
+/** Is a << after this text in quotes, and so no heredoc? The text of those before it has quotes that are none. @param {string} before */
+const isText = (before) => inQuotes(before.replace(/^(.*<<-?[ \t]*(['"]?)([\w.-]+)\2.*\n)(?:.*\n)*?[ \t]*\3$/gm, '$1'));
 /** The line without what a quoted heredoc holds: that is no command, unless it is given to a program that runs it. @param {string} command */
-export const withoutTexts = (command) => command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (givenTo(line) ? all : line));
-const givenTo = (/** @type {string} */ line) => commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w))));
+export const withoutTexts = (command) => command.replace(/^((.*)<<-?\s*(['"])([\w.-]+)\3.*\n)[\s\S]*?\n\s*\4(?=\n|$)/gm, (all, line, before, _q, _end, at) => (givenTo(line) || isText(command.slice(0, at) + before) ? all : line));
 /** The same without what an unquoted one holds, but with the commands the shell runs in it: $(…) and backticks. @param {string} command */
-export const onlyCommands = (command) => withoutTexts(command).replace(/^(.*(?<!<)<<-?[ \t]*([A-Za-z_][\w.-]*).*\n)((?:.*\n)*?)[ \t]*\2(?=\n|$)/gm, (all, line, end, body) => (givenTo(line) ? all : line + substitutions(body, false).join('\n')));
+export function onlyCommands(command) {
+  const c = withoutTexts(command);
+  return c.replace(/^((.*)(?<!<)<<-?[ \t]*([A-Za-z_][\w.-]*).*\n)((?:.*\n)*?)[ \t]*\3(?=\n|$)/gm, (all, line, before, _end, body, at) => (givenTo(line) || isText(c.slice(0, at) + before) ? all : line + substitutions(body, false).join('\n')));
+}
 // What a shell command does to a settings file: 'set' (with Claude Code's own command), 'in' (writes it), 'over' (puts a
 // folder over one above it), 'untold' (it names the file, and what it does can't be told), or null: nothing. A script that
 // never names the file isn't seen here.

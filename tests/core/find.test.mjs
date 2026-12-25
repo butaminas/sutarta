@@ -57,6 +57,16 @@ test('it reads patterns, depth, home and links as find does, and where it can\'t
   assert.equal(hits('find link -delete', [through]), false);
 });
 
+test('a pattern with many * takes no time', () => {
+  const root = tmpdir(), held = path.join(root, `${'a'.repeat(120)}.json`), start = Date.now();
+  fs.writeFileSync(held, '{}');
+  const hits = (name) => undoes(`find . -name '${name}' -delete`, root, { home: root, copy: null, files: [held] });
+  for (const name of ['*'.repeat(30) + 'x', '*a'.repeat(30) + '*x', '[a-c]*'.repeat(20) + 'x']) assert.equal(hits(name), false, name);
+  for (const name of ['*'.repeat(30) + 'n', '*a'.repeat(30) + '*n', 'a**.j*n', '*.js*on', '*aa*.*json*']) assert.equal(hits(name), true, name);
+  for (const name of ['a*b*n', '*.json*json', '*n?']) assert.equal(hits(name), false, name);
+  assert.ok(Date.now() - start < 5000);
+});
+
 test('a chmod takes something away only when the owner can no longer read it, or enter the folder', () => {
   const file = (...a) => closes([...a, 'x'], () => false), dir = (...a) => closes([...a, 'x'], () => true);
   for (const m of ['600', '644', '0600', '444', '755', '4755', 'u+rw', 'go-rwx', 'a+r', '-x', '-w', 'u=rw,go=', 'g-r,o-r', '+x', 'u+x,go-w']) assert.equal(file(m), false, m);

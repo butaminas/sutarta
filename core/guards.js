@@ -217,10 +217,11 @@ function takesAway(command, cwd, held) {
   const full = (/** @type {string} */ w) => path.resolve(here, w.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir()));
   const isDir = (/** @type {string} */ w) => { try { return fs.statSync(full(w)).isDirectory(); } catch { return false; } };
   // Of a folder, only what takes it with all that is in it counts; of a file, every change.
-  const changes = (/** @type {string[]} */ run, /** @type {boolean} */ dir) => {
+  const changes = (/** @type {string[]} */ words, /** @type {boolean} */ dir, /** @type {boolean} */ inDir) => {
+    const run = isShell(simple(words.map(quoted).join(' ')).argv[0] || '') ? words : unredirected(words);
     const does = path.basename(run[0] || '');
     if (dir && (/^(?:sed|perl|tee|touch|truncate)$/.test(does) || (does === 'rm' && !run.some((w) => /^(?:-\w*[rR]|--rec)/.test(w))))) return false;
-    return !!writtenBy('find', ['-exec', ...run, ';'])?.files.length && (!onlyReads(run) || !!writesInto(run.map((w) => quoted(w.replaceAll('{}', 'x'))).join(' '), here, held));
+    return !!writtenBy('find', ['-exec', ...run, ';'])?.files.length && (!onlyReads(run, inDir) || !!writesInto(run.map((w) => quoted(w.replaceAll('{}', 'x'))).join(' '), here, held));
   };
   const line = commands(command).map(({ argv, text }) => {
     const at = argv.findIndex((w) => !/^(?:sudo|env|command|nice|nohup)$/.test(path.basename(w))), name = path.basename(argv[at] || ''), args = argv.slice(at + 1);
@@ -234,11 +235,22 @@ function takesAway(command, cwd, held) {
   });
   return !!writesInto(line.filter(Boolean).join('\n'), cwd, held);
 }
-/** Does a program that find starts only read what it is given, {}, or copy it to another place? @param {string[]} run */
-function onlyReads(run) {
+/** The words of a command without its redirects: they are the shell's. @param {string[]} run */
+function unredirected(run) {
+  const out = [];
+  for (let i = 0; i < run.length; i++) {
+    const m = /^([^<>]*)[<>]+[|&]?([^]*)$/.exec(run[i]);
+    if (!m || !/^\d*$/.test(m[1])) out.push(m ? m[1] : run[i]);
+    if (m && !m[2]) i++; // 2> file
+  }
+  return out;
+}
+/** Does a program that find starts only read what it is given, {}, or copy it to another place? inDir: it runs in the folder of each (-execdir). @param {string[]} run @param {boolean} inDir */
+function onlyReads(run, inDir) {
   const { argv: [name = '', ...args] } = simple(run.map(quoted).join(' ')), program = path.basename(name), plain = args.filter((w) => !w.startsWith('-'));
   if (/^(?:cp|ln|rsync|scp|ditto|install)$/.test(program)) {
     const to = !/^(?:cp|ln|install)$/.test(program) || !args.some((w) => /^(?:-\w*t|--target)/.test(w)) ? plain.at(-1) || '' : args.filter((w, i) => /^(?:-\w*t.|--target\S*=)/.test(w) || /^(?:-\w*t|--target\S*)$/.test(args[i - 1] || '')).join(' ');
+    if (inDir && !/^(?:\/|(?:~|\$HOME|\$\{HOME\})\/)/.test(to)) return false;
     return !args.some((w) => /^--rem/.test(w)) && !to.replace(/^\{\}[\w.-]+$/, '').includes('{}'); // {}.bak is a new file
   }
   if (/^python[\d.]*$/.test(program)) return args[0] === '-m' && args[1] === 'json.tool' && !writtenBy(program, args)?.files.length;
@@ -246,7 +258,7 @@ function onlyReads(run) {
   if (!isShell(program)) return false;
   if (args[0] === '-n') return true;
   const at = args.findIndex((w) => /^-\w*c$/.test(w)), code = (args[at + 1] || '').replace(/\d?>\s*(?:&\d|\/dev\/null)/g, '');
-  return at === 0 && !/[>`]|\$\(/.test(code) && commands(code).every(({ argv }) => readsOnly(argv));
+  return at === 0 && !!code && !/[>`]|\$\(/.test(code) && commands(code).every(({ argv }) => readsOnly(argv));
 }
 /**
  * The calls of a program in a line, each as the words after its name; also behind env by its path, `pnpm dlx`, in a line
@@ -256,12 +268,12 @@ function onlyReads(run) {
 export function callsOf(command, program) {
   const line = uncommented(command).replace(/\\\r?\n/g, ' ');
   return [line, ...substitutions(line)].flatMap((l) => commands(l).flatMap(({ argv, text }) => {
+    const given = /\bxargs\b/.test(text) && (/sutarta/i.test(l) || !/^\s*(?:echo|printf)\b/.test(l)) ? ['sutarta'] : [];
     // By its path, a wrapper's own options are still in the way.
-    if (/\/(?:env|sudo|nice)$/.test(argv[0])) return callsOf([path.basename(argv[0]), ...argv.slice(1)].map(quoted).join(' '), program);
+    if (/\/(?:env|sudo|nice)$/.test(argv[0])) return callsOf([path.basename(argv[0]), ...argv.slice(1)].map(quoted).join(' '), program).map((words) => [...words, ...given]);
     const at = argv.findIndex((w) => !/^(?:-.*|\w+=.*|(?:.*\/)?(?:env|sudo|command|exec|nohup|nice|time|xargs|npx|pnpm|npm|yarn|bun|bunx)|dlx|x)$/.test(w));
     if (at < 0 || !program.test(argv[at])) return [];
-    const given = /\bxargs\b/.test(text) && (/sutarta/i.test(l) || !/^\s*(?:echo|printf)\b/.test(l));
-    return [[...argv.slice(at + 1).filter((w) => w !== '{}'), ...(given ? ['sutarta'] : [])]];
+    return [[...argv.slice(at + 1).filter((w) => w !== '{}'), ...given]];
   }));
 }
 const quoted = (/** @type {string} */ w) => `'${w.replaceAll("'", "'\\''")}'`;

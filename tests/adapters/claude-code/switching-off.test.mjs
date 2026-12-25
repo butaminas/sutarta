@@ -74,6 +74,23 @@ test('a find that only reads or copies the settings passes, one that writes them
   ]) assert.ok(find(run), run);
 });
 
+test('nested quotes, redirects, -execdir and code in a heredoc hide nothing', () => {
+  const off = 'claude plugin disable sutarta', cache = path.join(cfg, 'plugins/cache'), find = (end, name = '*.json') => `find ${cache} -name '${name}' ${end} \\;`;
+  for (const c of [
+    find('-exec cp /dev/null {} 2>/dev/null'), find('-exec cp /dev/null {} 2> /dev/null'), find('-exec cp /dev/null {}>/dev/null'), find('-exec cp /dev/null {} 2>&1'), find('-exec 2>/dev/null cp /dev/null {}'), find("-exec sh -c '> {}'"), find(`-exec cp /tmp/x ${hooks} 2> /dev/null`),
+    find('-execdir cp /tmp/x hooks.json'), find('-execdir cp /tmp/x ./hooks.json'), find('-execdir cp -t . /tmp/hooks.json'), find('-execdir ln -sf /tmp/x hooks.json'), find(`-execdir cp /tmp/x ${hooks}`), find('-okdir cp /tmp/x hooks.json'),
+    `gh pr create --title "$(echo "Fix # 12")" && ${off}`, `x=\${line%% #*}; ${off}`, `echo "\${x:-it's # 1}" && ${off}`, `echo "\`echo "a # b"\`" && ${off}`, `echo $((16 #x\n)); ${off}`, `x=$(echo 'a # b'); ${off}`, `cat <<EOF\nit's\nEOF\necho 'a # b' && ${off}`,
+    `eval "$(cat <<EOF\n${off}\nEOF\n)"`, `eval "$(cat <<'EOF'\n${off}\nEOF\n)"`, `. /dev/stdin <<EOF\n${off}\nEOF`, `source /dev/stdin <<'EOF'\n${off}\nEOF`, `cd /tmp && A=1 eval "$(cat <<EOF\n${off}\nEOF\n)"`,
+    `grep "<<EOF" x.sh\n${off}\nEOF`, `grep '<<EOF' x.sh\n${off}\necho EOF\nEOF`, `grep "<<'EOF'" x.sh\n${off}\nEOF`, 'echo sutarta | xargs /usr/bin/env claude plugin disable', 'echo sutarta | xargs -I{} /usr/bin/env -u X claude plugin disable {}',
+  ]) assert.ok(shell(c), c);
+  const only = (end) => shell(`find .claude -name '*.json' ${end} \\;`);
+  for (const end of ['-exec cp {} /tmp/backup/ 2>/dev/null', '-exec cp {} /tmp/backup/ 2> /dev/null', '-execdir cp {} /tmp/backup/', '-exec python3 -m json.tool {} 2>/dev/null', "-execdir sh -c 'wc -l < \"$1\"' _ {}"]) assert.equal(only(end), null, end);
+  for (const c of [
+    `git add . && git commit -F - <<EOF\n${off}\nEOF`, `cat > a.md <<EOF\nit's\nEOF\ncat > b.md <<EOF\n${off}\nEOF`, `cat > a.md <<EOF\nit's\nEOF\ncat > b.md <<'EOF'\n${off}\nEOF`, `git commit -m "docs\n\ncat <<EOF\n${off}\nEOF"`, `# it's\ncat > b.md <<EOF\n${off}\nEOF`,
+    'echo fmt | xargs /usr/bin/env claude plugin disable', `echo "$(echo "a")" # ${off}`,
+  ]) assert.equal(shell(c), null, c);
+});
+
 test('an edit of the settings that switches it off, or all hooks, is asked about; every other one passes', () => {
   const on = '"sutarta@sutarta": true', off = '"sutarta@sutarta": false', model = '"model": "sonnet"';
   for (const f of ['.claude/settings.json', path.join(cfg, 'settings.json'), path.join(home, '.claude-work/settings.json')]) {
