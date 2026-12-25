@@ -104,6 +104,22 @@ contract('only git clean by itself is let go: what runs a script, a task or a ho
   for (const c of ['npm run wipe && git clean -fd', 'git clean -fd && npm install']) assert.ok(main.tries(shell(`cd packages/submodule-a && ${c}`)).refused, c);
 });
 
+contract("a submodule whose own git setup points at the blocked one is no other submodule", (host) => {
+  const FORMS = ['cd packages/submodule-a && git clean -fd', 'git -C packages/submodule-a clean -fd', 'cd packages/submodule-a/src && git clean -fd'];
+  for (const [how, point] of [
+    ['core.worktree', (w) => sh(w.a, 'config', 'core.worktree', realish(w.b))],
+    ['a copied .git file', (w) => fs.copyFileSync(path.join(w.b, '.git'), path.join(w.a, '.git'))],
+    ['a .git file that names nothing', (w) => fs.writeFileSync(path.join(w.a, '.git'), 'gitdir: ../nowhere\n')],
+  ]) {
+    const w = workspace(), main = host.session(w.main);
+    main.says('Never run git clean in submodule-b.');
+    block(main, 'git clean', 'packages/submodule-b');
+    for (const c of FORMS) assert.equal(main.tries(shell(c)).refused, '', `before: ${c}`);
+    point(w);
+    for (const c of FORMS) assert.ok(main.tries(shell(c)).refused, `${how}: ${c}`); // only asked, never run
+  }
+});
+
 contract('a link to another repo, or a clone that only lies there, is no submodule: the block counts everywhere', (host) => {
   const w = workspace(), root = realish(w.main);
   fs.symlinkSync(w.backend, path.join(w.main, 'linked'));

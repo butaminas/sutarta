@@ -4,6 +4,7 @@
 // run something else (npm, make, node, a file by its path, git commit) is stopped in every submodule.
 import fs from 'node:fs';
 import path from 'node:path';
+import { git } from './git.js';
 import { chainOf, gitlinks, realish } from './repos.js';
 import { readsOnly, runOf, strictParts } from './strict.js';
 
@@ -38,6 +39,8 @@ export function plainlyElsewhere({ line, cwd, root, runs, paths }) {
       const to = argv[1] === '-C', dir = realish(to ? path.resolve(at, argv[2] || '') : at), [sub, ...rest] = argv.slice(to ? 3 : 1), home = chainOf(dir)[0];
       if (!isDir(dir) || !links.includes(home) || blocked.includes(home)) return false;
       if (sub !== 'clean') return /^(?:status|log|diff|show)$/.test(sub) && readsOnly(['git', sub, ...rest]);
+      // Its own git setup may name another folder to work in (core.worktree, a .git file copied from the next one).
+      if (realish(git(dir, ['rev-parse', '--show-toplevel']) || '/') !== home) return false;
       return rest.every((w) => /^-/.test(w) || `${realish(path.resolve(dir, w))}/`.startsWith(`${home}/`));
     });
   } catch { return false; }
