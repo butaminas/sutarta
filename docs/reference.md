@@ -269,7 +269,7 @@ Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small mo
 
 ## pi
 
-Tried only with a script in the model's place (pi 1.11.0, macOS, 2026-12-25): [what was seen](design/pi-adapter.md). How to install it, and what it can't stop: [README](../README.md#pi).
+Tried only with a script in the model's place (pi 1.11.0, macOS, 2026-12-25): [what was seen](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
 
 - **Where things are kept.** Lasting rules: in each folder pi reads one file, the first of `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` that is there, and a rule goes into that one. pi loads those of the folder it starts in and of the folders above; sutarta hands over the one of a folder below when work reaches it. Holds, blocks, notes and settings: `~/.pi/agent/sutarta/`, or `sutarta/` in the folder `PI_CODING_AGENT_DIR` or `--agent-dir` names.
 - **What needs you.** The same as [in Codex](#codex): sutarta refuses, and gives the command for your own terminal. After `!` in pi it is refused too.
@@ -279,6 +279,19 @@ Tried only with a script in the model's place (pi 1.11.0, macOS, 2026-12-25): [w
 - **Text before a call** can't be given in pi without refusing it: the agent gets it with the result.
 - **Without a person** (`pi -p`, `--mode json`), the same checks run. What is said there isn't taken for a remark of yours. Over RPC (an editor, say) it is: a remark is kept the same way as one you type, whoever sent it. The text of a file given with `@` isn't taken for your words.
 - **Not in this version:** the background check of your messages, answering sutarta's questions in pi, helper agents that run inside the same process.
+- **Which version you get.** Without `@vX.Y.Z` in the install line: what is on `main`, released or not. 0.9.2 and older hold nothing for pi.
+- **When sutarta itself fails,** no call runs until it works again, and the agent is told why. Everything else in the session goes on.
+- **Switching sutarta off:** the agent's plain calls that would do it are refused. That is `pi remove` and `pi config`, changing what is about sutarta in pi's `settings.json` or the installed copy, and removing or moving a folder that holds them.
+- **After `pi remove`,** what sutarta kept stays in `~/.pi/agent/sutarta` until you delete it.
+
+### What it can't stop in pi
+
+- **Other extensions.** They run in the same process and can do anything, also change a command after sutarta has checked it. The agent can write one, and a repo can bring one in `.pi/`. So look at a repo's `.pi/` before you tell pi to trust it: its `settings.json` can also leave sutarta out, or put something in front of every shell command.
+- **A script written to get around it,** one that changes those files or takes the session out of its environment.
+- **Another pi,** started with `--no-extensions` or another `--agent-dir`. When an extension can't be loaded, pi stops at its start and suggests `pi -ne`: that one is without sutarta too.
+- **Claude Code or Codex beside pi.** Sutarta there doesn't stop them from switching it off in pi: with `pi remove`, or by changing pi's `settings.json` or the installed copy.
+- **A missing copy.** When sutarta's files are gone and pi can't fetch them again (offline), it starts without sutarta, with a warning at most.
+- **Tools from MCP servers and other extensions.** Holds and blocks don't cover what they change.
 
 ## Claude Code and Codex in one project
 

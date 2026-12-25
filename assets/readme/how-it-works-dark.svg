@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="368" viewBox="0 0 1280 368" role="img" aria-labelledby="t d">
+<title id="t">How sutarta works</title>
+<desc id="d">You say a rule once in the chat. Sutarta keeps it with who said it, why and until when. Later sessions are told, edits that break it are stopped, and it ends by itself.</desc>
+<rect width="1280" height="368" fill="#181D32"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#A8B3FF"/></marker></defs>
+<text x="72" y="52" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#B4BBD8" text-anchor="start">You say it once</text>
+<rect x="72" y="72" width="316" height="132" rx="12" fill="#20274A" stroke="#39426F" stroke-width="1.5"/>
+<text x="96" y="112" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="21" font-weight="600" fill="#F5F4ED" text-anchor="start">Leave the footer alone</text>
+<text x="96" y="142" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="21" font-weight="600" fill="#F5F4ED" text-anchor="start">until the redesign merges.</text>
+<text x="96" y="178" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#B4BBD8" text-anchor="start">in the chat, as usual</text>
+<path d="M404 138H474" stroke="#A8B3FF" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+<text x="490" y="52" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#B4BBD8" text-anchor="start">Sutarta keeps it</text>
+<rect x="490" y="72" width="300" height="256" rx="16" fill="#20274A" stroke="#A8B3FF" stroke-width="2"/>
+<g transform="translate(514 96) scale(0.4)" fill="#A8B3FF"><path d="M100 0H37.7C21.6 0 7.2 11.6 4.9 26.4C3.45 35.4 8.6 42.6 16.3 46.05C20.8 48.05 25 48.12 29.8 46.15L47.6 38.3H40.3C37.2 38.3 35.1 35.9 35.1 32.8C35.1 29.6 37.3 26.9 40.55 26.9H85.8Z"/><path transform="rotate(180 50 40)" d="M100 0H37.7C21.6 0 7.2 11.6 4.9 26.4C3.45 35.4 8.6 42.6 16.3 46.05C20.8 48.05 25 48.12 29.8 46.15L47.6 38.3H40.3C37.2 38.3 35.1 35.9 35.1 32.8C35.1 29.6 37.3 26.9 40.55 26.9H85.8Z"/></g>
+<text x="570" y="120" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#F5F4ED" text-anchor="start">Hold</text>
+<text x="514" y="168" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#B4BBD8" text-anchor="start">what</text>
+<text x="580" y="168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#F5F4ED" text-anchor="start">ui/footer/**</text>
+<text x="514" y="206" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#B4BBD8" text-anchor="start">who</text>
+<text x="580" y="206" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#F5F4ED" text-anchor="start">Ana</text>
+<text x="514" y="244" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#B4BBD8" text-anchor="start">why</text>
+<text x="580" y="244" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#F5F4ED" text-anchor="start">Rasa rewrites it</text>
+<text x="514" y="282" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#B4BBD8" text-anchor="start">until</text>
+<text x="580" y="282" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#F5F4ED" text-anchor="start">footer-redesign</text>
+<text x="892" y="52" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#B4BBD8" text-anchor="start">It holds until it's over</text>
+<path d="M806 112H876" stroke="#A8B3FF" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+<rect x="892" y="72" width="316" height="80" rx="12" fill="#20274A" stroke="#39426F" stroke-width="1.5"/>
+<text x="916" y="106" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" fill="#F5F4ED" text-anchor="start">Tomorrow, in a new session</text>
+<text x="916" y="132" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#B4BBD8" text-anchor="start">your agent already knows</text>
+<path d="M806 200H876" stroke="#A8B3FF" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+<rect x="892" y="160" width="316" height="80" rx="12" fill="#20274A" stroke="#39426F" stroke-width="1.5"/>
+<text x="916" y="194" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" fill="#F5F4ED" text-anchor="start">An edit to the footer</text>
+<text x="916" y="220" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#B4BBD8" text-anchor="start">is stopped, with the reason</text>
+<path d="M806 288H876" stroke="#A8B3FF" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+<rect x="892" y="248" width="316" height="80" rx="12" fill="#20274A" stroke="#39426F" stroke-width="1.5"/>
+<text x="916" y="282" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" fill="#F5F4ED" text-anchor="start">The redesign merges</text>
+<text x="916" y="308" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#B4BBD8" text-anchor="start">the rule ends, and you're told</text>
+</svg>
