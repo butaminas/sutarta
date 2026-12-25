@@ -20,6 +20,7 @@ Which CLIs were looked at for a next adapter, and what each lacks: [roadmap](roa
 | `adapters/<name>/host.js` | `createHost({ env, transcriptPath, envFile })`: an object that describes the CLI (below) |
 | `adapters/<name>/hook.js` | `main([event])`: reads the CLI's event, calls core, prints the answer. The CLI runs it as `node core/entry.cjs hook <name> <event>` |
 | `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
+| `adapters/<name>/folders.js` | where the CLI keeps sutarta's data, with its line in `FOLDERS` in `adapters/others.js`: the agents beside it leave that alone, also before the CLI was ever started |
 | `adapters/<name>/skills/remember/SKILL.md` | what the agent is told about recording a rule. Start from Codex's |
 | the CLI's manifest | what the CLI reads to find the hooks and the skill, such as `.codex-plugin/plugin.json`. `scripts/release.mjs` lists the files with a version, and those whose change needs a changelog line |
 | `tests/adapters/<name>/driver.mjs` | plays the CLI for the contract tests; the header of `tests/contract/drivers.mjs` says what it gives |
@@ -30,7 +31,7 @@ Before that, write down what the CLI offers and what you saw it do: [the pi desi
 
 If your adapter asks git something, use `git()` in `core/git.js`: a repo's config can name programs for git to start, and a hook may run outside the CLI's sandbox.
 
-Nothing in `core/` changes. Outside it, two more places know the CLIs by name: `adapters/others.js` (their folders, so that no agent makes up a yes in another's data) and `unloaded` and `offer` in each adapter's `files.js` (instruction files of the others). Set `SUTARTA_HOST=<name>` for the `sutarta` command in the agent's shell (`handOff`, below); without it the command takes the default, `claude-code`.
+Nothing in `core/` changes. Outside it, one more place knows the CLIs by name: `unloaded` and `offer` in each adapter's `files.js` (instruction files of the others). Set `SUTARTA_HOST=<name>` for the `sutarta` command in the agent's shell (`handOff`, below); without it the command takes the default, `claude-code`.
 
 ## What the CLI must be able to do
 
