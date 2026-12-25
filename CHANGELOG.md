@@ -10,6 +10,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - When a note from another repo comes up, the agent is told to make its change fit the note and to say in one line what it did for it, or why nothing. After saving a note it is told to go on with what your message also calls for.
 - Saving a note for every repo of a shared space no longer says that it applies in this repo only.
 - **"Leave the old ones as they are for now" is no longer meant to become a hold.** A hold stops every change to its files, new code too. The agent is now told that a hold is for whole files nobody may touch, and that a remark about something in them is a convention: what is there stays, new work goes on.
+- **Before a hold is saved, the agent is told what it would stop,** once: how many files, that new code in them is stopped too, and until when. Said of only part of them ("the old messages"), it is to become a convention instead. When you named the files and said nothing narrower, it is saved at once, as before. You aren't asked.
 
 ## [0.14.1] - 2026-12-26
 

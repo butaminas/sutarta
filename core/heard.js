@@ -48,5 +48,21 @@ export function fileUnsaid(file, heardFn) {
   return !!heard && heard.size > 0 && !heard.has(DOCS_MARK) && !heard.has(`=${path.basename(file).toLowerCase()}`);
 }
 
+// What a rule that nobody touches some files says of them, whatever the files.
+const HANDS_OFF = tokens(`touch touched untouched edit edits edited editing change changes changed changing modify modified leave left alone hands
+  nobody none nothing anything everything anyone never frozen freeze hold keep stay stays stop wait until till before after while still today file files folder folders directory code whole`);
+/**
+ * May a hold stop more than was meant? Yes, when the person named none of its files or folders, or its text speaks of more
+ * than leaving them alone (something in them, perhaps). In doubt yes: it is asked once. No, where nothing is known of what they said.
+ * @param {string[]} paths @param {string} text @param {(string|undefined)[]} beside its other fields: what they say is no more @param {(() => Set<string>|null)|null} [heardFn]
+ */
+export function holdUnsaid(paths, text, beside, heardFn) {
+  const heard = heardFn ? heardFn() : null;
+  if (!heard || !heard.size) return false;
+  const named = paths.every((p) => p.split('/').some((s) => s.length > 1 && !/[*?[{]/.test(s) && [s, s.replace(/(.)\.\w+$/, '$1')].some((w) => heard.has(`=${w.toLowerCase()}`))));
+  const known = tokens([...paths, ...beside.filter(Boolean)].join(' '));
+  return !named || [...tokens(text)].some((w) => !known.has(w) && !HANDS_OFF.has(w));
+}
+
 /** @param {string} cmd @param {string} why */
 export const unsaidRefusal = (cmd, why) => `${cmd}: the person didn't give this reason in this conversation ("${why}"). Record only a reason they actually said, in their words; if they gave none, use --why none. Don't infer one: a guess stored as their reason is worse than none.`;

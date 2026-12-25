@@ -282,3 +282,23 @@ contract("the line for a commit hook of the person's own checks this CLI's rules
   git(root, 'restore', '--staged', '--worktree', '.'); add(root, 'ui/src/styles.css', '\n'); git(root, 'add', '-A');
   assert.equal(commit().status, 0);
 });
+
+const wide = (s, ...more) => s.sutarta('remember', '--kind', 'hold', '--text', 'Do not reword the old messages', '--who', 'me', '--why', 'none', '--until', 'Tom has read them', '--ends', 'none', '--paths', 'ui/src/**', ...more);
+contract('a hold that may stop more than was meant is asked about once, with what it stops; the same command saves it', (host) => {
+  const s = host.session(host.project(), { writes: true });
+  s.says('New messages are in British English. Leave the old ones as they are, Tom reads them first.');
+  const first = wide(s);
+  assert.equal(first.status, 4, first.stdout);
+  assert.match(first.stderr, /nothing was saved yet: this hold would stop every change to \d+ files \(ui\/src\/.*, …\), new code in them too, until the person ends it\. .*run the same command again.*only something in them.*a convention with sutarta place.*don't ask the person/);
+  quiet(s.tries(edit('ui/src/styles.css')), 'nothing was saved');
+  ok(wide(s));
+  assert.ok(s.tries(edit('ui/src/styles.css')).refused);
+}, { needs: 'heard' });
+
+contract('…and saved at once when they named the files and nothing in them, or in place of another', (host) => {
+  const s = host.session(host.project(), { writes: true });
+  s.says('Nobody touches package.json until Ben says so.');
+  const id = idIn(ok(hold(s, 'package.json', { why: 'none', until: 'Ben says so', ends: 'none' })));
+  s.says('The same goes for the rest of the UI.');
+  assert.doesNotMatch(wide(s, '--replaces', id).stderr, /this hold would stop/);
+}, { needs: 'heard' });

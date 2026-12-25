@@ -139,6 +139,12 @@ export function filesIn(root, globs) {
   return globs.flatMap(expandBraces).some((g) => coversFile(g, here) || ['', 'x'].some((x) => wouldIgnore(root, g.replace(/^\.\//, '').replace(/\*\*\//g, '').replace(/\/\*\*$/, '/x').replace(/[*?]+/g, x).replace(/\/$/, ''))));
 }
 
+/** The files of a repo that these patterns cover, those git ignores left out. @param {string} root @param {string[]} globs */
+export function coveredBy(root, globs) {
+  const here = project(root), all = globs.flatMap(expandBraces), inside = new Set(submodules(root));
+  return [...here.seen(), ...here.inner()].filter((f) => !inside.has(f) && matchesAny(all, f, root) && fs.existsSync(path.join(root, f)));
+}
+
 // Programs that are also everyday words, so that what a person calls something reads as a command: "reset db".
 const WORDY = new Set(['reset', 'test', 'clear', 'script', 'install', 'split', 'join', 'look', 'open', 'write', 'say', 'apply', 'batch', 'export', 'import']);
 const PROSE = /^[\p{L}'’]+(?: [\p{L}'’]+)+$/u, NAMES_IT = /\b(?:the|our|scripts?|commands?|tasks?)\b/i;
