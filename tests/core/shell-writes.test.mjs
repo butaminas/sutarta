@@ -122,3 +122,37 @@ test('many copies in one line are read up to a point, and in time', () => {
   assert.match(held(root, ['src/z.txt'], `${times((i) => `cp -r big out${i}`)} && cp z.txt src/`), /on hold/, 'a file the line names is always seen');
   assert.ok(worked() - before < 6000, `took ${Math.round(worked() - before)} ms`);
 });
+
+test('a pattern counts itself where its files are not all known', () => {
+  const root = project();
+  put(root, 'packs/one/a.txt', ''); put(root, 'far/1/2/3/4/5/6/7/8/z.txt', ''); put(root, 'far/a.txt', '');
+  fs.symlinkSync('../lib', path.join(root, 'packs/two')); fs.symlinkSync('round', path.join(root, 'packs/round'));
+  for (const c of ['cp packs/*/* src/', 'cp packs/{one,two}/* src/', 'cp far/**/* src/', 'ln -sf ../more/{a,z}.txt src/']) assert.match(held(root, ['src/z.txt'], c), /on hold/, c);
+  for (const c of ['cp packs/one/* src/', 'cp packs/o*/* src/', 'cp -r packs/* src/', 'cp a*.txt src/', 'cp far/* src/', 'cp far/**/*.js src/', 'cp packs/*/* out/']) assert.equal(held(root, ['src/z.txt'], c), '', c);
+});
+
+test('what the line made before is there for the rest of it', () => table(['src/z.txt'], {
+  stops: ['cp z.txt out/ && cp out/* src/', 'mkdir out && mv z.txt out/ && mv out/*.txt src/', 'cp z.txt other/ && cp other/* src/', 'cp z.txt other/ && cp -r other/. src/', 'echo x > other/z.txt; rsync -a other/ src/', 'cp -r tree out && cp -r out/. .', 'tar xf x.tar -C other && cp other/* src/', 'unzip x.zip && cp other/*.txt src/', 'unzip x.zip -d other && cp other/sub/* src/'],
+  passes: ['cp a.txt other/ && cp other/* src/', 'cp z.txt lib/ && cp other/* src/', 'cp z.txt other/ && cp *.js src/', 'cp a.txt other/ && cp -r other/. src/', 'tar xf x.tar -C lib && cp a*.txt src/', 'cp z.txt other/ && cp other/*.js src/'],
+}));
+
+test('a pattern that stands for thousands of files hides none of them', () => {
+  const root = project();
+  for (let i = 0; i < 2100; i++) put(root, `many/f${i}.txt`, '');
+  put(root, 'many/z.txt', '');
+  for (const c of ['cp many/* src/', 'mv many/*.txt src', 'cp many/* src/.', 'rsync many/* src/']) assert.match(held(root, ['src/z.txt'], c), /on hold/, c);
+  for (const c of ['cp many/f*.txt src/', 'cp many/* out/', 'mv many/* lib/']) assert.equal(held(root, ['src/z.txt'], c), '', c);
+  // Past the most that is read, the pattern itself counts where it lands, as for a pattern that nothing matches.
+  const read = Array.from({ length: 10 }, () => 'cp many/* out/').join(' && ');
+  for (const c of ['cp many/* src/', 'mv many/*.txt src']) assert.match(held(root, ['src/z.txt'], `${read} && ${c}`), /on hold/, c);
+  assert.equal(held(root, ['src/z.txt'], `${read} && cp many/* lib/`), '');
+});
+
+test('moving thousands of files and writing there again is read in time', () => {
+  const root = project(), dirs = ['a', 'b', 'c', 'd', 'e'];
+  for (const d of dirs) for (let i = 0; i < 2000; i++) put(root, `parts/${d}/one-of-many-${d}${i}.txt`, '');
+  const all = dirs.map((d) => `parts/${d}/*`).join(' ');
+  const time = (/** @type {string} */ c) => { const before = worked(); assert.equal(held(root, ['src/z.txt'], c), ''); return worked() - before; };
+  const plain = time(`cp ${all} out/ && cp ${all} out/`), moved = time(`mv ${all} out/ && cp ${all} out/`);
+  assert.ok(moved < 8 * plain, `${Math.round(moved)} ms, and ${Math.round(plain)} ms when nothing is moved`);
+});

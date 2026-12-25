@@ -206,28 +206,52 @@ const WRITES_CODE = /\b(?:write\w*|append(?:File)\w*|unlink\w*|rmSync|rmdir\w*|r
 const toRel = (root, cwd, p) => rel(root, p.replace(/^~(?=\/)/, process.env.HOME || '~'), cwd);
 
 const GLOB = /[*?[{]/;
+/** @param {string} p */
+const isFolder = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 // A shell glob in an argument, expanded on disk (as the shell would), relative to the root.
-/** @param {string} root @param {string} here @param {string} p @returns {string[]} */
-function expandGlob(root, here, p) {
+// read.all turns false when there may be more: past the most it lists, behind a link to a folder, deeper than it looks, or in a folder that ** matches.
+// read.made: what the line has written before, which isn't on disk yet.
+/** @param {string} root @param {string} here @param {string} p @param {{ most: number, all: boolean, made?: Set<string> }} [read] @returns {string[]} */
+function expandGlob(root, here, p, read = { most: 2000, all: true }) {
   // The folder before the first wildcard, wherever and however it is written; the shell matches the rest by name.
   const top = p.split(/[*?[{]/)[0].replace(/[^/]*$/, ''), from = toRel(root, here, top || '.');
   if (from === null) return [];
+  const rest = path.posix.normalize(p.slice(top.length)), parts = rest.split('/'), deep = rest.includes('**') ? Infinity : parts.length - 1;
+  /** @type {RegExp} */
   let re;
-  try { re = globToRegExp(path.posix.normalize(p.slice(top.length))); } catch { return []; }
-  /** @type {string[]} */
-  const out = [];
+  /** @type {RegExp[]} */
+  let each = [];
+  try { re = globToRegExp(rest); if (deep !== Infinity && !rest.includes('{')) each = parts.map((x) => globToRegExp(x)); } catch { return []; }
+  /** @type {Set<string>} */
+  const out = new Set();
   const walk = (/** @type {string} */ dir, /** @type {number} */ depth) => {
     let entries;
     try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
-      if (out.length >= 2000 || e.name === '.git' || e.name === 'node_modules') continue;
+      if (e.name === '.git' || e.name === 'node_modules') continue;
+      if (out.size >= read.most) { read.all = false; return; }
       const r = dir ? `${dir}/${e.name}` : e.name;
-      if (re.test(from ? r.slice(from.length + 1) : r)) out.push(r);
+      if (re.test(from ? r.slice(from.length + 1) : r)) { out.add(r); if (deep === Infinity && e.isDirectory()) read.all = false; }
       else if (e.isDirectory() && depth < 6) walk(r, depth + 1);
+      else if (depth < deep && (!each[depth] || each[depth].test(e.name)) && (e.isDirectory() || (e.isSymbolicLink() && isFolder(path.join(root, r))))) read.all = false;
     }
   };
   walk(from, 0);
-  return out;
+  for (const n of putIn(from, read.made)) {
+    if (!SOMETHING.test(n)) { if (re.test(n)) out.add(path.posix.join(from, n)); } else if (n === '*' || deep) read.all = false;
+  }
+  return [...out];
+}
+// What the line put in a folder before, by its path in it. '*', 'sub/*': something, the line doesn't say what.
+const SOMETHING = /(?:^|\/)\*$/;
+/** @param {string} dir @param {Iterable<string>} [made] @returns {string[]} */
+function putIn(dir, made = []) {
+  const names = [];
+  if (!dir.startsWith('..')) for (const x of made) {
+    const at = x === '.' ? '' : x.replace(SOMETHING, '');
+    if (!at || at === dir || dir.startsWith(`${at}/`)) names.push('*'); else if (!dir || x.startsWith(`${dir}/`)) names.push(dir ? x.slice(dir.length + 1) : x);
+  }
+  return names;
 }
 
 // Redirect targets, read quote-aware: > "file", >> 'file', >| file, &> file (not 2>&1, not '>' in quotes).
@@ -335,12 +359,12 @@ export function bashWrites(command, { root, cwd, alone = false }) {
   const budget = { left: MANY };
   let names = 10 * MANY; // what the patterns in the line may stand for, counted apart: a big folder must not hide them
   // Taken away or replaced earlier in the line: a link that was there leads nowhere any more.
-  /** @type {string[]} */
-  const cut = [];
+  /** @type {Set<string>} */
+  const cut = new Set();
   const full = (/** @type {string} */ p) => path.resolve(here, p.replace(/^~(?=\/|$)/, process.env.HOME || '~'));
-  const isCut = (/** @type {string} */ abs) => cut.some((x) => abs === x || abs.startsWith(x + path.sep));
+  const isCut = (/** @type {string} */ abs) => { for (let p = abs, up = ''; cut.size && p !== up; up = p, p = path.dirname(p)) if (cut.has(p)) return true; return false; };
   const wholeTree = (/** @type {string} */ p) => isWorktree(full(p)) && realish(full(p)) === top;
-  const take = (/** @type {string[]} */ list) => list.forEach((p) => cut.push(...(GLOB.test(p) ? expandGlob(root, here, p).map((r) => path.join(root, r)) : [full(p)])));
+  const take = (/** @type {string[]} */ list) => { for (const p of list) for (const x of GLOB.test(p) ? expandGlob(root, here, p).map((r) => path.join(root, r)) : [full(p)]) cut.add(x); };
   // A path as it is written, and where it is when a link leads there. itself: the link is what changes, not what it leads to.
   const put = (/** @type {string} */ p, itself = false) => {
     const abs = full(p), dir = path.dirname(abs);
@@ -359,9 +383,9 @@ export function bashWrites(command, { root, cwd, alone = false }) {
   // What a folder's content, or an archive's, becomes where it lands.
   const land = (/** @type {import('./writes.js').Written['lands'][0]} */ { from, to, fresh, all }, itself = false) => {
     if (toRel(root, here, to) === null) return;
-    const names = from ? filesIn(full(from), budget) : null;
-    if (names) { for (const n of names) if (!fresh || isCut(full(to)) || !fs.existsSync(path.join(full(to), n))) put(path.join(to, n), itself); }
-    else put(isDir(to) && (!all || alone) ? path.join(to, '*') : to, itself);
+    const names = from ? filesIn(full(from), budget) : null, made = from ? putIn(path.relative(root, full(from)), out) : [];
+    for (const n of [...(names || []), ...made.filter((x) => !SOMETHING.test(x))]) if (!fresh || isCut(full(to)) || !fs.existsSync(path.join(full(to), n))) put(path.join(to, n), itself);
+    if (!names || made.some((x) => SOMETHING.test(x))) put(isDir(to) && (!all || alone) ? path.join(to, '*') : to, itself);
   };
   const exists = (/** @type {string} */ p) => { if (GLOB.test(p)) return expandGlob(root, here, p).length > 0; try { fs.statSync(path.resolve(here, p)); return true; } catch { return false; } };
   const isDir = (/** @type {string} */ p, noLink = false) => { try { return !isCut(full(p)) && (noLink ? fs.lstatSync : fs.statSync)(full(p)).isDirectory(); } catch { return false; } };
@@ -424,16 +448,17 @@ export function bashWrites(command, { root, cwd, alone = false }) {
     } else if (PLACES.test(cmd)) {
       // The files a pattern stands for are what gets a name in the folder they go to.
       const w = writtenBy(cmd, given.flatMap((x) => {
-        const all = !x.startsWith('-') && GLOB.test(x) && names > 0 ? expandGlob(root, here, x) : [];
+        if (x.startsWith('-') || !GLOB.test(x)) return [x];
+        const read = { most: names, all: cmd !== 'ln' || !x.includes('{'), made: out }, all = expandGlob(root, here, x, read);
         names -= all.length;
-        return all.length ? all.map((r) => path.join(root, r)) : [x];
+        return [...all.map((r) => path.join(root, r)), ...(all.length && read.all ? [] : [x])]; // not all of them known, or {a,b} for a link to nothing: the pattern counts too, in the folder it goes to
       }), isDir);
       // This ln runs only where there is no link; the rest of the line also where there is one.
-      const was = cut.length, none = cmd === 'ln' && onlyIfNone(c, before, files.at(-1));
+      const none = cmd === 'ln' && onlyIfNone(c, before, files.at(-1)) && !isCut(full(files[files.length - 1])), gone = new Set(w?.gone);
       if (none) take(files.slice(-1));
-      w?.sure.forEach((x) => { if (names <= 0 && GLOB.test(x)) put(x, true); else if (!w.gone.includes(x) || !wholeTree(x)) add(x, REMOVES.has(cmd)); });
+      w?.sure.forEach((x) => { if (names <= 0 && GLOB.test(x)) put(x, true); if (!gone.has(x) || !wholeTree(x)) add(x, REMOVES.has(cmd)); });
       w?.lands.forEach((x) => (cmd === 'mv' && x.from && isWorktree(full(x.from)) ? add(x.to, true) : land(x, REMOVES.has(cmd))));
-      if (none) cut.length = was;
+      if (none) cut.delete(full(files[files.length - 1]));
       if (w && (w.gone.length || (cmd === 'ln' && !none && args.some((x) => /^-[A-Za-z]*f|^--force$/.test(x))))) take(w.sure);
     } else if (cmd === 'find' && (args.includes('-delete') || args.some((x, i) => (x === '-exec' || x === '-execdir') && /^(?:rm|mv|sed|perl|truncate|shred)$/.test(path.basename(args[i + 1] || ''))))) {
       const dir = files[0] || '.';
