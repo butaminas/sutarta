@@ -64,7 +64,7 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 ```
 
 - `--run`: every way the project does it, as typed: look up the package script (`npm run reset`) and the command inside it, not "the reset script".
-- For files, `--paths '<the exact files>'` in place of `--run`; reading them stays allowed. Not `package.json` for a script in it: that stops every change to it.
+- For files: `--paths '<the exact files, not whole folders>'`; both when the person said both. Reading them stays allowed. Not `package.json` for a script in it: that stops every change to it.
 - `--start strict`: the person said it outright (or `--written '<file>'`: it says so already). Inferred from an objection, leave it out: the next attempt is held back once, a second one blocks.
 - Never ask for a block to be lifted because it is in your way; "just this once" is not lifting it.
 

@@ -310,8 +310,13 @@ function patchFilesAt(file) {
 export function heredocs(line) {
   /** @type {string[]} */
   const bodies = [];
-  const text = String(line).replace(/(<<-?\s*(['"]?)([A-Za-z_]\w*)\2[^\n]*)\n([\s\S]*?)\n[ \t]*\3[ \t]*(?=\n|$)/g, (m, head, q, tag, body) => { bodies.push(body); return head; });
-  return { text, bodies };
+  // Several on one line (cat <<A <<B) follow each other: each round takes the first left on its line, and marks it.
+  let text = String(line), more = true;
+  for (let i = 0; more && i < 8; i++) {
+    more = false;
+    text = text.replace(/<(<-?\s*(['"]?)([A-Za-z_]\w*)\2[^\n]*)\n([\s\S]*?)\n[ \t]*\3[ \t]*(?=\n|$)/g, (m, head, q, tag, body) => { bodies.push(body); more ||= head.includes('<<'); return `<\0${head}`; });
+  }
+  return { text: text.replaceAll('<\0', '<'), bodies };
 }
 
 /** @param {string} code */

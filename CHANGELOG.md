@@ -8,7 +8,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - A rule for a task ("one file a commit") came up at `git commit`, but not when a here-document stood before it in the same command. Now it does.
 - When a rule holds back an edit and a `git commit` in one command, the agent is told that the edit didn't happen either. It used to go on as if it had.
-- A rule that stands in your instruction file already, word for word, is no longer rewritten when the agent records it once more.
+- A rule sutarta put in your instruction file, still there word for word, is no longer rewritten when the agent records it once more.
 - "All the submodules" for a rule that one of them can't get, since no shared space you can read lists it: the agent is told which one, to tell you.
 - After a failure, the agent is given the command that records the lesson as learned from that failure. It could be saved as if you had said it.
 - "Never run the reset script" no longer also stops every change to `package.json`: agents are told to name the command or the files, whichever the rule is about.

@@ -500,16 +500,17 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
 export const newGroup = () => crypto.randomBytes(4).toString('hex');
 
 // The submodules no shared space here lists, when a rule is for all the others: "all the submodules" left them out, and
-// the person has to hear it. A rule for some of them left out nothing.
-/** @param {{ root: string }} project @param {{ data: string|null, env: Env, plan: Plan }} ctx */
+// the person has to hear it. Not for a rule for some of them, nor when its space lists none of them.
+/** @param {{ root: string }} project @param {{ data: string|null, env: Env, plan: Plan }} ctx @returns {string[]} */
 export function notReached(project, { data, env, plan }) {
   try {
     const names = new Set(plan.parts.flatMap((p) => p.names)), all = rooms(data, env);
-    const listed = (/** @type {string|null} */ key) => (key ? all.map((r) => repoMatch(r.dir, key)?.name).find(Boolean) || null : null);
-    const subs = repoChain(project.root, data).flatMap((f) => submodules(f.root, data)).map((s) => ({ name: listed(s.key), folder: path.basename(s.path) }));
-    const known = [...new Set(subs.flatMap((s) => s.name || []))], out = [...new Set(subs.flatMap((s) => (s.name || plan.left.includes(s.folder) ? [] : s.folder)))].slice(0, 12);
-    return out.length && (names.has('*') || (known.length > 1 && known.every((n) => names.has(n)))) ? ` Not in ${out.join(', ')}, which no shared space you can read lists: say so if they meant all.` : '';
-  } catch { return ''; }
+    const listed = (/** @type {{ dir: string }[]} */ rs, /** @type {string|null} */ key) => (key ? rs.map((r) => repoMatch(r.dir, key)?.name).find(Boolean) || null : null);
+    const subs = repoChain(project.root, data).flatMap((f) => submodules(f.root, data));
+    const known = [...new Set(subs.flatMap((s) => listed(all, s.key) || []))];
+    if (!(names.has('*') ? subs.some((s) => listed(plan.parts.map((p) => p.room), s.key)) : known.length > 1 && known.every((n) => names.has(n)))) return [];
+    return [...new Set(subs.filter((s) => !listed(all, s.key)).map((s) => path.basename(s.path)))].filter((n) => !plan.left.includes(n)).slice(0, 12);
+  } catch { return []; }
 }
 
 // "Applies in: …" for the person: where a memory applies and where it is kept.

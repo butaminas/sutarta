@@ -264,8 +264,18 @@ const longAgo = (when, said) => { const n = /^\s*\d{4}-/.test(String(when ?? '')
 const homeName = (m) => String(m.meta.repo || 'the repo it was said in').split('/').pop();
 // A rule against running a command or changing files, kept as a decision, stops nothing by itself.
 const FORBIDS = /\b(?:never|don'?t|do not|must not|mustn'?t|no one|nobody)\b[^.]{0,40}\b(?:run|runs|running|execute|call|delete|wipe|reset|drop|touch|change|edit|modify|push|deploy)\b/i;
-/** @param {Plan} plan @param {Project} project */
-const tellWhere = (plan, project) => ` Tell the person where it applies${plan.left.length ? ' and what was left out' : ''}.${notReached(project, { data: dataRoot, env: host.env, plan })}`;
+/** @param {Plan} plan @param {Project} project @param {Store} store */
+const tellWhere = (plan, project, store) => ` Tell the person where it applies${plan.left.length ? ' and what was left out' : ''}.${missedLine(plan, project, store)}`;
+// Said once a session, and not to a person who named the repos: they know which they meant.
+/** @param {Plan} plan @param {Project} project @param {Store} store */
+function missedLine(plan, project, store) {
+  const out = notReached(project, { data: dataRoot, env: host.env, plan }), sid = process.env.SUTARTA_SESSION;
+  if (!out.length) return '';
+  const names = plan.parts.flatMap((p) => p.names), heard = host.heard();
+  if (heard && names.every((n) => heard.has(`=${n.toLowerCase()}`))) return '';
+  if (sid) try { if (store.getSession(sid).leftOut) return ''; store.updateSession(sid, (cur) => { cur.leftOut = true; }); } catch { /* said again */ }
+  return ` Not in ${out.join(', ')}, which no shared space you can read lists: say so if they meant all.`;
+}
 // --repos / --room as given, or null for this repo only (no --repos, or --repos this).
 /** @param {string} cmd @param {Options} opt */
 function scopeSpec(cmd, opt) {
@@ -646,7 +656,7 @@ const commands = {
     const w = writeRouted(project, store, { ...plan, parts }, meta, text, { pending: true }), sent = w.send();
     const names = parts.flatMap((p) => (p.names.includes('*') ? [`every repo ${p.room.name} lists`] : p.names));
     const stops = FORBIDS.test(text) ? ` A ${kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${names.join(',')}.` : '';
-    out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${sent}${tellWhere(plan, project)}${stops}`);
+    out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${sent}${tellWhere(plan, project, store)}${stops}`);
     if (!here) { bumpSaved(store, String(kind || 'convention')); markTurn(store, { recorded: true }); }
     return 0;
   },
@@ -829,7 +839,7 @@ const commands = {
       const ended = takePlace(project, store, olds, r.ids, { drop: r.undo, keep: r.send }), sent = r.send();
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan, project)}${others}${now}`);
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan, project, store)}${others}${now}`);
       bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
       return 0;
     }

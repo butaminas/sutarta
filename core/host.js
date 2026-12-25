@@ -32,7 +32,7 @@
  *                                    writes it (the person's own profile files only then)
  * @property {RegExp} writesKnowledge a shell command that writes into one of those files
  * @property {RegExp} [ownEnv]        the names of the host's own environment variables: a command line that sets one changes what sutarta does
- * @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; 'yes!' when a message agreed to what was asked)
+ * @property {() => Set<string>|null} heard   the words the person said this session, or null (text.js tokens; each word whole too, as '=submodule-a'; 'yes!' when a message agreed to what was asked)
  * @property {() => Set<string>|null} [lastHeard]  the same, for the person's last message only
  * @property {() => string|null} [personSet]  the shared space locations the person saved in the
  *                                    host's own setting for the plugin, '' when none, null when
