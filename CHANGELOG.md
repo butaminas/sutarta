@@ -6,17 +6,25 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- **Claude can no longer switch sutarta off without asking you.** You get Claude Code's approval prompt before Claude disables or uninstalls sutarta, removes its marketplace, turns it or all hooks off in a settings file, or changes the installed copy. Updating, other plugins and other settings go on without a question. In bypass permissions mode Claude Code doesn't ask about file edits, so there such an edit is refused. What isn't seen: [reference](docs/reference.md#switching-sutarta-off).
-- **In Codex, the agent can no longer switch sutarta off.** Removing sutarta or its marketplace, turning off sutarta, all hooks or all plugins, and changing the installed copy are refused, and you get the command for your own terminal. Upgrading, other plugins and other settings go on as before. What isn't seen: [reference](docs/reference.md#codex).
 - A block on `git clean` whose paths are only submodule folders no longer stops it in the other submodules: with it blocked for `packages/submodule-b`, `cd packages/submodule-a && git clean -fd` runs. A block on a script (`npm run reset`) or any other command for one submodule also stops it in the others, as before.
 - A note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`) is no longer saved without a word: the agent is told once, and corrects it or saves it for later. You aren't asked.
 
 ### Fixed
 
-- **A harmless `chmod` of Claude Code's `settings.json` is no longer refused,** such as `chmod 600 ~/.claude/settings.json`. The same goes for pi's settings and the installed copy there. One that takes away your right to read them still counts.
-- **In pi, a `find` that skips the `.pi` folder is no longer refused,** such as `find . -not -path './.pi/*' …`.
 - **A block on a command in a submodule's folder now stops every way to run it there.** Saved in the main repo with `packages/submodule-c` as its path, it let `npm --prefix packages/submodule-c run reset`, `pnpm --filter`, the script's own path and `git submodule foreach` through. Blocks you saved earlier start working as they are.
 - A rule that the agent writes into `CLAUDE.md` or `AGENTS.md` with a script (`python3 - <<EOF`) counts as recorded. Before, the agent was told in a later session that it wasn't, and wrote it again.
+
+## [0.12.0] - 2026-12-25
+
+### Changed
+
+- **Claude can no longer switch sutarta off without asking you.** You get Claude Code's approval prompt before Claude disables or uninstalls sutarta, removes its marketplace, turns it or all hooks off in a settings file, or changes the installed copy. Updating, other plugins and other settings go on without a question. In bypass permissions mode Claude Code doesn't ask about file edits, so there such an edit is refused. What isn't seen: [reference](docs/reference.md#switching-sutarta-off).
+- **In Codex, the agent can no longer switch sutarta off.** Removing sutarta or its marketplace, turning off sutarta, all hooks or all plugins, and changing the installed copy are refused, and you get the command for your own terminal. Upgrading, other plugins and other settings go on as before. What isn't seen: [reference](docs/reference.md#codex).
+
+### Fixed
+
+- **A harmless `chmod` of Claude Code's `settings.json` is no longer refused,** such as `chmod 600 ~/.claude/settings.json`. The same goes for pi's settings and the installed copy there. One that takes away your right to read them still counts.
+- **In pi, a `find` that skips the `.pi` folder is no longer refused,** such as `find . -not -path './.pi/*' …`.
 
 ## [0.11.0] - 2026-12-25
 
@@ -397,7 +405,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/butaminas/sutarta/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/butaminas/sutarta/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/butaminas/sutarta/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/butaminas/sutarta/compare/v0.9.2...v0.10.0
