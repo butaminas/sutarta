@@ -17,6 +17,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - The first reply after the install also says that your rule was kept, not only that sutarta is on.
 - An option the agent gives empty (`--written ''`) counts as left out.
 - In pi, a sutarta command that doesn't exist gets the usage error also when it is run the way sutarta writes it for your terminal. It was refused as "switching off sutarta".
+- A `find` in Claude Code's settings folder that runs `rsync --remove-source-files {} {}.bak` is no longer taken for a plain copy: it moves the settings away, so you are asked first.
 
 ### Changed
 
