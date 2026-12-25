@@ -13,11 +13,11 @@ const WAYS = {
   'tests/lib/clean-env.sh': ['sh', '-c', `. '${path.join(REPO, 'tests/lib/clean-env.sh')}'; exec "$0" -p 'JSON.stringify(process.env)'`, process.execPath],
 };
 const run = ([cmd, ...args], env) => spawnSync(cmd, args, { encoding: 'utf8', env });
-// The environment a run is left with, but for the home folder it makes and what sh itself sets.
+// The environment a run is left with, but for the home folder it makes, the clock it starts and what sh itself sets.
 const left = (way, env) => {
   const r = run(way, env);
   assert.equal(r.status, 0, r.stderr);
-  const { HOME, TEST_USER_HOME, PWD, OLDPWD, SHLVL, _, ...rest } = JSON.parse(r.stdout);
+  const { HOME, TEST_USER_HOME, TEST_CLOCK_AHEAD, PWD, OLDPWD, SHLVL, _, ...rest } = JSON.parse(r.stdout);
   return rest;
 };
 const program = (dir) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'sutarta'), '#!/bin/sh\necho another one\n', { mode: 0o755 }); return dir; };

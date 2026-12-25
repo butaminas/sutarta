@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { commandOf, contract, drivers, git, idIn, kept, ok, put, quiet, shell, withAsking } from './drivers.mjs';
-import { REPO, tmpdir } from '../helpers.mjs';
+import { PRELOADED, REPO, tmpdir } from '../helpers.mjs';
 import { EVERY, TEXT, TODAY, repos, rule, save } from './kinds.mjs';
 
 const NEW = 'Ana now wants it that way';
@@ -290,9 +290,9 @@ contract('two machines on a git space that make one of the same doubles, each be
 for (const shared of [false, true]) contract(`${shared ? 'shared' : 'own'}: a disk that is full at any step of making one of several loses none, and is said in a sentence`, (host) => {
   for (let n = 1, done = false; !done; n++) {
     const at = repos(host, shared), s = at.here(), ids = doubles(s);
-    process.env.NODE_OPTIONS = `--require ${path.join(REPO, 'tests/lib/full-disk.cjs')}`; process.env.FULL_AT = String(n);
+    process.env.NODE_OPTIONS = `${PRELOADED.NODE_OPTIONS} --require "${path.join(REPO, 'tests/lib/full-disk.cjs')}"`; process.env.FULL_AT = String(n);
     let r;
-    try { r = s.personRuns(...task('Both in one', '--replaces', ids.join(','))); } finally { delete process.env.NODE_OPTIONS; delete process.env.FULL_AT; }
+    try { r = s.personRuns(...task('Both in one', '--replaces', ids.join(','))); } finally { process.env.NODE_OPTIONS = PRELOADED.NODE_OPTIONS; delete process.env.FULL_AT; }
     const left = textsOf(alive(at)), all = `${n}: ${left.join(' | ')}: ${r.stderr}`;
     done = r.status === 0;
     if (done) { assert.deepEqual(left, ['Both in one'], all); assert.ok(n > 6, 'every write was tried'); continue; }
@@ -325,9 +325,9 @@ contract('a rule split over two spaces on a full disk: what Claude is told to ru
   let beside = 0;
   for (let n = 1, done = false; !done; n++) {
     const { s, files, ids } = inTwo(host);
-    process.env.NODE_OPTIONS = `--require ${path.join(REPO, 'tests/lib/full-disk.cjs')}`; process.env.FULL_AT = String(n);
+    process.env.NODE_OPTIONS = `${PRELOADED.NODE_OPTIONS} --require "${path.join(REPO, 'tests/lib/full-disk.cjs')}"`; process.env.FULL_AT = String(n);
     let r;
-    try { r = s.personRuns(...task(B, '--repos', 'web,api', '--replaces', ids[0])); } finally { delete process.env.NODE_OPTIONS; delete process.env.FULL_AT; }
+    try { r = s.personRuns(...task(B, '--repos', 'web,api', '--replaces', ids[0])); } finally { process.env.NODE_OPTIONS = PRELOADED.NODE_OPTIONS; delete process.env.FULL_AT; }
     done = r.status === 0;
     const again = /run this again with --replaces ([^\n]*)\.\n$/.exec(r.stderr)?.[1];
     if (!again) continue;
