@@ -27,6 +27,21 @@ function given(args, letter, long) {
 /** @type {(files: string[], trees?: string[], sure?: string[], lands?: Written['lands'], gone?: string[]) => Written} */
 const wrote = (files, trees = [], sure = files, lands = [], gone = []) => ({ files, trees, sure, lands, gone });
 
+/**
+ * Does this chmod take from the owner the right to read, or to enter a folder? Any other leaves things working.
+ * @param {string[]} args @param {(w: string) => boolean} isDir
+ */
+export function closes(args, isDir) {
+  if (args.some((w) => w.startsWith('--ref'))) return true;
+  const [mode = '', ...files] = args.filter((w) => !/^-(?:[RfvchHLPE]+$|-)/.test(w)), dir = args.some((w) => /^-[fvchHLPE]*R/.test(w)) || files.some((w) => isDir(w));
+  if (/^[0-7]+$/.test(mode)) { const owner = Number(mode.padStart(3, '0').at(-3)); return !(owner & 4) || (dir && !(owner & 1)); }
+  return !mode.split(',').every((part) => {
+    const m = /^([ugoa]*)((?:[-+=][rwxXst]*)+)$/.exec(part);
+    if (!m || (m[1] && !/[ua]/.test(m[1]))) return !!m;
+    return [...m[2].matchAll(/([-+=])([rwxXst]*)/g)].every(([, does, what]) => does === '+' || (does === '-' ? !/r/.test(what) && !(dir && /x/.test(what)) : /r/.test(what) && (!dir || /x/i.test(what))));
+  });
+}
+
 /** null: it isn't known to write any. isDir: is this a folder; noLink: and not a link to one. @param {string} name @param {string[]} args @param {(w: string, noLink?: boolean) => boolean} [isDir] @returns {Written|null} */
 export function writtenBy(name, args, isDir = () => true) {
   const has = (/** @type {RegExp} */ re) => args.some((w) => re.test(w)), plain = args.filter((w) => !w.startsWith('-'));
@@ -63,6 +78,7 @@ export function writtenBy(name, args, isDir = () => true) {
     const changes = args.some((w, i) => {
       if (!/^-(?:exec|ok)(?:dir)?$/.test(w)) return w === '-delete';
       const run = args.slice(i + 1).filter((x) => !/^(?:env|sudo|nice|command|nohup)$/.test(x)), program = path.basename(run[0] || '');
+      if (program === 'chmod') { const end = run.findIndex((x) => x === ';' || x === '+'); return closes(run.slice(1, end < 0 ? undefined : end), () => true); }
       return WRITERS.test(program) || CODE.test(program) || (program === 'sed' && run.some((x) => /^(?:-\w*i|--in-place)/.test(x)));
     });
     return wrote(changes ? (starts.length ? starts : ['.']) : []);
@@ -73,6 +89,7 @@ export function writtenBy(name, args, isDir = () => true) {
     return wrote([], [to], [], into(to, has(/^-[A-Za-z]*[xj]/) ? [] : some));
   }
   if (!WRITERS.test(name) && !(/^(?:sed|perl)$/.test(name) && has(/^(?:-\w*i|--in-place)/))) return null;
+  if (name === 'chmod') return wrote(closes(args, isDir) ? args : [], [], args);
   if (!COPIES.test(name)) return wrote(args.flatMap((w) => [w, w.replace(/^[\w-]+=/, '')]));
   const dir = /^(?:cp|mv|ln|install)$/.test(name) ? given(args, 't', 'target-directory') : undefined;
   const words = args.filter((w, i) => !w.startsWith('-') && !(name === 'rsync' && /^(?:-e|-f|--(?:rsh|filter|exclude|include|exclude-from|include-from|files-from))$/.test(args[i - 1] || '')));

@@ -33,7 +33,7 @@
 - **Rules hold.** An edit or a command that breaks one is stopped, with the reason.
 - **Rules end.** On a day, when a branch merges, or when a version is tagged.
 - **Rules travel.** To your other repos, your teammates and your other coding agents.
-- **You stay in charge.** Ending or weakening a hold or a block needs your approval.
+- **You stay in charge.** Ending or weakening a hold or a block needs your approval, and so does switching sutarta off.
 
 <p align="center">
   <picture>

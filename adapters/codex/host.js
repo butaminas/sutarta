@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { readSettings, saveSettings } from '../../core/store.js';
 import { KNOWN_HOSTS, dataFolder, ownEnv } from '../index.js';
 import { agentFolders, guardOthers } from '../others.js';
+import { guardOff } from './off.js';
 import { files, folderRules, isMemory, scoped, writeKind, WRITES_KNOWLEDGE } from './files.js';
 import { headless, heardWords } from './transcript.js';
 
@@ -78,7 +79,7 @@ export function createHost({ env: given = process.env, transcriptPath = null } =
     saveStats: (on) => saveSettings(data, { usage_stats: on }),
     // Codex gives every command of the agent this variable, and a command the person types none: a call that touches
     // it could pass for theirs.
-    guardSetting: (call, cwd) => (/\bCODEX_TOOL_CALL_ID\b/.test(call.command || '') ? "sutarta: CODEX_TOOL_CALL_ID says that a command is yours and not the person's, so no call may name it. Nothing ran." : guardOthers(call, cwd, env)),
+    guardSetting: (call, cwd) => (/\bCODEX_TOOL_CALL_ID\b/.test(call.command || '') ? "sutarta: CODEX_TOOL_CALL_ID says that a command is yours and not the person's, so no call may name it. Nothing ran." : guardOff(call, { cwd, home, plugin: PLUGIN }) || guardOthers(call, cwd, env)),
     agentFolders: () => agentFolders(env),
     byPerson: () => !(env.SUTARTA_SESSION || env.CODEX_TOOL_CALL_ID),
     heard: () => heardWords(transcriptPath),

@@ -148,7 +148,8 @@ export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
     fs.utimesSync(mine, now, now);
     try { fs.renameSync(mine, lock); } catch (e) { if (!passing(e)) throw e; return false; }
     // Again: asleep between the two (a laptop closed there), it would wake with a lock that looks left behind.
-    try { const t = new Date(); fs.utimesSync(lock, t, t); since = t.getTime(); } catch { /* the first time counts */ }
+    // `since` stays the first one: another one may have found it stale just before this.
+    try { const t = new Date(); fs.utimesSync(lock, t, t); } catch { /* the first time counts */ }
     return true;
   };
   try {
