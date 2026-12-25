@@ -90,11 +90,15 @@ test('a link that the line replaces is not followed any more; one that stays is'
     'rm -rf current && cp -r lib current', 'rm -rf current && mkdir current && cp -r lib/. current/', 'rm -rf current && cp -rn lib/. current', 'rm current && tar xf x.tar -C current', 'rm -rf public/* && cp -r dist/. public/', 'rm -rf public && cp -r dist public', 'mv public old && mv dist public',
     // How a deploy moves the link on.
     'ln -sfn releases/2 current', 'ln -sfT releases/2 current', 'ln -s releases/2 tmp && mv -Tf tmp current', 'mv -fh next current', 'mv -T next current', 'ln -nfs ../releases/2 public/docs', 'rm -f current && ln -s releases/2 current && cp a.txt current/',
+    'ln -sfn releases/2 current && cp a.txt current/', 'ln -s releases/2 tmp && mv -fh tmp current && cp a.txt current/', 'mv -Tf next current; cp a.txt current/', 'git mv -f next current && cp a.txt current/', 'ln -sf ../a.txt AGENTS.md && echo x > AGENTS.md', 'mv -f a.txt AGENTS.md && echo x > AGENTS.md',
     '[ -L public/docs ] || ln -s ../docs public/docs', 'test -e public/docs || ln -s ../docs public/docs', '[[ -L public/docs ]] || ln -s ../docs public/docs', '[ ! -L public/docs ] && ln -s ../docs public/docs', 'if [ ! -e public/docs ]; then ln -s ../docs public/docs; fi', 'if ! [ -L public/docs ]; then ln -s ../docs public/docs; fi',
   ],
   stops: [
     'cp a.txt public/docs/', 'cp a.txt AGENTS.md', 'cp -r lib/. current', 'cp -r dist/. public/', 'mv next current', 'ln -s ../docs public/docs', '[ -L public/docs ] && ln -s ../lib public/docs', '[ -L current ] || ln -s ../docs public/docs',
     'rm public/docs/api.md', 'rm current/api.md && cp a.txt current/api.md', 'rm public/docs && cp a.txt current/', 'cp a.txt public/docs/ && rm public/docs', 'rm AGENTS.md && cp a.txt docs/api.md', 'mv -t public/docs a.txt && cp a.txt public/docs/',
+    // The link is still there: only looked at, taken out of the index alone, or in the way of a command that doesn't force.
+    '[ -L public/docs ] || ln -s ../docs public/docs; cp a.txt public/docs/', 'if [ ! -e public/docs ]; then ln -s ../docs public/docs; fi; cp a.txt public/docs/', 'git rm --cached public/docs && cp a.txt public/docs/', 'git rm -qn public/docs; cp a.txt public/docs/',
+    'ln -sn releases/2 current; cp a.txt current/', 'mv -nh next current; cp a.txt current/', 'ln -sf ../a.txt current/ && cp a.txt current/',
     // The value of an option may be a name that comes again.
     'rsync -a --exclude docs ./ docs', 'rsync -a --exclude app.js dist/docs .', 'rsync -a --exclude app.js lib/. docs/', 'rsync -a --exclude lib lib docs/', 'unzip x.zip -d docs docs',
   ],
@@ -110,6 +114,9 @@ test('many copies in one line are read up to a point, and in time', () => {
   assert.equal(held(root, ['src/z.txt'], `${times((i) => `cp big/d1/* out${i}/`)} && cp big/*/* src/`), '');
   assert.equal(held(root, ['src/z.txt'], `cp -r big out && cp -r big out2 && rsync -a lib/ src/`), '');
   for (let i = 0; i < 2100; i++) put(root, `huge/src/f${i}.js`, '');
+  // The files a pattern stands for are counted apart from those in the folders.
+  for (const c of ['cp -r huge out && cp *.txt src/', 'cp -r huge out && mv *.txt src/', 'cp huge/src/* *.txt src/', 'cp huge/src/* out/ && cp *.txt src/']) assert.match(held(root, ['src/z.txt'], c), /on hold/, c);
+  assert.equal(held(root, ['src/z.txt'], 'cp -r huge out && cp a*.txt src/'), '');
   assert.match(held(root, ['src/z.txt'], 'cp -r huge/src .'), /on hold/, 'a folder put over the one it is in');
   assert.match(held(root, ['src/**'], `${times((i) => `cp -r big out${i}`)} && rsync -a big/ src/`), /on hold/);
   assert.match(held(root, ['src/z.txt'], `${times((i) => `cp -r big out${i}`)} && cp z.txt src/`), /on hold/, 'a file the line names is always seen');

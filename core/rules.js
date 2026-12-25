@@ -333,7 +333,8 @@ export function bashWrites(command, { root, cwd, alone = false }) {
   /** @type {Map<string, string>} */
   const folders = new Map();
   const budget = { left: MANY };
-  // Taken away earlier in the line: a link that was there leads nowhere any more.
+  let names = 10 * MANY; // what the patterns in the line may stand for, counted apart: a big folder must not hide them
+  // Taken away or replaced earlier in the line: a link that was there leads nowhere any more.
   /** @type {string[]} */
   const cut = [];
   const full = (/** @type {string} */ p) => path.resolve(here, p.replace(/^~(?=\/|$)/, process.env.HOME || '~'));
@@ -423,14 +424,17 @@ export function bashWrites(command, { root, cwd, alone = false }) {
     } else if (PLACES.test(cmd)) {
       // The files a pattern stands for are what gets a name in the folder they go to.
       const w = writtenBy(cmd, given.flatMap((x) => {
-        const all = !x.startsWith('-') && GLOB.test(x) && budget.left > 0 ? expandGlob(root, here, x) : [];
-        budget.left -= all.length;
-        return all.length && budget.left >= 0 ? all.map((r) => path.join(root, r)) : [x];
+        const all = !x.startsWith('-') && GLOB.test(x) && names > 0 ? expandGlob(root, here, x) : [];
+        names -= all.length;
+        return all.length ? all.map((r) => path.join(root, r)) : [x];
       }), isDir);
-      if (cmd === 'ln' && onlyIfNone(c, before, files.at(-1))) take(files.slice(-1));
-      w?.sure.forEach((x) => { if (budget.left < 0 && GLOB.test(x)) put(x, true); else if (!w.gone.includes(x) || !wholeTree(x)) add(x, REMOVES.has(cmd)); });
+      // This ln runs only where there is no link; the rest of the line also where there is one.
+      const was = cut.length, none = cmd === 'ln' && onlyIfNone(c, before, files.at(-1));
+      if (none) take(files.slice(-1));
+      w?.sure.forEach((x) => { if (names <= 0 && GLOB.test(x)) put(x, true); else if (!w.gone.includes(x) || !wholeTree(x)) add(x, REMOVES.has(cmd)); });
       w?.lands.forEach((x) => (cmd === 'mv' && x.from && isWorktree(full(x.from)) ? add(x.to, true) : land(x, REMOVES.has(cmd))));
-      take(w?.gone || []);
+      if (none) cut.length = was;
+      if (w && (w.gone.length || (cmd === 'ln' && !none && args.some((x) => /^-[A-Za-z]*f|^--force$/.test(x))))) take(w.sure);
     } else if (cmd === 'find' && (args.includes('-delete') || args.some((x, i) => (x === '-exec' || x === '-execdir') && /^(?:rm|mv|sed|perl|truncate|shred)$/.test(path.basename(args[i + 1] || ''))))) {
       const dir = files[0] || '.';
       const name = optValue(args, ['-name', '-iname', '-path']);
@@ -457,11 +461,11 @@ export function bashWrites(command, { root, cwd, alone = false }) {
         discard(paths || plain(['-b', '-B', '--orphan', '-s', '--source', '-c']).filter((x) => x === '.' || exists(x)));
       } else if (sub === 'rm') {
         (paths || plain([])).forEach(own);
-        take(paths || plain([]));
+        if (!rest.some((x) => /^(?:--cached|--dry-run|-[a-z]*n[a-z]*)$/.test(x))) take(paths || plain([]));
       } else if (sub === 'mv') {
-        const w = writtenBy('mv', rest.filter((x) => x !== '--'), isDir);
+        const w = writtenBy('mv', rest.filter((x) => x !== '--'), (p) => isDir(p, true));
         w?.sure.forEach(own); w?.lands.forEach((x) => land(x, true));
-        take(w?.gone || []);
+        if (w?.gone.length) take(w.sure);
       } else if (sub === 'reset') {
         if (rest.includes('--hard') || rest.includes('--merge') || rest.includes('--keep')) out.add(DISCARD);
       } else if (sub === 'clean') {
