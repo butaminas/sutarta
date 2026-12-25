@@ -89,7 +89,7 @@ export const commandOf = (args) => ['sutarta', ...args.map((a) => (/^[\w@%+=:,./
 export const standIn = (log = '') => `${log ? `FAKE_JUDGE_LOG='${log}' ` : ''}'${process.execPath}' '${path.join(REPO, 'tests/fake-judge.mjs')}'`;
 
 // What the tests' rules are about and the app doesn't have: a rule that covers nothing is asked about first.
-const RULED = ['server/greet.js', 'server/footer.js', 'web/footer.js', 'web/menu.js'], SCRIPTS = ['reset', 'wipe', 'zebra'];
+const RULED = ['docs/api.md', 'server/greet.js', 'server/footer.js', 'web/footer.js', 'web/menu.js'], SCRIPTS = ['reset', 'wipe', 'zebra'];
 /** A small app in a git repo, its instructions in the host's own file. */
 export function project(mainFile) {
   const root = tmpdir();
