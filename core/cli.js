@@ -929,7 +929,7 @@ const commands = {
     const ended = takePlace(project, store, olds, [saved.id], { send: !saved_.team, keep: () => { if (saved_.team) shareNote(store); }, drop: () => (saved_.team && store.team ? store.team.store : store).remove(saved.id) });
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
-    const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
+    const only = kind === 'note' && saved_.team ? '' : store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
     out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${day.replace('<new>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}${now}${undone}`);
     bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
     return 0;

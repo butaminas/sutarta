@@ -70,3 +70,13 @@ contract('words given for --files are no path: asked about once, with what comes
     ok(save());
   }
 });
+
+contract('a note without --repos says that it comes up in every repo of the space, and not that it is for this one only', (host) => {
+  const { work, env } = repos(), s = host.session(path.join(work, 'backend'), { env });
+  s.says('The backend needs CACHE_URL from now on.');
+  const save = (kind, ...more) => ok(s.sutarta('remember', '--kind', kind, '--text', 'The backend needs CACHE_URL from now on', '--who', 'me', '--why', 'none', ...more)).stdout;
+  const said = save('note', '--about', 'cache url');
+  assert.match(said, /in every repo the shared space lists/);
+  assert.doesNotMatch(said, /this repo only/);
+  assert.match(save('task', '--task', 'deploys'), /Applies in: this repo only/);
+});
