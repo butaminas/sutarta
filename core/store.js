@@ -75,6 +75,7 @@ function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
+export const LOCKED = 'store is locked';
 // Run fn while holding a lock folder. A lock older than staleMs was left by a process that died.
 /** @template T @param {string} lock @param {() => T} fn @param {{ staleMs?: number, tries?: number }} [opts] @returns {T} */
 export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
@@ -91,7 +92,7 @@ export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
           continue;
         }
       } catch { continue; }
-      if (i > tries) throw new Error('store is locked');
+      if (i > tries) throw new Error(LOCKED);
       sleep(20);
     }
   }
@@ -230,7 +231,7 @@ export class Store {
     this.rooms = [];
     /** @type {Room|null} */
     this.team = null;
-    /** The files of rules kept under the project's former key that couldn't be taken over (former.js). @type {string[]} */
+    /** The files of rules kept under the project's former key that couldn't be brought over yet (former.js). @type {import('./former.js').Left[]} */
     this.left = [];
     /** This store holds a shared space's memories. */
     this.shared = false;
@@ -508,7 +509,12 @@ export class Store {
     const cached = readJson(`${base}.all.json`, /** @type {ScanFile|null} */ (null));
     const old = cached && cached.v === 3 && Array.isArray(cached.items) ? cached.items : null;
     let names;
-    try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch { return []; }
+    try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch {
+      // Closed, or a file in its place: what was last read of the rules holds, whenever the folder last changed (damage.js says so).
+      const last = this.unskip(old || []);
+      this._scan = { key, all: last, active: last.filter((i) => i.meta.status === 'active'), checked: true };
+      return this._scan[which] || [];
+    }
     const known = new Map((old || []).map((i) => [i.f, i]));
     /** @type {ScanItem[]} */
     const items = [];
