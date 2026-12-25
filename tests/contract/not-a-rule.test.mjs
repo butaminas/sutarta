@@ -104,5 +104,8 @@ contract('…and saved at once when they named the file, or said that it is in t
     s.says('And fix the header.');
     assert.match(ok(written(s)).stdout, /in force now/, said);
   }
+  const s = host.session(host.project(), { writes: true });
+  s.says('Never run it, that stands in README.md.');
+  ok(written(s, 'README.md'));
   ok(written(host.session(host.project(), { writes: true }))); // nothing is known of what was said
 }, { needs: 'heard' });

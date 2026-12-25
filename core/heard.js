@@ -28,7 +28,7 @@ export function unsaidWords(why, heardFn) {
 // in the agent's words; they wrote letters English doesn't have, so it may be a translation; they said that something stands in the project's docs.
 export const YES_MARK = 'yes!', OTHER_MARK = 'other!', DOCS_MARK = 'docs!';
 export const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
-const DOCS = '(?:docs?|documentation|readme|contributing|guidelines?|handbook|wiki|(?:agents|claude)\\.md)';
+const DOCS = '(?:docs?|documentation|readme|contributing|guidelines?|handbook|wiki)';
 const IN_DOCS = new RegExp(`\\b${DOCS}\\b[^.,;\\n]{0,20}\\b(?:says?|said|states?|forbids?|tells?|warns?)\\b`
   + `|\\b(?:it['’]?s|(?:that|this)(?:['’]s| is)|it is|is|stands?|written|noted|says? so|see|as|per|according to)\\s+(?:(?:already|also|right there|in|to|the|our|my|your|project) *){0,4}\\b${DOCS}\\b`
   + "|\\b(?:is|it['’]?s|already)\\s+(?:already\\s+)?(?:documented|written down)\\b", 'i');
