@@ -17,7 +17,7 @@ import { CERTAIN, findSecrets, splitGuesses } from './secrets.js';
 import { teamConfig, startSession, unhidden, oneLine, pickTeam, repoMatch, repoKey, savedPlaces, placeOf, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
-import { endsPlainly, hitsOnlyRead, onlyAwkEnd, onlyWritesText } from './strict.js';
+import { endsPlainly, onlyAwkEnd, onlyWritesText, plainSearch } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { later, toTell, judgeLine, markOf } from './guess.js';
 import { jobFor, start } from './judge.js';
@@ -948,9 +948,8 @@ const USE_PLAIN = `sutarta: run it on its own. ${USE_HOW}`;
 function namesNoSpace({ host }, command) {
   if (!/sutarta|\bcli\.js\b/.test(command)) return null;
   // Another space, or another conversation to take the person's words from, for one command.
-  const sets = /\bSUTARTA_(SHARED|TRANSCRIPT)=/, set = sets.exec(command);
-  // Searched for or printed (grep 'SUTARTA_SHARED=' tests/*.sh), it is set nowhere.
-  if (set && !hitsOnlyRead(command, (l) => sets.test(l), host.ownEnv)) return { deny: `sutarta: SUTARTA_${set[1]} isn't set by hand. Run the sutarta command on its own, without it. ${USE_HOW}` };
+  const set = /\bSUTARTA_(SHARED|TRANSCRIPT)=/.exec(command);
+  if (set && !plainSearch(command)) return { deny: `sutarta: SUTARTA_${set[1]} isn't set by hand. Run the sutarta command on its own, without it. ${USE_HOW}` };
   const is = (/** @type {string|undefined} */ w, /** @type {RegExp} */ re) => re.test(w || '') || /[$`]/.test(w || '');
   let found = false;
   for (const { argv } of commands(command)) {
@@ -1013,8 +1012,7 @@ function askPerson(ctx, command) {
 // around it (an emptied SUTARTA_SESSION, a subshell), and so is every form where no person can be asked.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function liftsBlock(ctx, command) {
-  const inLine = (/** @type {string} */ l, /** @type {RegExp} */ verb) => { const at = l.search(/\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i); return at >= 0 && verb.test(l.slice(at)); };
-  const names = (/** @type {RegExp} */ verb) => command.split('\n').some((l) => inLine(l, verb));
+  const names = (/** @type {RegExp} */ verb) => command.split('\n').some((l) => { const at = l.search(/\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i); return at >= 0 && verb.test(l.slice(at)); });
   // In any case: a shell can make END into end. Only awk's own END { … } is no such word.
   const swaps = names(/--replaces\b/);
   if (!swaps && (!names(/\b(?:end|move)\b/i) || (!names(/\b(?:end|move)\b/) && onlyAwkEnd(command)))) return null;
@@ -1041,7 +1039,7 @@ function liftsBlock(ctx, command) {
   // when the id, another argument, the environment or the program of an end or move can't be read
   // (core/strict.js), it has to be written out.
   const kindOf = (/** @type {string} */ id) => { const { m } = find(id); return m ? (m.meta.status === 'active' ? m.meta.kind : '') : null; };
-  if (/[$`]|SUTARTA_SESSION/.test(command) && !endsPlainly(command, kindOf, ctx.host.ownEnv) && (swaps || !hitsOnlyRead(command, (l) => inLine(l, /\b(?:end|move)\b/i), ctx.host.ownEnv))) {
+  if (/[$`]|SUTARTA_SESSION/.test(command) && !endsPlainly(command, kindOf, ctx.host.ownEnv) && !plainSearch(command)) {
     return { deny: `sutarta: ${swaps ? 'a --replaces' : 'an end or move'}` + " with $, a backtick or SUTARTA_SESSION in it could lift a block, and only the person can do that. Write the id out (sutarta list shows them) and run it plainly: they are asked then." + (/(?<!<)<<-?[ \t]*['"\\\w]/.test(command) && />|\btee\b/.test(command) ? ` If this is only text for a file, create the file ${ctx.host.words.create}, not in a shell command, and run what uses it in a call of its own.` : '') };
   }
   return null;

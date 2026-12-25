@@ -18,6 +18,10 @@ test('two days where the words can mean two', () => {
   assert.deepEqual([dayNamed('Friday', FRI).day, dayNamed('Friday', FRI).or], [FRI, '2027-01-01']);
   assert.deepEqual([dayNamed('next Friday', WED).day, dayNamed('next Friday', WED).or], [FRI, '2027-01-01']);
 });
+test('a weekday and a date that disagree: the date, or that weekday next to it', () => {
+  for (const [words, day, or, said = WED] of [['Friday 31 December', '2026-12-31', '2027-01-01'], ['Tuesday, 31 December', '2026-12-29', '2026-12-31'], ['Friday 2027-01-02', '2027-01-01', '2027-01-02'], ['Tuesday 24 December', '2026-12-24', '2026-12-29']]) { const d = dayNamed(words, said); assert.deepEqual([d.day, d.or], [day, or], words); }
+  assert.equal(dayNamed('Thursday 31 December', WED).or, undefined);
+});
 test('none where they name none', () => {
   for (const w of [undefined, '', 'the audit is done', 'Ana says so', 'after the demo', 'the Friday release', 'next week', 'the end of the month', 'two weeks', 'before today', 'Friday or Monday', 'the week', 'the day', 'may', 'march is merged', 'sun-theme', 'monitoring', '30 February', '2026-02-30', '12/31', 'redesign branch merged', '1.4 is tagged', 'end']) assert.equal(dayNamed(w, WED), null, String(w));
 });

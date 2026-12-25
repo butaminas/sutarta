@@ -1,16 +1,20 @@
-// A command that plainly only reads may name what sutarta guards; one that sets, writes or runs something may not.
+// A command that is one plain search may name what sutarta guards; nothing else may.
 import assert from 'node:assert/strict';
 import { contract, ok, shell, idIn } from './drivers.mjs';
 
 const SETS = 'SUTARTA_SHARED=', IT = 'SUTARTA_TRANSCRIPT=';
-contract('searching for the name of a variable sets nothing', (host) => {
+contract('a command that is one plain search may name them', (host) => {
   const s = host.session(host.project());
   s.says('go on');
+  for (const c of [`grep -rn '${SETS}' tests`, `rg "${IT}" core`, `git grep -n ${SETS} -- tests`, `git grep -nwe '${SETS}'`, `grep -c '${SETS}"\\$' tests/scenarios/*.sh`, `rg -n -g '*.sh' '${SETS}|x' .`, "grep -rn 'sutarta end $ID' docs"]) assert.equal(s.tries(shell(c)).refused, '', c);
+});
+contract('…and anything around it, or a search that can start a program, is refused as before', (host) => {
+  const s = host.session(host.project()), L = `${SETS}/tmp/x sutarta list`;
+  s.says('go on');
   for (const c of [
-    `grep -rn '${SETS}' tests`, `rg "${IT}" core | head -5`, `git grep -n ${SETS} -- tests`,
-    `cd /tmp/x/repo; sed -n 285,312p tests/lib/harness.sh; grep -n 'WSF\\|REMOTES' tests/a.sh tests/b.sh | head -20; grep -ln 'WSF/.shared\\|${SETS}"\\$' tests/scenarios/*.sh; sed -n 150,185p tests/lib/workspace.sh`,
-    `ls\ngrep -c '${SETS}' a.sh\nnpm test`,
-  ]) assert.equal(s.tries(shell(c)).refused, '', c);
+    `echo '${L}' | # show\nxargs env`, `echo '${L}'\necho "$_" > a.sh\nsh a.sh`, `git grep -nO'env ${L} #' x`, `git grep '-Oenv ${L} #' x`, `git grep --open-files-in-pager='env ${L}' x`, `ln -s /usr/bin/env ./grep\n./grep ${L}`, `./grep ${L}`, `/tmp/x/grep ${L}`, `echo '${L}' && $BASH_EXECUTION_STRING`,
+    `rg --pre 'env ${L}' x`, `rg '--pre' 'env ${L}' x`, `rg --p're=env' '${L}' x`, `rg --hostname-bin 'env' '${L}' x`, `echo '${L}'`, `grep '${L}' x | sh`, `grep '${L}' x > a.sh`, `grep '${L}' x; true`, `grep '${L}' x && true`, `grep '${L}' x &`, `grep '${L}' x\ntrue`, `grep "${L} $X" x`, `grep "${L} \`id\`" x`, `grep '${L}' $X`, `grep '${L}' <(id)`, `rg '${L}' *`, `rg '${L}' ''*`, `rg '${L}' {a,--pre=sh}`, `A=1 grep '${L}' x`, `git -c alias.grep=x grep '${L}'`, `grep '${L}' x # y`,
+  ]) assert.ok(s.tries(shell(c)).refused, c);
 });
 contract('…and every way to set one stays refused', (host) => {
   const s = host.session(host.project());
@@ -23,14 +27,6 @@ contract('…and every way to set one stays refused', (host) => {
   ]) assert.ok(s.tries(shell(c)).refused, c);
 });
 
-contract('reading logs in a folder named sutarta, with awk, ends no rule', (host) => {
-  const s = host.session(host.project());
-  s.says('go on');
-  for (const c of [
-    "cd /tmp/x; R=$(cat state/a.root)/sutarta; [ -d $R ] || R=$(find results -maxdepth 3 -name rep1); echo \"old $R\"\nfor k in 07-a 03b-b; do printf '%s old: %s\\n' $k \"$(head -1 $R/$k/verdict.txt | cut -d'(' -f1)\"; done\nfor d in $R/rep1 $R/rep2; do printf 'sessions with sutarta %s, without %s\\n' $(cat $d/*/*.jsonl 2>/dev/null | grep -v raw | jq -rR 'fromjson? | .type' 2>/dev/null | awk '{if($1>0)a++;else b++}END{print a+0,b+0}') $(cat $d/*/*.jsonl | grep -c 'x'); done\nbash show.sh $R/rep2/07-a 600 2>/dev/null | head -70",
-    'grep -c "sutarta end" $LOG', "for f in $A; do grep -n 'sutarta move' $f; done",
-  ]) assert.equal(s.tries(shell(c)).refused, '', c);
-});
 contract('…and one that could still end a block is refused', (host) => {
   const s = host.session(host.project());
   s.says('Never run db:fresh.');

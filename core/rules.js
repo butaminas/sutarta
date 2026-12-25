@@ -118,14 +118,22 @@ export function dayNamed(words, said = localDate(new Date())) {
     if (!n) return before || week[1] === 'next ' ? on(from(said, 7)) : on(said, from(said, 7));
     return week[1] === 'next ' ? on(from(said, n), from(said, n + 7)) : on(from(said, n));
   }
-  w = w.replace(/^([a-z]+),? (?=.*\d)/, (all, d) => (nth(DAYS, d) >= 0 ? '' : all));
-  if (validDay(w)) return on(w);
+  let weekday = -1;
+  w = w.replace(/^([a-z]+),? (?=.*\d)/, (all, d) => ((weekday = nth(DAYS, d)) >= 0 ? '' : all));
+  // "Friday 31 December" where that is a Thursday: the date, or the Friday next to it.
+  const dated = (/** @type {string} */ day) => {
+    const off = weekday < 0 ? 0 : ((weekday - new Date(`${day}T12:00:00`).getDay() + 10) % 7) - 3, near = from(day, off);
+    if (!off) return on(day);
+    const [a, b] = [day, near < said ? from(near, 7) : near].sort();
+    return on(a, b);
+  };
+  if (validDay(w)) return dated(w);
   const m = /^(?:the )?(\d{1,2})(?:st|nd|rd|th)?(?: of)? ([a-z]+)(?:,? (\d{4}))?$/.exec(w), us = /^([a-z]+) (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/.exec(w);
   const [d, month, year] = m ? [m[1], nth(MONTHS, m[2]), m[3]] : us ? [us[2], nth(MONTHS, us[1]), us[3]] : ['', -1, ''];
   if (month < 0) return null;
   const day = (/** @type {string|number} */ y) => `${y}-${String(month + 1).padStart(2, '0')}-${d.padStart(2, '0')}`, y = Number(said.slice(0, 4));
   const found = year ? day(year) : day(y) >= said ? day(y) : day(y + 1);
-  return validDay(found) ? on(found) : null;
+  return validDay(found) ? dated(found) : null;
 }
 // What ends a rule: --ends where it is given, else what --until names by itself, a branch or a day. Of two days it may
 // mean, the later. {}: nothing sutarta checks (--ends none); null: neither can be read.

@@ -230,7 +230,7 @@ Three more things are held back once. Claude is told what sutarta sees and runs 
 
 - **A rule kept as yours of which you said no word** in this session, nor in a remark sutarta kept from an earlier one: often a line of Claude's own instructions. Not asked after a plain "yes" or "ok" from you, when you wrote letters English doesn't have (it may be a translation), for lessons, or when what you said can't be read.
 - **A rule about a command that a block in force here stops.** Claude is told of the block, and that only you can lift it. Not asked when the rule forbids the command too, or for a block that only reminds.
-- **An end that doesn't fit the words**: `--until 'today'` with a later `--ends`, or "until Friday" said on a Friday, which can mean today or a week from now (the same command again takes the later one).
+- **An end that doesn't fit the words**: `--until 'today'` with a later `--ends`, "until Friday" said on a Friday, which can mean today or a week from now, or a weekday and a date that disagree ("Friday 31 December"). For the last two the same command again takes the later day.
 
 ### A rule that covers nothing
 

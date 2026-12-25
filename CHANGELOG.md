@@ -14,8 +14,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **A block on a command in a submodule's folder now stops every way to run it there.** Saved in the main repo with `packages/submodule-c` as its path, it let `npm --prefix packages/submodule-c run reset`, `pnpm --filter`, the script's own path and `git submodule foreach` through. Blocks you saved earlier start working as they are.
 - A rule that the agent writes into `CLAUDE.md` or `AGENTS.md` with a script (`python3 - <<EOF`) counts as recorded. Before, the agent was told in a later session that it wasn't, and wrote it again.
-- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, the agent is told once and picks. You aren't asked.
-- Fewer false alarms: a command that only searches or prints (`grep -rn 'SUTARTA_SHARED=' tests`, a loop with `awk … END` over logs in a folder named `sutarta`) is no longer refused as if it changed a setting or ended a rule. Whatever sets, writes or runs something still is.
+- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, or "Friday 31 December" is a Thursday, the agent is told once and picks. You aren't asked.
+- A command that is one plain search, such as `grep -rn 'SUTARTA_SHARED=' tests`, is no longer refused as if it changed a setting. With a pipe or a second command it still is.
 
 ## [0.12.0] - 2026-12-25
 

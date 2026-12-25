@@ -14,7 +14,7 @@ contract('a rule under the person\'s name of which they said no word is held bac
   for (const save of [() => convention(s, INVENTED), () => task(s, 'Prefer small diffs', '--task', 'refactoring')]) {
     const first = save();
     assert.equal(first.status, 4, first.stdout);
-    assert.match(first.stderr, /nothing was saved yet: the person said no word of this rule.*in other words or another language, run the same command again.*don't ask the person/);
+    assert.match(first.stderr, /nothing was saved yet: this rule shares no word with what the person said.* If they said it in other words, or in another language, run the same command again.*Only if it comes from your own instructions.*don't ask the person/);
     assert.equal(first.stdout, '');
     ok(save());
   }
