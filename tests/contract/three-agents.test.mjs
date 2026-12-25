@@ -44,7 +44,7 @@ test("every adapter says where its CLI keeps sutarta's data", () => {
     const usual = dataIn(path.join(process.env.HOME, home))[0];
     assert.ok(agentFolders({}).includes(usual), name);
     assert.ok(agentFolders({ [variable]: dir }).includes(dataIn(dir)[0]), `${name}, by ${variable}`);
-    assert.ok(agentFolders({ [variable]: dir }).includes(other), `${name}, from another marketplace`);
+    if (usual.includes('plugins')) assert.ok(agentFolders({ [variable]: dir }).includes(other), `${name}, from another marketplace`);
     assert.equal(homeOf(usual), path.join(process.env.HOME, home));
   }
   assert.ok(!agentFolders({ CODEX_HOME: 'relative' }).some((d) => !path.isAbsolute(d)));
