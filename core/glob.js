@@ -1,6 +1,8 @@
 // @ts-check
 // A small glob matcher (no dependencies; the built-in glob helpers print warnings on Node 22).
 // Supports **, *, ?, [abc], {a,b}. Paths are relative, with forward slashes.
+import path from 'node:path';
+import { meets } from './disk.js';
 
 /** A glob as a RegExp; ok: it compiled. @typedef {RegExp & { ok: boolean }} GlobRegExp */
 /** @type {Map<string, GlobRegExp>} */
@@ -45,15 +47,23 @@ export function globToRegExp(glob) {
   return out;
 }
 
-/** @param {string} glob @param {string} relPath */
-export function matches(glob, relPath) {
-  const p = String(relPath).replace(/\\/g, '/').replace(/^\.\//, '');
-  return globToRegExp(glob.replace(/\/+$/, '')).test(p);
+/** @param {string} p */
+const plain = (p) => String(p).replace(/\\/g, '/').replace(/^\.\//, '');
+// root: the folder both are relative to; the disk there says whether two spellings are one file.
+/** @param {string} glob @param {string} relPath @param {string} root */
+export function matches(glob, relPath, root) {
+  const p = plain(relPath);
+  return meets(path.join(root, p), glob.replace(/\/+$/, ''), p, (g, x) => globToRegExp(g).test(x));
 }
 
-/** @param {string[]|null|undefined} globs @param {string} relPath */
-export function matchesAny(globs, relPath) {
-  return (globs || []).some((g) => matches(g, relPath));
+/** @param {string[]|null|undefined} globs @param {string} relPath @param {string} root */
+export function matchesAny(globs, relPath, root) {
+  return (globs || []).some((g) => matches(g, relPath, root));
+}
+
+/** Does the glob cover this path, or something in this folder? @param {string} glob @param {string} relPath @param {string} root */
+export function reaches(glob, relPath, root) {
+  return matches(glob, relPath, root) || meets(path.join(root, relPath), glob, relPath, (g, x) => expandBraces(g).some((one) => one.replace(/\/\*\*$/, '').startsWith(`${x}/`)));
 }
 
 // Split a comma-separated list of globs, keeping commas inside {a,b} together.

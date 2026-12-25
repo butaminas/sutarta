@@ -78,7 +78,7 @@
 /** One entry of the scan index. @typedef {{ f: string, t: number, n: number, meta: Meta, body: string, skip?: undefined }} ScanItem */
 /** An entry kept by name only (its text looked like a secret). @typedef {{ f: string, t: number, n: number, skip: true }} SkippedItem */
 
-/** The index of a memory folder. @typedef {{ v: number, key: string, items: Array<ScanItem|SkippedItem> }} ScanFile */
+/** The index of a memory folder. @typedef {{ v: number, key: string, items: Array<ScanItem|SkippedItem>, bad?: string[] }} ScanFile */
 
 // --- a session's scratch (sessions/<id>.json) ------------------------------------------------------
 

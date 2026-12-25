@@ -15,25 +15,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
+import { realPath } from './disk.js';
 import { normaliseRemote, localRemote } from './project.js';
 import { shortHash, writeChecked } from './store.js';
 
 /** @import { RepoFacts, ReposEntry, Submodule } from './types.js' */
 
-// The real path of p, also when p (or the end of it) doesn't exist yet: a file about to be written.
-/** @param {string} p */
-export function realish(p) {
-  let cur = path.resolve(p);
-  /** @type {string[]} */
-  const rest = [];
-  for (;;) {
-    try { return path.join(fs.realpathSync(cur), ...rest.reverse()); } catch { /* not there yet */ }
-    const up = path.dirname(cur);
-    if (up === cur) return path.resolve(p);
-    rest.push(path.basename(cur));
-    cur = up;
-  }
-}
+export const realish = realPath;
 
 // The git roots that hold p, nearest first. [] outside every repo. A root is a folder whose .git
 // leads to a git folder with a HEAD: an empty or broken .git (an interrupted clone, a .git file with

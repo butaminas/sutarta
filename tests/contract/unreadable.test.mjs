@@ -1,0 +1,116 @@
+// Rules that can't be read are not taken for no rules (core/damage.js): the person and the agent are told at the start,
+// and every command that would otherwise answer that there is nothing says so.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { cliData, tmpdir } from '../helpers.mjs';
+import { add, contract, edit, git, idIn, kept, ok, put } from './drivers.mjs';
+
+const FOOTER = 'server/footer.js';
+const root000 = process.getuid?.() === 0; // root reads what is closed to everyone
+const hold = (s) => idIn(ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'Ana', '--why', 'none', '--until', 'she says so', '--paths', FOOTER)));
+const swap = (p) => { fs.renameSync(p, `${p}.was`); fs.writeFileSync(p, 'x'); return () => { fs.rmSync(p); fs.renameSync(`${p}.was`, p); }; };
+const shut = (p) => { fs.chmodSync(p, 0); return () => fs.chmodSync(p, 0o700); };
+const memories = (data) => path.dirname(kept(data).find((f) => /memories\/[^/]+\.md$/.test(f.file)).file);
+const CANT = /the rules of this project can't be read, so none of them can be checked/;
+
+const BREAKS = {
+  'closed to the person': (data) => shut(data),
+  'with a file in its place': (data) => swap(data),
+  'with its rules closed': (data) => shut(memories(data)),
+  'with a file in place of its rules': (data) => swap(memories(data)),
+  'on a disk that is gone': (data) => { fs.renameSync(data, `${data}.was`); fs.symlinkSync(`${data}.gone`, data); return () => { fs.rmSync(data); fs.renameSync(`${data}.was`, data); }; },
+};
+for (const [how, breaks] of Object.entries(BREAKS)) {
+  if (root000 && /closed/.test(how)) continue;
+  contract(`a data folder ${how}: told at the start to both, and by status, list, why and check`, (host) => {
+    const data = path.join(cliData(), 'data'), root = host.project();
+    fs.mkdirSync(data);
+    hold(host.session(root, { data }));
+    add(root, FOOTER, 'x\n'); git(root, 'add', '-A');
+    const mend = breaks(data);
+    try {
+      const s = host.session(root, { data });
+      for (const said of [s.first.context, s.first.notice]) { assert.match(said, CANT); assert.match(said, /don't take it that there is no rule/); }
+      const status = s.personRuns('status');
+      assert.equal(status.status, 0, status.stderr);
+      assert.match(status.stdout, CANT);
+      for (const args of [['list'], ['why', FOOTER], ['check']]) {
+        const r = s.personRuns(...args);
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stderr, CANT, args[0]);
+        assert.doesNotMatch(r.stdout, /No memories recorded|No rule sutarta knows|breaks a rule\./);
+      }
+      assert.notEqual(s.personRuns('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', 'x', '--paths', 'ui/**').status, 0, 'nothing seems kept');
+    } finally { mend(); }
+    const s = host.session(root, { data });
+    assert.doesNotMatch(s.first.context + s.first.notice, /can't be read/);
+    assert.ok(s.tries(edit(FOOTER)).refused, 'put right, it holds again');
+  });
+}
+
+contract('a data folder with nothing in it yet is not a damaged one', (host) => {
+  const data = path.join(cliData(), 'data'), s = host.session(host.project(), { data });
+  assert.doesNotMatch(s.first.context + s.first.notice + s.personRuns('status').stdout, /can't be read|damaged/);
+});
+
+const HURT = { 'cut off': (f, t) => fs.writeFileSync(f, t.slice(0, 60)), 'emptied': (f) => fs.writeFileSync(f, ''), 'of a merge conflict': (f, t) => fs.writeFileSync(f, t.replace('\n', '\n<<<<<<< HEAD\n')), 'without its kind': (f, t) => fs.writeFileSync(f, t.replace(/^kind: .*\n/m, '')) };
+for (const [how, breaks] of Object.entries(HURT)) contract(`a rule's file ${how}: what was last read of it holds, and it is told`, (host) => {
+  const data = cliData(), root = host.project(), id = hold(host.session(root, { data }));
+  const { file, text } = kept(data).find((f) => f.file.endsWith(`${id}.md`));
+  breaks(file, text);
+  for (let i = 0; i < 2; i++) {
+    const s = host.session(root, { data });
+    for (const said of [s.first.context, s.first.notice, s.personRuns('status').stdout]) assert.match(said, new RegExp(`file of a rule of this project is damaged or closed, so what was last read of it still holds: [^\\n]*${id}`));
+    assert.match(s.tries(edit(FOOTER)).refused, /Leave the footer alone/);
+  }
+  const end = host.session(root, { data }).personRuns('end', id, '--why', 'done');
+  assert.equal(end.status, 2);
+  assert.match(end.stderr, /is damaged or closed, so it can't be marked as ended/);
+  fs.rmSync(file);
+  const s = host.session(root, { data });
+  assert.doesNotMatch(s.first.context + s.first.notice, /damaged/);
+  assert.equal(s.tries(edit(FOOTER)).refused, '', 'the person deleted it: gone');
+});
+
+contract("a rule's file that nothing was ever read of is told of, and the other rules hold", (host) => {
+  const data = cliData(), root = host.project(), s = host.session(root, { data });
+  hold(s);
+  fs.writeFileSync(path.join(memories(data), '20261201-0a0a0a0a.md'), 'garbage');
+  const t = host.session(root, { data });
+  assert.match(t.first.notice, /isn't known what it says, and it stops nothing: [^\n]*20261201-0a0a0a0a\.md/);
+  assert.match(t.sutarta('list').stderr, /20261201-0a0a0a0a\.md/);
+  assert.ok(t.tries(edit(FOOTER)).refused);
+});
+
+contract('a damaged rule in a shared space is told of with the space', (host) => {
+  const root = host.project(), space = tmpdir(), data = cliData();
+  git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
+  put(space, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
+  put(space, 'memories/20261201-0a0a0a0a.md', '---\nid: "20261201-0a0a0a0a"\n<<<<<<< HEAD\n');
+  const s = host.session(root, { data, env: { SUTARTA_SHARED: space } });
+  assert.match(s.first.notice, /the file of a rule of the shared space [^\n]* is damaged or closed/);
+});
+
+const SPACES = {
+  closed: (space) => shut(space),
+  'with a damaged list of projects': (space) => { const f = path.join(space, 'repos.json'), was = fs.readFileSync(f); fs.writeFileSync(f, '{"repos": {'); return () => fs.writeFileSync(f, was); },
+  'with its rules closed': (space) => shut(path.join(space, 'memories')),
+};
+for (const [how, breaks] of Object.entries(SPACES)) {
+  if (root000 && /closed/.test(how)) continue;
+  contract(`a shared space ${how} is told of at the start and in status`, (host) => {
+    const root = host.project(), space = tmpdir(), data = cliData(), env = { SUTARTA_SHARED: space };
+    git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
+    put(space, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
+    hold(host.session(root, { data, env }));
+    const mend = breaks(space);
+    try {
+      const s = host.session(root, { data, env });
+      for (const said of [s.first.context, s.first.notice, s.personRuns('status').stdout]) assert.match(said, /shared space [^\n]* can't be read, so none of (its rules|them) can be checked/);
+    } finally { mend(); }
+    const s = host.session(root, { data, env });
+    assert.doesNotMatch(s.first.context + s.first.notice, /can't be read/);
+    assert.ok(s.tries(edit(FOOTER)).refused);
+  });
+}

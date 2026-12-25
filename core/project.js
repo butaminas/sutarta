@@ -9,13 +9,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
+import { realPath } from './disk.js';
 import { facts } from './repos.js';
 
 /** @param {string} s */
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
-
-/** @param {string} p */
-function real(p) { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 
 // An origin on this machine (a folder, a file:// URL, a relative path): no remote. It would put a
 // machine path where teammates' machines look for the repo's name.
@@ -37,7 +35,7 @@ export function normaliseRemote(url) {
 
 /** @param {string} [cwd] @returns {import('./types.js').Project} */
 export function identify(cwd) {
-  const dir = real(cwd || process.cwd());
+  const dir = realPath(cwd || process.cwd());
   const top = git(dir, ['rev-parse', '--show-toplevel']);
   if (top === null) {
     return { key: hash('dir:' + dir), root: dir, git: false, origin: null, rootCommit: null };
@@ -45,10 +43,10 @@ export function identify(cwd) {
   let common = git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!common) common = path.join(top, '.git');
   // Its name across machines (repos.js): the origin, else the first commit (never in a shallow clone).
-  const f = facts(real(top));
+  const f = facts(realPath(top));
   return {
-    key: hash('git:' + real(common)),
-    root: real(top),
+    key: hash('git:' + realPath(common)),
+    root: realPath(top),
     git: true,
     origin: f.origin,
     rootCommit: f.rootCommit,

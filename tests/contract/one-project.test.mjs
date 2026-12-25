@@ -238,3 +238,21 @@ twoClis('both write at once: every rule is kept', async (host, other) => {
 });
 
 assert.equal(os.userInfo().homedir, process.env.HOME, 'the tests never see the real place');
+
+twoClis("shared rules that can't be read, and a damaged one, are told of in both", (host, other) => {
+  const root = host.project(), a = start(host, root), b = start(other, root), id = hold(a, 'Leave the server alone');
+  b.says('go on');
+  assert.ok(b.tries(HELD).refused);
+  const dir = path.join(placeOf(root), 'memories'), file = path.join(dir, `${id}.md`), was = fs.readFileSync(file);
+  const said = (h, s) => { const t = h.session(root, { data: s.data }); return [t.first.context, t.first.notice, t.personRuns('status').stdout]; };
+  fs.renameSync(dir, `${dir}.was`); fs.writeFileSync(dir, 'x');
+  for (const [h, s] of [[host, a], [other, b]]) for (const text of said(h, s)) assert.match(text, /can't be read/);
+  fs.rmSync(dir); fs.renameSync(`${dir}.was`, dir);
+  for (const [h, s] of [[host, a], [other, b]]) for (const text of said(h, s)) assert.doesNotMatch(text, /can't be read/);
+  fs.writeFileSync(file, 'garbage');
+  for (const [h, s] of [[host, a], [other, b]]) {
+    for (const text of said(h, s)) assert.match(text, /is damaged or closed, so what was last read of it still holds/);
+    assert.ok(h.session(root, { data: s.data }).tries(HELD).refused);
+  }
+  fs.writeFileSync(file, was);
+});

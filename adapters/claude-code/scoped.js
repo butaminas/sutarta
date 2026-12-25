@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ruleFrontmatter, readSafe } from './files.js';
-import { matches } from '../../core/glob.js';
+import { matches, reaches } from '../../core/glob.js';
+import { rel } from '../../core/lines.js';
 import { bashWrites } from '../../core/rules.js';
 
 /** @import { ScopedRule } from '../../core/host.js' */
@@ -53,22 +54,22 @@ export function namedPaths(command, { root, cwd }) {
     let p = m[1].split(/[*?{]/)[0];
     if (!p || /^\w+:\/\//.test(p)) continue;
     const abs = path.resolve(cwd || root, p);
-    const r = path.relative(root, abs);
-    if (r && !r.startsWith('..') && !path.isAbsolute(r)) out.add(r.split(path.sep).join('/').replace(/\/$/, ''));
+    const r = rel(root, abs);
+    if (r) out.add(r.replace(/\/$/, ''));
   }
   try { for (const w of bashWrites(command, { root, cwd })) if (!w.startsWith(':') && w !== '.') out.add(w); } catch { /* not parsed */ }
   return [...out];
 }
 
-/** @param {string} glob @param {string} rel */
-const covers = (glob, rel) => matches(glob, rel) || matches(glob, rel + '/x') || glob.replace(/\/\*\*$/, '').startsWith(rel + '/');
+/** @param {string} glob @param {string} at @param {string} root */
+const covers = (glob, at, root) => reaches(glob, at, root) || matches(glob, `${at}/x`, root);
 
 // The folder rules a command touches that this session hasn't been given yet.
 /** @param {string} command @param {{ root: string, cwd: string, told?: string[] }} at @param {() => ScopedRule[]} [rules] */
 export function scopedFor(command, { root, cwd, told = [] }, rules = () => scopedRules(root)) {
   const named = namedPaths(command, { root, cwd });
   if (!named.length) return [];
-  return rules().filter((r) => !told.includes(r.file) && r.paths.some((g) => named.some((n) => covers(g, n) && !n.startsWith('.claude/'))));
+  return rules().filter((r) => !told.includes(r.file) && r.paths.some((g) => named.some((n) => covers(g, n, root) && !n.startsWith('.claude/'))));
 }
 
 /** @param {ScopedRule[]} rules */
