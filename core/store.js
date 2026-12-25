@@ -95,8 +95,8 @@ function leftBehind(owner) {
   if (!at || at !== here() || !(Number(pid) > 0)) return false;
   try { process.kill(Number(pid), 0); return false; } catch (e) { return codeOf(e) === 'ESRCH'; }
 }
-// What another process on the same lock can cause: it was there, it had just gone. On macOS a folder renamed by two at once
-// can also give EINVAL; on Windows a file that another one reads gives EPERM or EACCES.
+// What another process on the same lock can cause: it was there, it had just gone. On macOS that can
+// also be EINVAL (a file made in a folder that is being renamed); on Windows a file that another one reads gives EPERM or EACCES.
 const PASSING = ['EEXIST', 'ENOTEMPTY', 'ENOENT', 'EINVAL', 'EBUSY', ...(process.platform === 'win32' ? ['EPERM', 'EACCES'] : [])];
 /** @param {unknown} e */
 const passing = (e) => PASSING.includes(String(codeOf(e)));
