@@ -111,9 +111,10 @@
  * @property {(n: number) => string} longFile      why a file past n lines is a problem
  * @property {string} noData          the error when dataRoot is unknown
  * @property {string} teamOff         how to set a shared space
- * @property {string} statsOn         how the person turns usage stats on
- * @property {(where: string) => string} setByHand  the step for the person when saveShared is unsupported
- * @property {(on: boolean) => string} setStats  the same for saveStats, read after "tell the person to" ("open …")
+ * @property {(run: string) => string} statsOn  how the person turns usage stats on, as a sentence's end; run, here and below:
+ *                                        the whole command for their own terminal, which has no sutarta on its PATH
+ * @property {(where: string, run: string) => string} setByHand  the step for the person when saveShared is unsupported
+ * @property {(on: boolean, run: string) => string} setStats  the same for saveStats, read after "tell the person to" ("open ….")
  * @property {string} [typedHere]     how the person runs a command themselves inside the session ("after ! in this session"), when they can
  */
 

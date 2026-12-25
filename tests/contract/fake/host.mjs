@@ -49,9 +49,9 @@ const words = {
   longFile: (n) => `keep it under ${n} lines`,
   noData: 'the data folder is unknown',
   teamOff: 'Ask the person which folder or git URL to share rules in.',
-  statsOn: 'set SUTARTA_STATS=on',
+  statsOn: () => 'set SUTARTA_STATS=on.',
   setByHand: (where) => `Tell the person to set SUTARTA_SHARED to ${where}.`,
-  setStats: (on) => `set SUTARTA_STATS=${on ? 'on' : 'off'}`,
+  setStats: (on) => `set SUTARTA_STATS=${on ? 'on' : 'off'}.`,
 };
 
 /** @param {{ env: Env }} from @returns {Host} */

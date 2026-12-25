@@ -30,7 +30,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
-import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, where } from './approval.js';
+import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves } from './approval.js';
 import { already, askWhich, asksOnce, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
@@ -528,7 +528,7 @@ function useSpace({ pos, opt }) {
   if (loc.no !== undefined) throw new Refusal(2, `sutarta shared use: ${loc.no}`);
   const r = { where: saidLocation(host.texts ? host.texts() : null, loc.url, opts) || loc.url };
   const saved = host.personSet ? host.personSet() : null;
-  if (saved == null) throw new Refusal(1, `sutarta shared use: the person's settings can't be read, so nothing was changed. ${host.words.setByHand(r.where)}`);
+  if (saved == null) throw new Refusal(1, `sutarta shared use: the person's settings can't be read, so nothing was changed. ${host.words.setByHand(r.where, inTerminal(host, ['shared', 'use', r.where]))}`);
   const before = savedPlaces(host);
   const already = before.some((l) => l.id === loc.id);
   const value = already ? saved : [saved, quoted(r.where)].filter(Boolean).join(' ');
@@ -544,8 +544,8 @@ function useSpace({ pos, opt }) {
   if (!already) {
     /** @type {import('./host.js').SaveResult} */
     const s = host.saveShared ? host.saveShared(value) : { unsupported: true };
-    if (s.unsupported) { out(`${listed} The setting isn't saved yet. ${host.words.setByHand(value)}`); return 0; }
-    if (s.error) throw new Refusal(1, `sutarta shared use: ${listed} The setting could not be saved: ${s.error}. ${host.words.setByHand(value)}`);
+    if (s.unsupported) { out(`${listed} The setting isn't saved yet. ${host.words.setByHand(value, inTerminal(host, ['shared', 'use', r.where]))}`); return 0; }
+    if (s.error) throw new Refusal(1, `sutarta shared use: ${listed} The setting could not be saved: ${s.error}. ${host.words.setByHand(value, inTerminal(host, ['shared', 'use', r.where]))}`);
   }
   if (loc.kind === 'git') markRoomAccepted(dataRoot, loc.id, { setting: true });
   markTurn(store, { recorded: true });
@@ -1052,7 +1052,8 @@ const commands = {
     }
     if (sub === 'remove') {
       const r = pick(args.pos[1]);
-      if (!process.env.SUTARTA_SESSION) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared space, in their own message (for example "remove the ${r.name} shared space"). Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
+      // Where a session can ask, only there. Where it can't, their own terminal is the one place they have, and main() has seen that it is theirs.
+      if (host.asks && !process.env.SUTARTA_SESSION) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared space, and only in a session: in their own message (for example "remove the ${r.name} shared space")${host.words.typedHere ? `, or with this command ${host.words.typedHere.replace('this', 'the')}` : ''}. Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
       if (r.transport.leavesMachine) {
         // What this clone recorded but never pushed would be lost with it: push first.
         const waiting = (() => { try { return unsent(r.transport.dir); } catch { return null; } })();
@@ -1147,16 +1148,17 @@ const commands = {
     const what = pos[0];
     if (what === 'on' || what === 'off') {
       const on = what === 'on';
-      const unread = on && process.env.SUTARTA_SESSION && !host.texts && !host.lastHeard; // whether they asked can't be told: theirs to set
-      if (on && !unread && process.env.SUTARTA_SESSION && !askedForStats(host)) throw new Refusal(4, "sutarta stats on: usage stats are the person's choice, so they are turned on only when they ask in their own message. Ask them.");
+      const theirs = on && byPerson(['stats', 'on']);
+      const unread = on && !theirs && !host.texts && !host.lastHeard; // whether they asked can't be told: theirs to set
+      if (on && !theirs && !unread && !askedForStats(host)) throw new Refusal(4, "sutarta stats on: usage stats are the person's choice, so they are turned on only when they ask in their own message. Ask them.");
       const r = host.saveStats && !unread ? host.saveStats(on) : { unsupported: true };
       if (!on) purgeStats(dataRoot);
       if (r.ok) { out(on ? 'Usage stats are on: from now on sutarta counts what it does here, on this machine only (sutarta stats, sutarta report).' : 'Usage stats are off, and the counts kept so far are deleted.'); return 0; }
-      if (r.unsupported) { out(`${on ? 'Not turned on' : 'The counts kept so far are deleted, but the setting isn\'t saved'} from here: ${on ? 'tell the person to' : 'to keep it off,'} ${host.words.setStats(on)}.`); return on ? 1 : 0; }
+      if (r.unsupported) { out(`${on ? 'Not turned on' : 'The counts kept so far are deleted, but the setting isn\'t saved'} from here: ${on ? 'tell the person to' : 'to keep it off,'} ${host.words.setStats(on, inTerminal(host, ['stats', what]))}`); return on ? 1 : 0; }
       throw new Refusal(1, `sutarta stats ${what}: ${r.error}.${on ? '' : ' The counts kept so far are deleted.'}`);
     }
     if (what !== undefined) throw new Refusal(2, `sutarta stats: "${what}" isn't on, off or nothing.`);
-    if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn)); return 0; }
+    if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn(inTerminal(host, ['stats', 'on'])))); return 0; }
     const since = sinceOf('stats', opt);
     const from = since ? `since ${since}` : 'since counting began';
     if (opt.all !== undefined) {
@@ -1171,7 +1173,7 @@ const commands = {
   },
 
   report({ opt }) {
-    if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn)); return 0; }
+    if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn(inTerminal(host, ['stats', 'on'])))); return 0; }
     out(report(dataRoot, { since: sinceOf('report', opt), names: opt.names !== undefined, version: host.version || '' }));
     return 0;
   },
@@ -1262,8 +1264,10 @@ function relist() {
 function approved(argv) {
   const { SUTARTA_SESSION: sid, SUTARTA_TOKEN: token } = process.env;
   if (sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token)) return true;
-  return host.byPerson ? host.byPerson(argv) : !sid;
+  return byPerson(argv);
 }
+/** Does a person run it themselves? @param {string[]} argv */
+const byPerson = (argv) => (host.byPerson ? host.byPerson(argv) : !process.env.SUTARTA_SESSION);
 
 // host: the host object (core/host.js) the adapter built for this run.
 /** @param {string[]} argv @param {{ host: Host }} run */
@@ -1297,7 +1301,7 @@ export async function main(argv, { host: h }) {
     const bare = no && !('place' in asks) && name === 'remember' ? replacesBare(opt, replacing(h, projectHere())) : '';
     if (bare) throw new Refusal(4, `sutarta remember: ${bare}`);
     if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nameIt(h, asks, argv)}`);
-    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${where(h, asks)}.` : `They can't be asked here. ${leftToThem(h, argv)}`}`);
+    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${themselves(h, asks, argv)}` : `They can't be asked here. ${leftToThem(h, argv)}`}`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     if (code === 0 && (name === 'shared' || name === 'team')) noteAgent(h, projectHere()); // the person's other agents come to know the space

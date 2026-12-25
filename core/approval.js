@@ -142,16 +142,23 @@ export function inTerminal(host, argv) {
   const env = Object.entries(set).flatMap(([k, v]) => (v ? [`${k}=${word(v)}`] : []));
   return [...env, 'sh', word(COMMAND), ...argv.map(word)].join(' ');
 }
-/** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv */
-export function leftToThem(host, argv) {
-  if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
+/** Which folder that is: for a line with more in it, a cd may stand before the command. */
+export const HERE = 'in this folder', THERE = 'in the folder that line would have run it in';
+/** How the person runs it themselves, with the whole command: their terminal has no sutarta of its own. @param {Host} host @param {Sensitive|Unnamed|Lessened|undefined} s @param {string[]} argv @param {string} [folder] */
+export function themselves(host, s, argv, folder = HERE) {
+  if (s?.here && host.words.typedHere) return `${where(host, s)}.`;
   // Ending a rule takes a reason: without one, the command would only fail in their terminal.
   const whole = argv[0] === 'end' && !argv.some((a) => /^--why(?:=|$)/.test(a)) ? [...argv, '--why', 'the person ended it'] : argv;
-  return `Tell the person what it does; they can run it themselves, in their own terminal, in this folder:\n${inTerminal(host, whole)}`;
+  return `in their own terminal, ${folder}:\n${inTerminal(host, whole)}`;
 }
-/** The same, for sharing with a place they didn't choose. @param {Host} host @param {Unnamed} s @param {string[]} argv */
-export function nameIt(host, { place, owner }, argv) {
-  if (!host.texts) return argv[1] === 'use' && place && !host.saveShared ? host.words.setByHand(place) : leftToThem(host, argv);
+/** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv @param {string} [folder] */
+export function leftToThem(host, argv, folder) {
+  if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
+  return `Tell the person what it does; they can run it themselves, ${themselves(host, undefined, argv, folder)}`;
+}
+/** The same, for sharing with a place they didn't choose. @param {Host} host @param {Unnamed} s @param {string[]} argv @param {string} [folder] */
+export function nameIt(host, { place, owner }, argv, folder) {
+  if (!host.texts) return argv[1] === 'use' && place && !host.saveShared ? host.words.setByHand(place, inTerminal(host, argv)) : leftToThem(host, argv, folder);
   const what = [...(place ? ['the address of the place'] : []), ...(owner ? ['the owner'] : [])].join(' and ');
   const first = place && argv[1] !== 'use' ? `run ${['sutarta', 'shared', 'use', place].map(word).join(' ')}, which saves it as their choice, and then this again` : 'run this again';
   return `Ask them, in a plain message, to write ${what} themselves if they want it (a yes to a suggestion doesn't name it), then ${first}.`;

@@ -42,7 +42,7 @@ export default {
     const extra = { SUTARTA_JUDGE: judge, ...env };
     const s = claude(root, data, extra);
     let approval = null; // the command a yes to the last question runs
-    const handed = () => Object.fromEntries([...fs.readFileSync(s.env.CLAUDE_ENV_FILE, 'utf8').matchAll(/^export (SUTARTA_\w+)='(.*)'$/gm)].map((m) => [m[1], m[2]]));
+    const handed = () => Object.fromEntries([...fs.readFileSync(s.env.CLAUDE_ENV_FILE, 'utf8').matchAll(/^export (SUTARTA_\w+)='(.*)'$/gm)].map((m) => [m[1], m[2].replaceAll("'\\''", "'")]));
     const by = (helper) => (helper ? { agent_id: helper, agent_type: 'general-purpose' } : {});
     return {
       root, data, first: said(s.first),

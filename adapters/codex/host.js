@@ -46,9 +46,9 @@ const words = {
   longFile: () => "Codex reads only the first 32 KB of a project's AGENTS.md files",
   noData: 'the plugin data folder is unknown (run it inside a Codex session with the plugin on)',
   teamOff: 'Ask the person which folder or git URL their repos should share rules in, then run: sutarta shared use <it>. It gives you the command they run themselves.',
-  statsOn: 'the person runs sutarta stats on in their own terminal',
-  setByHand: (where) => `Tell the person to run "sutarta shared use ${where}" in their own terminal.`,
-  setStats: (on) => `run "sutarta stats ${on ? 'on' : 'off'}" in their own terminal`,
+  statsOn: (run) => `the person runs this in their own terminal:\n${run}`,
+  setByHand: (_, run) => `Tell the person to run this in their own terminal, in this folder:\n${run}`,
+  setStats: (_, run) => `run this in their own terminal:\n${run}`,
 };
 
 /** @param {{ env?: Env, transcriptPath?: string|null }} [from] @returns {Host} */

@@ -93,7 +93,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
 | `attended` | the session counts as attended. Set `false` where nobody is there |
 | `texts`, `lastHeard` | it can't be told that the person named a place, so with `asks` they are asked each time, and without it this isn't done from a session, also when they named it: `sutarta shared use` (a folder too), `shared cover`, sharing through a git repo. Usage stats aren't turned on from a session either. Core tells the agent what the person does instead: a setting (`words`), or a command in their own terminal |
-| `personSet`, `saveShared`, `saveStats` | the person sets the shared space and usage stats by hand; core tells them how (`words.setByHand`, `words.setStats`) |
+| `personSet`, `saveShared`, `saveStats` | the person sets the shared space and usage stats by hand; core tells them how (`words.setByHand`, `words.setStats`, `words.statsOn`: each is given the whole command for their own terminal, which has no `sutarta` on its PATH) |
 | `guardSetting`, `ownEnv` | an agent that changes the CLI's own sutarta settings, or its variables on a command line, isn't stopped |
 | `switchesOff` | an agent that switches sutarta off in the CLI isn't stopped. With `asks`, the person is asked; a CLI that can't ask refuses it in `guardSetting`, as Codex and pi do. `undoes` in `core/guards.js` reads what a line does to the installed copy |
 | `agentFolders` | the agent can write into sutarta's data folder in another agent CLI that wasn't used in one of the person's projects yet, and so make up a yes there. Give the one from `adapters/others.js` |

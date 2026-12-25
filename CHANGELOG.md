@@ -12,6 +12,9 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, or "Friday 31 December" is a Thursday, the agent is told once and picks. You aren't asked.
+- **In Codex and pi, the commands sutarta gives you for your own terminal work there.** Removing a shared space was refused with "only the person can remove a shared space", to you as well. For turning on usage stats, and for a shared space that couldn't be saved, you got a bare `sutarta …`, which your terminal doesn't know; now it is the whole command.
+- In Claude Code, when sutarta leaves a command to you to run in your own terminal, it gives the whole command there too.
+- In Codex and pi, an agent could turn usage stats on by taking the session's variable out of its command. That is refused now.
 
 ## [0.13.0] - 2026-12-25
 

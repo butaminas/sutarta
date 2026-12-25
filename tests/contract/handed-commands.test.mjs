@@ -1,0 +1,171 @@
+// Every sutarta command that is handed to the person for their own terminal, taken from the text as printed and run
+// there: no variable of a session, no sutarta on the PATH, their own shell. Where the text comes from: leftToThem,
+// inTerminal and nameIt (core/approval.js), and a host's words setStats, statsOn and setByHand.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PLUGIN, tmpdir } from '../helpers.mjs';
+import { contract as onAll, withAsking, commandOf, shell, ok, idIn, git, put } from './drivers.mjs';
+import { SENSITIVE } from '../../core/approval.js';
+import { parseArgs } from '../../core/args.js';
+
+// The stand-in CLI isn't one the command itself knows, so nothing it prints can run.
+const contract = (title, fn) => onAll(title, fn, { on: withAsking.filter((d) => !/^fake/.test(d.name)) });
+
+const bin = tmpdir();
+fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+const SHELLS = ['/bin/sh', '/bin/bash', '/bin/zsh'].filter((f) => fs.existsSync(f));
+/** What the person's own terminal has. */
+const theirEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:SUTARTA|CLAUDE|CODEX|PLUGIN|PI)(?:_|CODE|$)/.test(k))), PATH: `${bin}:/usr/bin:/bin` });
+const theirs = (line, cwd, sh = SHELLS.at(-1)) => spawnSync(sh, ['-c', line], { cwd, encoding: 'utf8', env: theirEnv() });
+
+/** The one command for their terminal in a text, whole. */
+function given(text) {
+  const all = [...text.matchAll(/SUTARTA_HOST=.* sh .*$/gm)].map((m) => m[0]);
+  assert.equal(all.length, 1, `one whole command for their own terminal:\n${text}`);
+  return all[0];
+}
+
+const save = (s, kind, ...more) => idIn(ok(s.sutarta('remember', '--kind', kind, '--text', `Leave this ${kind} alone`, '--who', 'Ana', '--why', 'none', ...more)));
+const hold = (s, ...more) => save(s, 'hold', '--until', 'Ana says so', '--paths', 'docs/**', ...more);
+const listed = (s) => ok(s.agentRuns(['list'])).stdout;
+const repo = (host, name = 'web') => { const root = host.project(); git(root, 'remote', 'add', 'origin', `https://example.invalid/acme/${name}.git`); return root; };
+const lists = (names) => JSON.stringify({ version: 1, name: 'team', repos: Object.fromEntries(names.map((n) => [n, { match: [`example.invalid/acme/${n}`] }])) });
+const folder = (...names) => { const d = path.join(tmpdir(), "the team's rules"); put(d, 'repos.json', lists(names)); return d; };
+/** A shared git repo that lists these projects. */
+function space(...names) {
+  const src = tmpdir(), bare = path.join(tmpdir(), 'rules.git');
+  put(src, 'repos.json', lists(names));
+  git(src, 'init', '-q', '-b', 'main'); git(src, 'add', '-A'); git(src, 'commit', '-qm', 'start'); git(src, 'clone', '-q', '--bare', src, bare);
+  return { url: `file://${bare}`, has: () => git(src, '--git-dir', bare, 'show', 'main:repos.json') };
+}
+/** As the person's setting writes a folder with a space in its name. */
+const named = (dir) => `"${dir}"`;
+const start = (host, { root = host.project(), ...opts } = {}) => { const s = host.session(root, opts); s.says('Leave docs alone until Ana says so.'); return s; };
+const within = (host, dir, root = repo(host)) => start(host, { root, env: { SUTARTA_SHARED: dir } });
+
+// Each: the session, the command as the agent runs it, and what shows that the person's own run of it worked.
+const HANDED = {
+  'end a hold': (host) => { const s = start(host), id = hold(s); return { s, args: ['end', id, '--why', "it's done; (really) > that"], did: () => assert.ok(!listed(s).includes(id)) }; },
+  'end a block': (host) => { const s = start(host), id = save(s, 'block', '--run', 'npm run db:fresh', '--start', 'strict'); return { s, args: ['end', id, '--why', 'done'], did: () => assert.equal(s.tries(shell('npm run db:fresh')).refused, '') }; },
+  'end a rule in a shared folder': (host) => { const s = within(host, named(folder('web', 'api'))), id = hold(s); return { s, args: ['end', id, '--why', 'done'], did: () => assert.ok(!listed(s).includes(id)) }; },
+  'move a rule out of a shared space': (host) => { const dir = folder('web', 'api'), s = within(host, named(dir)), id = hold(s); return { s, args: ['move', id, '--to', 'me'], did: () => assert.ok(!/status: active/.test(fs.existsSync(path.join(dir, `memories/${id}.md`)) ? fs.readFileSync(path.join(dir, `memories/${id}.md`), 'utf8') : '')) }; },
+  'a rule that takes the place of another': (host) => {
+    const s = start(host), old = hold(s);
+    return { s, args: ['remember', '--kind', 'hold', '--text', 'Leave the API docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/api.md', '--replaces', old], did: () => { assert.ok(!listed(s).includes(old)); assert.match(listed(s), /Leave the API docs alone/); } };
+  },
+  'drop a rule agreed for this repo': (host) => {
+    const dir = folder('web', 'api'), other = within(host, named(dir), repo(host, 'api'));
+    ok(other.agentRuns(['place', '--kind', 'convention', '--text', 'Dates are ISO', '--who', 'me', '--why', 'none', '--repos', 'web']));
+    const id = path.basename(fs.readdirSync(path.join(dir, 'memories')).find((f) => f.endsWith('.md')), '.md');
+    return { s: within(host, named(dir)), args: ['place', '--from', id, '--decline', 'not here'], did: (r) => assert.match(r.stdout, /Declined here/) };
+  },
+  'remove a shared folder': (host) => { const dir = folder('web'), s = within(host, named(dir)); return { s, args: ['shared', 'remove', 'team'], did: () => assert.ok(!fs.existsSync(path.join(dir, 'repos.json'))) }; },
+  'remove the copy of a shared git repo': (host) => { const { url, has } = space('web'), s = within(host, url); return { s, args: ['shared', 'remove', 'team'], did: (r) => { assert.match(r.stdout, /Removed this machine's copy of team/); assert.match(has(), /acme\/web/); } }; },
+  'install the commit check': (host) => { const s = start(host); return { s, args: ['hook', 'install'], did: () => assert.ok(fs.existsSync(path.join(s.root, '.git/hooks/pre-commit'))) }; },
+  'remove the commit check': (host) => { const s = start(host); ok(s.personRuns('hook', 'install')); return { s, args: ['hook', 'remove'], did: () => assert.ok(!fs.existsSync(path.join(s.root, '.git/hooks/pre-commit'))) }; },
+  'stats off': (host) => { const s = start(host); return { s, args: ['stats', 'off'], did: (r) => assert.match(r.stdout, /counts kept so far are deleted/) }; },
+  'use a shared folder': (host) => { const s = start(host, { root: repo(host) }), dir = path.join(tmpdir(), "the team's rules"); return { s, args: ['shared', 'use', dir], did: () => assert.match(fs.readFileSync(path.join(dir, 'repos.json'), 'utf8'), /acme\/web/) }; },
+  'use a shared git repo': (host) => { const { url, has } = space('api'), s = start(host, { root: repo(host) }); return { s, args: ['shared', 'use', url], did: () => assert.match(has(), /acme\/web/) }; },
+  'connect to a shared git repo': (host) => { const { url, has } = space('api'), s = within(host, url); return { s, args: ['shared', 'connect'], did: () => assert.match(has(), /acme\/web/) }; },
+  'cover the repos of an owner': (host) => { const { url, has } = space('web'), s = within(host, url); return { s, args: ['shared', 'cover', 'example.invalid/acme/*'], did: () => assert.match(has(), /acme\/\*/) }; },
+  'accept a shared git repo': (host) => { const { url } = space('web'), s = within(host, url); return { s, args: ['shared', 'accept', 'team'], did: (r) => assert.match(r.stdout, /This machine now keeps memories/) }; },
+};
+
+for (const [name, make] of Object.entries(HANDED)) {
+  contract(`handed to the person, it works in their own terminal: ${name}`, (host) => {
+    const asks = host.can.includes('ask');
+    // The hook's text, where nobody can be asked; and the command's own, for a call the hook could not see.
+    for (const by of asks ? ['command'] : ['hook', 'command']) {
+      const { s, args, did } = make(host);
+      const text = by === 'hook' ? s.tries(shell(commandOf(args))).refused : s.agentRuns(args).stderr;
+      if (asks && args[1] === 'remove' && args[0] === 'shared') { assert.match(text, /they can run it themselves, after ! in this session/); continue; }
+      const line = given(text);
+      assert.match(text, /in their own terminal, in this folder:\n/);
+      did(ok(theirs(line, s.root)));
+    }
+  });
+}
+
+contract('every kind of command that waits for the person is among those tried here', (host) => {
+  const tried = Object.values(HANDED).map((make) => parseArgs(make(host).args));
+  for (const x of SENSITIVE) assert.ok(tried.some((a) => x.is(a)), x.does);
+});
+
+contract('the command reads the same in each shell the person may have', (host) => {
+  for (const sh of SHELLS) {
+    const s = start(host), id = hold(s), why = 'it\'s "over": $HOME `x` \\n *.js ~ {1,2} !! #1';
+    const r = ok(theirs(given(s.agentRuns(['end', id, '--why', why]).stderr), s.root, sh));
+    assert.ok(r.stdout.includes(why), `${sh}: ${r.stdout}`);
+  }
+});
+
+contract('where nobody can be asked: the command in the session start and the list, with an id and a reason in it', (host) => {
+  if (host.can.includes('ask')) return;
+  for (const from of [(s) => host.session(s.root, { data: s.data }).first.context, listed]) {
+    const s = start(host), id = hold(s), line = given(from(s));
+    assert.match(line, / <id> --why '<what ended it>'$/);
+    ok(theirs(line.replace('<id>', id).replace('<what ended it>', 'the review is over'), s.root));
+    assert.ok(!listed(s).includes(id));
+  }
+});
+
+contract('where nobody can be asked: the way to lift a block, when the agent wrote the end in a longer line', (host) => {
+  if (host.can.includes('ask')) return;
+  const s = start(host), id = save(s, 'block', '--run', 'npm run db:fresh', '--start', 'strict');
+  ok(theirs(given(s.tries(shell(`cd . && sutarta end ${id} --why "$WHY"`)).refused), s.root));
+  assert.equal(s.tries(shell('npm run db:fresh')).refused, '');
+});
+
+contract('where nobody can be asked: a line that goes to another folder first gets the command for that folder', (host) => {
+  if (host.can.includes('ask')) return;
+  const s = start(host), other = host.project();
+  const text = s.tries(shell(`cd '${other}' && sutarta hook install`)).refused;
+  assert.match(text, /in the folder that line would have run it in:/);
+  assert.ok(!text.includes(path.basename(s.root)), 'it names no other folder');
+  ok(theirs(given(text), other));
+  assert.ok(fs.existsSync(path.join(other, '.git/hooks/pre-commit')));
+});
+
+contract("a teammate's command for the commit check, with the plugin folder and nothing else", (host) => {
+  const s = start(host), said = ok(s.personRuns('hook', 'install')).stdout, line = /^ {2}(sh <plugin folder>.*)$/m.exec(said)?.[1], theirRepo = host.project();
+  assert.ok(line, said);
+  ok(theirs(line.replace('<plugin folder>', `'${PLUGIN}'`), theirRepo));
+  assert.ok(fs.existsSync(path.join(theirRepo, '.git/hooks/pre-commit')));
+});
+
+contract('usage stats: where the person turns them on in their own terminal, each text gives the whole command', (host) => {
+  if (host.can.includes('ask')) return;
+  for (const args of [['stats'], ['report'], ['stats', 'on']]) {
+    const s = start(host), r = s.agentRuns(args), line = given(r.stdout + r.stderr);
+    assert.match(ok(theirs(line, s.root)).stdout, /Usage stats are on/, args.join(' '));
+    assert.doesNotMatch(ok(s.agentRuns(['stats'])).stdout, /Usage stats are off/);
+  }
+});
+
+contract('a shared space that could not be saved: the command to try again is whole, and names one place', (host) => {
+  if (host.can.includes('ask')) return;
+  const s = start(host, { root: repo(host) }), one = path.join(tmpdir(), 'one'), two = path.join(tmpdir(), 'two rules'), settings = path.join(s.data, 'settings.json');
+  ok(s.personRuns('shared', 'use', one));
+  const was = fs.readFileSync(settings);
+  fs.rmSync(settings); fs.mkdirSync(settings); // can't be read or written, also by root
+  const r = s.personRuns('shared', 'use', two);
+  assert.notEqual(r.status, 0, r.stdout);
+  const line = given(r.stderr);
+  fs.rmdirSync(settings); fs.writeFileSync(settings, was);
+  assert.match(ok(theirs(line, s.root)).stdout, /^Saved: .*two rules is now also the shared space/);
+});
+
+contract("what an agent's shell takes out of its own environment makes no command the person's", (host) => {
+  const dir = folder('web'), s = within(host, named(dir)), id = hold(s);
+  const lines = (command) => [command, `env -u SUTARTA_SESSION ${command}`, `SUTARTA_SESSION= ${command}`, `unset SUTARTA_SESSION; ${command}`];
+  for (const args of [['end', id, '--why', 'x'], ['shared', 'remove', 'team'], ['stats', 'on']]) {
+    for (const c of lines(commandOf(args))) {
+      assert.notEqual(s.agentShell(c).status, 0, c);
+      assert.ok(fs.existsSync(path.join(dir, 'repos.json')), c);
+    }
+  }
+  assert.ok(listed(s).includes(id));
+  assert.match(ok(s.agentRuns(['stats'])).stdout, /Usage stats are off/);
+});

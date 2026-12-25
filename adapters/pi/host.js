@@ -45,9 +45,9 @@ const words = {
   longFile: () => 'pi sends the whole file along with every request',
   noData: 'the plugin data folder is unknown (run it inside a pi session with sutarta installed)',
   teamOff: 'Ask the person which folder or git URL their repos should share rules in, then run: sutarta shared use <it>. It gives you the command they run themselves.',
-  statsOn: 'the person runs sutarta stats on in their own terminal',
-  setByHand: (where) => `Tell the person to run "sutarta shared use ${where}" in their own terminal.`,
-  setStats: (on) => `run "sutarta stats ${on ? 'on' : 'off'}" in their own terminal`,
+  statsOn: (run) => `the person runs this in their own terminal:\n${run}`,
+  setByHand: (_, run) => `Tell the person to run this in their own terminal, in this folder:\n${run}`,
+  setStats: (_, run) => `run this in their own terminal:\n${run}`,
 };
 
 /** agentDir, given, hasUI, typed and hand come from hook.js only; given: the data folder the extension gives. @param {{ env?: Env, transcriptPath?: string|null, agentDir?: string, given?: string|null, hasUI?: boolean, typed?: boolean, hand?: (vars: Record<string, string>) => void }} [from] @returns {Host} */
