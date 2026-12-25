@@ -63,7 +63,7 @@ test('greeting: the first session after install says one line, once; a folder al
   const data = tmpdir();
   const on = { SUTARTA_GREETING: '' };
   const first = ctxOf(session(root, data, on).first);
-  assert.match(first, /first session with sutarta\. Start your first reply with this one line/);
+  assert.match(first, /first session with sutarta\. Put this one line, in the person\'s language, above your first reply, which still says all you did, a rule you kept too: "Sutarta is on/);
   assert.match(first, /tell me to remember a rule any time/);
   assert.equal((first.match(/first session/g) || []).length, 1);
   assert.ok(fs.existsSync(path.join(data, 'greeted')));

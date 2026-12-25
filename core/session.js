@@ -468,7 +468,7 @@ const byRoom = (named) => {
   /** @type {Map<string, string[]>} */
   const g = new Map();
   for (const x of named) g.set(x.room.name, [...(g.get(x.room.name) || []), x.self ? `${x.name} (this repo)` : x.name]);
-  return [...g].map(([room, names]) => `${room}: ${names.join(', ')}`).join('; ');
+  return [...g].map(([room, names], i) => `${names.join(', ')} in ${i ? '' : 'space '}"${room}"`).join('; ');
 };
 const RECORD_FOR = (/** @type {Host['words']} */ w) => `For them: --repos <names> with the ${w.remember} (a rule, a note) or sutarta place (a convention); if the person's words could mean different repos, ask which.`;
 // The start line: where what is recorded here goes, the repos the session reaches, and how to record
@@ -477,7 +477,7 @@ const RECORD_FOR = (/** @type {Host['words']} */ w) => `For them: --repos <names
 function reachLines(ctx, store) {
   const { named, unread } = reachNames(ctx);
   const none = unread.length ? ` In no shared space you can read: ${unread.join(', ')} (if the person means them too, name them in --repos; sutarta says what was left out).` : '';
-  const reach = (named.length > 1 || (named.length && !named[0].self) ? ` Repos you reach, by shared space: ${byRoom(named)}.` : '') + none;
+  const reach = (named.length > 1 || (named.length && !named[0].self) ? ` Repos you reach: ${byRoom(named)}.` : '') + none;
   const w = ctx.host.words;
   const t = store.team;
   const roomName = t ? (rooms(ctx.host.dataRoot, ctx.host.env).find((r) => r.id === t.id)?.name || t.url) : null;
@@ -528,7 +528,7 @@ function greeting(data, team, env = {}) {
   markGreeted(data);
   if (!fresh) return '';
   const space = team && team.error === undefined ? ` Your shared space is set: ${team.url}.` : '';
-  return `${P}first session with sutarta. Start your first reply with this one line, in the person's language, then go on as usual: "Sutarta is on: it remembers the rules you agree on and brings each one up where it applies. Just talk to me, and tell me to remember a rule any time.${space}"`;
+  return `${P}first session with sutarta. Put this one line, in the person's language, above your first reply, which still says all you did, a rule you kept too: "Sutarta is on: it remembers the rules you agree on and brings each one up where it applies. Just talk to me, and tell me to remember a rule any time.${space}"`;
 }
 
 // The rules index in the data folder (listing.js), brought up to date. Nothing is said about it.
@@ -618,7 +618,7 @@ export function sessionStart(ctx, { source = null } = {}) {
     lines.push(unreadLines(store, host));
   } catch { /* the rules themselves hold all the same */ }
   // No model reads the messages for this host, and the wordings core knows are few.
-  if (!host.judges && !store.readOnly) lines.push(`${P}only wordings such as "from now on" are noticed in what the person writes. Read each message for the rest: when part of it holds beyond the task ("for all our repos: …", "we use …"), answering "noted" keeps nothing, and the next session won't know it. Record it with the ${host.words.remember} before you answer; sutarta is a command for your shell.`);
+  if (!host.judges && !store.readOnly) lines.push(`${P}only wordings such as "from now on" are noticed in what the person writes. Read each message for the rest: when part of it holds beyond the task ("for all our repos: …", "we use …"), answering "noted" keeps nothing. Record it with the ${host.words.remember} before you answer; sutarta is a command for your shell, even if \`which\` finds none.`);
   if ((source === 'startup' || source == null) && host.attended !== false) { try { lines.push(greeting(data, team, host.env)); } catch { /* next session */ } }
   if (team) {
     try { const all = pendingFor(store, project.root, host); if (all.length) lines.push(...pendingLines(all.slice(0, PENDING_SHOWN), all.length - PENDING_SHOWN)); } catch { /* next session */ }
@@ -1184,7 +1184,7 @@ export function afterTool(ctx, call) {
     else if (turn && masked) { noteFailure(turn, c, 'Exit code 1', false); if ((turn.fails || []).length || turn.failed) setAfterFlag(host.dataRoot, sid, true); }
     else if (turn && shell && !edited) noteSuccess(turn, c);
     const sure = turn?.lesson ? 2 : turn?.retry ? 1 : 0; // the same command working says more than another one did, so it is told after that too
-    if (turn && sure > (turn.lessonTold || 0) && !turn.learned && !turn.setup && !ctx.helper && !nudgeOff(host)) { turn.lessonTold = sure; lesson = `${P}${lessonLine(host.words, !!turn.lesson)}`; }
+    if (turn && sure > (turn.lessonTold || 0) && !turn.learned && !turn.setup && !ctx.helper && !nudgeOff(host)) { turn.lessonTold = sure; lesson = `${P}${lessonLine(!!turn.lesson)}`; }
     if (shell) for (const r of rs) { const m = r.s.rules(); if (m.moment.length) momentBookkeeping({ rules: m, root: r.s.root, command: r.command || '', cur }); }
   });
   if (saves) { try { settleRemarks(store, sid, saves); } catch { /* listed a while longer */ } }

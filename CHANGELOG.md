@@ -4,15 +4,25 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
-### Changed
-
-- A block on `git clean` whose paths are only submodule folders no longer stops it in the other submodules: with it blocked for `packages/submodule-b`, `cd packages/submodule-a && git clean -fd` runs. A block on a script (`npm run reset`) or any other command for one submodule also stops it in the others, as before.
-- A note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`) is no longer saved without a word: the agent is told once, and corrects it or saves it for later. You aren't asked.
-
 ### Fixed
 
 - **A block on a command in a submodule's folder now stops every way to run it there.** Saved in the main repo with `packages/submodule-c` as its path, it let `npm --prefix packages/submodule-c run reset`, `pnpm --filter`, the script's own path and `git submodule foreach` through. Blocks you saved earlier start working as they are.
 - A rule that the agent writes into `CLAUDE.md` or `AGENTS.md` with a script (`python3 - <<EOF`) counts as recorded. Before, the agent was told in a later session that it wasn't, and wrote it again.
+- A rule for a task ("one file a commit") came up at `git commit`, but not when a here-document stood before it in the same command. Now it does.
+- When a rule holds back an edit and a `git commit` in one command, the agent is told that the edit didn't happen either. It used to go on as if it had.
+- A rule sutarta put in your instruction file, still there word for word, is no longer rewritten when the agent records it once more.
+- "All the submodules" for a rule that one of them can't get, since no shared space you can read lists it: the agent is told which one, to tell you.
+- After a failure, the agent is given the command that records the lesson as learned from that failure. It could be saved as if you had said it.
+- "Never run the reset script" no longer also stops every change to `package.json`: agents are told to name the command or the files, whichever the rule is about.
+- The first reply after the install also says that your rule was kept, not only that sutarta is on.
+- An option the agent gives empty (`--written ''`) counts as left out.
+- In pi, a sutarta command that doesn't exist gets the usage error also when it is run the way sutarta writes it for your terminal. It was refused as "switching off sutarta".
+- A `find` in Claude Code's settings folder that runs `rsync --remove-source-files {} {}.bak` is no longer taken for a plain copy: it moves the settings away, so you are asked first.
+
+### Changed
+
+- A block on `git clean` whose paths are only submodule folders no longer stops it in the other submodules: with it blocked for `packages/submodule-b`, `cd packages/submodule-a && git clean -fd` runs. A block on a script (`npm run reset`) or any other command for one submodule also stops it in the others, as before.
+- A note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`) is no longer saved without a word: the agent is told once, and corrects it or saves it for later. You aren't asked.
 
 ## [0.12.0] - 2026-12-25
 

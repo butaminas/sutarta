@@ -6,7 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { over, branchGone, dayOver, endsInGit, holdFor, writesIn, triggerIndex, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { over, branchGone, dayOver, endsInGit, holdFor, writesIn, triggerIndex, heredocs, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
@@ -190,6 +190,9 @@ const momentOf = (m) => ({ before: m.meta.before, run: typeof m.meta.run === 'st
 /** @param {Memory} b */
 export const runsOf = (b) => (Array.isArray(b.meta.run) ? b.meta.run.filter((r) => typeof r === 'string') : []);
 
+// An edit before it in the same command didn't happen either, and an agent that goes on after the refusal misses that.
+const noneRan = (/** @type {string} */ command, /** @type {string|undefined} */ trigger) => (trigger && triggerIndex(command, trigger) > 0 ? ' Nothing in this command ran, an edit in it neither.' : '');
+
 // A moment rule: its command is about to run without the precondition. Denied (at most twice per
 // prompt, so a precondition that can't run doesn't trap the agent), unless it ran earlier in the
 // session since the last time, or runs first in the same command line.
@@ -205,7 +208,7 @@ export function checkMoment({ rules, root, command, session, turnKey, repo = nul
     const n = (session.refused || []).filter((k) => k === key).length;
     if (n >= 2) continue;
     return {
-      out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${before}\`: ${said(m, root)}. Run \`${run}\` first and fix what it reports, then run this again (or chain them: \`${run} && …\`).`),
+      out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${before}\`: ${said(m, root)}.${noneRan(command, before)} Run \`${run}\` first and fix what it reports, then run this again (or chain them: \`${run} && …\`).`),
       keys: [key],
     };
   }
@@ -226,10 +229,11 @@ function readOnlyForm(argv, trigger) {
 export function checkTaskTrigger({ rules, root, command, session, repo = null }) {
   for (const t of rules.task) {
     const triggers = String(t.meta.trigger || '').split(',').map((s) => s.trim()).filter(Boolean);
-    if (!triggers.some((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(command)[i]?.argv || [], tr); })) continue;
+    const hit = triggers.find((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(heredocs(command).text)[i]?.argv || [], tr); });
+    if (!hit) continue;
     const key = `task:${t.meta.id}`;
     if ((session.refused || []).includes(key)) continue;
-    return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}. If this command follows it, run it again; otherwise change it first.`), keys: [key] };
+    return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}.${noneRan(command, hit)} If this command follows it, run it again; otherwise change it first.`), keys: [key] };
   }
   return null;
 }

@@ -239,7 +239,54 @@ export const HAND_LINE = 'Never add a `— name, date` ending to a line that has
 // --- the whole command ------------------------------------------------------------------------------
 
 // host: the host object (host.js); heard: () => the person's words this session (a Set), or null.
-/** What place prints, and the edit it stands for. @typedef {{ text: string, target: string, line: string, replaces?: Same|null, after?: Same }} Placing */
+/** What place prints, and the edit it stands for; there: the rule is in that file already, and no edit is given.
+ * @typedef {{ text: string, target: string, line: string, replaces?: Same|null, after?: Same, there?: boolean }} Placing */
+
+// The files a rule for the whole project may stand in, each read as a whole.
+/** @param {string} root @param {Host} host @param {boolean} together */
+const wholeFiles = (root, host, together) => [host.files.main(root), ...(host.files.mains ? host.files.mains(root) : []), ...(together && host.files.unloaded ? host.files.unloaded(root).filter((f) => !f.paths.length).map((f) => f.file) : [])];
+const sameText = (/** @type {string} */ s) => s.normalize('NFC').replace(/\s+/g, ' ').trim().replace(/(?<!\.)\.$/, '');
+// The lines sutarta wrote in a file, as it wrote them: "- <rule> — <who>, <date>: <why>", each a bullet of its own and
+// whole. Not what a code block or a comment shows, nor a line that goes on below (an exception, a list of its own).
+/** @param {string} root @param {string} file */
+function ownLines(root, file) {
+  const lines = stripFrontmatterWithOffset(readSafe(path.join(root, file))).lines, out = [];
+  let fence = '', comment = false;
+  for (const [i, { n, line }] of lines.entries()) {
+    const mark = comment ? null : /^\s*(?:[-*+]\s+)?(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) { if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = ''; continue; }
+    if (mark) { fence = mark[1]; continue; }
+    const inside = comment;
+    /** @type {number} */
+    const end = comment ? line.indexOf('-->') : -3;
+    if (inside && end < 0) continue;
+    comment = line.slice(end + 3).replace(/<!--.*?-->/g, '').includes('<!--');
+    const own = !inside && !comment && line.startsWith('- ') && PROV.exec(line);
+    if (!own) continue;
+    const next = lines[i + 1]?.line || '', below = lines.slice(i + 1).find((l) => l.line.trim())?.line || '';
+    if (/^\s/.test(below) || (next.trim() && !/^(?:[-*+]\s|\d+[.)]\s|#|<!--|`{3}|~{3})/.test(next))) continue;
+    out.push({ n, line, rule: rulePart(line), why: own[3] || '' });
+  }
+  return out;
+}
+// The line that says this rule already, where it would go. A reason its ending doesn't give is news.
+/** @param {Options} opt @param {string} root @param {Host} host @param {boolean} together @returns {FileLine|null} */
+function standing(opt, root, host, together) {
+  const { kind, text, why } = opt;
+  if (typeof text !== 'string' || typeof why !== 'string') return null;
+  /** @type {string[]} */
+  let files;
+  try {
+    const where = kind === 'lesson' ? { all: true, glob: '' } : resolveWhere(opt.where, root, text, host.files.ownDirs);
+    files = where.all ? wholeFiles(root, host, together) : [host.files.folderFile(root, /** @type {string} */ (where.glob)).file];
+  } catch { return null; } // refused below, with what is wrong
+  const none = /^(?:none|-|n\/a|no reason)$/i.test(why.trim());
+  for (const file of new Set(files)) {
+    const l = ownLines(root, file).find((x) => sameText(x.rule) === sameText(text) && (none || sameText(x.why) === sameText(why)));
+    if (l) return { file, line: l.n, text: l.line };
+  }
+  return null;
+}
 // together: the person's other agents share the project's rules (together.js), so the files only those read count too.
 /** @param {Options} opt @param {{ root: string, host: Host, now?: Date, heard?: () => Set<string>|null, together?: boolean }} ctx @returns {Placing} */
 export function place(opt, { root, host, now = new Date(), heard = () => null, together = false }) {
@@ -254,6 +301,8 @@ export function place(opt, { root, host, now = new Date(), heard = () => null, t
   if (opt.failed !== undefined && !failed) throw new Refusal(2, "sutarta place: --failed takes the command that failed, e.g. --failed 'npm test'");
   if (!failed && (!opt.who || opt.who === true)) throw new Refusal(2, `sutarta place: add --who '<who decided or said it>' (me = the person you are talking to; several: 'Ana, me')${kind === 'lesson' ? ", or --failed '<the command that failed>' for a lesson learned from a failure" : ''}`);
   if (typeof why !== 'string' || !why) throw new Refusal(2, "sutarta place: add --why '<the reason they gave>', or --why none if they gave none");
+  const there = opt.from === undefined ? standing(opt, root, host, together) : null; // a kept rule is marked as placed by its edit
+  if (there) return { text: `Already recorded in ${there.file}, line ${there.line}: nothing to do.\n`, target: there.file, line: there.text, there: true };
   // A lesson's reason comes from the failure and the code, not from the person.
   if (kind !== 'lesson' && unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
   const date = resolveWhen(opt.when ?? 'today', now);
@@ -270,7 +319,7 @@ export function place(opt, { root, host, now = new Date(), heard = () => null, t
   const theirs = together && files.unloaded ? files.unloaded(root) : [];
   const list = () => [...new Set([...files.list(root), ...theirs.map((f) => f.file)])];
   const same = findSameTopic(root, list, to.file, text, kind);
-  const wide = where.all ? [...(files.mains ? files.mains(root) : []), ...theirs.filter((f) => !f.paths.length).map((f) => f.file)] : [];
+  const wide = where.all ? wholeFiles(root, host, together) : [];
   const target = same && (same.plugin || same.sameCommand) && wide.includes(same.file) ? same.file : to.file;
   let isNew = to.isNew;
   if (!isNew && !fs.existsSync(path.join(root, target))) isNew = true;

@@ -69,7 +69,7 @@ test('a find that only reads or copies the settings passes, one that writes them
     'python3 -m json.tool {}', 'node --check {}', 'bash -n {}', 'env A=1 cp {} /tmp/backup/',
   ]) assert.equal(find(run), null, run);
   for (const run of [
-    'cp /tmp/x.json {}', 'cp /dev/null {}', 'cp {} .claude/settings.json', 'cp -t {} /tmp/x', 'cp /tmp/x {}/settings.json', 'mv {} /tmp/backup/', 'mv /tmp/x {}', 'ln -sf /tmp/x {}', 'rsync -a --remove-source-files {} /tmp/backup/', 'rsync /tmp/x {}', 'rsync -tr /tmp/x {}', "sh -c 'echo > \"$1\"' _ {}",
+    'cp /tmp/x.json {}', 'cp /dev/null {}', 'cp {} .claude/settings.json', 'cp -t {} /tmp/x', 'cp /tmp/x {}/settings.json', 'mv {} /tmp/backup/', 'mv /tmp/x {}', 'ln -sf /tmp/x {}', 'rsync -a --remove-source-files {} /tmp/backup/', 'rsync -a --remove-source-files {} {}.bak', 'rsync /tmp/x {}', 'rsync -tr /tmp/x {}', "sh -c 'echo > \"$1\"' _ {}",
     "sh -c 'cat \"$1\" | tee \"$1\"' _ {}", "sh -c 'echo $(rm \"$1\")' _ {}", 'sh /tmp/x.sh {}', 'python3 -m json.tool {} {}', 'node /tmp/x.js {}', 'unlink {}', 'truncate -s 0 {}',
   ]) assert.ok(find(run), run);
 });

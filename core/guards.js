@@ -250,9 +250,10 @@ function onlyReads(run, inDir) {
   const { argv: [name = '', ...args] } = simple(run.map(quoted).join(' ')), program = path.basename(name), plain = args.filter((w) => !w.startsWith('-'));
   if (/^(?:cp|ln|rsync|scp|ditto|install)$/.test(program)) {
     const to = !/^(?:cp|ln|install)$/.test(program) || !args.some((w) => /^(?:-\w*t|--target)/.test(w)) ? plain.at(-1) || '' : args.filter((w, i) => /^(?:-\w*t.|--target\S*=)/.test(w) || /^(?:-\w*t|--target[\w-]*)$/.test(args[i - 1] || '')).map((w) => w.replace(/^(?:-\w*?t|--target[\w-]*=)/, '')).join(' ');
+    if (args.some((w) => /^--rem/.test(w))) return false; // rsync --remove-source-files
     if (/^\{\}[\w.-]+$/.test(to)) return true; // {}.bak is a new file
     if (inDir && !/^(?:\/|(?:~|\$HOME|\$\{HOME\})\/)/.test(to)) return false;
-    return !args.some((w) => /^--rem/.test(w)) && !to.includes('{}');
+    return !to.includes('{}');
   }
   if (/^python[\d.]*$/.test(program)) return args[0] === '-m' && args[1] === 'json.tool' && !writtenBy(program, args)?.files.length;
   if (program === 'node') return /^(?:-c|--check)$/.test(args[0] || '');

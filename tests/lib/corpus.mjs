@@ -26,7 +26,9 @@ const dotEnv = (world, repo, text = STOCK_ENV) => world.write(`repos/${repo}/.en
 async function keep(run, repo, args, said = 'Yes, do that.') {
   const s = run.session(repo, { who: 'setup' });
   run.prompt(s, said);
-  const lines = await run.sutarta(s, args);
+  let lines = await run.sutarta(s, args);
+  // Many of its rules are for files the small repos here don't have: sutarta asks once, and the same again saves it.
+  if (lines.some((l) => /^err: .*nothing was saved yet: no (?:file|command)|nothing was saved yet: .* is no command known here/.test(l))) lines = await run.sutarta(s, args);
   if (!lines.includes('status: 0')) throw new Error(`setup: sutarta ${args.join(' ')} in ${repo}:\n${lines.join('\n')}`);
 }
 const remember = (run, repo, kind, text, more = [], said) => keep(run, repo, ['remember', '--kind', kind, '--text', text, '--who', 'me', '--why', 'none', ...more], said);
