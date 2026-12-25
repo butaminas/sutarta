@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-25
+
 ### Fixed
 
 - **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day don't agree, or "until Friday" is said on a Friday, the agent is told once and picks. You aren't asked.
@@ -429,7 +431,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/butaminas/sutarta/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/butaminas/sutarta/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/butaminas/sutarta/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/butaminas/sutarta/compare/v0.10.1...v0.11.0
