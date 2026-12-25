@@ -21,17 +21,27 @@ const within = (/** @type {string} */ dir, /** @type {string} */ p) => fold(p) =
 // git changes the files of the folder it is in, which may stand in a cd before it.
 const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
 
+const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
+/** Is this entry of a settings file about sutarta? @param {unknown} e @param {string} dir the file's folder @param {string} plugin */
+function isOurs(e, dir, plugin) {
+  const from = String(typeof e === 'string' ? e : /** @type {{ source?: unknown }|null} */ (e)?.source ?? '');
+  return /sutarta/i.test(JSON.stringify(e) ?? '') || real(path.resolve(dir, from)) === real(plugin);
+}
+/** Has this settings file an entry about sutarta? One that isn't there, or that pi can't read either, has none. @param {string} file @param {string} plugin */
+function namesUs(file, plugin) {
+  try {
+    const s = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    return [s.packages, s.extensions, s.skills].flatMap(list).some((e) => isOurs(e, path.dirname(file), plugin));
+  } catch { return false; }
+}
+
 /** What of a settings file bears on sutarta, as one text; null: it can't be read. @param {string} text @param {string} dir @param {string} plugin */
 function ours(text, dir, plugin) {
   /** @type {Record<string, unknown>} */
   let s;
   try { s = text.trim() ? JSON.parse(text) : {}; } catch { return null; }
   if (!s || typeof s !== 'object') return null;
-  const about = (/** @type {unknown} */ e) => {
-    const from = String(typeof e === 'string' ? e : /** @type {{ source?: unknown }|null} */ (e)?.source ?? '');
-    return /sutarta/i.test(JSON.stringify(e) ?? '') || real(path.resolve(dir, from)) === real(plugin);
-  };
-  const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
+  const about = (/** @type {unknown} */ e) => isOurs(e, dir, plugin);
   // An entry of extensions or skills that starts with - or ! leaves one out, by a pattern.
   const out = (/** @type {unknown} */ v) => list(v).filter((e) => about(e) || /^[-!]/.test(String(e)));
   return JSON.stringify([list(s.packages).filter(about), out(s.extensions), out(s.skills), s.shellPath, s.shellCommandPrefix]);
@@ -48,23 +58,32 @@ function managesPackage(command, cwd, plugin) {
   });
 }
 
+/** Can a find that names what it looks for come upon one of these, or something in them? @param {string[]} args @param {string[]} held */
+function finds(args, held) {
+  const names = args.flatMap((w, i) => (/^-i?(?:name|path|wholename)$/.test(w) ? [{ whole: !/name$/.test(w) || /whole/.test(w), text: args[i + 1] || '' }] : []));
+  // Without a name, or with one that isn't all it goes by, it may take anything.
+  if (!names.length || args.some((w) => /^(?:!|-not|-o|-or|,|-i?regex)$/.test(w))) return true;
+  const all = held.flatMap((d) => { try { return [d, ...fs.readdirSync(d, { recursive: true }).map((f) => path.join(d, String(f)))]; } catch { return [d]; } });
+  return names.every(({ whole, text }) => {
+    const is = new RegExp(`(?:^|/)${text.replace(/^\.\//, '').replace(/[.+^${}()|\\]/g, '\\$&').replace(/\[[^\]]*\]?|\?/g, '.').replace(/\*/g, whole ? '.*' : '[^/]*')}${whole ? '$' : '(?:/|$)'}`, 'i');
+    return all.some((f) => is.test(f));
+  });
+}
 /**
- * Does it remove or move a folder that holds one of these? Core asks that of an archive that is unpacked over such a
- * folder, so each folder that goes is put to it as one.
- * @param {string} command @param {string} cwd @param {string} home @param {string[]} held
+ * Does it remove, move or close (chmod) a folder that holds one of these? Core asks that of an archive that is unpacked
+ * over such a folder, so each folder that goes is put to it as one.
+ * @param {string} command @param {string} cwd @param {string[]} held
  */
-function takesAway(command, cwd, home, held) {
-  let went = `cd ${quoted(cwd)}`;
+function takesAway(command, cwd, held) {
   const line = commands(command).map(({ argv, text }) => {
     const at = argv.findIndex((w) => !/^(?:sudo|env|command|nice|nohup)$/.test(path.basename(w))), name = path.basename(argv[at] || ''), args = argv.slice(at + 1);
-    if (/^(?:cd|pushd)$/.test(name)) { went += `\n${text}`; return text; }
-    const tar = /^(?:bsd|g)?tar$/.test(name) && args.some((w) => /^--rem/.test(w)), narrowed = name === 'find' && args.some((w) => /^-i?(?:name|path|wholename|regex)$/.test(w));
-    if (!tar && !/^(?:rm|mv|find|trash)$/.test(name)) return '';
+    if (/^(?:cd|pushd)$/.test(name)) return text;
+    const tar = /^(?:bsd|g)?tar$/.test(name) && args.some((w) => /^--rem/.test(w));
+    if ((!tar && !/^(?:rm|mv|find|trash|chmod)$/.test(name)) || (name === 'find' && !finds(args, held))) return '';
     const files = name === 'trash' ? args : writtenBy(name, args)?.files || [];
     // mv: the folder it goes to only gets something.
     const gone = name === 'mv' ? files.slice((files.length + 1) / 2) : files;
-    // A find by name in a folder far above, such as one for .DS_Store, takes only files of that name.
-    return gone.filter((w) => w && !w.startsWith('-') && !(narrowed && !writesInto(`${went}\ntouch ${quoted(w)}`, cwd, [home]))).map((w) => `tar xf - -C ${quoted(w)}`).join('\n');
+    return gone.filter((w) => w && !w.startsWith('-')).map((w) => `tar xf - -C ${quoted(w)}`).join('\n');
   });
   return !!writesInto(line.filter(Boolean).join('\n'), cwd, held);
 }
@@ -80,7 +99,7 @@ export function guardSetting(call, { cwd, home, plugin }) {
     if (/\bPI_SESSION_ID\b/.test(c)) return ID;
     if (managesPackage(c, cwd, plugin) || writesInto(c, cwd, [], copy ? [copy] : [])) return OFF;
     if (copy && GIT.test(c) && c.includes(path.relative(real(home), real(copy)).replace(/^(?:\.\.\/)+/, ''))) return OFF;
-    if (takesAway(c, cwd, home, [mine, ...(copy ? [copy] : []), ...(fs.existsSync(projects) ? [projects] : [])])) return OFF;
+    if (takesAway(c, cwd, [mine, ...(copy ? [copy] : []), ...(namesUs(projects, plugin) ? [projects] : [])])) return OFF;
     // A whole folder put over one above them; not asked of the project's, as every archive unpacked there would be one.
     const into = writesInto(c, cwd, [mine, ...(copy && within(real(home), real(copy)) ? [copy] : [])], [projects]);
     if (into) return into === 'over' ? OVER : FILE;
