@@ -252,6 +252,9 @@ export function nothingHere(root, { kind, text, paths = [], runs: cmds = [], sev
   const here = project(root), miss = misses(here, { paths, runs: cmds, all: kind === 'moment' });
   if (!miss) return { ask: () => '', note: '' };
   if (several) return { ask: () => '', note: ` Nothing in this repo matches it (${said(miss)}), so it is for the project's other repos.` };
+  // A program this machine doesn't have is stopped all the same when it is typed: only asked about when something here
+  // goes by its name.
+  if (miss.doubt && !nearest(commandsHere(here), miss.runs.map((r) => r.split(/[^\p{L}\p{N}]+/u).find((w) => wordsOf(w).length) || '').join(' '), '').length) return { ask: () => '', note: kind === 'moment' ? '' : ` It stops ${quoted(miss.runs.slice(0, 3))} as typed; nothing here goes by that name.` };
   const whole = (!paths.length || miss.paths.length > 0) && (!cmds.length || miss.runs.length > 0);
   const note = kind === 'moment' ? ` The command that must run first isn't there yet: ${said(miss)}. Until it is, nothing can run it.`
     : whole ? ` It covers nothing here yet: ${said(miss)}. It stops something only once there is one.` : ` Part of it covers nothing here yet: ${said(miss)}.`;
@@ -260,8 +263,6 @@ export function nothingHere(root, { kind, text, paths = [], runs: cmds = [], sev
     ask: () => {
       const files = miss.paths.length ? nearest(filesHere(here), miss.paths.join(' '), text) : [];
       const cmd = miss.runs.length ? nearest(commandsHere(here), miss.runs.join(' '), text) : [];
-      // A program this machine doesn't have may be used elsewhere: only asked about when something here goes by its words.
-      if (miss.doubt && !nearest(commandsHere(here), miss.runs.map((r) => r.split(/[^\p{L}\p{N}]+/u).find((w) => wordsOf(w).length) || '').join(' '), '').length) return '';
       if (!asksOnce(store, 'bare', [kind, text, ...miss.paths, ...miss.runs])) return '';
       const some = cmd.length && files.length ? Math.max(2, MOST - files.length) : MOST, ofRuns = cmd.slice(0, some), ofPaths = files.slice(0, MOST - ofRuns.length);
       const list = [ofPaths.length ? `for --paths ${quoted(ofPaths)}` : '', ofRuns.length ? `for --run ${quoted(ofRuns)}` : ''].filter(Boolean).join('; ');

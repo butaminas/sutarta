@@ -40,7 +40,11 @@ test('commands of a folder in the project, of a submodule, and of programs from 
   put(root, 'packages/sub/package.json', '{"scripts":{"reset":"x"}}');
   const sub = path.join(root, 'packages/sub'); git(sub, 'init', '-q'); git(sub, 'add', '-A'); git(sub, '-c', 'user.name=a', '-c', 'user.email=a@x.invalid', 'commit', '-qm', 'x'); git(root, 'add', '-A');
   for (const run of ['cd packages/sub && npm run reset', 'npm --prefix packages/sub run reset', 'npm run reset -w @a/sub', 'npm run reset', 'cd api && make fresh', 'make -C api fresh', 'cd api && ./tools/go.sh', 'npm run wipe', 'cd ../other && make x', 'cd "$DIR" && make x']) fine(root, { runs: [run] });
-  for (const run of ['no-such-tool destroy', 'no-such-tool run api:seed', 'seeding data']) assert.equal(asks(root, { runs: [run] }), '', run);
+  for (const run of ['no-such-tool destroy', 'no-such-tool run api:seed', 'seeding data']) {
+    assert.equal(asks(root, { runs: [run] }), '', run);
+    assert.equal(about(root, { runs: [run] }).note, ` It stops '${run}' as typed; nothing here goes by that name.`);
+    fine(root, { kind: 'moment', runs: [run] });
+  }
   assert.match(asks(root, { runs: ['cd api && make frsh'] }), /no command known/);
   assert.match(asks(root, { runs: ['seed data'] }), /'npm run seed'/);
 });

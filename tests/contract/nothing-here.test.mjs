@@ -80,7 +80,7 @@ contract('good rules are saved at the first try: ignored files, one of several, 
   }
   for (const run of ['npm run reset', 'pnpm reset', 'npm test', 'yarn tsc', 'npm publish', 'git push --force', 'rm -rf ui', 'scripts/reset.sh', 'sh scripts/reset.sh', 'bash -c "npm run reset"', 'node scripts/lint.mjs --fix', 'cd ui && git stash', 'node_modules/.bin/tsc -b', 'git tag, npm run nowhere', 'curl https://example.invalid/hook', 'ssh prod ls', 'terraform destroy', 'kubectl delete ns', '/opt/tool/run now']) {
     const r = save(s, 'block', `Rule ${++n}`, '--run', run);
-    if (/^(?:terraform|kubectl)/.test(run)) assert.doesNotMatch(r.stderr, /Nearest|Nothing here/, run); else good(r, run); // this machine may not have it
+    good(r, run); // also what this machine doesn't have
   }
 });
 
