@@ -4,8 +4,14 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said (the agent's own instructions, say), the agent is told once that such a thing is no rule of yours; it drops it, or saves it if you did say it in other words. The same when a new rule is about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it. You aren't asked.
+- A note whose `--files` are words and no path (`--files 'deploy values'`), or that is for every repo and matches a file in none, is asked about once too; the agent is told which files come nearest. You aren't asked.
+
 ### Fixed
 
+- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, or "Friday 31 December" is a Thursday, the agent is told once and picks. You aren't asked.
 - **In Codex, a rule with a backtick or a `$` in its text can be saved,** such as "Use `member`, not user". It stayed in Codex's sandbox and failed. In Claude Code, such a rule no longer brings up a permission prompt.
 - When Codex runs a sutarta command inside its sandbox, where it can't save, the agent is told how to run it so that it can. It took the error for a fault of the disk.
 

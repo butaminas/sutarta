@@ -289,6 +289,12 @@ const quoted = (/** @type {string[]} */ of) => of.map((x) => `'${oneLine(x, WIDE
 /** @param {Misses} m */
 const said = ({ paths, runs: r }) => [paths.length ? `no file matches --paths ${quoted(paths.slice(0, 3))}` : '', r.length ? `--run ${quoted(r.slice(0, 3))} is no command known here` : ''].filter(Boolean).join(', and ');
 
+// Only what can be used as it stands here: not cut, and nothing that looks like a secret.
+/** @param {string[]} of @param {Store} store */
+const usable = (of, store) => of.filter((x) => x.length <= WIDE && !findSecrets(x, { envValues: store.envValues }).length);
+/** The files of a repo that come nearest to these patterns, a few. @param {string} root @param {string[]} globs @param {Store} store */
+export const nearestIn = (root, globs, store) => usable(nearestFiles(project(root), globs, ''), store).slice(0, 3);
+
 /** A rule for this project that is about to be saved; several: the project is several repos, which share it. @typedef {{ kind: string, text: string, paths?: string[], runs?: string[], several?: boolean }} Rule */
 /**
  * What the agent is told of a rule that covers nothing here. ask: the question before it is saved, put once for the same
@@ -309,8 +315,7 @@ export function nothingHere(root, { kind, text, paths = [], runs: cmds = [], sev
     note,
     ask: () => {
       if (!here.begun()) return ''; // everything is still to come
-      // Only what can be used as it stands here: not cut, and nothing that looks like a secret.
-      const fit = (/** @type {string[]} */ of) => of.filter((x) => x.length <= WIDE && !findSecrets(x, { envValues: store.envValues }).length);
+      const fit = (/** @type {string[]} */ of) => usable(of, store);
       const files = miss.paths.length ? fit(nearestFiles(here, miss.paths, text)) : [];
       const cmd = miss.runs.length ? fit([...new Set([...pushes(here, miss.runs), ...nearest(commandsHere(here), miss.runs.join(' '), text)])]) : [];
       if (!asksOnce(store, 'bare', [kind, text, ...miss.paths, ...miss.runs])) return '';

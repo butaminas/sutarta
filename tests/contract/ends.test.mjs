@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { KEPT, ONLY_FOR } from '../../core/cli.js';
+import { localDate } from '../../core/render.js';
 import { KINDS, TEXT_MAX } from '../../core/team.js';
 import { add, contract, drivers, edit, git, idIn, ok, put, shell } from './drivers.mjs';
 import { tmpdir } from '../helpers.mjs';
@@ -94,6 +95,53 @@ for (const [kind, { line, onlyShared, inForce }] of Object.entries(EVERY)) {
     });
   }
 }
+
+// "Just for today" needs no --ends: what the words name exactly is the end, for every kind.
+const plus = (n) => { const d = new Date(`${TODAY}T12:00:00`); d.setDate(d.getDate() + n); return localDate(d); };
+const weekday = (n) => new Date(`${plus(n)}T12:00:00`).toLocaleDateString('en', { weekday: 'long' });
+const SUNDAY = plus((7 - new Date(`${TODAY}T12:00:00`).getDay()) % 7);
+for (const [kind, { line, onlyShared }] of Object.entries(EVERY)) {
+  if (line) continue;
+  contract(`${kind}: a day named in --until ends it without --ends`, (host) => {
+    for (const [until, day] of [['just for today', TODAY], [weekday(3), plus(3)], ['the end of the week', SUNDAY]]) {
+      const at = repos(host, !!onlyShared), r = ok(save(at.here(), kind, '--until', until));
+      assert.match(r.stdout, new RegExp(`ends by itself after \\w+day ${day}`), until);
+      assert.match(at.files()[0].text, new RegExp(`last_day: "${day}"`), until);
+    }
+  });
+  contract(`${kind}: --ends that is not the day --until names is asked about once, before it is saved`, (host) => {
+    for (const [until, ends, day] of [['today', 'none', TODAY], [weekday(3), plus(20), plus(3)]]) {
+      const at = repos(host, !!onlyShared), s = at.here(), first = save(s, kind, '--until', until, '--ends', ends);
+      assert.equal(first.status, 4, first.stdout);
+      assert.match(first.stderr, new RegExp(`nothing was saved yet: --until '${until}'.* is --ends ${day}, but --ends ${ends}.*don't ask the person`));
+      assert.equal(at.files().length, 0);
+      ok(save(s, kind, '--until', until, '--ends', ends));
+    }
+  });
+}
+contract('a weekday said on that weekday can mean two days: asked once, and the same again takes the later', (host) => {
+  const at = repos(host, false), s = at.here(), first = save(s, 'hold', '--until', weekday(0));
+  assert.equal(first.status, 4, first.stdout);
+  assert.match(first.stderr, new RegExp(`can mean --ends ${TODAY} or --ends ${plus(7)}`));
+  assert.match(ok(save(s, 'hold', '--until', weekday(0))).stdout, new RegExp(`after \\w+day ${plus(7)}`));
+  for (const ends of [TODAY, plus(7)]) ok(save(repos(host, false).here(), 'hold', '--until', weekday(0), '--ends', ends));
+});
+contract('nothing is asked of an end that fits its words, or of words that name no day', (host) => {
+  for (const [until, ends] of [['today', TODAY], [weekday(3), plus(3)], [weekday(3), plus(2)], ['this week', TODAY], ['the freeze is over', plus(5)], ['Ana says so', 'none'], ['after the demo']]) {
+    ok(save(repos(host, false).here(), 'hold', '--until', until, ...(ends ? ['--ends', ends] : [])));
+  }
+});
+contract('an end already over is refused with the day the words name', (host) => {
+  const r = save(repos(host, false).here(), 'hold', '--until', 'just for today', '--ends', '2020-01-01');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, new RegExp(`already over.*"just for today" is --ends ${TODAY}`));
+});
+contract('a hold "until today" does not take the place of a longer one without the person', (host) => {
+  const at = repos(host, false), s = at.here(), id = idIn(ok(save(s, 'hold')));
+  s.says('go on');
+  const r = s.tries(shell(`sutarta remember --kind hold --text '${TEXT}' --who Ana --why none --until today --paths 'docs/**' --replaces ${id}`));
+  assert.ok(r.refused || r.asks, JSON.stringify(r));
+});
 
 // The agent can merge a branch or make a tag itself: what stopped it is then over, and the person hears so from sutarta,
 // not only from the agent.

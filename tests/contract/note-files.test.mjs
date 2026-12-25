@@ -59,3 +59,14 @@ contract("a note's --files count by git's own list: committed build folders, and
   for (const files of ['build/webpack.config.js', 'vendor/**', 'target/**', '**/vendor/**', '.env*', '**/.env*', '{dist,out}/**', 'dist', 'dist/', 'coverage/', 'coverage', './coverage/', 'coverage/**', 'web/coverage/', 'out/**/*.js', '**/dist/**']) assert.doesNotMatch(note(s, files).stderr, /no file in deploy/, files); // that it is about the same topic is another question
   for (const files of ['builds/**', '{src,lib}/**', 'deploy/vendor/**']) assert.match(note(s, files).stderr, /no file in deploy/, files);
 });
+
+contract('words given for --files are no path: asked about once, with what comes nearest, also for every repo of the space', (host) => {
+  for (const to of [['--repos', 'deploy'], ['--repos', 'all'], []]) {
+    const { work, env } = repos(), s = host.session(path.join(work, 'backend'), { env });
+    s.says('The backend needs CACHE_URL from now on.');
+    const save = () => s.sutarta('remember', '--kind', 'note', '--text', 'The backend needs CACHE_URL from now on', '--who', 'me', '--why', 'none', '--about', 'cache url', '--files', 'deploy values', ...to), first = save();
+    assert.equal(first.status, 4, first.stdout);
+    assert.match(first.stderr, /matches --files 'deploy values'.*--files takes paths.*'charts\/backend\/values\.yaml' \(deploy\).*or without --files/);
+    ok(save());
+  }
+});
