@@ -8,6 +8,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - An adapter for another agent CLI says in its `folders.js` where that CLI keeps sutarta's data, so that the agents beside it leave it alone ([docs/adapters.md](docs/adapters.md)). Nothing changes in Claude Code or Codex.
 
+### Fixed
+
+- In Claude Code, a shell command that copies `~/.claude/settings.json` somewhere else, saves part of it to another file or only mentions it in a text is no longer refused. One that changes it, or where that can't be told, still is.
+- Copying sutarta's data folder somewhere else is let through only as a plain copy. Since 0.9.1, an agent could have the copy write a log into the folder (`rsync --log-file`), or make a "copy" that is a second name for the same files (`cp -al`). `tar` can't write its lists there either.
+
 ## [0.9.1] - 2026-12-25
 
 ### Fixed

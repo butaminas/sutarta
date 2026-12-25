@@ -194,7 +194,8 @@ export function writtenBy(name, args, isDir = () => true) {
     // --remove-files, also shortened: what it packs is deleted.
     if (does(/^--rem/)) return { files: as.filter((w) => !w.startsWith('-')).flatMap((w) => [w, `${from}/${w}`]), trees: [] };
     if (does(/^-[A-Za-z]*x|^--(?:extract|get)$/)) return { files: [], trees: [from] };
-    return { files: does(/^-[A-Za-z]*[cru]|^--(?:create|append|update)$/) ? [given(as, 'f', 'file') || ''] : [], trees: [] };
+    const lists = [given(as, 'g', 'listed-incremental'), given(as, '', 'index-file')].flatMap((w) => w || []); // written next to the archive
+    return { files: does(/^-[A-Za-z]*[cru]|^--(?:create|append|update)$/) ? [given(as, 'f', 'file') || '', ...lists] : lists, trees: [] };
   }
   if (name === 'find') {
     const at = args.findIndex((w) => /^(?:-[^HLP]|[(!])/.test(w)), starts = args.slice(0, at < 0 ? undefined : at).filter((w) => !/^-[HLP]$/.test(w));
@@ -258,14 +259,23 @@ export function writesInto(command, cwd, dirs, inner = []) {
 }
 export const OVER = `${P}this puts a whole folder, or an archive, over one that also holds what is the person's to choose in sutarta, or sutarta's own files, and what it changes there can't be seen. Put it in a folder of its own first, then copy what is needed from there by name.`;
 
+// Copying plainly: with these programs, and no option but these. Others write to more places than the copy (a log, a list),
+// or give what is copied a second name (cp -l and -s; rsync's -l only copies links as links).
+/** @type {Record<string, RegExp>} */
+const COPIERS = { cp: /^-[aprRfinv]+$/, scp: /^-[Cpqrv]+$/, rsync: /^-[avzrltpoghPn]+$/, ditto: /^-[vV]$/, dd: /^-$/, tee: /^-a?$/, tar: /^-?(?:[cvzjJ]*f?|C)$/, python: /^(?:-m?|--(?:indent(?:=\d+)?|tab|no-indent|compact|sort-keys|no-ensure-ascii|json-lines))$/ };
+/** @param {string} name @param {string[]} args */
+export function copiesPlainly(name, args) {
+  const plain = COPIERS[name.replace(/^python[\d.]*$/, 'python')];
+  return !!plain && args.every((w, i) => (!w.startsWith('-') && !(name === 'tar' && !i)) || plain.test(w));
+}
 /** The line with the variable the session exports for its data folder filled in. @param {string} c @param {string|null} data */
 const withData = (c, data) => c.replace(/\$(?:SUTARTA_DATA\b|\{SUTARTA_DATA\})/g, (m) => (data ? data.replace(/\s/g, '\\$&') : m));
-// Does a line that names one of these folders only copy it somewhere else? Then every part is a copy, or makes, lists or
-// goes to a folder. A variable other than $HOME and $SUTARTA_DATA, or a $(...) other than a date, isn't read.
+// Does a line that names one of these folders only copy it somewhere else? Then every part is a plain copy, or makes,
+// lists or goes to a folder. A variable other than $HOME and $SUTARTA_DATA, or a $(...) other than a date, isn't read.
 /** @param {string} c @param {string|undefined} cwd @param {string|null} data @param {string[]} dirs */
 function copiesOut(c, cwd, data, dirs) {
   const line = withData(c.replace(/\$\(date(?: [^()$`]*)?\)/g, 'DATE'), data);
-  return !/`|\$(?!HOME\b|\{HOME\})|\bxargs\b|--rem/.test(line) && commands(line).every(({ argv }) => /^(?:cp|rsync|ditto|tar|mkdir|cd|ls)$/.test(argv[0])) && !writesInto(line, cwd, [data, ...dirs]);
+  return !/`|\$(?!HOME\b|\{HOME\})|\bxargs\b/.test(line) && commands(line).every(({ argv: [name, ...args] }) => /^(?:mkdir|cd|ls)$/.test(name) || (/^(?:cp|rsync|ditto|tar)$/.test(name) && copiesPlainly(name, args))) && !writesInto(line, cwd, [data, ...dirs]);
 }
 // A shell command that writes into the host's knowledge files (host.writesKnowledge): the command text itself is what
 // lands there, so what is certain to be a secret in it is refused before it runs. The rest the agent judges.
