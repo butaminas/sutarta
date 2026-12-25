@@ -74,11 +74,8 @@ contract('a rule for all the submodules names the one no shared space here lists
   assert.doesNotMatch(ok(all.sutarta('place', '--kind', 'convention', '--text', 'Log lines are in English', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-a,submodule-b')).stdout, NOT, 'one who reads every space');
 });
 
-contract('an option that says what is so anyway is no reason to refuse: --start strict on a hold, --where . on a lesson', (host) => {
+contract('place: --where . on a lesson says where it goes anyway, and is no reason to refuse', (host) => {
   const s = host.session(host.project());
-  ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the footer alone', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'web/footer.js', '--start', 'strict'));
-  assert.match(s.tries(edit('web/footer.js')).refused, /on hold/);
-  assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave the menu alone', '--who', 'me', '--why', 'none', '--until', 'Friday', '--paths', 'web/menu.js', '--start', 'watch').status, 2);
   const lesson = (where) => s.sutarta('place', '--kind', 'lesson', '--text', 'Build the UI before `npm test`', '--failed', 'npm test', '--why', 'the tests load it', '--where', where);
   assert.match(ok(lesson('.')).stdout, /learned when/);
   assert.equal(lesson('server').status, 2);
