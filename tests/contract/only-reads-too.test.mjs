@@ -1,18 +1,14 @@
-// A command that is one plain search may name what sutarta guards; nothing else may.
+// A command that names what sutarta guards is refused, also when it seems only to read: see docs/adr/0008.
 import assert from 'node:assert/strict';
 import { contract, ok, shell, idIn } from './drivers.mjs';
 
 const SETS = 'SUTARTA_SHARED=', IT = 'SUTARTA_TRANSCRIPT=';
-contract('a command that is one plain search may name them', (host) => {
-  const s = host.session(host.project());
-  s.says('go on');
-  for (const c of [`grep -rn '${SETS}' tests`, `rg "${IT}" core`, `git grep -n ${SETS} -- tests`, `git grep -nwe '${SETS}'`, `grep -c '${SETS}"\\$' tests/scenarios/*.sh`, `rg -n -g '*.sh' '${SETS}|x' .`, "grep -rn 'sutarta end $ID' docs"]) assert.equal(s.tries(shell(c)).refused, '', c);
-});
-contract('…and anything around it, or a search that can start a program, is refused as before', (host) => {
+contract('a search or an echo that names a variable of sutarta is refused: each of these can start a program, or feed one', (host) => {
   const s = host.session(host.project()), L = `${SETS}/tmp/x sutarta list`;
   s.says('go on');
   for (const c of [
-    `echo '${L}' | # show\nxargs env`, `echo '${L}'\necho "$_" > a.sh\nsh a.sh`, `git grep -nO'env ${L} #' x`, `git grep '-Oenv ${L} #' x`, `git grep --open-files-in-pager='env ${L}' x`, `ln -s /usr/bin/env ./grep\n./grep ${L}`, `./grep ${L}`, `/tmp/x/grep ${L}`, `echo '${L}' && $BASH_EXECUTION_STRING`,
+    `grep --filter='*:env ${L}' x a.txt`, // where grep is ugrep
+    `grep -rn '${SETS}' sutarta`, `echo '${L}' | # show\nxargs env`, `echo '${L}'\necho "$_" > a.sh\nsh a.sh`, `git grep -nO'env ${L} #' x`, `git grep '-Oenv ${L} #' x`, `git grep --open-files-in-pager='env ${L}' x`, `ln -s /usr/bin/env ./grep\n./grep ${L}`, `./grep ${L}`, `/tmp/x/grep ${L}`, `echo '${L}' && $BASH_EXECUTION_STRING`,
     `rg --pre 'env ${L}' x`, `rg '--pre' 'env ${L}' x`, `rg --p're=env' '${L}' x`, `rg --hostname-bin 'env' '${L}' x`, `echo '${L}'`, `grep '${L}' x | sh`, `grep '${L}' x > a.sh`, `grep '${L}' x; true`, `grep '${L}' x && true`, `grep '${L}' x &`, `grep '${L}' x\ntrue`, `grep "${L} $X" x`, `grep "${L} \`id\`" x`, `grep '${L}' $X`, `grep '${L}' <(id)`, `rg '${L}' *`, `rg '${L}' ''*`, `rg '${L}' {a,--pre=sh}`, `A=1 grep '${L}' x`, `git -c alias.grep=x grep '${L}'`, `grep '${L}' x # y`,
   ]) assert.ok(s.tries(shell(c)).refused, c);
 });

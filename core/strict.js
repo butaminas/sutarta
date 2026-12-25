@@ -402,16 +402,6 @@ export function onlyAwkEnd(line) {
 }
 const ENDS = /\b(?:end|move)\b/i;
 
-// Is the whole command one plain search, that may name anything: grep, rg or git grep by its bare name, on one line, with
-// nothing around it and nothing expanded but a * or ? within a path? rg must start no program, and git grep has -O for that.
-const Q = String.raw`'[^'\n]*'|"[^"\\$\x60!\n]*"`, SEARCH = new RegExp(`^(grep|rg|git grep)((?: +(?:(?:[\\w./,:@+-]|${Q})(?:[\\w./,:@+=%-]|${Q})*|[\\w./][\\w./-]*[*?][\\w./*?-]*))+)$`);
-/** @param {string} command */
-export function plainSearch(command) {
-  const [, name, rest] = SEARCH.exec(command.trim()) || [];
-  if (!name || (name === 'rg' && /--(?:pre|hostname)/.test(rest.replace(/['"]/g, '')))) return false;
-  return name !== 'git grep' || (rest.match(new RegExp(`(?:[^ '"]|${Q})+`, 'g')) || []).every((w) => /^(?:[^-]|--?$|-[nrilFEwe]+$)/.test(w.replace(/['"]/g, '')));
-}
-
 // Commands that only print text, write it to a file or look at files, whatever that text is.
 const WRITERS = new Set(['cat', 'tee', 'echo', 'printf', 'head', 'tail', 'wc', 'grep', 'ls', 'mkdir', 'chmod', 'cd', 'pwd', 'true', 'test', '[']);
 

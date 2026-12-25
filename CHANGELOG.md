@@ -14,7 +14,6 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, or "Friday 31 December" is a Thursday, the agent is told once and picks. You aren't asked.
-- A command that is one plain search, such as `grep -rn 'SUTARTA_SHARED=' tests`, is no longer refused as if it changed a setting. With a pipe or a second command it still is.
 
 ## [0.13.0] - 2026-12-25
 

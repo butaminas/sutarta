@@ -40,3 +40,6 @@ hold counts only what the line and the disk show, since it stands in the way of 
   reading longer.
 - Claude Code's check on its own session's `settings.json` is the same reading with one thing more: next to a line that
   names the file, the other commands must also plainly have nothing to do with it.
+- **No exception for commands that only read:** one that names `sutarta` and sets a variable of its own (`SUTARTA_SHARED=`) in its text is
+  refused also when it seems only to search or print, since both tries at telling those apart let through some that run a program
+  (`git grep -O`, `grep --filter` where grep is ugrep), and only someone searching sutarta's own code gains from it.
