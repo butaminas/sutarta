@@ -12,10 +12,13 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **Holds and blocks now work on Nuxt, Next.js and SvelteKit pages with brackets in their name.** A hold on `pages/users/[id].vue`, `app/[slug]/page.tsx` or `app/[slug]/**` was saved and stopped nothing, since `[id]` was read as "an i or a d". And with `pages/**` on hold, `rm 'pages/users/[id].vue'` went through. Rules you saved earlier start working as they are. `file[12].js` still means `file1.js` and `file2.js`.
 - A path given as `/ui/footer.html` or as a whole path into the project is read from the project's root. Before, such a rule stopped nothing.
+- "Never run the reset script" no longer also stops every change to `package.json`: the skills now ask for the command or the files, whichever the rule is about.
+- The first reply after the install also says that your rule was kept, not only that sutarta is on.
+- An option the agent gives empty (`--written ''`) counts as left out.
 - A day that isn't in the calendar (`2026-02-30`) is refused.
 - When a rule that covers nothing is saved all the same, the answer says that it covers nothing here yet, not that what it covers is held back.
 - An agent that made up a date for something you just said is told how many days ago that is, and to leave the date out. The skills no longer ask for one.
-- In pi, a sutarta command that doesn't exist, run by its whole path, gets the usage error and is no longer refused as "switching off sutarta".
+- In pi, a sutarta command that doesn't exist, run by its whole path or the way sutarta writes it for your terminal, gets the usage error and is no longer refused as "switching off sutarta".
 
 ## [0.10.1] - 2026-12-25
 

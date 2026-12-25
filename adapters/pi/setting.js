@@ -25,10 +25,11 @@ const within = (/** @type {string} */ dir, /** @type {string} */ p) => fold(p) =
 const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
 
 // pi keeps what it installs in a folder called git, so sutarta called by its whole path reads as git, and a word like
-// "reset" does the rest. One plain call of a command sutarta doesn't have changes nothing: it gets the usage error.
+// "reset" does the rest. One plain call of a command sutarta doesn't have changes nothing: it gets the usage error. The
+// two settings before it are how sutarta itself writes the command for the person's terminal, and models copy that.
 /** @param {string} command @param {string} cwd @param {string} copy */
 function onlyUsage(command, cwd, copy) {
-  const [, file = '', rest = ''] = /^\s*(?:(?:ba|z|da|k)?sh\s+)?('[^']+'|"[^"$`\\]+"|[^\s'"$`\\;&|<>()=]+)(\s[^]*)?$/.exec(command) || [];
+  const [, file = '', rest = ''] = /^\s*(?:SUTARTA_(?:HOST|DATA)=(?:'[^']*'|[\w./~+-]*)\s+)*(?:(?:ba|z|da|k)?sh\s+)?('[^']+'|"[^"$`\\]+"|[^\s'"$`\\;&|<>()=]+)(\s[^]*)?$/.exec(command) || [];
   // plain knows sutarta by its name: what follows the path is looked at as if it followed that.
   if (!file || !plain(`sutarta list${rest}`)) return false;
   const of = calls(command, cwd);

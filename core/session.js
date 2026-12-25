@@ -528,7 +528,7 @@ function greeting(data, team, env = {}) {
   markGreeted(data);
   if (!fresh) return '';
   const space = team && team.error === undefined ? ` Your shared space is set: ${team.url}.` : '';
-  return `${P}first session with sutarta. Start your first reply with this one line, in the person's language, then go on as usual: "Sutarta is on: it remembers the rules you agree on and brings each one up where it applies. Just talk to me, and tell me to remember a rule any time.${space}"`;
+  return `${P}first session with sutarta. Put this one line, in the person's language, above your first reply. The reply itself stays whole: it still says what you did, also that you kept a rule. The line: "Sutarta is on: it remembers the rules you agree on and brings each one up where it applies. Just talk to me, and tell me to remember a rule any time.${space}"`;
 }
 
 // The rules index in the data folder (listing.js), brought up to date. Nothing is said about it.

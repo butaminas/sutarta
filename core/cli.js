@@ -655,6 +655,8 @@ const commands = {
     const { kind, who, why } = opt;
     if (typeof kind === 'string' && ['decision', 'convention', 'lesson'].includes(kind)) throw new Refusal(2, `sutarta remember: --kind ${kind} lives in the project's files. Use: sutarta place --kind ${kind} …${kind !== 'lesson' ? ' (for other repos too: --repos <names>)' : ''}`);
     if (!isKept(kind)) throw new Refusal(2, 'sutarta remember: --kind must be hold, task, moment, block or note. For a decision, convention or lesson use: sutarta place');
+    // Given empty, an option that can be left out is left out: a model fills in every one it was shown. What says where or for whom a rule applies isn't guessed.
+    for (const k of ['paths', 'run', 'written', 'start', 'trigger', 'files', 'until', 'ends']) if (typeof opt[k] === 'string' && !opt[k].trim()) delete opt[k];
     usedBy(kind, opt);
     const olds = toReplace(project, store, opt), replaced = olds.map((o) => o.m.meta.id);
     const spec = scopeSpec('remember', opt);
