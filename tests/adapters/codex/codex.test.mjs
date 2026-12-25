@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, PRELOADED, tmpdir } from '../../helpers.mjs';
-import { edit, get, idIn, ok, project, put, shell, write } from '../../contract/drivers.mjs';
+import { edit, get, git, idIn, ok, project, put, shell, write } from '../../contract/drivers.mjs';
 import { changesOf } from '../../../adapters/codex/patch.js';
 import { exitCode, headless, heardWords } from '../../../adapters/codex/transcript.js';
 import { asWritten } from '../../../adapters/codex/command.js';
@@ -179,6 +179,51 @@ test('saving from inside the sandbox fails with what to do, not with a fault of 
     // Outside the sandbox it is a fault of the folder.
     assert.match(s.personRuns('remember', '--kind', 'hold', '--text', 'Use x', '--who', 'Ana', '--why', 'none', '--until', 'x', '--ends', 'none', '--paths', 'docs/**').stderr, /permission denied/);
   } finally { fs.chmodSync(s.data, 0o700); }
+});
+
+test("the hook's own run is outside the sandbox: a disk fault is one there, also when Codex was started from an agent's shell", { skip: process.getuid?.() === 0 && 'root can write anywhere' }, () => {
+  for (const mark of ['again', 'theirs']) {
+    const s = start({ env: { CODEX_TOOL_CALL_ID: 'call_outer', SUTARTA_SANDBOX: mark } }); s.says('go on');
+    fs.rmSync(s.data, { recursive: true }); fs.mkdirSync(s.data); fs.chmodSync(s.data, 0o500);
+    try {
+      const { stderr, status } = s.agentShell(alone("'Use x'"));
+      assert.equal(status, 1);
+      assert.match(stderr, /permission denied.*Tell the person/);
+      assert.doesNotMatch(stderr, /sandbox|again/);
+    } finally { fs.chmodSync(s.data, 0o700); }
+  }
+});
+
+test('a plain command that the hook leaves in the sandbox is given to the person, not to be run again', { skip: process.getuid?.() === 0 && 'root can write anywhere' }, () => {
+  const root = project('AGENTS.md'), src = tmpdir(), bare = path.join(tmpdir(), 'rules.git');
+  git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
+  put(src, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
+  git(src, 'init', '-q', '-b', 'main'); git(src, 'add', '-A'); git(src, 'commit', '-qm', 'start'); git(src, 'clone', '-q', '--bare', src, bare);
+  const s = start({}, root); s.says('go on');
+  const lock = (how) => assert.equal(spawnSync('chmod', ['-R', how, s.data]).status, 0);
+  const theirs = (...args) => {
+    const line = `sutarta ${args.join(' ')}`;
+    assert.equal(s.tries(shell(line)).refused, '', line);
+    lock('a-w');
+    try {
+      const { stderr, status } = s.agentShell(line);
+      assert.equal(status, 1, line + stderr);
+      assert.match(stderr, /nothing was saved, as this ran in Codex's sandbox/, line);
+      assert.doesNotMatch(stderr, /Run the same|EPERM|EACCES|permission denied/i, line);
+      const run = stderr.trim().split('\n').at(-1);
+      assert.match(stderr, /in their own terminal, in this folder:\n/, line);
+      assert.ok(run.startsWith('SUTARTA_HOST=codex SUTARTA_DATA=') && run.endsWith(`/scripts/sutarta ${args.join(' ')}`), run);
+      // In a longer line it is told to run on its own first, and then the same as above.
+      assert.match(s.agentShell(`true && ${line}`).stderr, /Run the same sutarta command again as a call of its own/, line);
+      lock('u+w');
+      const env = { ...process.env }; delete env.CODEX_TOOL_CALL_ID;
+      ok(spawnSync('sh', ['-c', run], { cwd: root, encoding: 'utf8', env }));
+    } finally { lock('u+w'); }
+  };
+  ok(s.personRuns('shared', 'use', `file://${bare}`));
+  theirs('shared', 'connect'); // no copy of the space here yet
+  theirs('shared', 'connect');
+  theirs('shared', 'accept', 'team');
 });
 
 test('when Codex only looks at a call, nothing is saved', () => {

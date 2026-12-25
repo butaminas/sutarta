@@ -13,7 +13,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, or "Friday 31 December" is a Thursday, the agent is told once and picks. You aren't asked.
 - **In Codex, a rule with a backtick or a `$` in its text can be saved,** such as "Use `member`, not user". It stayed in Codex's sandbox and failed. In Claude Code, such a rule no longer brings up a permission prompt.
-- When Codex runs a sutarta command inside its sandbox, where it can't save, the agent is told how to run it so that it can. It took the error for a fault of the disk.
+- When Codex runs a sutarta command inside its sandbox, where it can't save, the agent is told what helps: to run it on its own, or, for `shared connect` to a git repo and `shared accept`, to give you the command for your own terminal. It took the error for a fault of the disk.
 
 ## [0.13.0] - 2026-12-25
 

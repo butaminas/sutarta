@@ -998,7 +998,7 @@ const commands = {
       const value = (/** @type {string} */ k) => textOf('shared connect', opt, k) || null;
       const store = open(project, { push: 'none' });
       const r = connect(dataRoot, cfg, project, { name: value('name'), join: value('join'), as: value('as'), team: value('team'), envValues: store.envValues });
-      if (r.error !== undefined) throw new Refusal(r.refused ? 2 : 1, `sutarta shared connect: ${r.error}`);
+      if (r.error !== undefined) throw Object.assign(new Refusal(r.refused ? 2 : 1, `sutarta shared connect: ${r.error}`), { unreached: r.unreached });
       const others = otherProjects(r.dir, [r.name]);
       const ask = needsAbout(r, repoKey(project)) ? ` ${ABOUT_ASK}` : '';
       keepYes(r.id);
@@ -1303,12 +1303,12 @@ export async function main(argv, { host: h }) {
     if (code === 0 && (name === 'shared' || name === 'team')) noteAgent(h, projectHere()); // the person's other agents come to know the space
     return code;
   } catch (e) {
+    const shut = h.words.inSandbox, stopped = e instanceof Error && (('unreached' in e && e.unreached) || ('code' in e && /^(?:EPERM|EACCES|EROFS)$/.test(String(e.code))));
+    if (shut && stopped) { err(`sutarta ${name}: nothing was saved, as this ran in ${shut.where}. What is kept is fine, and nothing is wrong with the disk. ${shut.again || `This command isn't run outside it for you, so don't run it again. ${leftToThem(h, argv)}`}`); return 1; }
     if (e instanceof Refusal) { err(e.message); return e.code; }
     if (e instanceof ReadOnlyError) { err(`sutarta ${name}: nothing was saved: ${e.message}. Tell the person.`); return 1; }
     if (e instanceof SecretError) { err(`sutarta ${name}: ${e.message}. Nothing was saved. Memories never hold a secret: run it again without the value, and tell the person it isn't kept.`); return 3; }
     // The disk is full, a folder can't be written: said as it is, without the program's own trace.
-    const shut = e instanceof Error && 'code' in e && /^(?:EPERM|EACCES|EROFS)$/.test(String(e.code)) && h.words.inSandbox;
-    if (shut) { err(`sutarta ${name}: nothing was saved, as this ran in ${shut}`); return 1; }
     if (e instanceof Error && 'code' in e && /^E[A-Z]+$/.test(String(e.code))) { err(`sutarta ${name}: ${messageOf(e)}, so it could not be done. Tell the person; sutarta list shows what is kept.`); return 1; }
     throw e;
   }
