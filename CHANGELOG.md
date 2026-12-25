@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-25
+
 ### Fixed
 
 - **Holds and blocks now work on Nuxt, Next.js and SvelteKit pages with brackets in their name.** A hold on `pages/users/[id].vue`, `app/[slug]/page.tsx` or `app/[slug]/**` was saved and stopped nothing, since `[id]` was read as "an i or a d". And with `pages/**` on hold, `rm 'pages/users/[id].vue'` went through. Rules you saved earlier start working as they are. `file[12].js` still means `file1.js` and `file2.js` too.
@@ -381,7 +383,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/butaminas/sutarta/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/butaminas/sutarta/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/butaminas/sutarta/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/butaminas/sutarta/compare/v0.9.1...v0.9.2
