@@ -88,11 +88,17 @@ export const commandOf = (args) => ['sutarta', ...args.map((a) => (/^[\w@%+=:,./
 // Who reads the messages in the background: a stand-in that answers from the words. log: a file it adds what it was sent to.
 export const standIn = (log = '') => `${log ? `FAKE_JUDGE_LOG='${log}' ` : ''}'${process.execPath}' '${path.join(REPO, 'tests/fake-judge.mjs')}'`;
 
+// What the tests' rules are about and the app doesn't have: a rule that covers nothing is asked about first.
+const RULED = ['server/greet.js', 'server/footer.js', 'web/footer.js', 'web/menu.js'], SCRIPTS = ['reset', 'wipe', 'zebra'];
 /** A small app in a git repo, its instructions in the host's own file. */
 export function project(mainFile) {
   const root = tmpdir();
   fs.cpSync(path.join(REPO, 'tests/fixtures/shared-app'), root, { recursive: true });
   if (mainFile !== 'CLAUDE.md') fs.renameSync(path.join(root, 'CLAUDE.md'), path.join(root, mainFile));
+  for (const f of RULED) put(root, f, '// hello\n');
+  const pkg = JSON.parse(get(root, 'package.json'));
+  for (const name of SCRIPTS) pkg.scripts[name] = `echo ${name}`;
+  put(root, 'package.json', `${JSON.stringify(pkg, null, 2)}\n`);
   git(root, 'init', '-q', '-b', 'main'); git(root, 'config', 'user.name', 'Dev One'); git(root, 'add', '-A'); git(root, 'commit', '-qm', 'init');
   return root;
 }

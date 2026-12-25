@@ -7,13 +7,14 @@ import path from 'node:path';
 import { cliData, tmpdir } from '../helpers.mjs';
 import { KNOWN_HOSTS } from '../../adapters/index.js';
 import { FOLDERS, agentFolders } from '../../adapters/others.js';
-import { allClis, idIn, ok, shell } from './drivers.mjs';
+import { allClis, idIn, ok, put, shell } from './drivers.mjs';
 
 const hold = (s, name, dir) => idIn(ok(s.sutarta('remember', '--kind', 'hold', '--text', `Leave ${dir} alone, says ${name}`, '--who', 'Ana', '--why', 'none', '--until', 'the audit is over', '--paths', `${dir}/**`)));
 
 allClis('a hold from each holds in all of them, each hears once what came with the others, and an end counts for all', (hosts) => {
   assert.ok(hosts.length >= 3);
   const root = hosts[0].project(), dirs = hosts.map((h) => `part-${h.name}`), data = hosts.map(() => cliData());
+  for (const d of dirs) put(root, `${d}/a.txt`, 'a\n');
   const open = (i) => hosts[i].session(root, { data: data[i] });
   const ids = hosts.map((h, i) => hold(open(i), h.name, dirs[i]));
   const heard = hosts.map((h, i) => { const s = open(i), said = [s.first, s.says('go on'), s.starts('startup')].map((r) => r?.notice || '').join('\n'); return { h, i, said }; });

@@ -4,6 +4,16 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- A hold, a block or a "before you commit" rule that matches no file and no command of the project is no longer saved as if it worked. The agent is told once what isn't covered and what comes nearest (`ui/footer.html`, `npm run reset`), and corrects it or saves it for later. You aren't asked. Rules for other repos, ignored files and programs from elsewhere are saved as before.
+
+### Fixed
+
+- When such a rule is saved all the same, the answer says that it covers nothing here yet, not that what it covers is held back.
+- An agent that made up a date for something you just said is told how many days ago that is, and to leave the date out. The skills no longer ask for one.
+- In pi, a sutarta command that doesn't exist, run by its whole path, gets the usage error and is no longer refused as "switching off sutarta".
+
 ## [0.10.0] - 2026-12-25
 
 ### Added

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { project, session, denied, ctxOf, git } from './flow.mjs';
+import { project, session, denied, ctxOf, git, write } from './flow.mjs';
 import { tmpdir, worked } from '../../helpers.mjs';
 import { teamConfig, fit } from '../../../core/team.js';
 
@@ -236,7 +236,9 @@ test('teams: one repos.json entry listing two repos (UI and API) makes them one 
   const env = { SUTARTA_SHARED: `file://${team}` };
   const ui = session(at('https://example.invalid/acme/shop-ui.git'), tmpdir(), env);
   assert.equal(ui.sutarta('team', 'connect').status, 0);
-  assert.equal(hold(ui, 'Nobody changes the checkout API contract', 'api/checkout/**').status, 0);
+  const kept = hold(ui, 'Nobody changes the checkout API contract', 'api/checkout/**');
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.match(kept.stdout, /Nothing in this repo matches it \(no file matches --paths 'api\/checkout\/\*\*'\), so it is for the project's other repos/);
   const apiRoot = at('git@example.invalid:acme/shop-api.git');
   const api = session(apiRoot, tmpdir(), env);
   assert.match(api.sutarta('list').stdout, /checkout API contract/, 'the UI repo\'s rule reaches the API repo');
@@ -247,7 +249,8 @@ test('teams: one repos.json entry listing two repos (UI and API) makes them one 
 test('teams: connect --join puts a second repo into an existing project, so the two share one memory', () => {
   const team = teamRepo({});
   const env = { SUTARTA_SHARED: `file://${team}` };
-  const ui = session(at('https://example.invalid/acme/shop-ui.git'), tmpdir(), env);
+  const uiRoot = at('https://example.invalid/acme/shop-ui.git'), ui = session(uiRoot, tmpdir(), env);
+  write(uiRoot, 'api/checkout/client.js', 'x\n');
   assert.match(ui.sutarta('team', 'connect').stdout, /shared as "shop-ui"/);
   assert.equal(hold(ui, 'Nobody changes the checkout API contract', 'api/checkout/**').status, 0);
   const api = session(at('https://example.invalid/acme/shop-api.git'), tmpdir(), env);

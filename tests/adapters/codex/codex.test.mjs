@@ -124,6 +124,7 @@ test('called by its full path, it is the same command: it saves outside the sand
   const s = start(); s.says('Leave docs alone until the audit');
   const file = path.join(PLUGIN, 'scripts/sutarta');
   for (const [i, head] of [`sh ${file}`, file, `sh '${file}'`, `sh "${file}"`].entries()) {
+    put(s.root, `part${i}/a.js`, 'a\n');
     const line = `${head} remember --kind hold --text 'Leave part ${i} alone' --who Ana --why none --until 'the audit' --ends none --paths 'part${i}/**'`;
     const { updatedInput: { command } } = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: line }, tool_use_id: `exec-${i}` }).hookSpecificOutput;
     assert.equal(asWritten(command), line);

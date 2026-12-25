@@ -18,8 +18,9 @@ const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } c
 const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
 const within = (/** @type {string} */ dir, /** @type {string} */ p) => fold(p) === fold(dir) || fold(p).startsWith(fold(dir) + path.sep);
 
-// git changes the files of the folder it is in, which may stand in a cd before it.
-const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
+// git changes the files of the folder it is in, which may stand in a cd before it. A folder called git, as pi's own for
+// what it installs, is not the program.
+const GIT = /\bgit\b(?!\/)[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
 
 const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
 /** Is this entry of a settings file about sutarta? @param {unknown} e @param {string} dir the file's folder @param {string} plugin */

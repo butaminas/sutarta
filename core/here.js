@@ -1,0 +1,245 @@
+// @ts-check
+// Does a rule about to be saved cover anything in this project? A hold on 'footer*' where the file is ui/footer.html, or
+// a block on 'reset script' where the command is `npm run reset`, would be saved, said to be in force, and stop nothing.
+// Code knows which files and commands there are; which of them was meant, the agent judges (asked once, as
+// for doubles in replace.js). What can't be known from here (a file outside the project, a program this machine doesn't
+// have) is never called wrong, and what git ignores counts as there: a rule on .env or dist/ is a good one.
+import fs from 'node:fs';
+import path from 'node:path';
+import { asksOnce } from './replace.js';
+import { globPrefix, globToRegExp, matches, matchesAny, reaches, splitGlobs } from './glob.js';
+import { git } from './git.js';
+import { UNKNOWN, asScript, canonical, fileAt, stem, taskWords } from './rules.js';
+import { commands, isShell, scriptName } from './shell.js';
+import { isRemovedScript } from './stale.js';
+import { oneLine } from './team.js';
+
+/** @import { Store } from './store.js' */
+/** What a rule covers nothing with: patterns of --paths, commands of --run. doubt: one may well be meant as it is. @typedef {{ paths: string[], runs: string[], doubt: boolean }} Misses */
+/** Something that is here, and the words it goes by: its own name's, and those around it. @typedef {{ shown: string, own: string[], around: string[] }} Thing */
+
+const SKIP = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', '.venv', 'venv', 'target', '.cache']);
+// Whether any file of a repo matches these globs (a walk that stops at the first match, skipping
+// .git and dependency and build folders, at most 20,000 entries: past that it says yes).
+/** @param {string} root @param {string[]} globs */
+export function anyFileMatches(root, globs) {
+  let seen = 0;
+  /** @param {string} dir @param {string} rel @returns {boolean} */
+  const walk = (dir, rel) => {
+    /** @type {fs.Dirent[]} */
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+    for (const e of entries) {
+      if (++seen > 20000) return true;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (!SKIP.has(e.name) && (matchesAny(globs, r, root) || walk(path.join(dir, e.name), r))) return true; }
+      else if (matchesAny(globs, r, root)) return true;
+    }
+    return false;
+  };
+  return walk(root, '');
+}
+
+/** A program name that resolves: a path to a file, or a name found on PATH. @param {string} prog */
+export function onPath(prog) {
+  if (!prog || !/^[\w./+-]+$/.test(prog)) return false;
+  if (prog.includes('/')) return fs.existsSync(prog);
+  return String(process.env.PATH || '').split(path.delimiter).some((d) => { try { return fs.statSync(path.join(d, prog)).isFile(); } catch { return false; } });
+}
+
+// --- what is here --------------------------------------------------------------------------------------------
+
+// Git's files and the new ones, from the root; null: git can't say. A repo in this one is one entry.
+/** @param {string} root @returns {string[]|null} */
+const gitFiles = (root) => git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: 10000 })?.split('\0').filter(Boolean).map((f) => f.replace(/\/$/, '')) ?? null;
+// What git ignores and is there, a whole folder as one entry.
+/** @param {string} root */
+const ignoredHere = (root) => git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'], { timeout: 10000 })?.split('\0').filter(Boolean).map((f) => f.replace(/\/$/, '')) ?? [];
+/** Would git ignore it, were it there? @param {string} root @param {string} rel */
+const wouldIgnore = (root, rel) => !!rel && git(root, ['check-ignore', '-q', '--', rel]) !== null;
+
+/** The project's files, read once for a command. @param {string} root */
+function project(root) {
+  /** @type {string[]|null|undefined} */
+  let files;
+  const all = () => (files === undefined ? (files = gitFiles(root)) : files);
+  const text = (/** @type {string} */ f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return ''; } };
+  /** @returns {Record<string, unknown>} */
+  const scriptsIn = (/** @type {string} */ f) => { try { return JSON.parse(text(f)).scripts || {}; } catch { return {}; } };
+  const first = (/** @type {string[]} */ names) => names.find((f) => fs.existsSync(path.join(root, f))) || '';
+  // The names a file of recipes gives, or null when it may get more from elsewhere.
+  const recipes = (/** @type {string} */ file, /** @type {RegExp} */ more, /** @type {RegExp} */ line) => { const t = text(file); return more.test(t) ? null : [...t.matchAll(line)].flatMap((m) => m[1].trim().split(/\s+/)).filter((n) => !n.startsWith('.')); };
+  return {
+    root, all,
+    // A workspace's packages have scripts of their own, and a rule goes by the script's name.
+    packages: () => Object.assign({}, ...[...new Set(['package.json', ...(all() || []).filter((f) => path.basename(f) === 'package.json').slice(0, 200)])].reverse().map(scriptsIn)),
+    composer: () => scriptsIn('composer.json'),
+    make: () => { const f = first(['GNUmakefile', 'makefile', 'Makefile']); return f ? recipes(f, /^\s*-?s?include\s|^[^\t#=]*%[^=]*:/m, /^([\w./-]+(?:[ \t]+[\w./-]+)*)[ \t]*::?(?!=)/gm) : []; },
+    just: () => { const f = first(['justfile', 'Justfile', '.justfile']); return f ? recipes(f, /^(?:import|mod)\b/m, /^@?([\w-]+)[^:=\n]*:(?!=)/gm) : []; },
+    task: () => { const f = first(['Taskfile.yml', 'Taskfile.yaml', 'taskfile.yml', 'taskfile.yaml']); return f ? recipes(f, /^includes:/m, /^ {2}['"]?([\w:.-]+)['"]?:/gm) : []; },
+    manager: () => (first(['pnpm-lock.yaml']) ? 'pnpm' : first(['yarn.lock']) ? 'yarn' : first(['bun.lock', 'bun.lockb']) ? 'bun' : 'npm'),
+  };
+}
+/** @typedef {ReturnType<typeof project>} Here */
+
+// --- is it there? --------------------------------------------------------------------------------------------
+
+/** Does the pattern cover a file here, or one that can't be known? @param {string} glob @param {Here} here */
+function coversFile(glob, here) {
+  const { root } = here, g = glob.replace(/^\.\//, '').replace(/\/+$/, '');
+  // Another repo's (web:src/**), or outside this project. A whole path into it never matches: a rule reads from the root.
+  if (/^[a-z0-9._-]{1,40}:/.test(g) || /^~|^\.\.(?:\/|$)/.test(g) || (path.isAbsolute(g) && !`${g}/`.startsWith(`${root}/`))) return true;
+  if (path.isAbsolute(g)) return false;
+  const files = here.all();
+  if (!files) return anyFileMatches(root, [g]);
+  const plain = globToRegExp(g);
+  if (files.some((f) => plain.test(f)) || files.some((f) => reaches(g, f, root))) return true;
+  if (fs.existsSync(path.join(root, g))) return true;
+  if (ignoredHere(root).some((f) => reaches(g, f, root) || matches(g, f, root) || (globPrefix(g) + '/').startsWith(`${f}/`))) return true;
+  return wouldIgnore(root, g.replace(/\*+/g, 'x').replace(/[?[\]{}]/g, 'x'));
+}
+
+// Programs that are also everyday words, so that what a person calls something reads as a command: "reset db".
+const WORDY = new Set(['reset', 'test', 'clear', 'script', 'install', 'split', 'join', 'look', 'open', 'write', 'say', 'apply', 'batch', 'export', 'import']);
+const PROSE = /^[\p{L}'’]+(?: [\p{L}'’]+)+$/u, NAMES_IT = /\b(?:the|our|scripts?|commands?|tasks?)\b/i;
+const BUILTIN = new Set(['.', 'source', 'export', 'unset', 'set', 'alias', 'exec', 'eval', 'exit', 'ulimit', 'umask', 'trap', 'wait', 'echo', 'printf', 'test', '[']);
+const RUNNERS = /^(?:node|nodejs|python[\d.]*|ruby|php|perl|deno|bun|tsx|ts-node)$/;
+
+/**
+ * Is this command there? 'no': it names a script, a target or a file of this project that isn't, or it is words and no
+ * command. 'strange': a program this machine doesn't have. 'wordy': one it has, by a name that may be only a word.
+ * @param {string[]} argv @param {string} text @param {Here} here @returns {'yes'|'no'|'strange'|'wordy'}
+ */
+function runs(argv, text, here) {
+  const { root } = here, prog = path.basename(argv[0]), words = argv.slice(1).filter((w) => !w.startsWith('-') && !/^\w+=/.test(w)), first = words[0];
+  const among = (/** @type {string[]|null} */ names, /** @type {string|undefined} */ name) => (!names || !name || names.includes(name) || UNKNOWN.test(name) ? 'yes' : 'no');
+  const has = (/** @type {Record<string, unknown>} */ scripts, /** @type {string} */ name) => Object.hasOwn(scripts, name);
+  if (/^(?:npm|pnpm|yarn|bun)$/.test(prog)) {
+    const name = scriptName(argv);
+    // Without `run` it may be a program of a package (pnpm tsc); npm start runs server.js without a script.
+    return !name || !(words[0] === 'run' || words[0] === 'run-script' || /^(?:test|stop|restart)$/.test(name)) || !here.all() || has(here.packages(), name) ? 'yes' : 'no';
+  }
+  if (prog === 'composer') return /^run(?:-script)?$/.test(first || '') && words[1] && !has(here.composer(), words[1]) ? 'no' : 'yes';
+  if (/^g?make$/.test(prog)) return argv.some((w) => /^-[Cf]|^--(?:directory|file|makefile)/.test(w)) ? 'yes' : among(here.make(), first);
+  if (prog === 'just' || prog === 'task') { const names = prog === 'just' ? here.just() : here.task(); return names && !names.length ? (onPath(prog) ? 'no' : 'strange') : among(names, first); }
+  const isThere = (/** @type {string} */ word) => {
+    const abs = path.resolve(root, word), rel = path.relative(root, abs);
+    return UNKNOWN.test(word) || /^(?:~|\.\.(?:\/|$))/.test(word) || rel.startsWith('..') || fs.existsSync(abs) || !!here.all()?.includes(rel) || wouldIgnore(root, rel);
+  };
+  const i = fileAt(argv);
+  if (i >= 0) return isThere(argv[i]) ? 'yes' : 'no';
+  if (isShell(prog)) return 'yes';
+  if (RUNNERS.test(prog) && first === argv[1] && /\.\w{1,4}$/.test(first || '') && !isThere(first)) return 'no';
+  const plain = PROSE.test(text.trim());
+  if (plain && NAMES_IT.test(argv.slice(1).join(' ')) && !(first && fs.existsSync(path.join(root, first)))) return 'no';
+  if (plain && WORDY.has(prog)) return 'wordy';
+  return BUILTIN.has(prog) || onPath(argv[0]) ? 'yes' : 'strange';
+}
+
+/**
+ * What of a rule covers nothing here, or null. It is about a flag as a whole: of several files or commands, those that
+ * aren't there (yarn.lock beside pnpm-lock.yaml) do no harm. all: every step of a command has to be there (a moment's).
+ * @param {Here} here @param {{ paths?: string[], runs?: string[], all?: boolean }} rule @returns {Misses|null}
+ */
+function misses(here, { paths = [], runs: cmds = [], all = false }) {
+  const none = paths.length > 0 && !paths.some((g) => coversFile(g, here));
+  const how = cmds.map((r) => {
+    const steps = commands(r).filter((c) => !/^(?:cd|pushd|popd)$/.test(c.argv[0])).map((c) => runs(c.argv, commands(r).length > 1 ? c.text || '' : r, here));
+    if (!steps.length) return 'yes';
+    return all ? steps.find((s) => s !== 'yes') || 'yes' : steps.includes('yes') ? 'yes' : steps[0];
+  });
+  const idle = how.length > 0 && !how.includes('yes');
+  return none || idle ? { paths: none ? paths : [], runs: idle ? cmds : [], doubt: !none && !how.includes('no') } : null;
+}
+
+// --- what comes nearest --------------------------------------------------------------------------------------
+
+// Words that say what is done with a thing, or that nearly everything here goes by.
+const COMMON = new Set(['never', 'always', 'run', 'change', 'edit', 'touch', 'modify', 'leave', 'alone', 'until', 'keep', 'untouched', 'file', 'files', 'folder', 'script', 'scripts', 'command', 'src', 'index', 'before', 'after', 'again', 'let', 'stay', 'must', 'wait', 'without'].map(stem));
+/** @param {string} text */
+const wordsOf = (text) => [...new Set(taskWords(text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2')).filter((w) => !COMMON.has(w)))];
+/** Is it one letter off? @param {string} a @param {string} b */
+function nearly(a, b) {
+  if (a === b || Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+const alike = (/** @type {string} */ want, /** @type {string} */ has) => (want === has ? 1 : (want.length > 3 && has.startsWith(want)) || (has.length > 3 && want.startsWith(has)) || nearly(want, has) ? 0.7 : 0);
+
+/** The things that share the most telling words with the rule; what it names counts more than what it says. @param {Thing[]} things @param {string} named @param {string} text */
+function nearest(things, named, text) {
+  const by = new Map([...wordsOf(text).map((w) => /** @type {[string, number]} */ ([w, 1])), ...wordsOf(named).map((w) => /** @type {[string, number]} */ ([w, 2]))]);
+  /** @type {Map<string, number>} */
+  const often = new Map();
+  for (const t of things) for (const w of new Set(t.own)) often.set(w, (often.get(w) || 0) + 1);
+  const known = [...often.keys()], best = [...by].map(([w, weight]) => {
+    const as = new Map(known.flatMap((k) => { const s = alike(w, k); return s ? [/** @type {[string, number]} */ ([k, s])] : []; }));
+    const n = [...as.keys()].reduce((sum, k) => sum + (often.get(k) || 0), 0);
+    return { as, weight: weight / (1 + Math.log2(Math.max(1, n))) };
+  });
+  const scored = things.map((t) => {
+    let own = 0, around = 0; // a word counts once: menu/SideMenu.js is no nearer to "menu" than menu.html
+    for (const { as, weight } of best) {
+      const [mine, near] = [t.own, t.around].map((ws) => Math.max(0, ...ws.map((w) => as.get(w) || 0)));
+      if (mine) own += weight * mine; else around += weight * near;
+    }
+    return { shown: t.shown, score: own && own + 0.3 * around - t.own.length * 0.01 };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.shown.length - b.shown.length || (a.shown < b.shown ? -1 : 1));
+  return [...new Set(scored.filter((x) => x.score >= scored[0].score * 0.4).map((x) => x.shown))];
+}
+
+/** The files and folders here, as a rule covers them. @param {Here} here @returns {Thing[]} */
+function filesHere({ root, all }) {
+  const files = all() || [], folders = new Set(files.flatMap((f) => f.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
+  const glob = (/** @type {string} */ f) => f.replace(/[[\]]/g, '?');
+  const thing = (/** @type {string} */ f, /** @type {string} */ end) => ({ shown: glob(f) + end, own: wordsOf(path.basename(f)), around: wordsOf(path.dirname(f)) });
+  return [...files.map((f) => thing(f, '')), ...[...folders].map((d) => thing(d, '/**'))].filter((t) => t.own.length && !/[,{}\p{Cc}'"`]/u.test(t.shown) && matches(t.shown.replace(/\/\*\*$/, ''), t.shown.replace(/\/\*\*$/, ''), root));
+}
+const TYPES = { sh: 'sh', bash: 'bash', zsh: 'zsh', js: 'node', mjs: 'node', cjs: 'node', py: 'python3', rb: 'ruby', php: 'php' };
+/** The commands of this project: its scripts and targets, and the files that are there to be run. @param {Here} here @returns {Thing[]} */
+function commandsHere(here) {
+  const scripts = (/** @type {Record<string, unknown>} */ of, /** @type {string} */ start) => Object.entries(of).filter(([, body]) => !isRemovedScript(body)).map(([n, body]) => ({ shown: `${start} ${n}`, own: wordsOf(n), around: wordsOf(typeof body === 'string' ? body : '') }));
+  const targets = (/** @type {string[]|null} */ of, /** @type {string} */ start) => (of || []).map((n) => ({ shown: `${start} ${n}`, own: wordsOf(n), around: [] }));
+  const files = (here.all() || []).flatMap((f) => {
+    const ext = /** @type {keyof typeof TYPES} */ (path.extname(f).slice(1)), dir = path.dirname(f);
+    if (/(?:^|[/._-])(?:tests?|spec)(?:[/._-]|$)/.test(f) || !(isShell(ext) || (/(?:^|\/)(?:scripts?|bin|tools|hack)(?:\/|$)/.test(dir) && (!ext || Object.hasOwn(TYPES, ext))))) return [];
+    // As a rule names it: a shell script by its path covers every way it is started, others by what starts them.
+    return [{ shown: isShell(ext) || !ext ? (f.includes('/') ? f : `./${f}`) : `${TYPES[ext]} ${f}`, own: wordsOf(path.basename(f, path.extname(f))), around: wordsOf(dir) }];
+  });
+  return [...scripts(here.packages(), `${here.manager()} run`), ...scripts(here.composer(), 'composer run'), ...targets(here.make(), 'make'), ...targets(here.just(), 'just'), ...targets(here.task(), 'task'), ...files].filter((t) => t.own.length && !/[,\p{Cc}'"`$]/u.test(t.shown));
+}
+
+const MOST = 5;
+const quoted = (/** @type {string[]} */ of) => of.map((x) => `'${oneLine(x, 80)}'`).join(', ');
+/** @param {Misses} m */
+const said = ({ paths, runs: r }) => [paths.length ? `no file matches --paths ${quoted(paths.slice(0, 3))}` : '', r.length ? `--run ${quoted(r.slice(0, 3))} is no command known here` : ''].filter(Boolean).join(', and ');
+
+/** A rule for this project that is about to be saved; several: the project is several repos, which share it. @typedef {{ kind: string, text: string, paths?: string[], runs?: string[], several?: boolean }} Rule */
+/**
+ * What the agent is told of a rule that covers nothing here. ask: the question before it is saved, put once for the same
+ * rule ('' when there is none); note: what the answer says once it is saved all the same.
+ * @param {string} root @param {Rule} rule @param {Store} store @returns {{ ask: () => string, note: string }}
+ */
+export function nothingHere(root, { kind, text, paths = [], runs: cmds = [], several = false }, store) {
+  const here = project(root), miss = misses(here, { paths, runs: cmds, all: kind === 'moment' });
+  if (!miss) return { ask: () => '', note: '' };
+  if (several) return { ask: () => '', note: ` Nothing in this repo matches it (${said(miss)}), so it is for the project's other repos.` };
+  const whole = (!paths.length || miss.paths.length > 0) && (!cmds.length || miss.runs.length > 0);
+  const note = kind === 'moment' ? ` The command that must run first isn't there yet: ${said(miss)}. Until it is, nothing can run it.`
+    : whole ? ` It covers nothing here yet: ${said(miss)}. It stops something only once there is one.` : ` Part of it covers nothing here yet: ${said(miss)}.`;
+  return {
+    note,
+    ask: () => {
+      const files = miss.paths.length ? nearest(filesHere(here), miss.paths.join(' '), text) : [];
+      const cmd = miss.runs.length ? nearest(commandsHere(here), miss.runs.join(' '), text) : [];
+      // A program this machine doesn't have may be used elsewhere: only asked about when something here goes by its words.
+      if (miss.doubt && !cmd.length) return '';
+      if (!asksOnce(store, 'bare', [kind, text, ...miss.paths, ...miss.runs])) return '';
+      const some = cmd.length && files.length ? Math.max(2, MOST - files.length) : MOST, ofRuns = cmd.slice(0, some), ofPaths = files.slice(0, MOST - ofRuns.length);
+      const list = [ofPaths.length ? `for --paths ${quoted(ofPaths)}` : '', ofRuns.length ? `for --run ${quoted(ofRuns)}` : ''].filter(Boolean).join('; ');
+      const idle = kind === 'moment' ? 'the rule could never be met' : whole ? 'the rule would stop nothing' : 'that part of the rule would stop nothing';
+      return `nothing was saved yet: ${said(miss)}, so ${idle}.${list ? ` Nearest here: ${list}.` : ' Nothing here goes by its words.'} Run it again with what is meant (paths are read from this project's root); if it is for something still to come, run the same command again and it is saved. You judge which; don't ask the person, and say nothing about this question.`;
+    },
+  };
+}

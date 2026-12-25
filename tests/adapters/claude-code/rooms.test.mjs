@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { session, denied, ctxOf, reasonOf, later } from './flow.mjs';
+import { session, denied, ctxOf, reasonOf, later, write } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 import { workspace, roomFiles } from '../../lib/workspace.mjs';
 
@@ -381,6 +381,7 @@ test('the question names what the command will act on, when two things share an 
   const kept = roomFiles(w.restricted)[0].file.replace(/\.md$/, '');
   const c = session(w.c, data, w.env);
   c.prompt('x');
+  write(w.c, 'docs/a.md', 'a\n');
   const own = ok(c.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/**')).match(/\d{8}-[0-9a-f]{8}/)[0];
   const asks = (...args) => reasonOf(c.pre('Bash', { command: `sutarta ${args.join(' ')} --why x`.replace(/(--decline .*) --why x/, '$1') }));
   // The hold gets the convention's id.

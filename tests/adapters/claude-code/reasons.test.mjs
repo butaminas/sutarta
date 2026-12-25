@@ -3,11 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, session } from './flow.mjs';
+import { project, session, write } from './flow.mjs';
 import { tmpdir } from '../../helpers.mjs';
 
 test('a reason the person never said is refused; theirs, or none, is kept', () => {
   const root = project();
+  write(root, 'templates/emails/welcome.html', 'x\n');
   const t = path.join(tmpdir(), 'transcript.jsonl');
   const user = (text) => JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
   fs.writeFileSync(t, [

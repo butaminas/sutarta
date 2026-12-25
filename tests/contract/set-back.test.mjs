@@ -88,6 +88,7 @@ for (const old of SHARES) for (const [back, other] of [['codex', 'claude-code'],
     block(open(back, old.dir, root, dataA), 'Leave the server alone', 'server/**');
     block(open(other, PLUGIN, root, dataB), 'Leave the ui alone', 'ui/**');
     for (const [i, plugin] of [old.dir, PLUGIN, old.dir, PLUGIN].entries()) {
+      fs.mkdirSync(path.join(root, `part${i}`)); fs.writeFileSync(path.join(root, `part${i}/a.js`), 'a\n');
       const a = open(back, plugin, root, dataA), b = open(other, PLUGIN, root, dataB);
       const id = block(a, `Leave part ${i} alone`, `part${i}/**`), dirs = ['server', 'ui', ...Array.from({ length: i + 1 }, (_, k) => `part${k}`)];
       for (const s of [a, b]) {

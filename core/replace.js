@@ -141,14 +141,18 @@ export function pendingAlready(drafts, text, { store, project, dataRoot }) {
 /** @param {Memory} m */
 const line = ({ meta, body }) => `- ${meta.kind} ${meta.id} (${attribution(meta)}${meta.repo ? `, said in ${oneLine(meta.repo, 40)}` : ''}${meta.until ? `, until ${oneLine(meta.until, 80).replace(/^until\s+/i, '')}` : ''}): "${oneLine(body.split('\n')[0], 600)}"`;
 const SHOWN = 5;
+/** Is this the first time a question of this sort is put about these? It then counts as put. @param {Store} store @param {string} sort @param {string[]} about */
+export function asksOnce(store, sort, about) {
+  if (store.readOnly) return false;
+  const key = `${sort}-${shortHash(about.map(said).join('\n'))}`;
+  let known = false;
+  store.updateState('asked', (cur) => { known = Object.hasOwn(cur, key); return known ? cur : Object.fromEntries([...Object.entries(cur), [key, new Date().toISOString().slice(0, 10)]].slice(-500)); }, /** @type {Record<string, string>} */ ({}));
+  return !known;
+}
 // The question before a second rule about the same thing is saved. Asked once: the same command again goes through.
 /** @param {{ m: Memory, both: string }[]} near @param {string} text @param {Store} store */
 export function askWhich(near, text, store) {
-  if (!near.length || store.readOnly) return '';
-  const key = `near-${shortHash([said(text), ...near.map(({ m }) => m.meta.id).sort()].join('\n'))}`;
-  let known = false;
-  store.updateState('asked', (cur) => { known = Object.hasOwn(cur, key); return known ? cur : Object.fromEntries([...Object.entries(cur), [key, new Date().toISOString().slice(0, 10)]].slice(-500)); }, /** @type {Record<string, string>} */ ({}));
-  if (known) return '';
+  if (!near.length || !asksOnce(store, 'near', [text, ...near.map(({ m }) => m.meta.id).sort()])) return '';
   const more = near.length - SHOWN;
   return `nothing was saved yet: kept here already, about the same thing (${[...new Set(near.map((n) => n.both))].slice(0, 3).join(', ')}):\n${near.slice(-SHOWN).map(({ m }) => line(m)).join('\n')}${more > 0 ? `\n(and ${more} more: sutarta list --kind ${near[0].m.meta.kind})` : ''}\nIf what was said now corrects, repeats or adds to one of them, run this again with --replaces ${near.length > 1 ? '<its id>' : near[0].m.meta.id} and, in --text, the whole rule as it holds now: it takes the old one's place. If it is another rule, run the same command again, and both stay. You judge which; don't ask the person, and say nothing about this question.`;
 }
