@@ -4,7 +4,7 @@
 // installed. A plain call that changes one of these is refused. What a script or another extension does isn't seen.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OVER, writesInto } from '../../core/guards.js';
+import { OVER, writesInto, writtenBy } from '../../core/guards.js';
 import { commands } from '../../core/shell.js';
 import { guardOther } from '../claude-code/setting.js';
 
@@ -48,6 +48,28 @@ function managesPackage(command, cwd, plugin) {
   });
 }
 
+/**
+ * Does it remove or move a folder that holds one of these? Core asks that of an archive that is unpacked over such a
+ * folder, so each folder that goes is put to it as one.
+ * @param {string} command @param {string} cwd @param {string} home @param {string[]} held
+ */
+function takesAway(command, cwd, home, held) {
+  let went = `cd ${quoted(cwd)}`;
+  const line = commands(command).map(({ argv, text }) => {
+    const at = argv.findIndex((w) => !/^(?:sudo|env|command|nice|nohup)$/.test(path.basename(w))), name = path.basename(argv[at] || ''), args = argv.slice(at + 1);
+    if (/^(?:cd|pushd)$/.test(name)) { went += `\n${text}`; return text; }
+    const tar = /^(?:bsd|g)?tar$/.test(name) && args.some((w) => /^--rem/.test(w)), narrowed = name === 'find' && args.some((w) => /^-i?(?:name|path|wholename|regex)$/.test(w));
+    if (!tar && !/^(?:rm|mv|find|trash)$/.test(name)) return '';
+    const files = name === 'trash' ? args : writtenBy(name, args)?.files || [];
+    // mv: the folder it goes to only gets something.
+    const gone = name === 'mv' ? files.slice((files.length + 1) / 2) : files;
+    // A find by name in a folder far above, such as one for .DS_Store, takes only files of that name.
+    return gone.filter((w) => w && !w.startsWith('-') && !(narrowed && !writesInto(`${went}\ntouch ${quoted(w)}`, cwd, [home]))).map((w) => `tar xf - -C ${quoted(w)}`).join('\n');
+  });
+  return !!writesInto(line.filter(Boolean).join('\n'), cwd, held);
+}
+const quoted = (/** @type {string} */ w) => `'${w.replaceAll("'", "'\\''")}'`;
+
 /** Why a call may not run, or null. @param {ToolCall} call @param {{ cwd: string, home: string, plugin: string }} at home: pi's own folder @returns {string|null} */
 export function guardSetting(call, { cwd, home, plugin }) {
   const mine = path.join(home, 'settings.json'), projects = path.join(cwd, '.pi/settings.json');
@@ -58,7 +80,9 @@ export function guardSetting(call, { cwd, home, plugin }) {
     if (/\bPI_SESSION_ID\b/.test(c)) return ID;
     if (managesPackage(c, cwd, plugin) || writesInto(c, cwd, [], copy ? [copy] : [])) return OFF;
     if (copy && GIT.test(c) && c.includes(path.relative(real(home), real(copy)).replace(/^(?:\.\.\/)+/, ''))) return OFF;
-    const into = writesInto(c, cwd, [mine], [projects]);
+    if (takesAway(c, cwd, home, [mine, ...(copy ? [copy] : []), ...(fs.existsSync(projects) ? [projects] : [])])) return OFF;
+    // A whole folder put over one above them; not asked of the project's, as every archive unpacked there would be one.
+    const into = writesInto(c, cwd, [mine, ...(copy && within(real(home), real(copy)) ? [copy] : [])], [projects]);
     if (into) return into === 'over' ? OVER : FILE;
     return /settings\.json/i.test(c) && [mine, projects].some((file) => guardOther(call, { cwd, file })) ? FILE : null;
   }

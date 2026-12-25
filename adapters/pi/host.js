@@ -14,7 +14,7 @@ import { KNOWN_HOSTS, dataFolder, ownEnv } from '../index.js';
 import { agentFolders, guardOthers } from '../others.js';
 import { files, folderRules, scoped, writeKind, WRITES_KNOWLEDGE } from './files.js';
 import { guardSetting } from './setting.js';
-import { heardWords } from './transcript.js';
+import { heardWords, personPart } from './transcript.js';
 
 /** @import { Env, Host } from '../../core/host.js' */
 
@@ -62,6 +62,7 @@ export function createHost({ env: from = process.env, transcriptPath = null, age
     env: coreEnv(env, data, transcriptPath),
     attended: hasUI,
     typed: () => typed,
+    personPart: (text) => (typed ? personPart(text) : ''),
     pluginDir: PLUGIN,
     version: pluginVersion(),
     files,

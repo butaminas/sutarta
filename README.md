@@ -187,13 +187,15 @@ Then start `pi`. To update, run the same line with the newer release: it takes t
 | Holds and blocks | stop shell commands, `edit`, `write`, and those calls from a `codemode` script |
 | When sutarta itself fails | no call runs until it works again, and the agent is told why; everything else in the session goes on |
 | Ending a rule, a shared space, usage stats | sutarta refuses and prints a command that **you** run in your own terminal. A "yes" in the chat isn't enough: an agent can send one with `pi -p` |
-| Switching sutarta off | the agent's plain calls that would do it are refused: `pi remove` and `pi config`, what is about sutarta in pi's `settings.json`, the installed copy |
+| Switching sutarta off | the agent's plain calls that would do it are refused: `pi remove` and `pi config`, changing what is about sutarta in pi's `settings.json` or the installed copy, removing or moving a folder that holds them |
 
 **What it can't stop in pi:**
 
 - **Other extensions.** They run in the same process and can do anything, also change a command after sutarta has checked it. The agent can write one, and a repo can bring one in `.pi/`. So look at a repo's `.pi/` before you tell pi to trust it: its `settings.json` can also leave sutarta out, or put something in front of every shell command.
 - **A script written to get around it,** one that changes those files or takes the session out of its environment.
 - **Another pi,** started with `--no-extensions` or another `--agent-dir`. When an extension can't be loaded, pi stops at its start and suggests `pi -ne`: that one is without sutarta too.
+- **Claude Code or Codex beside pi.** Sutarta there doesn't stop them from switching it off in pi: with `pi remove`, or by changing pi's `settings.json` or the installed copy.
+- **A missing copy.** When sutarta's files are gone and pi can't fetch them again (offline), it starts without sutarta, with a warning at most.
 - **Tools from MCP servers and other extensions.** Holds and blocks don't cover what they change.
 
 With Claude Code or Codex on the same machine, a project's rules hold in all of them, as [above](#codex). [More about pi](docs/reference.md#pi).
