@@ -136,7 +136,7 @@ export const plain = sutartaSafe;
 /** @param {string} w */
 const word = (w) => (/^(?!=)[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
 /** Where the person can run such a command without being asked. @param {Host} host @param {Sensitive|Unnamed|Lessened|undefined} s */
-export const where = (host, s) => (s?.here && host.words.typedHere) || 'in their own terminal';
+export const where = (host, s) => (!s?.here || !host.words.typedHere ? 'in their own terminal' : host.nested ? `${host.words.typedHere.replace('this session', 'a session')} that wasn't started from inside another agent` : host.words.typedHere);
 const COMMAND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/sutarta');
 /** A sutarta command for the person's own terminal, which has nothing of the session's. @param {Host} host @param {string[]} argv */
 export function inTerminal(host, argv) {
@@ -158,10 +158,10 @@ export function themselves(host, s, argv, folder = HERE) {
   if (s?.here && host.words.typedHere) return `${where(host, s)}.`;
   return `in their own terminal, ${folder}:\n${inTerminal(host, reasoned(argv))}`;
 }
-/** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv @param {string} [folder] */
-export function leftToThem(host, argv, folder) {
+/** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv @param {string} [folder] @param {Sensitive|Lessened} [s] */
+export function leftToThem(host, argv, folder, s) {
   if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
-  return `Tell the person what it does; they can run it themselves, ${themselves(host, undefined, argv, folder)}`;
+  return `Tell the person what it does; they can run it themselves, ${themselves(host, s, argv, folder)}`;
 }
 /** The same, for sharing with a place they didn't choose. @param {Host} host @param {Unnamed} s @param {string[]} argv @param {string} [folder] */
 export function nameIt(host, { place, owner }, argv, folder) {

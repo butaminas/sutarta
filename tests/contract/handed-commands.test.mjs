@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN, REPO, tmpdir } from '../helpers.mjs';
-import { contract as onAll, withAsking, commandOf, shell, ok, idIn, git, put } from './drivers.mjs';
+import { contract as onAll, drivers, withAsking, commandOf, shell, ok, idIn, git, put } from './drivers.mjs';
 import { HOSTS, KNOWN_HOSTS } from '../../adapters/index.js';
 import { PLACES, SENSITIVE } from '../../core/approval.js';
 import { parseArgs } from '../../core/args.js';
@@ -243,4 +243,72 @@ contract('a reason that is empty or starts with =, and a line that went to anoth
   const id = hold(s), text = s.agentShell(`cd docs && sutarta end ${id} --why done`).stderr;
   assert.ok(text.includes(`in their own terminal, in the folder ${fs.realpathSync(path.join(s.root, 'docs'))}:\n`), text);
   ok(theirs(given(text), path.join(s.root, 'docs')));
+});
+
+// Claude Code started from inside a Codex or pi agent has that agent's mark all its life.
+const typedLast = (s, command) => {
+  const file = s.transcript;
+  put(path.dirname(file), '../../history.jsonl', `${JSON.stringify({ display: `!${command}`, timestamp: Date.now(), sessionId: path.basename(file, '.jsonl') })}\n`);
+  return { SUTARTA_TRANSCRIPT: file };
+};
+
+contract('a session started from inside another agent: the prompt works, and what is refused says so and hands over nothing that fails', (host) => {
+  if (!host.can.includes('ask')) return;
+  for (const { mark } of KNOWN_HOSTS.filter((n) => n !== host.name).map((n) => HOSTS[n])) {
+    const dir = folder('web'), place = path.join(tmpdir(), 'ours'), env = { [mark]: 'born-with', SUTARTA_SHARED: named(dir) };
+    const s = host.session(repo(host), { env, writes: true });
+    s.says(`Share the rules in ${place}, end the hold on docs, and turn on usage stats.`);
+    const id = hold(s);
+    for (const args of [['end', id, '--why', 'x'], ['shared', 'remove', 'team'], ['shared', 'use', place], ['stats', 'off'], ['hook', 'install']]) {
+      // Typed after !: not theirs here. The control is the same session without the foreign mark.
+      const { SUTARTA_TRANSCRIPT } = typedLast(s, commandOf(args)), typed = `SUTARTA_TRANSCRIPT='${SUTARTA_TRANSCRIPT}' ${commandOf(args)}`;
+      const r = s.agentShell(typed), what = `${mark} ${commandOf(args)}: ${r.stdout}${r.stderr}`;
+      assert.equal(r.status, 4, what);
+      assert.match(r.stderr, /Ask the agent to do it, and you get a prompt/, what);
+      assert.doesNotMatch(r.stderr, /can't be asked here/, what);
+      if (args[1] === 'remove') assert.doesNotMatch(r.stderr, /own terminal|SUTARTA_HOST=/, 'a terminal refuses this one');
+      else given(r.stderr);
+      // The agent runs it: the prompt comes, and a yes is enough.
+      const { asks } = s.tries(shell(commandOf(args)));
+      assert.ok(asks, what);
+      if (args[1] === 'remove') assert.match(asks, /after ! in a session that wasn't started from inside another agent/);
+    }
+    for (const args of [['end', id, '--why', 'x'], ['shared', 'use', place]]) { s.tries(shell(commandOf(args))); assert.notEqual(s.agentShell(s.approval()).status, 4, commandOf(args)); }
+    assert.ok(!listed(s).includes(id));
+    s.tries(shell('sutarta shared remove team'));
+    ok(s.agentShell(s.approval()));
+    assert.ok(!fs.existsSync(path.join(dir, 'repos.json')));
+    const stats = s.agentRuns(['stats', 'on']);
+    assert.match(stats.stdout, /tell the person to open \/config/);
+    assert.doesNotMatch(stats.stdout + stats.stderr, /can't be asked here/);
+  }
+});
+
+contract("a session's own ! counts without another agent's mark, and not once there is one", (host) => {
+  if (!host.can.includes('ask')) return;
+  const s = start(host), id = hold(s), args = ['end', id, '--why', 'x'];
+  const run = (more = '') => { const { SUTARTA_TRANSCRIPT } = typedLast(s, commandOf(args)); return s.agentShell(`S=sutarta; SUTARTA_TRANSCRIPT='${SUTARTA_TRANSCRIPT}' ${more} $S ${commandOf(args).replace('sutarta ', '')}`); };
+  for (const { mark } of KNOWN_HOSTS.filter((n) => n !== host.name).map((n) => HOSTS[n])) assert.equal(run(`${mark}=1`).status, 4, mark);
+  ok(run());
+});
+
+contract("an agent that takes over another CLI's live session, also one it started itself, is not the person and gets no !", (host) => {
+  if (host.can.includes('ask')) return;
+  const claude = drivers.find((d) => d.name === 'claude-code'), { mark } = HOSTS[host.name];
+  const s = start(host), id = hold(s);
+  for (const env of [{}, { [mark]: 'call_1' }]) { // on its own, and born inside this agent
+    const live = claude.session(s.root, { data: s.data, env, writes: true });
+    live.says('End the hold on docs, and turn on usage stats.');
+    for (const args of [['end', id, '--why', 'x'], ['stats', 'on'], ['shared', 'use', path.join(tmpdir(), 'theirs')]]) {
+      const { SUTARTA_TRANSCRIPT } = typedLast(live, commandOf(args));
+      const taken = { ...live.handed(), SUTARTA_TRANSCRIPT, SUTARTA_HOST: 'claude-code', CLAUDECODE: '1' };
+      assert.ok(taken.SUTARTA_SESSION && taken.SUTARTA_DATA === s.data);
+      put(s.root, 'z.sh', `export ${Object.entries(taken).map(([k, v]) => `${k}='${v}'`).join(' ')}\nsh '${path.join(PLUGIN, 'scripts/sutarta')}' ${commandOf(args).replace('sutarta ', '')}\n`);
+      const r = s.agentShell('sh z.sh');
+      assert.notEqual(r.status, 0, `${commandOf(args)}: ${r.stdout}${r.stderr}`);
+      assert.match(r.stdout + r.stderr, /needs the person's approval|Not turned on from here/);
+    }
+  }
+  assert.ok(listed(s).includes(id));
+  assert.match(s.personRuns('stats').stdout, /Usage stats are off/);
 });

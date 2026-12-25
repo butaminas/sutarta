@@ -20,10 +20,12 @@ export const DEFAULT_HOST = 'claude-code';
 export const KNOWN_HOSTS = Object.keys(HOSTS);
 /** Each CLI's mark, by its name. */
 export const MARKS = Object.fromEntries(Object.entries(HOSTS).map(([name, { mark }]) => [name, mark]));
+/** Was this CLI started from inside another one's agent, whose mark is in its environment? @param {Env} env @param {string} name */
+export const isNested = (env, name) => Object.entries(MARKS).some(([other, mark]) => other !== name && !!env[mark]);
 
 /** @param {string} [name] */
 export async function loadHost(name = DEFAULT_HOST) {
-  const known = HOSTS[name || DEFAULT_HOST];
+  const known = Object.hasOwn(HOSTS, name || DEFAULT_HOST) ? HOSTS[name || DEFAULT_HOST] : null;
   if (!known) throw new Error(`unknown host "${name}" (SUTARTA_HOST); known: ${Object.keys(HOSTS).join(', ')}`);
   return known.load();
 }

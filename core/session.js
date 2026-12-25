@@ -976,8 +976,8 @@ function actsOn({ store, host, project, cwd }, args) {
   const m = ruleOf(args, { store, dataRoot, env })?.m;
   return m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
 }
-/** Where such a command would run. @param {Ctx} ctx */
-const runsAt = (ctx) => ({ host: ctx.host, project: () => ctx.project, store: () => ctx.store });
+/** Where such a command would run. In a nested session the command can't take the person's words as theirs, so they are asked. @param {Ctx} ctx */
+const runsAt = (ctx) => ({ host: ctx.host.nested ? { ...ctx.host, texts: undefined } : ctx.host, project: () => ctx.project, store: () => ctx.store });
 // A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
 // carries a token for that one command.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
@@ -993,7 +993,7 @@ function askPerson(ctx, command) {
   }
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
   let which = '';
-  if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(ctx.host, s, found, alone ? HERE : THERE)}` };
+  if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(at.host, s, found, alone ? HERE : THERE)}` };
   try { if (known && !('place' in s) && (alone || found[0] !== 'hook')) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   const long = which.startsWith('.'); // the old rule and the new one, in lines of their own
   if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null, alone ? HERE : THERE)}` };

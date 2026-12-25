@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { calls } from '../../core/approval.js';
 import { writeEnvFile } from '../../core/store.js';
-import { KNOWN_HOSTS, dataFolder, fromAnother, ownEnv } from '../index.js';
+import { KNOWN_HOSTS, dataFolder, fromAnother, isNested, ownEnv } from '../index.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
@@ -98,6 +98,7 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     env: coreEnv(env, transcriptPath),
     attended: attended(env),
     asks: true,
+    nested: isNested(given, NAME),
     folderRules: scopedRules,
     agentCommit: /^\s*Co-Authored-By:.*(?:\bClaude\b|@anthropic\.com)|Generated with \[?Claude Code/im,
     pluginDir: path.resolve(HERE, '../..'),

@@ -50,6 +50,8 @@
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
  * @property {boolean} [asks]         it can put a question to the person before a call runs, and on a yes run another command in its place. Without it
  *                                    core refuses what needs their approval, and gives the command for their own terminal
+ * @property {boolean} [nested]       the CLI was started from inside another one's agent, whose mark is in its environment. The sutarta command then believes
+ *                                    nothing about who typed what (cli.js), so with `asks` the person gets the question where it wasn't needed otherwise
  * @property {(argv: string[]) => boolean} [typedByPerson]  did the person just type this sutarta command (its arguments) into the session's own shell prompt, where it
  *                                    gets the same environment as the agent's? Without it nothing run in a session is the person's
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off

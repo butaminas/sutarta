@@ -1290,7 +1290,10 @@ const folder = () => { const cwd = realish(process.cwd()), root = process.env.SU
 export async function main(argv, { host: h, marks: all }) {
   marks = all;
   // Another CLI's agent runs this: what this host reads of a conversation isn't that agent's, so it vouches for nothing.
-  if (marked().some((name) => name !== h.name)) h = { ...h, asks: false, texts: undefined, lastHeard: undefined };
+  // asks only chooses the words: in a session of this host's own that was started from inside the other one, a call of
+  // its agent does bring up the question. No session can be let off a mark it was born with: a record of that could be
+  // made by the agent that started it, which has the same mark.
+  if (marked().some((name) => name !== h.name)) h = { ...h, nested: true, asks: h.asks && !!process.env[marks[h.name]] && !!process.env.SUTARTA_SESSION, texts: undefined, lastHeard: undefined };
   host = h;
   useStats(h.env);
   const { pos, opt, twice = [] } = parseArgs(argv);
@@ -1320,7 +1323,7 @@ export async function main(argv, { host: h, marks: all }) {
     const bare = no && !('place' in asks) && name === 'remember' ? replacesBare(opt, replacing(h, projectHere())) : '';
     if (bare) throw new Refusal(4, `sutarta remember: ${bare}`);
     if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nested()}${nameIt(h, asks, argv, folder())}`);
-    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${themselves(h, asks, argv, folder())}` : `They can't be asked here. ${leftToThem(h, argv, folder())}`}`);
+    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\n${h.nested ? `If a person typed this after !: this session was started from inside another agent, so they can't be told from it here. Ask the agent to do it, and you get a prompt.${asks.here ? '' : ` Or run it yourself, ${themselves(h, asks, argv, folder()).replace('their', 'your')}`}` : `If that is what you ran, leave it to them: they can run it themselves, ${themselves(h, asks, argv, folder())}`}` : `They can't be asked here. ${leftToThem(h, argv, folder(), 'place' in asks ? undefined : asks)}`}`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     if (code === 0 && (name === 'shared' || name === 'team')) noteAgent(h, projectHere()); // the person's other agents come to know the space
