@@ -48,6 +48,32 @@ test("Claude Code's own commands that switch sutarta off are the person's", () =
   ]) assert.equal(shell(c), null, c);
 });
 
+test('a call that only names such a command, in a message, a text or a comment, passes; what the shell runs of it is asked about', () => {
+  const off = 'claude plugin disable sutarta';
+  for (const c of [
+    `git commit -m "docs: say what \\\`${off}\\\` does"`, `gh pr create --title x --body "Run \\\`${off}\\\` or \\$(${off})"`, `grep -rn "\\\`${off}\\\`" docs`, `echo "- \\\`${off}\\\`" >> README.md`, `echo \\\`${off}\\\``,
+    `cat >> README.md <<EOF\n# Switching off\n${off}\nIt's yours: \\\`${off}\\\`.\nEOF`, `git commit -F - <<EOF\ndocs\n\n${off}\nEOF`, `cat <<-END > notes.md\n\t${off}\n\tEND\necho ok`, `git commit -m "$(cat <<EOF\ndocs\n\n${off}\nEOF\n)"`,
+    `echo ok # ${off}`, `ls # don't\necho "${off}"`, 'rm -rf dist # not ~/.claude',
+  ]) assert.equal(shell(c), null, c);
+  for (const c of [
+    `echo "\\\\\`${off}\`"`, `echo "it's $(${off})"`, `x=$(echo "$(${off})")`, `cat > notes.md <<EOF\nIt's off: $(${off})\nEOF`, `cat > notes.md <<EOF\n'\`${off}\`'\nEOF`, `bash <<EOF\n${off}\nEOF`, `cat <<EOF | sh\n${off}\nEOF`,
+    `cat > notes.md <<EOF\nx\nEOF\n${off}`, `cat <<<EOF\n${off}\nEOF`, `cat > notes.md <<EOF\nEOF\n${off}\nEOF`, `${off} # --help`, `# don't\n${off}`, `/usr/bin/env -u X ${off}`, `/usr/bin/env -u X A=1 sh -c '${off}'`, `/usr/bin/sudo -u me ${off}`,
+    'unlink .claude/settings.json', 'x=$(find . -path "./.claude/*" -delete)', 'echo "$(rm -rf .claude)"', 'x=$(find .claude \\( -name a -o -name settings.json \\) -exec rm {} \\;)',
+  ]) assert.ok(shell(c), c);
+});
+
+test('a find that only reads or copies the settings passes, one that writes them is asked about', () => {
+  const find = (run) => shell(`find .claude -name '*.json' -exec ${run} \\;`);
+  for (const run of [
+    'cp {} /tmp/backup/', 'cp -t /tmp/backup {}', 'cp {} {}.bak', 'ln -s {} /tmp/backup/', 'rsync -a {} /tmp/backup/', 'rsync -rt {} /tmp/backup/', 'scp {} me@host:', 'ditto {} /tmp/x', 'install -m 600 {} /tmp/backup/', "sh -c 'wc -l \"$1\"' _ {}", "bash -c 'cat {} | grep model 2>/dev/null'",
+    'python3 -m json.tool {}', 'node --check {}', 'bash -n {}', 'env A=1 cp {} /tmp/backup/',
+  ]) assert.equal(find(run), null, run);
+  for (const run of [
+    'cp /tmp/x.json {}', 'cp /dev/null {}', 'cp {} .claude/settings.json', 'cp -t {} /tmp/x', 'cp /tmp/x {}/settings.json', 'mv {} /tmp/backup/', 'mv /tmp/x {}', 'ln -sf /tmp/x {}', 'rsync -a --remove-source-files {} /tmp/backup/', 'rsync /tmp/x {}', 'rsync -tr /tmp/x {}', "sh -c 'echo > \"$1\"' _ {}",
+    "sh -c 'cat \"$1\" | tee \"$1\"' _ {}", "sh -c 'echo $(rm \"$1\")' _ {}", 'sh /tmp/x.sh {}', 'python3 -m json.tool {} {}', 'node /tmp/x.js {}', 'unlink {}', 'truncate -s 0 {}',
+  ]) assert.ok(find(run), run);
+});
+
 test('an edit of the settings that switches it off, or all hooks, is asked about; every other one passes', () => {
   const on = '"sutarta@sutarta": true', off = '"sutarta@sutarta": false', model = '"model": "sonnet"';
   for (const f of ['.claude/settings.json', path.join(cfg, 'settings.json'), path.join(home, '.claude-work/settings.json')]) {
@@ -64,6 +90,8 @@ test('an edit of the settings that switches it off, or all hooks, is asked about
   assert.ok(write(local, { enabledPlugins: { 'sutarta@sutarta': false } }));
   assert.ok(write(local, { disableAllHooks: true }));
   assert.equal(write(local, { enabledPlugins: { 'sutarta@sutarta': true }, disableAllHooks: false, permissions: { allow: ['Bash(ls)'] } }), null);
+  // The same marketplace, written in another order.
+  assert.equal(write('.claude/settings.json', { ...ON, extraKnownMarketplaces: { sutarta: { source: { repo: 'butaminas/sutarta', source: 'github' } } } }), null);
   assert.ok(write('/etc/claude-code/managed-settings.json', { disableAllHooks: true }));
   assert.equal(write('.vscode/settings.json', { disableAllHooks: true }), null);
   assert.equal(write('src/settings.js', 'export const s = { disableAllHooks: true };'), null);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { callsOf, undoes, writesInto } from '../../core/guards.js';
 import { realish } from '../../core/repos.js';
 import { configDir } from './knowledge.js';
-import { pluginId, withoutTexts } from './setting.js';
+import { onlyCommands, pluginId, withoutTexts } from './setting.js';
 
 /** @import { Env, ToolCall } from '../../core/host.js' */
 
@@ -37,6 +37,8 @@ function byCommand(command, market) {
   return '';
 }
 
+/** Two objects that differ in the order of their keys say the same. @param {string} _ @param {unknown} v */
+const inOrder = (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
 /** What a settings file, or Claude Code's list of plugins or marketplaces, says of sutarta. @param {string} text @param {string} market */
 function says(text, market) {
   try {
@@ -46,7 +48,7 @@ function says(text, market) {
       off: of(all.enabledPlugins).some(([, v]) => v === false),
       on: of(all.enabledPlugins).some(([, v]) => v !== false),
       // Of a marketplace, where it is: whether it updates by itself is no matter here.
-      from: [...[all.extraKnownMarketplaces?.[market], all[market]].map((m) => m && [m.source, m.installLocation]), ...of(all.plugins)].filter(Boolean).map((x) => JSON.stringify(x)).join('\n'),
+      from: [...[all.extraKnownMarketplaces?.[market], all[market]].map((m) => m && [m.source, m.installLocation]), ...of(all.plugins)].filter(Boolean).map((x) => JSON.stringify(x, inOrder)).join('\n'),
     };
   } catch { return { noHooks: /"disableAllHooks"\s*:\s*true/.test(text), off: /"sutarta@[^"]*"\s*:\s*false/.test(text), on: /"sutarta@[^"]*"\s*:\s*(?!false)\S/.test(text), from: '' }; }
 }
@@ -65,7 +67,7 @@ export function switchesOff(call, { cwd, env, transcriptPath, plugin }) {
   const copy = /[\\/]plugins[\\/]cache[\\/]/.test(plugin) ? plugin : null; // a checkout the person works on is a project like any other
   const COPY = 'changes or removes the installed copy of sutarta, or what Claude Code needs to load it';
   if (call.kind === 'shell') {
-    const c = withoutTexts(String(call.command || '')), does = byCommand(c, market);
+    const c = onlyCommands(String(call.command || '')), does = byCommand(c, market);
     if (does) return does;
     const mine = [...new Set([cwd, env.CLAUDE_PROJECT_DIR || cwd])].flatMap((d) => ['settings.json', 'settings.local.json'].map((f) => path.join(d, '.claude', f)));
     if (SAYS_SO.test(String(call.command)) && writesInto(c, cwd, [path.join(home, 'settings.json'), ...mine, ...MANAGED])) return 'changes whether Claude Code runs sutarta';

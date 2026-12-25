@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { commands } from '../../core/shell.js';
+import { commands, substitutions } from '../../core/shell.js';
 import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
 import { writesInto, copiesPlainly, OVER } from '../../core/guards.js';
@@ -255,7 +255,10 @@ const configures = (/** @type {string} */ command) => /configure|--config/i.test
   return (path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '')) && /\bplugins?\b/.test(rest) && /\bconfigure\b|--config\b/.test(rest) && /sutarta|[$`]/i.test(rest);
 });
 /** The line without what a quoted heredoc holds: that is no command, unless it is given to a program that runs it. @param {string} command */
-export const withoutTexts = (command) => command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w)))) ? all : line));
+export const withoutTexts = (command) => command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (givenTo(line) ? all : line));
+const givenTo = (/** @type {string} */ line) => commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w))));
+/** The same without what an unquoted one holds, but with the commands the shell runs in it: $(…) and backticks. @param {string} command */
+export const onlyCommands = (command) => withoutTexts(command).replace(/^(.*(?<!<)<<-?[ \t]*([A-Za-z_][\w.-]*).*\n)((?:.*\n)*?)[ \t]*\2(?=\n|$)/gm, (all, line, end, body) => (givenTo(line) ? all : line + substitutions(body, false).join('\n')));
 // What a shell command does to a settings file: 'set' (with Claude Code's own command), 'in' (writes it), 'over' (puts a
 // folder over one above it), 'untold' (it names the file, and what it does can't be told), or null: nothing. A script that
 // never names the file isn't seen here.

@@ -112,6 +112,39 @@ export function commands(line, depth = 0) {
   return out;
 }
 
+/** Where a $( that starts before `i` ends. @param {string} text @param {number} i */
+function closing(text, i) {
+  let deep = 1, quote = '';
+  for (; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\' && quote !== "'") i++;
+    else if (quote) quote = c === quote ? '' : quote;
+    else if (c === "'" || c === '"') quote = c;
+    else if (c === '(') deep++;
+    else if (c === ')' && !--deep) break;
+  }
+  return i;
+}
+/**
+ * The commands in $(…) and in backticks, which the shell runs also inside double quotes: not in single ones, and not
+ * after a backslash. quotes: false for the text of a heredoc, where a quote is a character.
+ * @param {string} text @param {boolean} [quotes] @returns {string[]}
+ */
+export function substitutions(text, quotes = true) {
+  const out = [];
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], from = i + 1;
+    if (quote === "'") { if (c === "'") quote = ''; } else if (c === '\\') i++;
+    else if (quotes && (c === '"' || (c === "'" && !quote))) quote = quote ? '' : c;
+    else if (c === '`') { for (i++; i < text.length && text[i] !== '`'; i++) if (text[i] === '\\') i++; out.push(text.slice(from, i).replace(/\\([`$\\])/g, '$1')); }
+    else if (c === '$' && text[from] === '(') { i = closing(text, from + 1); out.push(text.slice(from + 1, i)); }
+  }
+  return out.flatMap((inner) => [inner, ...substitutions(inner)]);
+}
+/** A line without its comments. @param {string} line */
+export const uncommented = (line) => line.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|(^|[\s;&|()])#.*/g, (m, before) => before ?? m);
+
 // A command line as the list of its words and operators, to tell whether two lines are the same command. Only blanks
 // and quotes that change nothing are set aside: `git push "origin main"` has one word after push, a `VAR=x`, a `!` or
 // a `|| true` stays, and a word whose quotes keep the shell from reading it ('$X', "A=1") is not the word without them.

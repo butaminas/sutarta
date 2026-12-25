@@ -50,6 +50,7 @@ test("Codex's own commands that switch sutarta off are refused, with the command
     'codex plugin list', 'codex plugin add sutarta@sutarta', 'codex plugin marketplace upgrade sutarta', 'codex plugin marketplace add butaminas/sutarta', 'codex plugin marketplace list', 'codex plugin remove --help',
     'codex plugin remove fmt@tools', 'codex plugin marketplace remove tools', 'codex features list', 'codex features enable hooks', 'codex features disable web_search', 'codex exec "how do I run codex plugin remove sutarta?"',
     'grep -rn "codex plugin remove sutarta" docs', 'git commit -m "docs: codex plugin remove sutarta"', "cat > notes.md <<'EOF'\ncodex plugin remove sutarta@sutarta\n[features]\nhooks = false\nEOF",
+    'git commit -m "docs: \\`codex plugin remove sutarta\\`"', 'cat >> README.md <<EOF\ncodex plugin remove sutarta@sutarta\nEOF', "find ~/.codex -maxdepth 1 -name '*.toml' -exec cp {} /tmp/backup/ \\;",
   ]) assert.equal(shell(c), null, c);
 });
 
