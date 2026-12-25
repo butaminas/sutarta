@@ -55,6 +55,8 @@ const gitFiles = (root) => git(root, ['ls-files', '-z', '--cached', '--others', 
 // What git ignores and is there, a whole folder as one entry.
 /** @param {string} root */
 const ignoredHere = (root) => git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'], { timeout: 10000 })?.split('\0').filter(Boolean).map((f) => f.replace(/\/$/, '')) ?? [];
+/** @param {string} root */
+const submodules = (root) => git(root, ['ls-files', '-z', '-s'], { timeout: 10000 })?.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1)).slice(0, 200) ?? [];
 /** Would git ignore it, were it there? @param {string} root @param {string} rel */
 const wouldIgnore = (root, rel) => !!rel && git(root, ['check-ignore', '-q', '--', rel]) !== null;
 
@@ -86,8 +88,8 @@ function project(root) {
     root, all,
     // For what comes nearest, also in a folder without git.
     seen: () => all() || walked(root),
-    // A workspace's packages have scripts of their own, and a rule goes by the script's name.
-    packages: () => Object.assign({}, ...[...new Set(['package.json', ...(all() || []).filter((f) => path.basename(f) === 'package.json').slice(0, 200)])].reverse().map(scriptsIn)),
+    // A workspace's packages have scripts of their own, and so have submodules; a rule goes by the script's name.
+    packages: () => Object.assign({}, ...[...new Set(['package.json', ...(all() || []).filter((f) => path.basename(f) === 'package.json').slice(0, 200), ...submodules(root).map((d) => `${d}/package.json`)])].reverse().map(scriptsIn)),
     composer: () => scriptsIn('composer.json'),
     make: () => { const f = first(['GNUmakefile', 'makefile', 'Makefile']); return f ? recipes(f, /^\s*-?s?include\s|^[^\t#=]*%[^=]*:/m, /^([\w./-]+(?:[ \t]+[\w./-]+)*)[ \t]*::?(?!=)/gm) : []; },
     just: () => { const f = first(['justfile', 'Justfile', '.justfile']); return f ? recipes(f, /^(?:import|mod)\b/m, /^(?:alias[ \t]+(?=[\w-]+[ \t]*:=)|@)?([\w-]+)(?:(?<=^alias[ \t]+[\w-]+)[ \t]*:=|(?:[ \t][^:\n]*)?:(?!=))/gm) : []; },
@@ -124,6 +126,7 @@ const RUNNERS = /^(?:node|nodejs|python[\d.]*|ruby|php|perl|deno|bun|tsx|ts-node
 /**
  * Is this command there? 'no': it names a script, a target or a file of this project that isn't, or it is words and no
  * command. 'strange': a program this machine doesn't have. 'wordy': one it has, by a name that may be only a word.
+ * Those two are asked about only when what they begin with is a name of something here (nothingHere).
  * @param {string[]} argv @param {string} text @param {Here} here @returns {'yes'|'no'|'strange'|'wordy'}
  */
 function runs(argv, text, here) {
@@ -160,7 +163,15 @@ function runs(argv, text, here) {
 function misses(here, { paths = [], runs: cmds = [], all = false }) {
   const none = paths.length > 0 && !paths.some((g) => coversFile(g, here));
   const how = cmds.map((r) => {
-    const steps = commands(r).filter((c) => !/^(?:cd|pushd|popd)$/.test(c.argv[0])).map((c) => runs(c.argv, commands(r).length > 1 ? c.text || '' : r, here));
+    const each = commands(r);
+    /** @type {Here|null} null: a folder that can't be told, or is not in this project */
+    let at = here;
+    const steps = each.flatMap((c) => {
+      if (!/^(?:cd|pushd|popd)$/.test(c.argv[0])) return [at ? runs(c.argv, each.length > 1 ? c.text || '' : r, at) : 'yes'];
+      const to = c.argv[1] && !UNKNOWN.test(c.argv[1]) && at ? path.resolve(at.root, c.argv[1]) : '';
+      at = to && `${to}/`.startsWith(`${here.root}/`) && fs.existsSync(to) ? project(to) : null;
+      return [];
+    });
     if (!steps.length) return 'yes';
     return all ? steps.find((s) => s !== 'yes') || 'yes' : steps.includes('yes') ? 'yes' : steps[0];
   });
@@ -250,7 +261,7 @@ export function nothingHere(root, { kind, text, paths = [], runs: cmds = [], sev
       const files = miss.paths.length ? nearest(filesHere(here), miss.paths.join(' '), text) : [];
       const cmd = miss.runs.length ? nearest(commandsHere(here), miss.runs.join(' '), text) : [];
       // A program this machine doesn't have may be used elsewhere: only asked about when something here goes by its words.
-      if (miss.doubt && !cmd.length) return '';
+      if (miss.doubt && !nearest(commandsHere(here), miss.runs.map((r) => r.split(/[^\p{L}\p{N}]+/u).find((w) => wordsOf(w).length) || '').join(' '), '').length) return '';
       if (!asksOnce(store, 'bare', [kind, text, ...miss.paths, ...miss.runs])) return '';
       const some = cmd.length && files.length ? Math.max(2, MOST - files.length) : MOST, ofRuns = cmd.slice(0, some), ofPaths = files.slice(0, MOST - ofRuns.length);
       const list = [ofPaths.length ? `for --paths ${quoted(ofPaths)}` : '', ofRuns.length ? `for --run ${quoted(ofRuns)}` : ''].filter(Boolean).join('; ');
