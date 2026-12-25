@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { PLUGIN, PRELOADED, tmpdir } from '../../helpers.mjs';
 import { edit, get, idIn, ok, project, put, shell, write } from '../../contract/drivers.mjs';
 import { changesOf } from '../../../adapters/codex/patch.js';
 import { exitCode, headless, heardWords } from '../../../adapters/codex/transcript.js';
@@ -111,7 +111,7 @@ test('a sutarta command that stands alone is run by the hook, with its answer an
   assert.equal(permissionDecision, 'allow');
   assert.equal(asWritten(command), 'sutarta list', 'the engine then sees the call as it was written');
   // It prints what was kept, with nothing of the session in its environment, so it needs no access to the data folder.
-  const r = spawnSync('sh', ['-c', command], { cwd: tmpdir(), encoding: 'utf8', env: { PATH: process.env.PATH } });
+  const r = spawnSync('sh', ['-c', command], { cwd: tmpdir(), encoding: 'utf8', env: { ...PRELOADED, PATH: process.env.PATH } });
   assert.match(ok(r).stdout, /Leave 'docs' alone; please/);
   assert.equal(r.stdout.match(/Leave 'docs' alone/g).length, 1);
   const bad = s.sutarta('remember', '--kind', 'hold');
@@ -127,7 +127,7 @@ test('called by its full path, it is the same command: it saves outside the sand
     const line = `${head} remember --kind hold --text 'Leave part ${i} alone' --who Ana --why none --until 'the audit' --ends none --paths 'part${i}/**'`;
     const { updatedInput: { command } } = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: line }, tool_use_id: `exec-${i}` }).hookSpecificOutput;
     assert.equal(asWritten(command), line);
-    const id = idIn(ok(spawnSync('sh', ['-c', command], { cwd: tmpdir(), encoding: 'utf8', env: { PATH: process.env.PATH } })));
+    const id = idIn(ok(spawnSync('sh', ['-c', command], { cwd: tmpdir(), encoding: 'utf8', env: { ...PRELOADED, PATH: process.env.PATH } })));
     assert.match(ok(s.sutarta('list')).stdout, new RegExp(`Leave part ${i} alone`));
     assert.match(s.tries(shell(`${head} end ${id} --why done`)).refused, /can't be asked here/);
   }
