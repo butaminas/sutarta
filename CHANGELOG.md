@@ -7,6 +7,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - **Claude can no longer switch sutarta off without asking you.** Claude Code shows you its approval prompt first when Claude is about to disable or uninstall sutarta, remove its marketplace, turn it or all hooks off in a settings file, or change the installed copy. Listing, updating, other plugins and other settings go on without a question. What isn't seen: [reference](docs/reference.md#switching-sutarta-off).
+- **In Codex, the agent can no longer switch sutarta off.** Removing sutarta or its marketplace, turning it, its hooks or all hooks or plugins off in `config.toml`, and changing the installed copy are refused, and you get the command for your own terminal. Installing, upgrading, other plugins and other settings pass. What isn't seen: [reference](docs/reference.md#codex).
 
 ## [0.10.1] - 2026-12-25
 

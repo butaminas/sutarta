@@ -264,7 +264,7 @@ In Claude Code you are also asked before Claude switches sutarta off. On your ye
 
 Without a question: reading any of these, `plugin list`, `update`, `install`, `enable`, `marketplace update`, other plugins, other settings.
 
-**Not seen,** as plain commands are read and this is no sandbox: what a script, a variable or inline code (`node -e`, `python -c`) does; a shell command that rewrites a project's settings without naming what it leaves out; what git changes in settings files (`git rm`, `git checkout`); and another Claude started without hooks (`claude --bare`, `--safe-mode`, `--settings`, `--setting-sources`). Your own `/plugin` and `/config` never ask. In Codex, `codex plugin remove` and its settings aren't guarded.
+**Not seen,** as plain commands are read and this is no sandbox: what a script, a variable or inline code (`node -e`, `python -c`) does; a shell command that rewrites a project's settings without naming what it leaves out; what git changes in settings files (`git rm`, `git checkout`); and another Claude started without hooks (`claude --bare`, `--safe-mode`, `--settings`, `--setting-sources`). Your own `/plugin` and `/config` never ask. [Codex](#codex) and [pi](#pi) can't ask, so there it is refused.
 
 ## Codex
 
@@ -277,7 +277,8 @@ Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small mo
 - **How a command ended** is read from Codex's session file, whose format may change. When it isn't there (also with `--ephemeral`), a command counts neither as done nor as failed: "run the tests first" then stays open, and no lesson is asked about.
 - **When a check fails or takes over 30 seconds,** the command or patch is refused, not let through. A patch sutarta can't read is refused as well.
 - **Not in this version:** the background check of your messages; a warning when `AGENTS.md` grows long (Codex reads 32 KB); a check of instruction files outside the project; the names in `project_doc_fallback_filenames`.
-- **Not seen:** what is typed into a program that already runs, and files a script changes.
+- **Switching sutarta off** is refused, with the command for your own terminal: `codex plugin remove` for sutarta, `codex plugin marketplace remove` for the marketplace it came from, `codex features disable hooks` or `plugins`, a change of `config.toml` (yours or the project's) that does the same or touches what it says of sutarta, and changing or deleting the installed copy. Installing and upgrading, other plugins and other settings pass.
+- **Not seen:** what is typed into a program that already runs, files a script changes, a shell command that rewrites `config.toml` without naming what it leaves out, and another Codex started without hooks (`--disable hooks`, `-c`, another `CODEX_HOME`).
 
 ## pi
 
