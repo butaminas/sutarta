@@ -188,6 +188,10 @@ What may be a secret is Claude's to judge, but it is told only of what the filte
 that is an ordinary word or is named in a way the filter doesn't read ("log in with heron"), for a value that a shell
 command copies from another file into code or docs, or for a file outside the project that isn't in a `.claude` folder.
 
+## Known: a text that names sutarta's data folder is refused
+
+A shell command that only writes a text with `$SUTARTA_DATA` in it to a file (`cat > notes.md <<'EOF'`) is refused as a change to sutarta's own data. In practice it only stops people who work on sutarta itself, and letting such a text through would weaken that guard, so it stays. The agent's own write tool creates the file.
+
 ## Not planned: rules that hold only while something is true
 
 "While the freeze is on", back and forth: every end is one way, so this would need a rule that pauses and comes back, and an agent that changes the condition itself would lift a hold or block unasked. Ends (a day, a merged branch, a tag) and task rules cover what people have said so far.
