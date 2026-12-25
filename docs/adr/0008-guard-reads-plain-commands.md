@@ -24,6 +24,10 @@ agent that takes a short way on its own, not one that wants to get around it. It
   `settings.json` that isn't the session's own, a script written and run in one line, the other outputs of `curl`, `wget`
   and `rsync` (headers, a log), and `tar` extracting onto the file by its name.
 
+Where a program puts what it writes is read in one place, `writtenBy` (core/writes.js), for this guard and for holds
+and blocks on files (`bashWrites`, core/rules.js). It answers each in its own way: the guard counts a doubt as a write, a
+hold counts only what the line and the disk show, since it stands in the way of ordinary work.
+
 ## Consequences
 - **It isn't extended case by case.** Another way around it is expected, and no reason for another rule. A false alarm
   in ordinary work is a bug: fix it by refusing less, with the command in the table in

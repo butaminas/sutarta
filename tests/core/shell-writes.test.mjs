@@ -1,0 +1,82 @@
+// What a shell command writes into a folder on hold, also when the line doesn't spell the file out; and what must pass.
+// A false alarm in ordinary work is a bug like a write that isn't seen: put the command in the table, on its side.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { gitRepo, tmpdir } from '../helpers.mjs';
+import { put } from '../contract/drivers.mjs';
+import { checkHoldBash } from '../../core/enforce.js';
+import { bashWrites } from '../../core/rules.js';
+
+const FILES = ['src/z.txt', 'src/footer.js', 'src/sub/deep.js', 'lib/z.txt', 'lib/a.js', 'other/b.js', 'z.txt', 'a.txt', 'footer.js', 'tree/src/z.txt', 'tree/b.txt', 'docs/[id].md', 'more/[id].md'];
+function project() {
+  const top = tmpdir(), root = path.join(top, 'app');
+  fs.mkdirSync(root);
+  const g = gitRepo(root);
+  for (const f of FILES) put(root, f, `${f}\n`);
+  g('add', '.'); g('commit', '-qm', 'files');
+  fs.symlinkSync('src', path.join(root, 'link'));
+  fs.symlinkSync('src/z.txt', path.join(root, 'zlink'));
+  fs.symlinkSync('src/new.txt', path.join(root, 'newlink'));
+  fs.symlinkSync(path.join(root, 'src'), path.join(top, 'outside'));
+  put(root, 'src/z.txt', 'changed\n'); put(root, 'a.txt', 'changed\n');
+  return root;
+}
+const held = (root, paths, command) => checkHoldBash({
+  rules: { hold: [{ meta: { id: '20261225-aaaaaaaa', kind: 'hold', paths, until: 'later', decided_by: ['Ana'], said_at: '2026-12-25', audience: 'me' }, body: 'Leave it' }], block: [], moment: [], task: [] },
+  root, cwd: root, command,
+})?.deny || '';
+const patch = (...lines) => ['*** Begin Patch', ...lines, '*** End Patch'].join('\n');
+const URL = 'https://example.invalid/files/z.txt';
+
+function table(paths, { stops, passes }) {
+  const root = project();
+  for (const c of stops) assert.match(held(root, paths, c), /on hold/, `not seen: ${c} -> ${JSON.stringify(bashWrites(c, { root }))}`);
+  for (const c of passes) assert.equal(held(root, paths, c), '', `false alarm: ${c} -> ${JSON.stringify(bashWrites(c, { root }))}`);
+}
+
+test('one file on hold: every way to write it that the line shows, and none that leaves it alone', () => table(['src/z.txt'], {
+  stops: [
+    // On macOS cp puts what is in lib/ there; GNU cp the folder itself, so that src/lib/z.txt is another file.
+    ...(process.platform === 'darwin' ? ['cp -r lib/ src/'] : []),
+    'cp z.txt src/', 'cp z.txt src', 'cp -t src z.txt', 'cp -vt src z.txt', 'cp a.txt src/z.txt', 'mv z.txt src/', 'mv src/z.txt lib/', 'install -m 644 z.txt src/', 'ditto z.txt src', 'scp host:files/z.txt src/',
+    'cp *.txt src/', 'cp lib/* src/', 'cp -r lib/. src/', 'cp -R tree/src .', 'cp -r tree/. .', 'ditto lib src', 'mv src old', 'ln -sf ../a.txt src/z.txt', 'ln -sf ../z.txt src/',
+    'rsync -a lib/ src/', 'rsync -t z.txt src/', 'rsync z.txt src/', 'rsync -a tree/ .', 'rsync -a --delete other/ src/', 'rsync -a --remove-source-files src/z.txt out/',
+    `curl -o src/z.txt ${URL}`, `curl -sSLo src/z.txt ${URL}`, `cd src && curl -O ${URL}`, `curl --output-dir src -O ${URL}`, `curl -sL ${URL}?raw=1 > src/z.txt`, `wget -P src ${URL}`, `wget -qO src/z.txt ${URL}`, `cd src && wget ${URL}`,
+    'tar xf x.tar src/z.txt', 'tar -xzf x.tgz -C src z.txt', 'unzip x.zip src/z.txt', 'unzip -o x.zip z.txt -d src', 'dd if=a.txt of=src/z.txt', 'python3 -m json.tool a.txt src/z.txt',
+    // Through a link: to its folder, to the file, from outside the project.
+    'cp z.txt link/', 'echo x > link/z.txt', 'tee link/z.txt < a.txt', "sed -i '' s/a/b/ link/z.txt", 'rm link/z.txt', 'rm -rf link/', 'mv z.txt link', 'echo x > zlink', 'cp a.txt zlink', 'touch zlink', `echo x > ../outside/z.txt`, 'rsync -a lib/ ../outside/', 'rsync -a --delete other/ link',
+    'git stash', 'cd lib && git stash', 'git stash -- src/', 'git stash -u', 'git stash -m later', 'git stash -- src/z.txt', 'git stash -k -- src/z.txt', 'git stash push -- src/z.txt', 'git stash push -m later src/z.txt', 'git stash save later',
+    `apply_patch <<'EOF'\n${patch('*** Update File: src/z.txt', '@@', '-a', '+b')}\nEOF`, `apply_patch '${patch('*** Delete File: src/z.txt')}'`, `cat <<'EOF' | apply_patch\n${patch('*** Update File: a.txt', '*** Move to: src/z.txt')}\nEOF`,
+    `cd src && apply_patch <<'EOF'\n${patch('*** Add File: z.txt', '+x (y)')}\nEOF`,
+  ],
+  passes: [
+    ...(process.platform === 'linux' ? ['cp -r lib/ src/'] : []), 'cp -rn lib/. src/',
+    'cp a.txt src/', 'cp footer.js src', 'cp *.js src/', 'cp other/* src/', 'cp -r other/. src/', 'mv a.txt src/', 'cp -r lib src/', 'rsync -a other/ src/', 'rsync -t a.txt src/', 'rsync -an lib/ src/', 'rsync -a --exclude z.txt lib/ src/', 'ditto other src', 'rsync -a --delete other src/', 'git mv footer.js src/',
+    // Out of the folder, and reading it.
+    'cp src/z.txt lib/', 'cp src/z.txt b.txt', 'cp -r src out', 'cp -r src/ out/', 'cp -r src/. out', 'cp link/z.txt b.txt', 'cp zlink b.txt', 'rsync -a src/ out/', 'rsync -a --delete src/ out/', 'scp src/z.txt host:src/', 'ln -s src/z.txt here', 'ln -s src/z.txt', 'tar czf s.tgz src', 'tar cf - src | tar xf - -C /tmp', 'zip -r s.zip src', 'cat src/z.txt > b.txt', 'cat zlink', 'grep x link/z.txt', 'find src -name "*.txt" -exec cp {} out/ \\;',
+    // The link itself, not what it leads to.
+    'rm zlink', 'rm link', 'mv a.txt zlink', 'ln -sfn lib link', 'perl -pi -e s/a/b/ zlink', 'git stash -- zlink',
+    'npm run build', 'cp -r lib/ dist/', 'cp a.txt dist/z.txt', 'rm -rf dist', 'mkdir -p src/new',
+    `curl ${URL}`, `curl -O ${URL}`, `cd src && curl -XPOST ${URL}`, `cd src && wget -qO- ${URL}`, `cd src && curl -s -H 'Accept: text/z.txt' -O https://example.invalid/a.txt`, `wget -P lib ${URL}`, `curl -o a.txt ${URL}`,
+    'tar tf x.tar', 'tar xf x.tar lib/z.txt', 'tar xf x.tar -C lib', 'tar -xOf x.tar src/z.txt', 'unzip -l x.zip', 'unzip x.zip -d lib', 'unzip x.zip lib/z.txt',
+    'git stash -- a.txt', 'git stash push -- a.txt', 'git stash push a.txt', 'git stash -- lib', 'git stash list', 'git stash show', 'git stash drop',
+    `apply_patch <<'EOF'\n${patch('*** Update File: lib/z.txt', '@@', '-src/z.txt', '+b')}\nEOF`, `cat > notes.txt <<'EOF'\n${patch('*** Update File: src/z.txt')}\nEOF`,
+    // What an archive holds isn't in the line.
+    'tar xf x.tar -C src', 'unzip x.zip', 'tar xf x.tar',
+  ],
+}));
+
+test('a folder on hold: what lands in it is seen also when the line has no names, and nothing beside it', () => table(['src/**'], {
+  stops: ['cp a.txt src/', 'cp a.txt link', 'cp -r lib src/', 'cp -r lib/ src/', 'cp -rn lib/. src/', 'cp -r made/ src/', 'cp $FILE src/', 'tar xf x.tar -C src', 'tar xf x.tar --strip-components=1 -C src/sub', 'unzip x.zip -d src', 'unzip x.zip -d link', 'rsync -a host:app/ src/', 'rsync -a --exclude x lib/ src/',
+    `wget -P src "$URL"`, 'echo x > newlink', 'git stash -- src', 'git stash push .', `apply_patch <<'EOF'\n${patch('*** Add File: src/new.js', '+x')}\nEOF`],
+  passes: ['cp -r src out', 'rsync -a src/ out/', 'cp a.txt lib/', 'cp a.txt .', 'cp -r lib/. .', 'mkdir dist', 'tar xf x.tar', 'tar xf x.tar -C dist', 'unzip x.zip -d vendor', 'rsync -an lib/ src/', 'npm run build', 'cp dist/app.js public/', 'git stash -- a.txt', 'git stash push src/sub', 'cd src && git stash list', 'cd src && scp z.txt host:files/', 'rm newlink'],
+}));
+
+test('other kinds of globs: only what the names in the line meet', () => {
+  table(['src/*.js'], { stops: ['cp footer.js src/', 'cp *.js src/', 'cp lib/* src/'], passes: ['cp z.txt src/', 'cp *.txt src/', 'tar xf x.tar -C src', 'cp -r tree/src .'] });
+  table(['docs/[[]id].md'], { stops: ['cp -r more/. docs/'], passes: ['cp -r lib/. docs/'] });
+  table(['src/footer.js'], { stops: ['cp footer.js src/', 'git stash -- src/footer.js'], passes: ['cp a.txt src/', 'git stash', 'git stash -- src', 'git stash -u -- src', 'cp -r lib/. src/'] });
+  table(['link/z.txt'], { stops: ['echo x > link/z.txt'], passes: ['cp a.txt lib/'] });
+});

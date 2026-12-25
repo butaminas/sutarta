@@ -6,7 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { over, branchGone, dayOver, endsInGit, holdFor, bashWrites, triggerIndex, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { over, branchGone, dayOver, endsInGit, holdFor, writesIn, triggerIndex, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
@@ -19,7 +19,7 @@ import { cameUp } from './unused.js';
 /** @import { Part } from './route.js' */
 /** What a moment in a session gives back (session.js); null: nothing to say. ask: the host asks the person, and on their yes runs `command` instead. @typedef {{ deny?: string, allow?: string, ask?: string, command?: string, context?: string, notice?: string }} Result */
 /** A refusal, and the refuse-once keys to keep. @typedef {{ out: Result, keys?: string[] }} Refused */
-/** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null }} Where */
+/** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. others: other checkouts of it that a shell command reaches. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null, others?: import('./rules.js').Checkouts }} Where */
 
 const P = 'sutarta: ';
 const KEPT = ['hold', 'moment', 'task', 'block'];
@@ -170,11 +170,11 @@ export function checkHoldRead({ rules, root, cwd, file, repo = null }) {
 }
 
 /** @param {Where & { command: string }} input */
-export function checkHoldBash({ rules, root, cwd, command, repo = null }) {
+export function checkHoldBash({ rules, root, cwd, command, others, repo = null }) {
   if (!rules.hold.length) return null;
-  for (const p of bashWrites(command, { root, cwd })) {
+  for (const { p, at } of writesIn(command, { root, cwd }, others)) {
     for (const h of rules.hold) {
-      const g = hitsPath(p, h.meta.paths, root);
+      const g = hitsPath(p, h.meta.paths, at);
       if (g) return denyOut(holdNote(h, root, p.startsWith(':') || p === '.' ? `${g} (this command would change it)` : p, repo));
     }
   }
@@ -237,7 +237,7 @@ export function checkTaskTrigger({ rules, root, command, session, repo = null })
 // in a turn is held back as a reminder; running it anyway is the second breach, and it blocks.
 const EVERYTHING = /^(?:\.\/?|\*+(?:\/\*+)*)$/;
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null }} input @returns {{ b: Memory, what: string }|null} */
-function blockHit({ rules, root, cwd, command, parts, file }) {
+function blockHit({ rules, root, cwd, command, parts, others, file }) {
   if (command && /^\s*sutarta\b/.test(command)) return null; // the plugin's own command: never blockable
   for (const b of rules.block) {
     const runs = runsOf(b);
@@ -247,7 +247,7 @@ function blockHit({ rules, root, cwd, command, parts, file }) {
         || runsBlocked(command, parts ? runs.filter((x) => !namesPackage(x, root) || runsScript(x, root)) : runs, root)
         || partsBlocked(parts || [], runs.filter((x) => !runsScript(x, root)), root) : null;
       if (r) return { b, what: `\`${r}\`` };
-      for (const p of bashWrites(command, { root, cwd })) { const g = hitsPath(p, paths, root); if (g) return { b, what: p.startsWith(':') || p === '.' ? `this command (it would change ${g})` : p }; }
+      for (const { p, at } of paths.length ? writesIn(command, { root, cwd }, others) : []) { const g = hitsPath(p, paths, at); if (g) return { b, what: p.startsWith(':') || p === '.' ? `this command (it would change ${g})` : p }; }
     }
     if (file) {
       const r = relPath(root, path.resolve(cwd || root, file));
@@ -264,9 +264,9 @@ const blockedText = (b, root, what, repo, asks) => `${P}stopped before it ran: $
 const watchText = (b, root, what, repo) => `${P}held back: ${what} would break a rule recorded for ${repo || 'this project'}: ${said(b, root)}. Tell the person. If they have changed the rule, record that (sutarta end ${b.meta.id}); running it anyway counts as breaking it again, and from then on it is blocked.`;
 
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null, session: SessionState, turnKey: string, asks?: boolean }} input @returns {Refused|null} */
-export function checkBlock({ rules, root, cwd, command, parts, file, session, turnKey, repo = null, asks = true }) {
+export function checkBlock({ rules, root, cwd, command, parts, others, file, session, turnKey, repo = null, asks = true }) {
   if (!rules.block.length) return null;
-  const hit = blockHit({ rules, root, cwd, command, parts, file });
+  const hit = blockHit({ rules, root, cwd, command, parts, others, file });
   if (!hit) return null;
   if (hit.b.meta.state === 'active') return { out: denyOut(blockedText(hit.b, root, hit.what, repo, asks)) };
   const key = `b:${turnKey}:${hit.b.meta.id}`;
@@ -276,9 +276,9 @@ export function checkBlock({ rules, root, cwd, command, parts, file, session, tu
 
 // After a command or write went through: a watched block it broke becomes active.
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null, store: Store }} input */
-export function blockBookkeeping({ rules, root, cwd, command, parts, file, store }) {
+export function blockBookkeeping({ rules, root, cwd, command, parts, others, file, store }) {
   if (!rules.block.length || store.readOnly) return;
-  const hit = blockHit({ rules, root, cwd, command, parts, file });
+  const hit = blockHit({ rules, root, cwd, command, parts, others, file });
   if (!hit || hit.b.meta.state === 'active') return;
   try { store.update(hit.b.meta.id, (m) => ({ state: 'active', breaches: (m.breaches || 1) + 1, active_since: new Date().toISOString(), ...(store.hostName ? { breach_host: store.hostName } : {}) })); } catch { /* next time */ }
 }

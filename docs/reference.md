@@ -97,6 +97,8 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 **Submodules and linked repos.** A file or command is checked as the repo it really is in: a submodule path, a symlink to another checkout (resolved first, so an orchestrator repo's link counts as the linked repo), `node_modules/@scope/pkg` linked to a sibling, `cd x && …`, `npm --prefix`, `pnpm --filter`, `git -C`, `make -C`. A rule for `submodule-b` applies when Claude edits it from the main repo, and a block on its reset script stops every one of those spellings.
 
+**What a hold sees in a shell command.** Files the line names, and those it doesn't: what `cp`, `mv`, `rsync`, a download or a patch puts into a folder on hold, through a link or in another worktree too. Reading and copying out pass, and so does a write next to the file on hold. Not seen: what a script, a build or a variable makes of a path, and what is in an archive (unpacking is refused only into a folder that is on hold as a whole).
+
 **Only for one agent.** `--for claude-code` keeps a rule from other agents that read the same shared space: they aren't told it, and can't end it by its id. Only an agent the rule is for, or the one that recorded it, can.
 
 **What is shared and who sees it (git).**

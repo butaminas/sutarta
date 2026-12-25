@@ -11,6 +11,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - When a merge or a tag ends a hold or a block, sutarta tells you itself, once. Before, only Claude heard of it, and of a block nobody did. When a shared rule ends, that goes for the first machine that sees it; on the others you hear of it only from Claude, when it edits what a hold covered.
 - When the branch a rule waits for is deleted and no merge of it is seen, the agent asks you, once, whether the rule is over (it may have been squash-merged). It holds until you answer.
 
+### Fixed
+
+- **Holds and blocks on files now see shell commands that write there without spelling the file out.** With `src/` on hold, these used to pass: a write through a link in the project or into another worktree of the repo, `git stash -- <file>`, `apply_patch` typed in the shell, `tar`, `unzip`, `scp` and `ditto`, most downloads with `curl` and `wget`, and the content of a folder copied with `rsync`. What an archive holds isn't read, so unpacking one is refused in a folder that is on hold, not when only a file in it is.
+- Fewer false alarms from holds: `cp -r lib/. src/`, `cp lib/* src/`, `git mv a.txt src/` and `git stash -- src` are refused only when they change a file on hold, and `rsync -n` never is.
+
 ## [0.9.2] - 2026-12-25
 
 ### Changed
