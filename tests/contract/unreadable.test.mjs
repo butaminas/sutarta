@@ -26,7 +26,7 @@ const BREAKS = {
   'with a file in place of its rules': (data) => swap(memories(data)),
   'on a disk that is gone': (data) => { fs.renameSync(data, `${data}.was`); fs.symlinkSync(`${data}.gone`, data); return () => { fs.rmSync(data); fs.renameSync(`${data}.was`, data); }; },
 };
-const LAST = /sutarta can't read the rules of this project: .+\. What was last read of them still holds; a rule saved or ended since then isn't known\. What you can do: (give your user access to it again|move that file away and put the folder back in its place)\./;
+const LAST = /sutarta can't read the rules of this project: .+\. What was last read of them still holds; a rule saved or ended since then isn't known, nor one with a secret in it \(such as a value from your \.env\)\. What you can do: (give your user access to it again|move that file away and put the folder back in its place)\./;
 const LAST_AGENT = /the rules of this project can't be read, so what was last read of them still holds/;
 // settled: the folder last changed a while ago, so the index answers without a look at each file (store.js). What is said
 // and what holds may not hang on that: under load a test, or a person, is on either side of it.

@@ -88,8 +88,8 @@ function damage(store) {
     if (shut) {
       const why = oneLine(shut.why, 400);
       if (s.scan('active').length) return [{
-        agent: `the rules of ${of} can't be read, so what was last read of them still holds, and what was saved or ended since isn't known: ${why}`,
-        person: `sutarta can't read the rules of ${of}: ${why}. What was last read of them still holds; a rule saved or ended since then isn't known. What you can do: ${shut.fix}.`,
+        agent: `the rules of ${of} can't be read, so what was last read of them still holds, and what was saved or ended since isn't known, nor a rule with a secret in it (such as a value from the .env): ${why}`,
+        person: `sutarta can't read the rules of ${of}: ${why}. What was last read of them still holds; a rule saved or ended since then isn't known, nor one with a secret in it (such as a value from your .env). What you can do: ${shut.fix}.`,
       }];
       return [{
         agent: `the rules of ${of} can't be read, so none of them can be checked and holds and blocks stop nothing: ${why}`,

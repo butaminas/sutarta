@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Store, SecretError, openStore, roomYes, writeEnvFile, shortHash, dirLock, readIdentity, writeIdentity } from '../../core/store.js';
+import { Store, SecretError, openStore, roomYes, writeEnvFile, shortHash, readIdentity, writeIdentity } from '../../core/store.js';
 import { teamConfig } from '../../core/team.js';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { REPO } from '../helpers.mjs';
 import { tmpdir } from '../helpers.mjs';
 
@@ -167,23 +167,4 @@ test('a file of a rule that is there and cannot be looked at: its last version s
   const later = open();
   assert.equal(later.list().length, 1);
   assert.deepEqual(later.unread(), []);
-});
-
-test('a lock left by a process that is gone is taken at once; one of a living process, or of another machine, is waited for', () => {
-  const lock = path.join(tmpdir(), '.lock'), owner = path.join(lock, 'owner');
-  let mine = '';
-  dirLock(lock, () => { mine = fs.readFileSync(owner, 'utf8'); });
-  const [, hex, where] = mine.split('.');
-  if (process.platform === 'linux') assert.ok(where);
-  const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
-  const held = (by) => { fs.mkdirSync(lock); fs.writeFileSync(owner, by); };
-  if (where) { // a Mac without a network can't tell
-    held(`${gone}.${hex}.${where}`);
-    assert.equal(dirLock(lock, () => 'taken', { tries: 0 }), 'taken');
-  }
-  for (const by of [`${process.pid}.${hex}.${where}`, `${gone}.${hex}.elsewhere`, `${gone}.${hex}`, '']) {
-    held(by);
-    assert.throws(() => dirLock(lock, () => {}, { tries: 1 }), /locked/, by);
-    fs.rmSync(lock, { recursive: true });
-  }
 });

@@ -95,38 +95,88 @@ function leftBehind(owner) {
   if (!at || at !== here() || !(Number(pid) > 0)) return false;
   try { process.kill(Number(pid), 0); return false; } catch (e) { return codeOf(e) === 'ESRCH'; }
 }
+// What another process on the same lock can cause: it was there, it had just gone. On macOS a folder renamed by two at once
+// can also give EINVAL; on Windows a file that another one reads gives EPERM or EACCES.
+const PASSING = ['EEXIST', 'ENOTEMPTY', 'ENOENT', 'EINVAL', 'EBUSY', ...(process.platform === 'win32' ? ['EPERM', 'EACCES'] : [])];
+/** @param {unknown} e */
+const passing = (e) => PASSING.includes(String(codeOf(e)));
+/** @param {string} lock */
+const holder = (lock) => { try { return fs.readFileSync(path.join(lock, 'owner'), 'utf8'); } catch { return ''; } };
+// Where a lock goes that someone left behind: a folder with its owner's name, which stays. So a lock is moved away once:
+// whoever comes later with the same news finds the place taken, and the lock that is there by then is not touched.
+/** @param {string} lock @param {string} owner */
+const graveOf = (lock, owner) => `${lock}.stale.${shortHash(owner)}`;
+/** Remove what a lock left beside it, if older than ms (a process that is late by a day is not to be expected). @param {string} lock @param {number} [ms] */
+export function clearLock(lock, ms = 0) {
+  const dir = path.dirname(lock), base = path.basename(lock);
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.startsWith(`${base}.stale.`) && !f.startsWith(`${base}.new.`)) continue;
+      const at = path.join(dir, f);
+      try { if (Date.now() - fs.statSync(at).mtimeMs >= ms) fs.rmSync(at, { recursive: true, force: true }); } catch { /* another one did */ }
+    }
+  } catch { /* next time */ }
+}
+/** Move a lock away that was left behind. @param {string} lock @param {number} staleMs @param {() => boolean} put @returns {'taken'|'free'|''} '': it is someone's */
+function moveAway(lock, staleMs, put) {
+  const owner = holder(lock);
+  let at = 0;
+  try { at = fs.statSync(lock).mtimeMs; } catch { return ''; }
+  const old = Date.now() - at > staleMs;
+  if (!old && !leftBehind(owner)) return '';
+  if (!owner && put()) return 'taken'; // empty: killed before its name was in it
+  try {
+    const now = new Date();
+    fs.utimesSync(lock, now, now); // the age of the grave counts from here
+    // Still the same one, now that its owner is known to be gone: so it won't leave by itself, only to that grave.
+    if (holder(lock) !== owner) return '';
+    fs.renameSync(lock, graveOf(lock, owner || String(at)));
+  } catch { return ''; }
+  clearLock(lock, 24 * 3600e3);
+  return 'free';
+}
 // Run fn while holding a lock folder. One whose process is gone is taken at once; where that can't be told, one older than staleMs.
 /** @template T @param {string} lock @param {() => T} fn @param {{ staleMs?: number, tries?: number }} [opts] @returns {T} */
 export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
   fs.mkdirSync(path.dirname(lock), { recursive: true });
-  const me = `${process.pid}.${crypto.randomBytes(4).toString('hex')}.${here()}`;
-  for (let i = 0; ; i++) {
-    try { fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'owner'), me); break; } catch (e) {
-      if (codeOf(e) !== 'EEXIST') throw e;
+  const me = `${process.pid}.${crypto.randomBytes(4).toString('hex')}.${here()}`, mine = `${lock}.new.${me}`;
+  let since = 0;
+  // The lock appears with its owner's name in it, in one step. That fails if there is one with a name in it.
+  const put = () => {
+    const now = new Date();
+    since = now.getTime();
+    fs.utimesSync(mine, now, now);
+    try { fs.renameSync(mine, lock); return true; } catch (e) { if (!passing(e)) throw e; return false; }
+  };
+  try {
+    fs.mkdirSync(mine);
+    fs.writeFileSync(path.join(mine, 'owner'), me);
+    for (let i = 0; ;) {
+      let odd = null;
       try {
-        let owner = '';
-        try { owner = fs.readFileSync(path.join(lock, 'owner'), 'utf8'); } catch { /* not written yet */ }
-        if (leftBehind(owner) || Date.now() - fs.statSync(lock).mtimeMs > staleMs) {
-          // Rename first: of two processes that saw the same stale lock, only one rename succeeds.
-          const grave = `${lock}.stale.${process.pid}.${crypto.randomBytes(3).toString('hex')}`;
-          try {
-            fs.renameSync(lock, grave);
-            // Taken over by another one since we looked: it is theirs, so back it goes.
-            let now = '';
-            try { now = fs.readFileSync(path.join(grave, 'owner'), 'utf8'); } catch { /* none */ }
-            if (now !== owner) try { fs.renameSync(grave, lock); } catch { /* the place is taken */ }
-            fs.rmSync(grave, { recursive: true, force: true });
-          } catch { /* the other one won */ }
-          continue;
-        }
-      } catch { continue; }
-      if (i > tries) throw new Error(LOCKED);
+        // Versions up to 0.10.0 make the folder first and write the name then: never put ours over such an empty one.
+        // (On Windows nothing is renamed over a folder, empty or not.)
+        if (process.platform !== 'win32') fs.mkdirSync(lock);
+        if (put()) break;
+      } catch (e) {
+        if (!passing(e)) throw e;
+        if (codeOf(e) !== 'EEXIST') odd = e;
+      }
+      const got = moveAway(lock, staleMs, put);
+      if (got === 'taken') break;
+      if (got === 'free') continue;
+      if (i++ > tries) throw odd || new Error(LOCKED);
       sleep(20);
     }
-  }
+  } catch (e) { fs.rmSync(mine, { recursive: true, force: true }); throw e; }
   try { return fn(); } finally {
-    // Release only our own lock: if it was taken over as stale, it is someone else's now.
-    try { if (fs.readFileSync(path.join(lock, 'owner'), 'utf8') === me) fs.rmSync(lock, { recursive: true, force: true }); } catch { /* gone */ }
+    // Release only our own lock: if it was taken over as stale, it is someone else's now. In one step too.
+    const grave = graveOf(lock, me);
+    for (let i = 0; i < 50 && holder(lock) === me; i++) {
+      try { fs.renameSync(lock, grave); } catch (e) { if (!passing(e)) break; sleep(5); }
+    }
+    // Held so long that another one may just have found it stale: then the grave stays, as above.
+    if (Date.now() - since < staleMs / 2) try { fs.rmSync(grave, { recursive: true, force: true }); } catch { /* cleared later */ }
   }
 }
 
@@ -563,7 +613,8 @@ export class Store {
       if (prev && !prev.skip && prev.t === s.mtimeMs && prev.n === s.size) { items.push(prev); continue; }
       const m = this.parseFile(f, s);
       if (m === undefined) continue;
-      if (m) { changed = true; items.push(m); continue; }
+      // Unchanged and read all the same: the index doesn't keep one with a secret in it.
+      if (m) { changed ||= !(prev && prev.t === s.mtimeMs && prev.n === s.size); items.push(m); continue; }
       bad.push(f);
       if (prev && !prev.skip) items.push(prev); // what was last read of it still holds
     }
