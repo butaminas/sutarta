@@ -266,10 +266,12 @@ Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small mo
 - **When a check fails or takes over 30 seconds,** the command or patch is refused, not let through. A patch sutarta can't read is refused as well.
 - **Not in this version:** the background check of your messages; a warning when `AGENTS.md` grows long (Codex reads 32 KB); a check of instruction files outside the project; the names in `project_doc_fallback_filenames`.
 - **Not seen:** what is typed into a program that already runs, and files a script changes.
+- **Not stopped yet:** the agent can take sutarta out with `codex plugin remove`.
+- **After `codex plugin remove`,** holds, blocks and notes stay in `~/.codex/plugins/data/sutarta-sutarta/` until you delete them.
 
 ## pi
 
-Tried only with a script in the model's place (pi 1.11.0, macOS, 2026-12-25): [what was seen](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
+A preview: tried with a script in the model's place, and in one short real session (pi 1.11.0, `gpt-6-luna`, macOS, 2026-12-25): [design and tests](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
 
 - **Where things are kept.** Lasting rules: in each folder pi reads one file, the first of `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` that is there, and a rule goes into that one. pi loads those of the folder it starts in and of the folders above; sutarta hands over the one of a folder below when work reaches it. Holds, blocks, notes and settings: `~/.pi/agent/sutarta/`, or `sutarta/` in the folder `PI_CODING_AGENT_DIR` or `--agent-dir` names.
 - **What needs you.** The same as [in Codex](#codex): sutarta refuses, and gives the command for your own terminal. After `!` in pi it is refused too.

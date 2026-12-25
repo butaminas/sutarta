@@ -33,7 +33,7 @@
 - **Rules hold.** An edit or a command that breaks one is stopped, with the reason.
 - **Rules end.** On a day, when a branch merges, or when a version is tagged.
 - **Rules travel.** To your other repos, your teammates and your other coding agents.
-- **You stay in charge.** Your agent can't end or weaken a rule without your approval.
+- **You stay in charge.** Ending or weakening a hold or a block needs your approval.
 
 <p align="center">
   <picture>
@@ -161,7 +161,7 @@ In a terminal, with the newest [release](https://github.com/butaminas/sutarta/re
 pi install git:github.com/butaminas/sutarta@vX.Y.Z
 ```
 
-Then start `pi`. This is an early preview: it works, but has seen little real use. Other pi extensions can get around it, so read [what it can't stop](docs/reference.md#what-it-cant-stop-in-pi) first.
+Then start `pi`. This is an early preview: it has been tried only briefly with a real model. Other pi extensions can get around it, so read [what it can't stop](docs/reference.md#what-it-cant-stop-in-pi) first.
 
 <details>
 <summary><b>Update</b></summary>
@@ -178,7 +178,7 @@ Run the same line with the newer release. It replaces the old one.
 | Lasting rules go into | `CLAUDE.md` or `AGENTS.md` | `AGENTS.md` | `AGENTS.md` or `CLAUDE.md` |
 | Holds and blocks stop | edits and shell commands | patches and shell commands | edits and shell commands |
 | A rule said in passing | is noticed | is noticed when worded clearly ("from now on") | is noticed when worded clearly |
-| To end or weaken a rule | you approve a prompt | you run a command it gives you | you run a command it gives you |
+| To end or weaken a hold or a block | you approve a prompt | you run a command it gives you | you run a command it gives you |
 
 More on [Codex](docs/reference.md#codex) and [pi](docs/reference.md#pi).
 
@@ -244,7 +244,7 @@ Then say who a rule is for: "the frontend too", "all the repos". In Codex and pi
 | Codex | `codex plugin remove sutarta@sutarta` |
 | pi | `pi remove git:github.com/butaminas/sutarta` |
 
-In Claude Code this also deletes the holds, blocks and notes kept there. The lines in `CLAUDE.md` and `AGENTS.md` are yours and stay. [What is kept where](docs/reference.md#what-it-writes-where)
+Claude Code deletes the holds, blocks and notes kept in the plugin. Those kept by Codex or pi, or shared between agents, stay on your disk, and so do the lines in `CLAUDE.md` and `AGENTS.md`. [What is kept where](docs/reference.md#what-it-writes-where)
 
 </details>
 
