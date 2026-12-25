@@ -184,6 +184,10 @@ What may be a secret is Claude's to judge, but it is told only of what the filte
 that is an ordinary word or is named in a way the filter doesn't read ("log in with heron"), for a value that a shell
 command copies from another file into code or docs, or for a file outside the project that isn't in a `.claude` folder.
 
+## Not planned: rules that hold only while something is true
+
+"While the freeze is on", back and forth: every end is one way, so this would need a rule that pauses and comes back, and an agent that changes the condition itself would lift a hold or block unasked. Ends (a day, a merged branch) and task rules cover what people have said so far.
+
 ## Future: a strict mode for weaker agents
 
 - Suggested by Mindaugas, not built: an adapter for an agent less capable than Claude could switch on `maybeSecrets` (core/secrets.js) for files too, so that what may be a secret is taken out instead of left for the agent to judge.

@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { commands } from '../../core/shell.js';
 import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
-import { writesInto, writtenBy, OVER } from '../../core/guards.js';
+import { writesInto, writtenBy, copiesPlainly, OVER } from '../../core/guards.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
@@ -124,10 +124,6 @@ const LONGEST = 1000; // ms this reading may take; then the plain check decides
 const tilde = (/** @type {string} */ w) => w.replace(/^~(?=\/|$)/, () => os.homedir());
 // Programs that take a text they are given as something to do, so a path in it isn't only mentioned.
 const TAKES_CODE = /^(?:(?:ba|z|da|k|mk|tc|c|fi|a)?sh|python[\d.]*|node|deno|bun|tsx|ts-node|perl|ruby|php|lua|osascript|[gmn]?awk|g?sed|tclsh|expect|swift|Rscript|pwsh|ed|ex|vim?|nvim|emacs|sqlite3|psql|mysql|make|find|fd|ssh|su|doas|watch|parallel|xargs|script|tmux|screen|at|batch|crontab|setsid|stdbuf|caffeinate|chroot|docker|npm|pnpm|yarn|npx|pnpx|bunx|uvx|entr|nodemon|hyperfine|concurrently)$/;
-// Copying the session's own file, plainly: with these programs, and no option but these. Others write to more places than
-// the copy (a log, a list, the headers of a download), or give the file a second name.
-/** @type {Record<string, RegExp>} */
-const COPIERS = { cp: /^-[aprRfinv]+$/, scp: /^-[Cpqrv]+$/, rsync: /^-[avzrtpoghPn]+$/, dd: /^-$/, tee: /^-a?$/, tar: /^-?(?:[cvzjJ]*f?|C)$/, python: /^(?:-m?|--(?:indent(?:=\d+)?|tab|no-indent|compact|sort-keys|no-ensure-ascii|json-lines))$/ };
 const CODE_OPTION = /^(?:-[ce]|--(?:eval|exec|command|call|run))(?:=|$)/;
 // Is it plain that a line leaves this file as it is? Each part of it then shows or copies it, to a place that can be read
 // off and is another, or doesn't name it. A script that is given the path can do anything with it.
@@ -205,8 +201,8 @@ function everyPart(command, cwd, file, strict) {
     if (!wrapped && (readsOnly(argv) || onlyShows(argv))) return !(strict && about && /^(?:export|for)$/.test(name));
     const written = writes(argv), to = written && [...written.files, ...written.trees];
     if (to && (names || !strict)) {
-      const live = new Map(args.map((w) => [w.text, w.live])), plain = COPIERS[name.replace(/^python[\d.]*$/, 'python')];
-      if (strict && (wrapped || !plain || args.some((w, i) => (w.text.startsWith('-') || (name === 'tar' && !i)) && !plain.test(w.text)))) return false;
+      const live = new Map(args.map((w) => [w.text, w.live]));
+      if (strict && (wrapped || !copiesPlainly(name, argv.slice(1)))) return false;
       return !(name === 'ln' && !args.some((w) => /^(?:-\w*s|--symbolic)/.test(w.text))) && !args.some((w) => /^--rem/.test(w.text)) && to.every((text) => elsewhere({ text, live: !!live.get(text) || /[$`*?[{]/.test(text) }));
     }
     if (!strict || names) return !names && !held;
