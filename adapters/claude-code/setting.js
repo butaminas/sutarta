@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { commands } from '../../core/shell.js';
+import { commands, inQuotes, simple, splitCommands, substitutions } from '../../core/shell.js';
 import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
 import { writesInto, copiesPlainly, OVER } from '../../core/guards.js';
-import { writtenBy } from '../../core/writes.js';
+import { closes, writtenBy } from '../../core/writes.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
@@ -200,6 +200,7 @@ function everyPart(command, cwd, file, strict) {
     if (part.raw.includes('<<') && runsIt) return false; // a script in the line itself
     if (!strict && part.piped && (runsText(run) || inlineCode(run) || wrapped || /^(?:xargs|parallel)$/.test(name))) return false; // it may be given the path
     if (!wrapped && (readsOnly(argv) || onlyShows(argv))) return !(strict && about && /^(?:export|for)$/.test(name));
+    if (names && !wrapped && name === 'chmod' && !closes(argv.slice(1), (w) => bases.some((b) => { try { return fs.statSync(path.resolve(b, homed(w))).isDirectory(); } catch { return false; } }))) return true;
     const written = writes(argv), to = written && [...written.files, ...written.trees];
     if (to && (names || !strict)) {
       const live = new Map(args.map((w) => [w.text, w.live]));
@@ -253,6 +254,28 @@ const configures = (/** @type {string} */ command) => /configure|--config/i.test
   const rest = a.slice(1).join(' ');
   return (path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '')) && /\bplugins?\b/.test(rest) && /\bconfigure\b|--config\b/.test(rest) && /sutarta|[$`]/i.test(rest);
 });
+/** Is a heredoc in this line given to a program that runs it? @param {string} line */
+const givenTo = (line) => commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w))));
+/** The line without what a quoted heredoc holds: that is no command, unless it is given to a program that runs it. @param {string} command */
+export const withoutTexts = (command) => command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (givenTo(line) ? all : line));
+/** Do eval, source or . run it? @param {string} line */
+const evals = (line) => splitCommands(line).some(({ text }) => /^(?:eval|source|\.)$/.test(simple(text).argv[0] || ''));
+/**
+ * What the shell runs of a line, in each way it may be read (readings in core/shell.js reads each of them on): without
+ * the text of its heredocs, but with the $(…) and backticks in an unquoted one; the same with a heredoc that is run, or
+ * whose << stands in quotes; and the text of each that is run on its own, where its quotes hide nothing else.
+ * @param {string} command
+ */
+export function commandsIn(command) {
+  /** @type {string[]} */
+  const run = [];
+  const read = (/** @type {(line: string, before: string, body: string) => boolean} */ keeps) => {
+    const c = command.replace(/^((.*)<<-?\s*(['"])([\w.-]+)\3.*\n)([\s\S]*?)\n\s*\4(?=\n|$)/gm, (all, line, before, _q, _end, body, at) => (keeps(line, command.slice(0, at) + before, body) ? all : line));
+    return c.replace(/^((.*)(?<!<)<<-?[ \t]*([A-Za-z_][\w.-]*).*\n)((?:.*\n)*?)[ \t]*\3(?=\n|$)/gm, (all, line, before, _end, body, at) => (keeps(line, c.slice(0, at) + before, body) ? all : line + substitutions(body, false).join('\n')));
+  };
+  const plain = read(givenTo), careful = read((line, before, body) => { const runs = givenTo(line) || evals(line); if (runs) run.push(body); return runs || inQuotes(before); });
+  return [...new Set([plain, careful, ...run])];
+}
 // What a shell command does to a settings file: 'set' (with Claude Code's own command), 'in' (writes it), 'over' (puts a
 // folder over one above it), 'untold' (it names the file, and what it does can't be told), or null: nothing. A script that
 // never names the file isn't seen here.
@@ -260,8 +283,7 @@ const configures = (/** @type {string} */ command) => /configure|--config/i.test
 function shellChanges(command, cwd, file, strict = false) {
   if (configures(command)) return 'set';
   if (plainlyReads(command)) return null;
-  // What a quoted heredoc holds is no command, unless it is given to a program that runs it.
-  const text = command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w)))) ? all : line));
+  const text = withoutTexts(command);
   const into = writesInto(text, cwd, [file]);
   if (into) return into;
   // strict: whichever settings.json it is, as its path may not resolve here, and a heredoc's text that writes there: the line may run it.

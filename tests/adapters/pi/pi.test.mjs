@@ -153,7 +153,7 @@ test("removing or moving a folder that holds the installed copy or pi's settings
   for (const c of ['rm -rf .pi', 'rm -rf .pi/git', `mv ${cwd}/.pi /tmp/x`]) assert.ok(at(cwd, own)(c), c);
   for (const c of ['tar xf x.tgz', "find . -name '*.log' -delete", 'rm -rf dist']) assert.equal(at(cwd, own)(c), null, c);
   assert.equal(at(cwd)('rm -rf .pi'), null, 'nothing of sutarta in it');
-  const ordinary = ['rm -rf .pi', 'mv .pi /tmp/x', `rm -rf ${cwd}`, `mv ${cwd} /tmp/x`, 'find . -type f -mtime +30 -delete', 'chmod -R u+w .'];
+  const ordinary = ['rm -rf .pi', 'mv .pi /tmp/x', `rm -rf ${cwd}`, `mv ${cwd} /tmp/x`, 'find . -type f -mtime +30 -delete', 'chmod -R a-r .'];
   for (const text of ['{"theme":"dark"}', '{"packages":["npm:other"],"shellPath":"/bin/zsh","extensions":["-x.ts"]}', '{ cut off']) {
     fs.writeFileSync(path.join(cwd, '.pi/settings.json'), text);
     for (const c of ordinary) assert.equal(at(cwd)(c), null, `${c} with ${text}`);

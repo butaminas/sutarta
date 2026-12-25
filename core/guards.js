@@ -10,8 +10,10 @@ import { certainAt, findSecrets, CERTAIN } from './secrets.js';
 import { shortHash } from './store.js';
 import { sameTopic, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, stripFrontmatterWithOffset, readSafe } from './lines.js';
-import { commands, words } from './shell.js';
+import { commands, isShell, readings, simple, substitutions, words } from './shell.js';
 import { realish } from './repos.js';
+import { comesUpon, startsOf } from './find.js';
+import { readsOnly } from './strict.js';
 import { writtenBy } from './writes.js';
 
 const P = 'sutarta: ';
@@ -199,6 +201,97 @@ export function writesInto(command, cwd, dirs, inner = []) {
   return found;
 }
 export const OVER = `${P}this puts a whole folder, or an archive, over one that also holds what is the person's to choose in sutarta, or sutarta's own files, and what it changes there can't be seen. Put it in a folder of its own first, then copy what is needed from there by name.`;
+
+// --- the copy of sutarta an agent CLI installed ---------------------------------------------------
+
+// git changes the files of the folder it is in, which may stand in a cd before it.
+const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
+
+/**
+ * Does it remove, move or close (chmod) a folder that holds one of these? Core asks that of an archive that is unpacked
+ * over such a folder, so each folder that goes is put to it as one.
+ * @param {string} command @param {string} cwd @param {string[]} held
+ */
+function takesAway(command, cwd, held) {
+  let here = path.resolve(cwd);
+  const full = (/** @type {string} */ w) => path.resolve(here, w.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir()));
+  const isDir = (/** @type {string} */ w) => { try { return fs.statSync(full(w)).isDirectory(); } catch { return false; } };
+  // Of a folder, only what takes it with all that is in it counts; of a file, every change.
+  const changes = (/** @type {string[]} */ words, /** @type {boolean} */ dir, /** @type {boolean} */ inDir) => {
+    const run = isShell(simple(words.map(quoted).join(' ')).argv[0] || '') ? words : unredirected(words);
+    const does = path.basename(run[0] || '');
+    if (dir && (/^(?:sed|perl|tee|touch|truncate)$/.test(does) || (does === 'rm' && !run.some((w) => /^(?:-\w*[rR]|--rec)/.test(w))))) return false;
+    return !!writtenBy('find', ['-exec', ...run, ';'])?.files.length && (!onlyReads(run, inDir) || !!writesInto(run.map((w) => quoted(w.replaceAll('{}', 'x'))).join(' '), here, held));
+  };
+  const line = commands(command).map(({ argv, text }) => {
+    const at = argv.findIndex((w) => !/^(?:sudo|env|command|nice|nohup)$/.test(path.basename(w))), name = path.basename(argv[at] || ''), args = argv.slice(at + 1);
+    if (/^(?:cd|pushd)$/.test(name)) { here = full(args.find((w) => !w.startsWith('-')) || '~'); return text; }
+    const tar = /^(?:bsd|g)?tar$/.test(name) && args.some((w) => /^--rem/.test(w));
+    if ((!tar && !/^(?:rm|unlink|mv|find|trash|chmod)$/.test(name)) || (name === 'find' && !comesUpon(args, held, full, changes))) return '';
+    const files = name === 'trash' ? args : name === 'find' ? startsOf(args) : writtenBy(name, args, isDir)?.files || [];
+    // mv: the folder it goes to only gets something.
+    const gone = name === 'mv' ? files.slice((files.length + 1) / 2) : files;
+    return gone.filter((w) => w && !w.startsWith('-')).map((w) => `tar xf - -C ${quoted(w)}`).join('\n');
+  });
+  return !!writesInto(line.filter(Boolean).join('\n'), cwd, held);
+}
+/** The words of a command without its redirects: they are the shell's. @param {string[]} run */
+function unredirected(run) {
+  const out = [];
+  for (let i = 0; i < run.length; i++) {
+    const m = /^([^<>]*)[<>]+[|&]?([^]*)$/.exec(run[i]);
+    if (!m || !/^\d*$/.test(m[1])) out.push(m ? m[1] : run[i]);
+    if (m && !m[2]) i++; // 2> file
+  }
+  return out;
+}
+/** Does a program that find starts only read what it is given, {}, or copy it to another place? inDir: it runs in the folder of each (-execdir). @param {string[]} run @param {boolean} inDir */
+function onlyReads(run, inDir) {
+  const { argv: [name = '', ...args] } = simple(run.map(quoted).join(' ')), program = path.basename(name), plain = args.filter((w) => !w.startsWith('-'));
+  if (/^(?:cp|ln|rsync|scp|ditto|install)$/.test(program)) {
+    const to = !/^(?:cp|ln|install)$/.test(program) || !args.some((w) => /^(?:-\w*t|--target)/.test(w)) ? plain.at(-1) || '' : args.filter((w, i) => /^(?:-\w*t.|--target\S*=)/.test(w) || /^(?:-\w*t|--target[\w-]*)$/.test(args[i - 1] || '')).map((w) => w.replace(/^(?:-\w*?t|--target[\w-]*=)/, '')).join(' ');
+    if (/^\{\}[\w.-]+$/.test(to)) return true; // {}.bak is a new file
+    if (inDir && !/^(?:\/|(?:~|\$HOME|\$\{HOME\})\/)/.test(to)) return false;
+    return !args.some((w) => /^--rem/.test(w)) && !to.includes('{}');
+  }
+  if (/^python[\d.]*$/.test(program)) return args[0] === '-m' && args[1] === 'json.tool' && !writtenBy(program, args)?.files.length;
+  if (program === 'node') return /^(?:-c|--check)$/.test(args[0] || '');
+  if (!isShell(program)) return false;
+  if (args[0] === '-n') return true;
+  const at = args.findIndex((w) => /^-\w*c$/.test(w)), code = (args[at + 1] || '').replace(/\d?>\s*(?:&\d|\/dev\/null)/g, '');
+  return at === 0 && !!code && !/[>`]|\$\(/.test(code) && commands(code).every(({ argv }) => readsOnly(argv));
+}
+/**
+ * The calls of a program in a line, each as the words after its name; also behind env by its path, `pnpm dlx`, in a line
+ * that goes on after a backslash, and in $(…). What xargs gives it isn't in the line: it may be sutarta.
+ * @param {string} command @param {RegExp} program @returns {string[][]}
+ */
+export function callsOf(command, program) {
+  return readings(command).map((l) => l.replace(/\\\r?\n/g, ' ')).flatMap((line) => [line, ...substitutions(line)]).flatMap((l) => commands(l).flatMap(({ argv, text }) => {
+    const given = /\bxargs\b/.test(text) && (/sutarta/i.test(l) || !/^\s*(?:echo|printf)\b/.test(l)) ? ['sutarta'] : [];
+    // By its path, a wrapper's own options are still in the way.
+    if (/\/(?:env|sudo|nice)$/.test(argv[0])) return callsOf([path.basename(argv[0]), ...argv.slice(1)].map(quoted).join(' '), program).map((words) => [...words, ...given]);
+    const at = argv.findIndex((w) => !/^(?:-.*|\w+=.*|(?:.*\/)?(?:env|sudo|command|exec|nohup|nice|time|xargs|npx|pnpm|npm|yarn|bun|bunx)|dlx|x)$/.test(w));
+    if (at < 0 || !program.test(argv[at])) return [];
+    return [[...argv.slice(at + 1).filter((w) => w !== '{}'), ...given]];
+  }));
+}
+const quoted = (/** @type {string} */ w) => `'${w.replaceAll("'", "'\\''")}'`;
+
+/**
+ * Does a line change the copy of sutarta that an agent CLI installed, or take it or one of these files away? home: the
+ * CLI's own folder; copy: null for one the person works on, a project like any other.
+ * @param {string} command @param {string} cwd @param {{ home: string, copy: string|null, files: string[] }} at
+ */
+export function undoes(command, cwd, { home, copy, files }) {
+  return readings(command).some((line) => undoesAsRead([line, ...substitutions(line)].join('\n'), cwd, { home, copy, files }));
+}
+/** @param {string} command @param {string} cwd @param {{ home: string, copy: string|null, files: string[] }} at */
+function undoesAsRead(command, cwd, { home, copy, files }) {
+  if (copy && writesInto(command, cwd, [], [copy])) return true;
+  if (copy && GIT.test(command) && command.includes(path.relative(realish(home), realish(copy)).replace(/^(?:\.\.\/)+/, ''))) return true;
+  return takesAway(command, cwd, [...files, ...(copy ? [copy] : [])]);
+}
 
 // Copying plainly: with these programs, and no option but these. Others write to more places than the copy (a log, a list),
 // or give what is copied a second name (cp -l and -s; rsync's -l only copies links as links).

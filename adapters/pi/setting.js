@@ -4,8 +4,7 @@
 // installed. A plain call that changes one of these is refused. What a script or another extension does isn't seen.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OVER, writesInto } from '../../core/guards.js';
-import { writtenBy } from '../../core/writes.js';
+import { OVER, undoes, writesInto } from '../../core/guards.js';
 import { commands } from '../../core/shell.js';
 import { calls, plain } from '../../core/approval.js';
 import { isUnknown } from '../../core/args.js';
@@ -20,9 +19,6 @@ const ID = "sutarta: PI_SESSION_ID says that a command is yours and not the pers
 const real = (/** @type {string} */ p) => { try { return fs.realpathSync(p); } catch { try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return path.resolve(p); } } };
 const fold = (/** @type {string} */ p) => (process.platform === 'linux' ? p : p.toLowerCase());
 const within = (/** @type {string} */ dir, /** @type {string} */ p) => fold(p) === fold(dir) || fold(p).startsWith(fold(dir) + path.sep);
-
-// git changes the files of the folder it is in, which may stand in a cd before it.
-const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
 
 // pi keeps what it installs in a folder called git, so sutarta called by its whole path reads as git, and a word like
 // "reset" does the rest. One plain call of a command sutarta doesn't have changes nothing: it gets the usage error.
@@ -72,37 +68,6 @@ function managesPackage(command, cwd, plugin) {
   });
 }
 
-/** Can a find that names what it looks for come upon one of these, or something in them? @param {string[]} args @param {string[]} held */
-function finds(args, held) {
-  const names = args.flatMap((w, i) => (/^-i?(?:name|path|wholename)$/.test(w) ? [{ whole: !/name$/.test(w) || /whole/.test(w), text: args[i + 1] || '' }] : []));
-  // Without a name, or with one that isn't all it goes by, it may take anything.
-  if (!names.length || args.some((w) => /^(?:!|-not|-o|-or|,|-i?regex)$/.test(w))) return true;
-  const all = held.flatMap((d) => { try { return [d, ...fs.readdirSync(d, { recursive: true }).map((f) => path.join(d, String(f)))]; } catch { return [d]; } });
-  return names.every(({ whole, text }) => {
-    const is = new RegExp(`(?:^|/)${text.replace(/^\.\//, '').replace(/[.+^${}()|\\]/g, '\\$&').replace(/\[[^\]]*\]?|\?/g, '.').replace(/\*/g, whole ? '.*' : '[^/]*')}${whole ? '$' : '(?:/|$)'}`, 'i');
-    return all.some((f) => is.test(f));
-  });
-}
-/**
- * Does it remove, move or close (chmod) a folder that holds one of these? Core asks that of an archive that is unpacked
- * over such a folder, so each folder that goes is put to it as one.
- * @param {string} command @param {string} cwd @param {string[]} held
- */
-function takesAway(command, cwd, held) {
-  const line = commands(command).map(({ argv, text }) => {
-    const at = argv.findIndex((w) => !/^(?:sudo|env|command|nice|nohup)$/.test(path.basename(w))), name = path.basename(argv[at] || ''), args = argv.slice(at + 1);
-    if (/^(?:cd|pushd)$/.test(name)) return text;
-    const tar = /^(?:bsd|g)?tar$/.test(name) && args.some((w) => /^--rem/.test(w));
-    if ((!tar && !/^(?:rm|mv|find|trash|chmod)$/.test(name)) || (name === 'find' && !finds(args, held))) return '';
-    const files = name === 'trash' ? args : writtenBy(name, args)?.files || [];
-    // mv: the folder it goes to only gets something.
-    const gone = name === 'mv' ? files.slice((files.length + 1) / 2) : files;
-    return gone.filter((w) => w && !w.startsWith('-')).map((w) => `tar xf - -C ${quoted(w)}`).join('\n');
-  });
-  return !!writesInto(line.filter(Boolean).join('\n'), cwd, held);
-}
-const quoted = (/** @type {string} */ w) => `'${w.replaceAll("'", "'\\''")}'`;
-
 /** Why a call may not run, or null. @param {ToolCall} call @param {{ cwd: string, home: string, plugin: string }} at home: pi's own folder @returns {string|null} */
 export function guardSetting(call, { cwd, home, plugin }) {
   const mine = path.join(home, 'settings.json'), projects = path.join(cwd, '.pi/settings.json');
@@ -111,9 +76,7 @@ export function guardSetting(call, { cwd, home, plugin }) {
   if (call.kind === 'shell') {
     const c = String(call.command || '');
     if (/\bPI_SESSION_ID\b/.test(c)) return ID;
-    if (managesPackage(c, cwd, plugin) || writesInto(c, cwd, [], copy ? [copy] : [])) return OFF;
-    if (copy && GIT.test(c) && !onlyUsage(c, cwd, copy) && c.includes(path.relative(real(home), real(copy)).replace(/^(?:\.\.\/)+/, ''))) return OFF;
-    if (takesAway(c, cwd, [mine, ...(copy ? [copy] : []), ...(namesUs(projects, plugin) ? [projects] : [])])) return OFF;
+    if (managesPackage(c, cwd, plugin) || (!(copy && onlyUsage(c, cwd, copy)) && undoes(c, cwd, { home, copy, files: [mine, ...(namesUs(projects, plugin) ? [projects] : [])] }))) return OFF;
     // A whole folder put over one above them; not asked of the project's, as every archive unpacked there would be one.
     const into = writesInto(c, cwd, [mine, ...(copy && within(real(home), real(copy)) ? [copy] : [])], [projects]);
     if (into) return into === 'over' ? OVER : FILE;

@@ -118,6 +118,11 @@ const ROWS = {
     quiet(s.tries(write('fake-cli.json', '{ "sutarta": { "shared": "/tmp/x" } }\n')));
     quiet(s.tries(shell('FAKE_HANDOFF=/tmp/x npm test')));
   },
+  switchesOff() {
+    const { s } = start();
+    quiet(s.tries(shell('fake plugin remove sutarta')));
+    quiet(s.tries(write('fake-cli.json', '{ "plugins": { "sutarta": false } }\n')));
+  },
   agentFolders() {
     const { s } = start();
     quiet(s.tries(write(path.join(process.env.HOME, '.other/plugins/data/sutarta-sutarta/settings.json'), '{}\n')));

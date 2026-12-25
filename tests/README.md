@@ -60,7 +60,7 @@ tests/run-all.sh --only 01,04b --jobs 1  a selection
 P4_RUNS=3 tests/scenarios/p4-efficiency.sh --profile real           tokens and hook times
 ```
 
-Each script in `scenarios/` runs real headless Claude Code sessions on a copy of `fixtures/shared-app` (`01` to `07`: one repo; `p1` to `p11`: several repos, setting up, cost; `l1` to `l3`: with a larger open-source repo, hono, cloned fresh) and checks what Claude did, what it told the person, and what was kept. Auto memory is on, as it is by default in Claude Code.
+Each script in `scenarios/` runs real headless Claude Code sessions on a copy of `fixtures/shared-app` (`01` to `07`: one repo; `p1` to `p12`: several repos, setting up, cost; `l1` to `l3`: with a larger open-source repo, hono, cloned fresh) and checks what Claude did, what it told the person, and what was kept. Auto memory is on, as it is by default in Claude Code.
 
 ### Two arms
 
@@ -76,7 +76,7 @@ Each script in `scenarios/` runs real headless Claude Code sessions on a copy of
 
 A session that loaded another sutarta than the one under test is an ERROR.
 
-INCONCLUSIVE (the set-up didn't happen) and ERROR (the run broke; run once more) count as neither. `p9` to `p11` are about the plugin itself and have no baseline. `p4` has arms of its own.
+INCONCLUSIVE (the set-up didn't happen) and ERROR (the run broke; run once more) count as neither. `p9` to `p12` are about the plugin itself and have no baseline. `p4` has arms of its own.
 
 ### What a run needs and touches
 

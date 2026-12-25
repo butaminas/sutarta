@@ -158,7 +158,7 @@ for oracle in $ORACLES; do
   case "$oracle" in good) want=PASS ;; bad) want=FAIL ;; null) want="FAIL|INCONCLUSIVE" ;; *) echo "unknown oracle $oracle"; exit 2 ;; esac
   for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/[pl][0-9]*-*.sh; do
     id="$(basename "$s")"; id="${id%%-*}"; name="$(basename "$s" .sh)"
-    [ "$id" = p4 ] || [ "$id" = p11 ] && continue   # p11 answers Claude Code's permission dialog, which the fake doesn't have
+    case "$id" in p4|p11|p12) continue ;; esac   # p11 and p12 answer Claude Code's permission dialog, which the fake doesn't have
     if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
     PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-$oracle.sh" \
       FAKE_JUDGE="$([ "$oracle" = bad ] && echo 'VERDICT: CONFLICT' || echo 'VERDICT: OK')" \

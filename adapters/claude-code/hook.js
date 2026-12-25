@@ -60,8 +60,10 @@ const extra = (event, text) => ({ hookSpecificOutput: { hookEventName: event, ad
 function render(event, r, input) {
   if (!r) return null;
   if (r.deny) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: r.deny } };
-  // Claude Code shows its permission prompt in every mode, bypassPermissions too; with no one to ask (claude -p) it refuses the call.
-  if (r.ask) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: r.ask, updatedInput: { ...input.tool_input, command: r.command }, ...(r.context ? { additionalContext: r.context } : {}) } };
+  // Claude Code 2.1.358 shows its prompt for a shell command in every mode, bypassPermissions too, and refuses the call with
+  // no one to ask (claude -p). An edit of a file it makes without a word in bypassPermissions, whatever is asked here.
+  if (r.ask && r.unasked && input.permission_mode === 'bypassPermissions' && input.tool_name !== 'Bash') return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: r.unasked } };
+  if (r.ask) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: r.ask, ...(r.command ? { updatedInput: { ...input.tool_input, command: r.command } } : {}), ...(r.context ? { additionalContext: r.context } : {}) } };
   if (r.allow) return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'allow', permissionDecisionReason: r.allow } };
   /** @type {HookOutput} */
   const out = {};

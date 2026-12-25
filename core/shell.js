@@ -112,6 +112,85 @@ export function commands(line, depth = 0) {
   return out;
 }
 
+/** Where a $( that starts before `i` ends. @param {string} text @param {number} i */
+function closing(text, i) {
+  let deep = 1, quote = '';
+  for (; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\' && quote !== "'") i++;
+    else if (quote) quote = c === quote ? '' : quote;
+    else if (c === "'" || c === '"') quote = c;
+    else if (c === '(') deep++;
+    else if (c === ')' && !--deep) break;
+  }
+  return i;
+}
+/**
+ * The commands in $(…) and in backticks, which the shell runs also inside double quotes: not in single ones, and not
+ * after a backslash. quotes: false for the text of a heredoc, where a quote is a character.
+ * @param {string} text @param {boolean} [quotes] @returns {string[]}
+ */
+export function substitutions(text, quotes = true) {
+  const out = [];
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], from = i + 1;
+    if (quote === "'") { if (c === "'") quote = ''; } else if (c === '\\') i++;
+    else if (quotes && (c === '"' || (c === "'" && !quote))) quote = quote ? '' : c;
+    else if (c === '`') { for (i++; i < text.length && text[i] !== '`'; i++) if (text[i] === '\\') i++; out.push(text.slice(from, i).replace(/\\([`$\\])/g, '$1')); }
+    else if (c === '$' && text[from] === '(') { i = closing(text, from + 1); out.push(text.slice(from + 1, i)); }
+  }
+  return out.flatMap((inner) => [inner, ...substitutions(inner)]);
+}
+/**
+ * What each character stands in: '' the line itself, a quote, or what ends the $(…), ${…}, (…) or `…` around it; and
+ * where its comments are. A $(…) in quotes has quotes of its own.
+ * @param {string} text
+ */
+function places(text) {
+  /** @type {string[]} */
+  const at = [], stack = [''];
+  /** @type {[number, number][]} */
+  const comments = [];
+  let escaped = -1;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], top = stack[stack.length - 1];
+    at[i] = top;
+    if (top === "'") { if (c === "'") stack.pop(); } else if (c === '\\') { at[++i] = top; escaped = i; }
+    else if (top === "$'") { if (c === "'") stack.pop(); } else if (c === '`' || c === '"') { if (top === c) stack.pop(); else stack.push(c); }
+    else if (c === '$' && /[({]/.test(text[i + 1] || '')) { at[++i] = top; stack.push(text[i] === '(' ? ')' : '}'); }
+    else if (c === top) stack.pop();
+    else if (top === '"' || (top === '}' && stack[stack.length - 2] === '"')) continue;
+    else if (c === "'") stack.push(text[i - 1] === '$' ? "$'" : c);
+    else if (top === '}') continue;
+    else if (c === '(') stack.push(')');
+    else if (c === '#' && (!i || (escaped !== i - 1 && /[\s;&|()]/.test(text[i - 1])))) {
+      const from = i;
+      while (i + 1 < text.length && text[i + 1] !== '\n' && !(top === '`' && text[i + 1] === top)) at[++i] = top;
+      comments.push([from, i + 1]);
+    }
+  }
+  return { at, comments };
+}
+/** Is what follows this text in quotes, so that a << there starts no heredoc? The text of the heredocs before it has quotes that are none. @param {string} before */
+export function inQuotes(before) {
+  const text = before.replace(/^(.*<<-?[ \t]*(['"]?)([\w.-]+)\2.*\n)(?:.*\n)*?[ \t]*\3$/gm, '$1');
+  return /['"}]/.test(places(`${text}<`).at[text.length]);
+}
+/**
+ * A line as it may be read, for a guard that asks when any of these shows what it looks for: which quote, # or << counts
+ * can't always be told without a shell. As it is, its comments apart from the commands in front of them; without comments,
+ * also those in ( … ) and $( … ); and without what a pattern takes for one. Each also without the text of its heredocs.
+ * @param {string} line
+ */
+export function readings(line) {
+  const without = line.replace(/^((.*)<<-?[ \t]*(['"]?)([\w.-]+)\3.*\n)(?:.*\n)*?[ \t]*\4(?=\n|$)/gm, (all, first, before, _q, _end, at) => (inQuotes(line.slice(0, at) + before) ? all : first));
+  return [...new Set([line, without].flatMap((l) => {
+    const { comments } = places(l), put = (/** @type {(text: string) => string} */ as) => comments.reduceRight((all, [from, to]) => all.slice(0, from) + as(all.slice(from, to)) + all.slice(to), l);
+    return [put((text) => `\n: ${text.slice(1)}`), put(() => ''), l.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|(^|[\s;&|()])#.*/g, (m, before) => before ?? m)];
+  }))];
+}
+
 // A command line as the list of its words and operators, to tell whether two lines are the same command. Only blanks
 // and quotes that change nothing are set aside: `git push "origin main"` has one word after push, a `VAR=x`, a `!` or
 // a `|| true` stays, and a word whose quotes keep the shell from reading it ('$X', "A=1") is not the word without them.
