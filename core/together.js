@@ -176,7 +176,7 @@ const active = (/** @type {string} */ dir) => rulesIn(dir).filter((m) => m.meta.
 // The very same rule kept in both, word for word and with the same reach, is one rule: the stricter one stays, else
 // the older. Two that only mean the same are the agent's to see (joinedLine).
 /** @param {Memory} m */
-const sameness = ({ meta: m, body }) => JSON.stringify([m.kind, body.trim().replace(/\s+/g, ' ').toLowerCase(), ...[m.for, m.paths, m.files].map((x) => [...(x || [])].sort()), m.run, m.before, m.task, m.trigger, m.also, m.about, m.until, m.branch, m.into, m.last_day].map((x) => x ?? null));
+const sameness = ({ meta: m, body }) => JSON.stringify([m.kind, body.trim().replace(/\s+/g, ' ').toLowerCase(), ...[m.for, m.paths, m.files].map((x) => [...(x || [])].sort()), m.run, m.before, m.task, m.trigger, m.also, m.about, m.until, m.branch, m.into, m.tag, m.last_day].map((x) => x ?? null));
 /** @param {string} dir @param {Memory[]} before @param {Memory[]} brought */
 function mergeSame(dir, before, brought) {
   for (const m of brought) {

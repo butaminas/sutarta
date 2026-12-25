@@ -14,8 +14,8 @@ import { provenanceLines } from './lines.js';
 import { certainAt, maybeSecrets } from './secrets.js';
 import { asked, markOf } from './guess.js';
 import { PROV, rulePart, normLine } from './text.js';
-import { damageLine } from './damage.js';
-import { endsOn, conditionMet, noteTopics, over, taskWords } from './rules.js';
+import { damageSaid } from './damage.js';
+import { endsOn, endsInGit, newestTags, conditionMet, noteTopics, over, taskWords } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, asScript, tooBroad } from './rules.js';
 import { envFor, noteAgent, togetherStatus } from './together.js';
@@ -71,12 +71,12 @@ const HELP = (/** @type {string} */ title) => `${title}
       a lesson learned from a failure: --failed '<the command that failed>' instead of --who
       Where a lasting rule goes and the exact line to write. Writes nothing itself.
   sutarta remember --kind hold|task|moment|block|note --text '…' --who '…' [--when '…'] --why '…'
-      hold:   --until '<what ends it>' --ends '<YYYY-MM-DD|branch|none>' --paths '<glob>[,<glob>]'
+      hold:   --until '<what ends it>' --ends '<YYYY-MM-DD|branch|tag <name>|none>' --paths '<glob>[,<glob>]'
       task:   --task '<the kind of task, in the words people use>' [--trigger '<command>[,<command>]'] [--until '…' --ends '…']
       moment: --before '<command>' --run '<the command that must run first>' [--until '…' --ends '…']
       block:  --run '<commands that break the rule, comma-separated>' and/or --paths '<files it protects>' [--written '<file that already says so>'] [--start strict: said outright, stopped from the first time] [--until '…' --ends '…']
       note:   --about '<topics, comma-separated>' [--files '<globs>'] [--until '…' --ends '…']  a fact the other repos must account for
-      each ends by itself after the day, or once the branch is merged, that --ends gives; --text: at most ${TEXT_MAX} characters
+      each ends by itself after the day, once the branch is merged, or once git here has the tag, that --ends gives; --text: at most ${TEXT_MAX} characters
       other repos (with a shared space): --repos this|all|<names> [--room <name>]; one agent only: --for <host>
       a correction: --replaces <id>[,<id>]: it takes that rule's place, which ends; the person approves it only when less would hold than before
       Keeps a rule that ends or applies only at one moment. The plugin brings it up by itself.
@@ -177,6 +177,7 @@ function checkSecrets(store, command, fields, shared = false, envValues = store.
 function endsWhen(meta) {
   if (meta.status === 'ended') return `ended ${String(meta.ended_at || '').slice(0, 10)}`;
   if (meta.branch) return `ends when ${meta.branch} is merged into ${meta.into}${meta.last_day ? ` or after ${meta.last_day}` : ''}`;
+  if (meta.tag) return `ends when the tag ${meta.tag} is there${meta.last_day ? ` or after ${meta.last_day}` : ''}`;
   if (meta.last_day) return `ends by itself after ${meta.last_day}`;
   return 'ends only with sutarta end';
 }
@@ -363,7 +364,7 @@ function partMeta(meta, p, pending = false) {
   const m = { ...meta, ...(p.home ? { repo: p.home } : {}), ...(pending ? { pending: p.names } : { repos: p.names }) };
   if (meta.paths) m.paths = globsFor(meta.paths, p.names);
   if (meta.files) m.files = globsFor(meta.files, p.names);
-  if (meta.branch && !meta.ends_in) m.ends_in = p.home;
+  if (endsInGit(meta) && !meta.ends_in) m.ends_in = p.home;
   return m;
 }
 // One memory per room of the plan, linked by `group` when there are several. pending: a convention each
@@ -556,8 +557,10 @@ function aboutRepo({ pos }) {
 /** What sutarta place keeps of its options. @param {Args['opt']} opt @returns {[string, unknown][]} */
 const placed = (opt) => ['text', 'who', 'why', 'where', 'failed'].map((k) => [`--${k}`, opt[k]]);
 
-/** What can't be read of the rules, said beside a command's answer (damage.js). @param {Store} store */
-function warned(store) { const hurt = damageLine(store); if (hurt) err(hurt); return !!hurt; }
+/** What can't be read of the rules (damage.js), in the words for who runs the command. @param {Store} store */
+const hurtIn = (store) => damageSaid(store)[process.env.SUTARTA_SESSION ? 'agent' : 'person'];
+/** The same, said beside a command's answer. @param {Store} store */
+function warned(store) { const hurt = hurtIn(store); if (hurt) err(hurt); return !!hurt; }
 
 /** The commands: each returns the exit code. @type {Record<string, (args: Args) => number>} */
 const commands = {
@@ -567,7 +570,7 @@ const commands = {
     const project = projectHere();
     const store = open(project, { push: 'none' });
     store.deep = true; for (const r of store.rooms) r.store.deep = true;
-    const hurt = damageLine(store), active = store.list().length, all = store.list({ status: null }).length;
+    const hurt = hurtIn(store), active = store.list().length, all = store.list({ status: null }).length;
     out(`project: ${project.root}\nstore: ${store.dir}${togetherStatus(store, host)}${hurt ? `\n${hurt}` : ''}\nmemories: ${hurt ? 'as far as they can be read: ' : ''}${active} active, ${all - active} ended\nnode: ${process.version}\n${spaces(project)}`);
     return 0;
   },
@@ -740,7 +743,7 @@ const commands = {
       meta.until = until;
       // An --until that is itself a day or a branch needs no --ends.
       let end = /^none$/i.test(givenEnd || '') ? {} : endsOn(givenEnd ?? until, { root: project.root });
-      // A branch of another repo in scope: its end is checked there (ends_in).
+      // A branch of another repo in scope (a tag is this one's, as it may not be there yet): its end is checked there (ends_in).
       if (plan && !end) {
         for (const n of nearbyNamed(project)) {
           if (!names.includes('*') && !names.includes(n.name)) continue;
@@ -748,18 +751,20 @@ const commands = {
           if (end) { endsIn = n.name; endRoot = n.root; break; }
         }
       }
-      if (!end && givenEnd !== undefined) throw new Refusal(2, `sutarta remember: --ends '${givenEnd}' is neither a day (YYYY-MM-DD) nor a branch git knows here (one of each at most). Give one that is, or none: the rule then stays until the person ends it.`);
+      if (!end && givenEnd !== undefined) throw new Refusal(2, `sutarta remember: --ends '${givenEnd}' is neither a day (YYYY-MM-DD), a branch git knows here, nor 'tag <name>' (a day and one of the others at most; one of each at most). Give one that is, or none: the rule then stays until the person ends it.`);
       Object.assign(meta, end);
-      // A note comes up in every repo of the space, and only this one has the branch.
-      if (kind === 'note' && !plan && meta.branch) meta.ends_in = store.team?.name;
-      ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${meta.last_day ? ` or after ${meta.last_day}` : ''}.`
+      // A note comes up in every repo of the space, and only this one has the branch or tag.
+      if (kind === 'note' && !plan && endsInGit(meta)) meta.ends_in = store.team?.name;
+      const orDay = meta.last_day ? ` or after ${meta.last_day}` : '', tags = meta.tag ? newestTags(endRoot) || [] : [];
+      ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${orDay}.`
+        : meta.tag ? ` It ends by itself once git here has the tag ${meta.tag} (${tags.length ? `its newest: ${tags.join(', ')}` : 'it has none yet'})${orDay}. Only that exact name counts.`
         : meta.last_day ? ` It ends by itself after ${new Date(meta.last_day + 'T12:00:00').toLocaleDateString('en', { weekday: 'long' })} ${meta.last_day}.`
-        : ` No day or branch ends it by itself, so it stays until: sutarta end <id> --why '…'.`;
-      // The branch is in this repo, but no repo in scope is this one: nothing there can see the merge.
-      if (plan && meta.branch && !endsIn && !plan.parts.some((p) => p.home !== null && (p.names.includes('*') ? Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home)))) {
-        ends = ` ${meta.branch} is a branch of this repo, which is not one of the repos it applies in, so they can't see when it is merged${meta.last_day ? `: it ends by itself after ${meta.last_day}, or` : ':'} it stays until: sutarta end <id> --why '…'.`;
+        : ` No day, branch or tag ends it by itself, so it stays until: sutarta end <id> --why '…'.`;
+      // The branch or tag is in this repo, but no repo in scope is this one: nothing there can see it.
+      if (plan && endsInGit(meta) && !endsIn && !plan.parts.some((p) => p.home !== null && (p.names.includes('*') ? Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home)))) {
+        ends = ` ${meta.branch || meta.tag} is a ${meta.branch ? 'branch' : 'tag'} of this repo, which is not one of the repos it applies in, so they can't see when it is ${meta.branch ? 'merged' : 'there'}${meta.last_day ? `: it ends by itself after ${meta.last_day}, or` : ':'} it stays until: sutarta end <id> --why '…'.`;
       }
-      if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${givenEnd ?? until}" is already over or merged, so ${aKind(kind)} would end at once. Give a day still to come, or a branch not merged yet.`);
+      if (conditionMet(meta, { root: endRoot })) throw new Refusal(2, `sutarta remember: "${givenEnd ?? until}" is already over, merged or tagged, so ${aKind(kind)} would end at once. Give a day still to come, a branch not merged yet, or a tag still to be made.`);
     }
     if ((kind === 'task' || kind === 'moment') && until === undefined) ends = ' It has no end: said only for a while, it needs --until and --ends.';
     if (kind === 'task') {
@@ -796,10 +801,10 @@ const commands = {
       meta.breaches = 1;
       if (strict && !written) meta.start = 'strict';
       ends = (strict
-        ? ` It is in force now: what it covers is stopped before it runs. Only the person can lift it${meta.last_day || meta.branch ? ' before its end' : ''}, ` + (host.asks ? 'by approving that.' : 'in their own terminal.')
+        ? ` It is in force now: what it covers is stopped before it runs. Only the person can lift it${meta.last_day || endsInGit(meta) ? ' before its end' : ''}, ` + (host.asks ? 'by approving that.' : 'in their own terminal.')
         : ' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.') + ends;
     }
-    if (plan) { meta.audience = opt.audience === 'me' ? 'me' : 'team'; if (meta.branch) meta.ends_in = endsIn; }
+    if (plan) { meta.audience = opt.audience === 'me' ? 'me' : 'team'; if (endsInGit(meta)) meta.ends_in = endsIn; }
     // Said before, as it is: that one is kept. About the same thing as another: the agent judges, once, which it is.
     const { same, twins, near: alike } = already(plan ? plan.parts.map((p) => ({ meta: partMeta(meta, p), room: p.room })) : [{ meta, room: null }], text, replaced, { store, project, dataRoot, env: host.env });
     // Put in its own place, with nothing about it changed, not who said it or why either.

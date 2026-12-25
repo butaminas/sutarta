@@ -14,6 +14,10 @@ const shut = (p) => { fs.chmodSync(p, 0); return () => fs.chmodSync(p, 0o700); }
 const memories = (data) => path.dirname(kept(data).find((f) => /memories\/[^/]+\.md$/.test(f.file)).file);
 const CANT = /the rules of this project can't be read, so none of them can be checked/;
 
+// The person is spoken to: why, what it means now, what they can do. The agent's instructions aren't for them.
+const TOLD = /sutarta can't read the rules of this project: .+\. No hold or block of this project stops anything now\. What you can do: (give your user access to it again|move that file away and put the folder back in its place|connect the disk it leads to, or correct the link)\./;
+const toPerson = (text, what) => { assert.match(text, what); assert.doesNotMatch(text, /the person|tell them|don't take it that/); };
+
 const BREAKS = {
   'closed to the person': (data) => shut(data),
   'with a file in its place': (data) => swap(data),
@@ -31,27 +35,30 @@ for (const [how, breaks] of Object.entries(BREAKS)) {
     const mend = breaks(data);
     try {
       const s = host.session(root, { data });
-      for (const said of [s.first.context, s.first.notice]) { assert.match(said, CANT); assert.match(said, /don't take it that there is no rule/); }
+      assert.match(s.first.context, CANT);
+      assert.match(s.first.context, /don't take it that there is no rule: tell them so/);
+      toPerson(s.first.notice, TOLD);
       const status = s.personRuns('status');
       assert.equal(status.status, 0, status.stderr);
-      assert.match(status.stdout, CANT);
+      toPerson(status.stdout, TOLD);
+      assert.match(s.sutarta('status').stdout, CANT, 'the agent asks');
       for (const args of [['list'], ['why', FOOTER], ['check']]) {
         const r = s.personRuns(...args);
         assert.equal(r.status, 0, r.stderr);
-        assert.match(r.stderr, CANT, args[0]);
+        toPerson(r.stderr, TOLD);
         assert.doesNotMatch(r.stdout, /No memories recorded|No rule sutarta knows|breaks a rule\./);
       }
       assert.notEqual(s.personRuns('remember', '--kind', 'hold', '--text', 'x', '--who', 'me', '--why', 'none', '--until', 'x', '--paths', 'ui/**').status, 0, 'nothing seems kept');
     } finally { mend(); }
     const s = host.session(root, { data });
-    assert.doesNotMatch(s.first.context + s.first.notice, /can't be read/);
+    assert.doesNotMatch(s.first.context + s.first.notice, /can't (be )?read/);
     assert.ok(s.tries(edit(FOOTER)).refused, 'put right, it holds again');
   });
 }
 
 contract('a data folder with nothing in it yet is not a damaged one', (host) => {
   const data = path.join(cliData(), 'data'), s = host.session(host.project(), { data });
-  assert.doesNotMatch(s.first.context + s.first.notice + s.personRuns('status').stdout, /can't be read|damaged/);
+  assert.doesNotMatch(s.first.context + s.first.notice + s.personRuns('status').stdout, /can't (be )?read|damaged/);
 });
 
 const HURT = { 'cut off': (f, t) => fs.writeFileSync(f, t.slice(0, 60)), 'emptied': (f) => fs.writeFileSync(f, ''), 'of a merge conflict': (f, t) => fs.writeFileSync(f, t.replace('\n', '\n<<<<<<< HEAD\n')), 'without its kind': (f, t) => fs.writeFileSync(f, t.replace(/^kind: .*\n/m, '')) };
@@ -61,7 +68,8 @@ for (const [how, breaks] of Object.entries(HURT)) contract(`a rule's file ${how}
   breaks(file, text);
   for (let i = 0; i < 2; i++) {
     const s = host.session(root, { data });
-    for (const said of [s.first.context, s.first.notice, s.personRuns('status').stdout]) assert.match(said, new RegExp(`file of a rule of this project is damaged or closed, so what was last read of it still holds: [^\\n]*${id}`));
+    assert.match(s.first.context, new RegExp(`file of a rule of this project is damaged or closed, so what was last read of it still holds: [^\\n]*${id}`));
+    for (const said of [s.first.notice, s.personRuns('status').stdout]) toPerson(said, new RegExp(`can't read the file of a rule of this project: [^\\n]*${id}\\.md .*The last known version still holds\\. What you can do: repair the file, or delete it if the rule is over\\.`));
     assert.match(s.tries(edit(FOOTER)).refused, /Leave the footer alone/);
   }
   const end = host.session(root, { data }).personRuns('end', id, '--why', 'done');
@@ -78,7 +86,8 @@ contract("a rule's file that nothing was ever read of is told of, and the other 
   hold(s);
   fs.writeFileSync(path.join(memories(data), '20261201-0a0a0a0a.md'), 'garbage');
   const t = host.session(root, { data });
-  assert.match(t.first.notice, /isn't known what it says, and it stops nothing: [^\n]*20261201-0a0a0a0a\.md/);
+  assert.match(t.first.context, /isn't known what it says, and it stops nothing: [^\n]*20261201-0a0a0a0a\.md/);
+  toPerson(t.first.notice, /20261201-0a0a0a0a\.md .*What it says isn't known, so it stops nothing now\. What you can do: repair the file, or delete it and tell the agent the rule again\./);
   assert.match(t.sutarta('list').stderr, /20261201-0a0a0a0a\.md/);
   assert.ok(t.tries(edit(FOOTER)).refused);
 });
@@ -89,7 +98,8 @@ contract('a damaged rule in a shared space is told of with the space', (host) =>
   put(space, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
   put(space, 'memories/20261201-0a0a0a0a.md', '---\nid: "20261201-0a0a0a0a"\n<<<<<<< HEAD\n');
   const s = host.session(root, { data, env: { SUTARTA_SHARED: space } });
-  assert.match(s.first.notice, /the file of a rule of the shared space [^\n]* is damaged or closed/);
+  assert.match(s.first.context, /the file of a rule of the shared space [^\n]* is damaged or closed/);
+  toPerson(s.first.notice, /can't read the file of a rule of the shared space /);
 });
 
 const SPACES = {
@@ -107,10 +117,11 @@ for (const [how, breaks] of Object.entries(SPACES)) {
     const mend = breaks(space);
     try {
       const s = host.session(root, { data, env });
-      for (const said of [s.first.context, s.first.notice, s.personRuns('status').stdout]) assert.match(said, /shared space [^\n]* can't be read, so none of (its rules|them) can be checked/);
+      assert.match(s.first.context, /shared space [^\n]* can't be read, so none of (its rules|them) can be checked/);
+      for (const said of [s.first.notice, s.personRuns('status').stdout]) toPerson(said, /can't read (the rules of )?the shared space .*No hold or block (kept there|of the shared space .*) stops anything now\. What you can do: /);
     } finally { mend(); }
     const s = host.session(root, { data, env });
-    assert.doesNotMatch(s.first.context + s.first.notice, /can't be read/);
+    assert.doesNotMatch(s.first.context + s.first.notice, /can't (be )?read/);
     assert.ok(s.tries(edit(FOOTER)).refused);
   });
 }

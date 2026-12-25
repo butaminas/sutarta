@@ -18,6 +18,14 @@ Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` com
 
 `tests/node-matrix.sh` runs the same tests in Docker on Node 22.0, 22, 23, 24, 25 and 26.
 
+**Known: five tests fail on Alpine**, cause not found. They pass on macOS and in CI (Ubuntu). All are about a shared space in a git repo, in `adapters/claude-code/`:
+
+- `team.test.mjs`: "a hold recorded by one teammate stops the other, with who and when; a personal one stays local"; "a block earned on one machine stops the command on the other; the background push carries it"; "credential-shaped URLs, git hooks in the clone, a late connect, moving a block"
+- `teams.test.mjs`: "a pattern covers an org, an exact entry in another team wins, an unlisted project stays solo"
+- `onboarding.test.mjs`: "consent: a git shared space the person saved is their yes; one only an environment variable names still asks"
+
+The first one gets this instead of the text it looks for: "sutarta: the first copy of file:///…/team.git is being made in the background (a big shared space); its memories come with the next session." So the session start doesn't get the space's copy in the time it waits. Seen on 2026-12-25 with Alpine, Node 24 and git 2.56.1, in 0.9.2 too, as root and as another user. Ruled out: a missing `ps`, a container without an init process, and the copy itself (`node core/entry.cjs sync --start …` run by hand makes it).
+
 ## Type check
 
 ```

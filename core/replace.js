@@ -8,7 +8,7 @@ import { complete, isKept, list } from './args.js';
 import { expandBraces, splitGlobs } from './glob.js';
 import { attribution } from './render.js';
 import { findInRooms, globsFor, nameIn, planRooms, rebaseGlobs, repoSpec, roomAccepted, roomStore, runIn, siblings } from './route.js';
-import { canonical, endsOn, noteTopics, over, stem } from './rules.js';
+import { canonical, endsInGit, endsOn, noteTopics, over, stem } from './rules.js';
 import { commands, spelled } from './shell.js';
 import { ID_RE, doublesTold, markDoubles, shortHash } from './store.js';
 import { oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
@@ -93,8 +93,8 @@ function scopeKey(meta, home, names = []) {
 
 // --- the same rule again -----------------------------------------------------------------------------------
 
-const sameEnd = (/** @type {Partial<Meta>} */ a, /** @type {Partial<Meta>} */ b) => (a.last_day || '') === (b.last_day || '') && (a.branch || '') === (b.branch || '') && (a.into || '') === (b.into || '')
-  && (!!(a.last_day || a.branch) || said(a.until || '').toLowerCase() === said(b.until || '').toLowerCase());
+const sameEnd = (/** @type {Partial<Meta>} */ a, /** @type {Partial<Meta>} */ b) => (a.last_day || '') === (b.last_day || '') && (a.branch || '') === (b.branch || '') && (a.into || '') === (b.into || '') && (a.tag || '') === (b.tag || '')
+  && (!!(a.last_day || endsInGit(a)) || said(a.until || '').toLowerCase() === said(b.until || '').toLowerCase());
 // Does the kept rule already say all that the new one would? One that is personal, or stops less, doesn't.
 /** @param {Partial<Meta>} meta @param {string} text @param {Memory} m */
 function says(meta, text, m) {
@@ -293,8 +293,8 @@ function lost(neu, { m, room }, { store, project, dataRoot }) {
   less.push(...compare(neu, o, part ? globsFor(neu.paths, part.names) : neu.paths, m.body, room ? (x) => x : spellingAt(project.root)));
   // Where its branch is: a note for the whole space says so too.
   const endsIn = (part ? part.home : neu.kind === 'note' ? store.team?.name : null) ?? null;
-  const { end } = neu, day = end?.last_day, branch = end?.branch;
-  const longer = !!end && (!day || (!!o.last_day && o.last_day <= day)) && (!branch || (branch === o.branch && end.into === o.into && endsIn === (o.ends_in ?? null)));
+  const { end } = neu, day = end?.last_day, { branch, tag } = end || {}, there = endsIn === (o.ends_in ?? null);
+  const longer = !!end && (!day || (!!o.last_day && o.last_day <= day)) && (!branch || (branch === o.branch && end.into === o.into && there)) && (!tag || (tag === o.tag && there));
   if (!longer) less.push('may end sooner');
   return less;
 }

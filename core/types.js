@@ -34,8 +34,9 @@
  * @property {string|null} [base]
  * @property {string|null} [branch_tip]
  * @property {boolean} [ahead]        the branch had commits of its own when the hold was recorded
+ * @property {string|null} [tag]       the git tag that ends it once it is there
  * @property {string|null} [last_day]  a hold's last day, YYYY-MM-DD
- * @property {string|null} [ends_in]   the repo whose branch ends it
+ * @property {string|null} [ends_in]   the repo whose branch or tag ends it
  * @property {string|null} [task]      a task rule's task, in words
  * @property {string|null} [also]      other words for it
  * @property {string|null} [trigger]   a task rule's command

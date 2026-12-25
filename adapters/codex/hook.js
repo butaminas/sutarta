@@ -98,8 +98,7 @@ export function handle(event, input, env = process.env) {
   const dir = process.cwd(), host = createHost({ env, transcriptPath: input.transcript_path || null });
   if (call) input.tool_input = { command: byName(event === 'PostToolUse' ? asWritten(call) : call, host.pluginDir || '') };
   const ctx = engine.context(host, { cwd: input.cwd || dir, dir, sessionId: input.session_id || null, turnId: input.turn_id || null, helper: input.agent_id || null });
-  const r = handler(ctx, input);
-  engine.after(ctx);
+  const r = engine.after(ctx, handler(ctx, input));
   const runs = event === 'PreToolUse' && call !== undefined && !input.review_only && !r?.deny && !r?.ask;
   return render(event, r, runs ? inPlaceOf(ctx, call, !!r?.allow) : null);
 }

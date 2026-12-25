@@ -6,7 +6,7 @@ import path from 'node:path';
 import { attribution } from './render.js';
 import { whoami } from './project.js';
 import { shortHash } from './store.js';
-import { over, holdFor, bashWrites, triggerIndex, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
+import { over, branchGone, dayOver, endsInGit, holdFor, bashWrites, triggerIndex, chainedBefore, runsBlocked, runsScript, hitsPath, leaves, canonical, noteMatches, subjectWords, noteTopics, taskWords } from './rules.js';
 import { rel as relPath } from './lines.js';
 import { globPrefix } from './glob.js';
 import { commands } from './shell.js';
@@ -36,10 +36,15 @@ export function refresh(store, root, now = new Date()) {
   try { cache = store.getState('branches', cache); before = JSON.stringify(cache); } catch { /* none */ }
   /** @type {Set<string>} */
   const waits = new Set(); // for a branch
-  for (const m of store.list({ kind: [...KEPT, 'note'], pre: ({ meta }) => meta.kind !== 'note' || !!(meta.last_day || meta.branch) })) {
+  for (const m of store.list({ kind: [...KEPT, 'note'], pre: ({ meta }) => meta.kind !== 'note' || !!(meta.last_day || endsInGit(meta)) })) {
     const done = over(m, { root, home: store.team?.name, now, cache });
     if (done) {
-      if (!store.readOnly) { try { store.end(m.meta.id, { by: 'sutarta', why: done }); } catch { /* next time */ } }
+      if (store.readOnly) continue;
+      try {
+        const mine = store.endActive(m.meta.id, { by: 'sutarta', why: done });
+        // What stopped the agent is over because of a merge or a tag, which it can make itself: the person hears so (endedNotice).
+        if (mine && (m.meta.kind === 'hold' || m.meta.kind === 'block') && !dayOver(m.meta, now)) store.updateState('ended-in-git', (cur) => ({ ...cur, [m.meta.id]: `the ${m.meta.audience === 'team' ? 'shared ' : ''}${m.meta.kind} ${said(m, root, { asked: true }).replace(/^shared rule /, '')} is over: ${done}.` }), /** @type {Record<string, string>} */ ({}));
+      } catch { /* next time */ }
       continue;
     }
     if (m.meta.branch) waits.add(m.meta.id);
@@ -62,6 +67,26 @@ export function refresh(store, root, now = new Date()) {
     if (JSON.stringify(live) !== before) { try { store.setState('branches', live); } catch { /* next time */ } }
   }
   return out;
+}
+
+/** Rules that wait for a branch that is gone without a merge: the person is asked what ends them now, once for each. @param {Store} store @param {string} root */
+export function goneLine(store, root) {
+  if (store.readOnly) return '';
+  const at = { root, home: store.team?.name, cache: store.getState('branches', /** @type {import('./rules.js').BranchCache} */ ({})) }, asked = store.getState('gone-asked', /** @type {string[]} */ ([]));
+  const gone = store.list({ kind: [...KEPT, 'note'], pre: ({ meta }) => !!meta.branch && !asked.includes(meta.id) }).filter((m) => branchGone(m, at) && !over(m, at)).slice(0, 3);
+  if (!gone.length) return '';
+  store.setState('gone-asked', [...asked, ...gone.map((m) => m.meta.id)].slice(-200));
+  return `${P}these rules end when a branch is merged, but the branch is gone from git here and no merge of it is seen, so they stay:\n${gone.map((m) => `- ${m.meta.kind} ${m.meta.id}, waiting for ${m.meta.branch}: ${said(m, root, { asked: true })}`).join('\n')}\nAsk the person, once, whether each is over (it may have been squash-merged, which git can't always show once the branch is gone; then: sutarta end <id> --why '<their words>') or what ends it now (then record it again with --replaces <id> and that end). Until they answer it holds.`;
+}
+/** The holds and blocks that a merge or a tag ended, for the person, once. @param {Store} store */
+export function endedNotice(store) {
+  if (store.readOnly) return '';
+  const none = /** @type {Record<string, string>} */ ({});
+  if (!Object.keys(store.getState('ended-in-git', none)).length) return ''; // most hooks: no lock taken
+  /** @type {string[]} */
+  let ended = [];
+  store.updateState('ended-in-git', (cur) => { ended = Object.values(cur); return {}; }, none); // in one step: hooks run in parallel
+  return ended.map((t) => P + t).join('\n');
 }
 
 // A rule as it is brought up. asked: only listed, on a question about the rules: that is no use of it.

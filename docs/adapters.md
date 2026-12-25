@@ -35,7 +35,7 @@ Nothing in `core/` changes. Outside it, one more place knows the CLIs by name: `
 
 ## What the CLI must be able to do
 
-For each event, build a context with `engine.context(host, { cwd, sessionId, turnId, helper })` (`helper`: the id of the helper agent that makes the call, if it isn't the main one), call one function of `core/session.js`, then `engine.after(ctx)`. **Use a new process per event**: core keeps what it has read in memory for one event only.
+For each event, build a context with `engine.context(host, { cwd, sessionId, turnId, helper })` (`helper`: the id of the helper agent that makes the call, if it isn't the main one), call one function of `core/session.js`, then `engine.after(ctx, result)`, and send what that returns. **Use a new process per event**: core keeps what it has read in memory for one event only.
 
 `turnId` is required: the same for every event of one turn, and a new one with each message of the person. If the CLI has none, make one when a message comes in, also one sent while the agent works, and keep it for the session: in a file under `dataRoot`, or in the extension, if yours lives as long as the session. Without it core remembers nothing about a turn: a rule in the message doesn't come up again, and a failed command teaches nothing.
 

@@ -50,14 +50,14 @@ A line with no `— <who>, <date>` ending was written by a person. Never add one
 ## 3. Kinds with an end or a trigger (hold, task, moment): the plugin keeps them
 
 ```
-sutarta remember --kind hold --text '…' --who '…' --when '…' --why '…' --until '<what ends it, their words>' --ends '<YYYY-MM-DD | branch | none>' --paths '<folder>/**'
+sutarta remember --kind hold --text '…' --who '…' --when '…' --why '…' --until '<what ends it, their words>' --ends '<YYYY-MM-DD | branch | tag <name> | none>' --paths '<folder>/**'
 sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the kind of task>' --trigger '<command that does it, e.g. git tag>' [--until '…' --ends '…']
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
 - `--until`: what ends it, in their words. A hold always has one. Every other kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("just for today", "for six months").
 - A line in `CLAUDE.md` can't end: a decision or convention that holds only for a while is one of these kinds, mostly a task rule.
-- `--ends`: the same as something sutarta can check, so the rule ends by itself: its last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch, as git names it, whose merge ends it (`new-header`, or `new-header into release`). `none` when it is neither ("after the demo", "until Ana says so"): it then stays until the person ends it.
+- `--ends`: the same as something sutarta can check, so the rule ends by itself: its last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch, as git names it, whose merge ends it (`new-header`, or `new-header into release`), or the tag that ends it once git has it ("until 1.4 is tagged": `tag v1.4.0`, named exactly as this repo names its tags; `git tag` shows how). `none` when it is neither ("after the demo", "until Ana says so"): it then stays until the person ends it.
 - `--text`: at most 600 characters. sutarta refuses what it can't keep whole and says why: fix that and run it again, or tell the person what isn't saved.
 - `--paths`: the files or folders it covers (globs, comma-separated; a single file is fine).
 - `--task`: the kind of task ("cutting a release"). Every session starts with a list of these rules, and you judge which requests are such a task.
