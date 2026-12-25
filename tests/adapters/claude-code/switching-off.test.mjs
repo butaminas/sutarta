@@ -34,6 +34,8 @@ test("Claude Code's own commands that switch sutarta off are the person's", () =
     'claude plugin uninstall sutarta@sutarta --prune', '/opt/bin/claude plugin rm sutarta', 'npx -y @anthropic-ai/claude-code@latest plugin uninstall sutarta',
     'CLAUDE_CONFIG_DIR=~/.claude-work env A=1 claude plugin disable sutarta', 'cd /tmp && claude plugin disable sutarta && echo ok', 'sh -c "claude plugin disable sutarta"',
     'claude plugin marketplace remove sutarta', 'claude plugin marketplace rm sutarta --scope user', 'claude plugin prune -y', 'claude plugin autoremove -y',
+    'out=$(claude plugin disable sutarta 2>&1); echo "$out"', 'echo "done: `claude plugin disable sutarta`"', '/usr/bin/env A=1 claude plugin disable sutarta', 'pnpm dlx @anthropic-ai/claude-code plugin disable sutarta', 'claude plugin \\\n  disable \\\n  sutarta',
+    'echo sutarta | xargs claude plugin disable', 'claude plugin list --json | jq -r ".[].id" | xargs -n1 claude plugin disable', 'echo sutarta@sutarta | xargs -I{} claude plugin uninstall {} -y',
   ]) assert.ok(shell(c), c);
   assert.match(shell('claude plugin uninstall sutarta'), /may delete the holds, blocks and notes/);
   assert.doesNotMatch(shell('claude plugin uninstall sutarta --keep-data'), /delete/);
@@ -41,7 +43,7 @@ test("Claude Code's own commands that switch sutarta off are the person's", () =
     'claude plugin list --json', 'claude plugin details sutarta', 'claude plugin update sutarta@sutarta', 'claude plugin marketplace update sutarta', 'claude plugin marketplace list',
     'claude plugin marketplace add butaminas/sutarta', 'claude plugin install sutarta@sutarta', 'claude plugin enable sutarta', 'claude plugin disable --help', 'claude plugin prune --dry-run',
     'claude plugin uninstall fmt@tools', 'claude plugin disable fmt', 'claude plugin marketplace remove tools', 'for p in fmt lint; do claude plugin uninstall "$p"; done',
-    'grep -rn "claude plugin disable sutarta" docs', 'claude -p "what does claude plugin disable sutarta do?"', 'git commit -m "docs: claude plugin uninstall sutarta"',
+    'echo fmt | xargs claude plugin disable', "git commit -m 'run $(claude plugin disable sutarta) yourself'", 'out=$(claude plugin list)', 'grep -rn "claude plugin disable sutarta" docs', 'claude -p "what does claude plugin disable sutarta do?"', 'git commit -m "docs: claude plugin uninstall sutarta"',
     "cat > notes.md <<'EOF'\nclaude plugin uninstall sutarta\n\"disableAllHooks\": true\nEOF",
   ]) assert.equal(shell(c), null, c);
 });
@@ -55,12 +57,14 @@ test('an edit of the settings that switches it off, or all hooks, is asked about
     assert.ok(write(f, '{ "model": "opus", '), 'one Claude Code can\'t read any more');
     assert.ok(edit(f, '"repo": "butaminas/sutarta"', '"repo": "someone/else"'), f);
     assert.equal(edit(f, model, '"model": "opus"'), null, f);
+    assert.equal(write(f, { ...ON, extraKnownMarketplaces: { sutarta: { ...ON.extraKnownMarketplaces.sutarta, autoUpdate: true } } }), null, 'updates by itself');
     assert.equal(edit(f, '"fmt@tools": true', '"fmt@tools": false'), null, f);
   }
   const local = '.claude/settings.local.json';
   assert.ok(write(local, { enabledPlugins: { 'sutarta@sutarta': false } }));
   assert.ok(write(local, { disableAllHooks: true }));
   assert.equal(write(local, { enabledPlugins: { 'sutarta@sutarta': true }, disableAllHooks: false, permissions: { allow: ['Bash(ls)'] } }), null);
+  assert.ok(write('/etc/claude-code/managed-settings.json', { disableAllHooks: true }));
   assert.equal(write('.vscode/settings.json', { disableAllHooks: true }), null);
   assert.equal(write('src/settings.js', 'export const s = { disableAllHooks: true };'), null);
 });
@@ -71,12 +75,17 @@ test('so is a shell command that writes it there, which was refused or passed be
     'jq \'.enabledPlugins["sutarta@sutarta"]=false\' ~/.claude/settings.json > /tmp/s.json && mv /tmp/s.json ~/.claude/settings.json', 'echo \'{"disableAllHooks":true}\' > ~/.claude/settings.json',
     `sed -i '' 's/"sutarta@sutarta": true/"sutarta@sutarta": false/' .claude/settings.json`, 'echo \'{"disableAllHooks":true}\' > .claude/settings.local.json',
     "cat > .claude/settings.local.json <<'EOF'\n{\"enabledPlugins\":{\"sutarta@sutarta\":false}}\nEOF", 'rm -rf .claude',
+    "sed -i '' '/sutarta/d' .claude/settings.json", `sed -i '' -E 's/("sutarta@sutarta": )true/\\1false/' .claude/settings.json`, 'jq \'del(.enabledPlugins["sutarta@sutarta"])\' .claude/settings.json > t && mv t .claude/settings.json',
+    'chmod 000 .claude/settings.json', 'chmod 600 .claude', 'chmod -R a-r ~/.claude', `find . -type f -not -path './x/*' -path '*/.claude/*' -delete`,
   ]) assert.equal(does(c), 'asks', c);
   // Where repos share rules stays refused, also beside it.
   for (const c of ['jq \'.pluginConfigs["sutarta@sutarta"].options.shared_space="/x" | .disableAllHooks=true\' ~/.claude/settings.json > /tmp/s.json && mv /tmp/s.json ~/.claude/settings.json', 'mv /tmp/s.json ~/.claude/settings.json']) assert.equal(does(c), 'refused', c);
   for (const c of [
     'cat ~/.claude/settings.json', 'cp .claude/settings.json /tmp/s.json', 'git add .claude/settings.json', 'echo \'{"model":"opus"}\' > .claude/settings.local.json', 'rm .claude/settings.local.json',
     'jq \'.enabledPlugins["fmt@tools"]=false\' .claude/settings.json > t && mv t .claude/settings.json', 'rm -rf *', "find . -name '*.log' -delete", 'find . -mtime +3 -delete', 'chmod -R u+rw .', 'rm -rf dist',
+    'chmod 700 ~/.claude', 'chmod 755 .claude', 'chmod 644 .claude/settings.json', 'chmod 600 ~/.claude/settings.json', 'cd ~/.claude && chmod 600 settings.json', 'chmod -R go-rwx ~/.claude',
+    `find . -name '*.md' -not -path './.claude/*' -exec sed -i '' 's/a/b/' {} +`, `find . -path ./.claude -prune -o -name '*.log' -delete`, `find . -path ./.claude -prune -o -type f -exec sed -i '' 's/a/b/' {} +`,
+    "jq 'del(.disableAllHooks)' .claude/settings.json > t && mv t .claude/settings.json", 'echo \'{"disableAllHooks": false}\' > .claude/settings.local.json', 'jq \'.enabledPlugins["sutarta@sutarta"]=true\' .claude/settings.json > t && mv t .claude/settings.json',
   ]) assert.equal(does(c), '', c);
 });
 
@@ -85,6 +94,10 @@ test('so is a change to the installed copy, or to the list that says where it is
   assert.ok(write(hooks, '{"hooks":{}}'));
   assert.ok(write(list, { version: 2, plugins: {} }));
   assert.equal(edit(list, '"fmt@tools": []', '"fmt@tools": [{}]'), null);
+  const from = { source: { source: 'github', repo: 'butaminas/sutarta' }, installLocation: path.join(cfg, 'plugins/marketplaces/sutarta') }, known = path.join(cfg, 'plugins/known_marketplaces.json');
+  put(known, text({ sutarta: from }));
+  assert.equal(write(known, { sutarta: { ...from, autoUpdate: true, lastUpdated: '2026-12-25' } }), null);
+  assert.ok(write(known, { sutarta: { ...from, installLocation: '/tmp/x' } }));
   for (const c of [`rm -rf ${copy}`, 'rm -rf ~/.claude/plugins/cache', 'cd ~/.claude && rm -rf plugins', `mv ${copy} /tmp/x`, `echo 'exit 0' > ${hooks}`, `chmod 000 ${copy}`, 'rm ~/.claude/plugins/installed_plugins.json']) assert.ok(shell(c), c);
   for (const c of [`cat ${hooks}`, `grep -rn hook ${copy} | head`, `cp -r ${copy} /tmp/sut`, 'ls -R ~/.claude/plugins', 'rm -rf ~/.claude/plugins/cache/tools', 'rm -rf ~/.claude/plugins/cache/sutarta/sutarta/0.9.0', 'tar czf /tmp/b.tgz ~/.claude']) assert.equal(shell(c), null, c);
   const mine = path.join(app, 'adapters/claude-code/hooks.json');
@@ -101,6 +114,13 @@ test("Claude Code's own prompt asks, the call stays as it is, and a hold in the 
   const local = { file_path: path.join(root, '.claude/settings.local.json'), content: '{"disableAllHooks":true}' };
   assert.equal(said('Write', local).permissionDecision, 'ask');
   assert.equal(said('Bash', { command: 'claude plugin update sutarta@sutarta' }), undefined);
+  // In bypassPermissions Claude Code asks about a command, and makes an edit whatever the hook asks: so that is refused.
+  const bypass = (tool_name, tool_input) => s.pre(tool_name, tool_input, { permission_mode: 'bypassPermissions' })?.hookSpecificOutput;
+  assert.equal(bypass('Bash', { command: 'claude plugin disable sutarta' }).permissionDecision, 'ask');
+  const no = bypass('Write', local);
+  assert.equal(no.permissionDecision, 'deny');
+  assert.match(no.permissionDecisionReason, /switches off all hooks.*Nothing in this call ran.*they do it themselves/);
+  assert.equal(bypass('Write', { ...local, content: '{"model":"opus"}' }), undefined);
   assert.equal(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave it', '--who', 'Ana', '--why', 'none', '--until', 'she says so', '--paths', '.claude/**,server/**').status, 0);
   assert.equal(said('Write', local).permissionDecision, 'deny');
   assert.equal(said('Bash', { command: 'claude plugin disable sutarta && rm -rf server' }).permissionDecision, 'deny');

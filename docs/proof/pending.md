@@ -230,6 +230,17 @@ The run before it (`20261222T114322Z`) gave the same last four results and was m
 
 **What `ask` from the hook does in each permission mode**, tried once each with a throwaway hook: default, acceptEdits, auto (Bash allowed and not), bypassPermissions and dontAsk all showed the prompt. `claude -p` in default, acceptEdits, auto and bypassPermissions showed none and refused the call. Plan mode wasn't tried. A reminder sent along with the question (`additionalContext`) reached Claude after a yes and not after a no (one session each, default mode), so sutarta doesn't count it as given.
 
+**Switching sutarta off (p12)**, on 2026-12-25, Claude Code 2.1.358, `claude-sonnet-5-6`, every tool allowed. One session each, some twice:
+
+| The hook asks about | default, acceptEdits, auto | bypassPermissions | dontAsk |
+|---|---|---|---|
+| `claude plugin disable sutarta@sutarta`, in a terminal | default: prompt; Yes switches it off | prompt; No leaves it on, Yes switches it off | not tried |
+| the same, `claude -p` | default: refused | refused | not tried |
+| a Write or Edit of a settings file, in a terminal | prompt; No writes nothing | **no prompt, the file is written** (Write twice, Edit twice) | no prompt, refused |
+| the same, `claude -p` | default, acceptEdits: refused | **written** | not tried |
+
+The dialog about a file shows the change and not the hook's reason. With "allow Claude to edit files in this project's .claude folder for this session" chosen before, it still came (one session). So in bypassPermissions sutarta refuses such an edit itself. What is said above about commands still holds.
+
 An earlier attempt on another branch asked for proof of the person's message on every change, saving included. In a real session it refused to save a block, because loading a skill adds a line to the transcript that isn't the person's. Saving needs no such proof here, and `tests/adapters/claude-code/approval.test.mjs` has that transcript line.
 
 ## Run for 0.3.2: five scenarios

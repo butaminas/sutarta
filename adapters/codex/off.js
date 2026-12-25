@@ -4,9 +4,8 @@
 // the command for their own terminal. What a script or a variable does isn't seen (docs/adr/0008), nor another codex
 // started without hooks.
 import path from 'node:path';
-import { undoes, writesInto } from '../../core/guards.js';
+import { callsOf, undoes, writesInto } from '../../core/guards.js';
 import { realish } from '../../core/repos.js';
-import { commands } from '../../core/shell.js';
 import { withoutTexts } from '../claude-code/setting.js';
 
 /** @import { ToolCall } from '../../core/host.js' */
@@ -17,13 +16,12 @@ const CODEX = /(?:^|[/(`])codex(?:\.exe)?$|^@openai\/codex(?:@[\w.-]*)?$/;
 const FEATURE = /^(?:codex_)?hooks$|^plugins$/; // codex_hooks: the old name of hooks
 // A shell line that writes config.toml is about this when it says so; what else it leaves out of the file isn't seen.
 // "enabled" alone is about every table, unless the line only adds to the file or names an MCP server.
-const SAYS_SO = /sutarta@|marketplaces\.\W*sutarta|(?:hooks|plugins)["']?\s*=\s*false|^(?![\s\S]*(?:mcp_servers|>>))[\s\S]*\benabled\b[^\n]*\bfalse\b/;
+const SAYS_SO = /^(?![^]*\btrue\b(?![^]*\bfalse\b))[^]*(?:sutarta@|marketplaces\.\W*sutarta)|(?:hooks|plugins)["']?\s*=\s*false|^(?![\s\S]*(?:mcp_servers|>>))[\s\S]*\benabled\b[^\n]*\bfalse\b/;
 
 /** What one of Codex's own commands would do to sutarta, or null. @param {string} command @param {string} market */
 function byCommand(command, market) {
-  for (const { argv } of commands(command)) {
-    const from = argv.slice(0, 4).findIndex((w) => CODEX.test(w));
-    const at = from < 0 ? -1 : argv.findIndex((w, i) => i > from && /^(?:plugin|features)$/.test(w));
+  for (const argv of callsOf(command, CODEX)) {
+    const at = argv.findIndex((w) => /^(?:plugin|features)$/.test(w));
     const args = argv.slice(at + 1), [verb = '', ...of] = args.filter((w) => !w.startsWith('-'));
     if (at < 0 || args.some((w) => /^(?:-h|--help)$/.test(w))) continue;
     if (argv[at] === 'features') { const f = of.find((w) => FEATURE.test(w)); if (verb === 'disable' && f) return refusal(`switches off all ${f === 'plugins' ? f : 'hooks'} in Codex, and sutarta with them`, `codex features disable ${f}`); }
@@ -46,7 +44,7 @@ function says(text, market) {
     const all = (head ? table : table + line).replace(/["'\s]/g, '');
     if (/^features\b/.test(all)) return /(?:^|[.{,])(?:codex_)?(?:hooks|plugins)=false\b/.test(all) ? [all.replace(/#.*/, '')] : [];
     return /^(?:plugins|hooks\.state)\b.*\bsutarta@/.test(all) || all.startsWith(`marketplaces.${market}.`) ? [all] : [];
-  }).sort().join('\n');
+  });
 }
 
 /** Why a call may not run: it would switch sutarta off; or null. @param {ToolCall} call @param {{ cwd: string, home: string, plugin: string }} at home: Codex's own folder @returns {string|null} */
@@ -66,5 +64,7 @@ export function guardOff(call, { cwd, home, plugin }) {
   if (copy && !path.relative(realish(copy), file).startsWith('..')) return COPY;
   // The person's, one of their profiles (<name>.config.toml), or a project's.
   if (!/(?:^|\.)config\.toml$/i.test(path.basename(file)) || (path.dirname(file) !== realish(home) && !/^\.codex$/i.test(path.basename(path.dirname(file))))) return null;
-  return says(call.edit.before, market) === says(call.edit.after, market) ? null : SETS;
+  const was = says(call.edit.before, market), will = says(call.edit.after, market), off = /=false\b/;
+  // Turning it on again is fine. The approval of its hooks (hooks.state) is the person's either way.
+  return was.some((l) => !off.test(l) && !will.includes(l)) || will.some((l) => (off.test(l) || l.startsWith('hooks.state')) && !was.includes(l)) ? SETS : null;
 }

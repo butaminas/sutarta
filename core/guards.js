@@ -12,6 +12,7 @@ import { sameTopic, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { commands, words } from './shell.js';
 import { realish } from './repos.js';
+import { comesUpon } from './find.js';
 import { writtenBy } from './writes.js';
 
 const P = 'sutarta: ';
@@ -205,34 +206,48 @@ export const OVER = `${P}this puts a whole folder, or an archive, over one that 
 // git changes the files of the folder it is in, which may stand in a cd before it.
 const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
 
-/** Can a find that names what it looks for come upon one of these, or something in them? @param {string[]} args @param {string[]} held */
-function finds(args, held) {
-  const names = args.flatMap((w, i) => (/^-i?(?:name|path|wholename)$/.test(w) ? [{ whole: !/name$/.test(w) || /whole/.test(w), text: args[i + 1] || '' }] : []));
-  // Without a name, or with one that isn't all it goes by, it may take anything.
-  if (!names.length || args.some((w) => /^(?:!|-not|-o|-or|,|-i?regex)$/.test(w))) return true;
-  const all = held.flatMap((d) => { try { return [d, ...fs.readdirSync(d, { recursive: true }).map((f) => path.join(d, String(f)))]; } catch { return [d]; } });
-  return names.every(({ whole, text }) => {
-    const is = new RegExp(`(?:^|/)${text.replace(/^\.\//, '').replace(/[.+^${}()|\\]/g, '\\$&').replace(/\[[^\]]*\]?|\?/g, '.').replace(/\*/g, whole ? '.*' : '[^/]*')}${whole ? '$' : '(?:/|$)'}`, 'i');
-    return all.some((f) => is.test(f));
-  });
-}
 /**
  * Does it remove, move or close (chmod) a folder that holds one of these? Core asks that of an archive that is unpacked
  * over such a folder, so each folder that goes is put to it as one.
  * @param {string} command @param {string} cwd @param {string[]} held
  */
 function takesAway(command, cwd, held) {
+  let here = path.resolve(cwd);
+  const full = (/** @type {string} */ w) => realish(path.resolve(here, w.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, () => os.homedir())));
+  const isDir = (/** @type {string} */ w) => { try { return fs.statSync(full(w)).isDirectory(); } catch { return false; } };
+  // Of a folder, only what takes it with all that is in it counts; of a file, every change.
+  const changes = (/** @type {string[]} */ run, /** @type {boolean} */ dir) => {
+    const does = path.basename(run[0] || '');
+    if (dir && (/^(?:sed|perl|tee|touch|truncate)$/.test(does) || (does === 'rm' && !run.some((w) => /^(?:-\w*[rR]|--rec)/.test(w))))) return false;
+    return !!writtenBy('find', ['-exec', ...run, ';'])?.files.length;
+  };
   const line = commands(command).map(({ argv, text }) => {
     const at = argv.findIndex((w) => !/^(?:sudo|env|command|nice|nohup)$/.test(path.basename(w))), name = path.basename(argv[at] || ''), args = argv.slice(at + 1);
-    if (/^(?:cd|pushd)$/.test(name)) return text;
+    if (/^(?:cd|pushd)$/.test(name)) { here = full(args.find((w) => !w.startsWith('-')) || '~'); return text; }
     const tar = /^(?:bsd|g)?tar$/.test(name) && args.some((w) => /^--rem/.test(w));
-    if ((!tar && !/^(?:rm|mv|find|trash|chmod)$/.test(name)) || (name === 'find' && !finds(args, held))) return '';
-    const files = name === 'trash' ? args : writtenBy(name, args)?.files || [];
+    if ((!tar && !/^(?:rm|mv|find|trash|chmod)$/.test(name)) || (name === 'find' && !comesUpon(args, held.map(realish), full, changes))) return '';
+    const files = name === 'trash' ? args : writtenBy(name, args, isDir)?.files || [];
     // mv: the folder it goes to only gets something.
     const gone = name === 'mv' ? files.slice((files.length + 1) / 2) : files;
     return gone.filter((w) => w && !w.startsWith('-')).map((w) => `tar xf - -C ${quoted(w)}`).join('\n');
   });
   return !!writesInto(line.filter(Boolean).join('\n'), cwd, held);
+}
+/**
+ * The calls of a program in a line, each as the words after its name; also behind env by its path, `pnpm dlx`, in a line
+ * that goes on after a backslash, and in $(…). What xargs gives it isn't in the line: it may be sutarta.
+ * @param {string} command @param {RegExp} program @returns {string[][]}
+ */
+export function callsOf(command, program) {
+  const line = command.replace(/\\\r?\n/g, ' ');
+  // In single quotes $(…) is a text.
+  const inner = [...line.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, (m) => (m[0] === '"' ? m : '')).matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)].map((m) => m[1] ?? m[2]);
+  return [line, ...inner].flatMap((l) => commands(l).flatMap(({ argv, text }) => {
+    const at = argv.findIndex((w) => !/^(?:-.*|\w+=.*|(?:.*\/)?(?:env|sudo|command|exec|nohup|nice|time|xargs|npx|pnpm|npm|yarn|bun|bunx)|dlx|x)$/.test(w));
+    if (at < 0 || !program.test(argv[at])) return [];
+    const given = /\bxargs\b/.test(text) && (/sutarta/i.test(l) || !/^\s*(?:echo|printf)\b/.test(l));
+    return [[...argv.slice(at + 1).filter((w) => w !== '{}'), ...(given ? ['sutarta'] : [])]];
+  }));
 }
 const quoted = (/** @type {string} */ w) => `'${w.replaceAll("'", "'\\''")}'`;
 

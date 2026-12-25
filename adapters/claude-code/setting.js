@@ -11,7 +11,7 @@ import { commands } from '../../core/shell.js';
 import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
 import { writesInto, copiesPlainly, OVER } from '../../core/guards.js';
-import { writtenBy } from '../../core/writes.js';
+import { closes, writtenBy } from '../../core/writes.js';
 import { configDir } from './knowledge.js';
 
 /** @import { Env, SaveResult, ToolCall } from '../../core/host.js' */
@@ -200,6 +200,7 @@ function everyPart(command, cwd, file, strict) {
     if (part.raw.includes('<<') && runsIt) return false; // a script in the line itself
     if (!strict && part.piped && (runsText(run) || inlineCode(run) || wrapped || /^(?:xargs|parallel)$/.test(name))) return false; // it may be given the path
     if (!wrapped && (readsOnly(argv) || onlyShows(argv))) return !(strict && about && /^(?:export|for)$/.test(name));
+    if (names && !wrapped && name === 'chmod' && !closes(argv.slice(1), (w) => bases.some((b) => { try { return fs.statSync(path.resolve(b, homed(w))).isDirectory(); } catch { return false; } }))) return true;
     const written = writes(argv), to = written && [...written.files, ...written.trees];
     if (to && (names || !strict)) {
       const live = new Map(args.map((w) => [w.text, w.live]));

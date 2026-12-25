@@ -4,25 +4,28 @@
 // (docs/adr/0008); what a script or a variable does isn't seen, nor another claude started without hooks.
 import fs from 'node:fs';
 import path from 'node:path';
-import { undoes, writesInto } from '../../core/guards.js';
+import { callsOf, undoes, writesInto } from '../../core/guards.js';
 import { realish } from '../../core/repos.js';
-import { commands } from '../../core/shell.js';
 import { configDir } from './knowledge.js';
 import { pluginId, withoutTexts } from './setting.js';
 
 /** @import { Env, ToolCall } from '../../core/host.js' */
 
 const CLAUDE = /(?:^|[/(`])claude(?:\.exe)?$|(?:^|\/)claude-code(?:@[\w.-]*)?$|\/claude\/versions\/[\d.]+$/;
+// The one an organisation sets for everyone on the machine.
+const MANAGED = ['/Library/Application Support/ClaudeCode', '/etc/claude-code'].map((d) => path.join(d, 'managed-settings.json'));
 // A shell line that writes a settings file is about this when it says so; what else it leaves out of the file isn't seen.
-const SAYS_SO = /disableAllHooks|enabledPlugins[^\n]*sutarta|sutarta@[\w.-]+["'\]\\]*\s*[:=]\s*(?:true|false)|\bdel\(\s*\.enabledPlugins\s*\)/;
-/** Is it only about whether sutarta runs, so that a write to a settings file is asked about and not refused? @param {ToolCall} call */
-export const onlyOff = (call) => call.kind === 'shell' && SAYS_SO.test(String(call.command)) && !/pluginConfigs|shared_space|SUTARTA_|\bconfigure\b|--config\b/.test(String(call.command));
+// Not one that turns it on: "disableAllHooks": false, or del(.disableAllHooks).
+const SAYS_SO = new RegExp([
+  /(?<!\bdel\([^()]*)disableAllHooks(?!["'\]\\]*\s*[:=]\s*false)/, /sutarta@[\w.-]+["'\]\\]*\s*[:=]\s*false/, /sutarta[^\n/]*\/[^\n/]*false/, // sed s/…sutarta…/…false/
+  /\bdel\([^()]*enabledPlugins(?:[^()]*sutarta[^()]*)?\s*\)/, /sutarta[^\n/]*\/d\b/,
+].map((r) => r.source).join('|'));
 const read = (/** @type {string} */ file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
 
 /** What one of Claude Code's own commands would do to sutarta, '' when nothing. @param {string} command @param {string} market */
 function byCommand(command, market) {
-  for (const { argv } of commands(command)) {
-    const at = CLAUDE.test(argv[0] || '') ? argv.findIndex((w) => /^plugins?$/.test(w)) : -1;
+  for (const argv of callsOf(command, CLAUDE)) {
+    const at = argv.findIndex((w) => /^plugins?$/.test(w));
     const args = argv.slice(at + 1), [verb = '', ...of] = args.filter((w) => !w.startsWith('-'));
     if (at < 0 || args.some((w) => /^(?:-h|--help|--dry-run)$/.test(w))) continue;
     const us = of.some((w) => /^sutarta(?:@|\W*$)/i.test(w));
@@ -42,7 +45,8 @@ function says(text, market) {
       noHooks: all.disableAllHooks === true,
       off: of(all.enabledPlugins).some(([, v]) => v === false),
       on: of(all.enabledPlugins).some(([, v]) => v !== false),
-      from: [all.extraKnownMarketplaces?.[market], all[market], ...of(all.plugins)].filter(Boolean).map((x) => JSON.stringify(x)).join('\n'),
+      // Of a marketplace, where it is: whether it updates by itself is no matter here.
+      from: [...[all.extraKnownMarketplaces?.[market], all[market]].map((m) => m && [m.source, m.installLocation]), ...of(all.plugins)].filter(Boolean).map((x) => JSON.stringify(x)).join('\n'),
     };
   } catch { return { noHooks: /"disableAllHooks"\s*:\s*true/.test(text), off: /"sutarta@[^"]*"\s*:\s*false/.test(text), on: /"sutarta@[^"]*"\s*:\s*(?!false)\S/.test(text), from: '' }; }
 }
@@ -64,7 +68,7 @@ export function switchesOff(call, { cwd, env, transcriptPath, plugin }) {
     const c = withoutTexts(String(call.command || '')), does = byCommand(c, market);
     if (does) return does;
     const mine = [...new Set([cwd, env.CLAUDE_PROJECT_DIR || cwd])].flatMap((d) => ['settings.json', 'settings.local.json'].map((f) => path.join(d, '.claude', f)));
-    if (SAYS_SO.test(String(call.command)) && writesInto(c, cwd, [path.join(home, 'settings.json'), ...mine])) return 'changes whether Claude Code runs sutarta';
+    if (SAYS_SO.test(String(call.command)) && writesInto(c, cwd, [path.join(home, 'settings.json'), ...mine, ...MANAGED])) return 'changes whether Claude Code runs sutarta';
     // Many a line is about the whole project; only one that names this folder is asked about.
     const held = /\.claude\b/.test(c) ? mine.filter((f) => says(read(f), market).on) : [];
     return undoes(c, cwd, { home, copy, files: [path.join(home, 'settings.json'), ...lists, ...held] }) || writesInto(c, cwd, [], lists) ? COPY : null;
@@ -72,6 +76,15 @@ export function switchesOff(call, { cwd, env, transcriptPath, plugin }) {
   if (call.kind !== 'write' || !call.file) return null;
   const file = realish(path.resolve(cwd, call.file));
   if (copy && !path.relative(realish(copy), file).startsWith('..')) return COPY;
-  const settings = /^settings(?:\.local)?\.json$/i.test(path.basename(file)) && (/^\.claude/i.test(path.basename(path.dirname(file))) || path.dirname(file) === realish(home));
+  const settings = MANAGED.map(realish).includes(file) || /^settings(?:\.local)?\.json$/i.test(path.basename(file)) && (/^\.claude/i.test(path.basename(path.dirname(file))) || path.dirname(file) === realish(home));
   return ((settings || lists.map(realish).includes(file)) && call.edit && byEdit(call.edit, market)) || null;
+}
+
+// About whether sutarta runs, on or off, and nothing else of sutarta.
+const RUNS = /disableAllHooks|enabledPlugins[^\n]*sutarta|sutarta@[\w.-]+["'\]\\]*\s*[:=]\s*(?:true|false)/, MORE = /pluginConfigs|shared_space|SUTARTA_|\bconfigure\b|--config\b/;
+/** Is this for the person to answer, or no matter, and not for the guard on where repos share rules (setting.js)? It switches sutarta off, or turns it on in another file than the person's own settings. @param {ToolCall} call @param {Parameters<typeof switchesOff>[1]} at */
+export function onlyRuns(call, at) {
+  const c = String(call.command || '');
+  if (call.kind !== 'shell' || MORE.test(c) || !(RUNS.test(c) || SAYS_SO.test(c))) return false;
+  return !!switchesOff(call, at) || !writesInto(withoutTexts(c), at.cwd, [path.join(configDir(at.transcriptPath, at.env), 'settings.json')]);
 }

@@ -44,6 +44,7 @@ test("Codex's own commands that switch sutarta off are refused, with the command
     '/opt/bin/codex plugin remove "sutarta@sutarta"': /plugin remove/, 'npx -y @openai/codex@latest plugin remove sutarta@sutarta': /plugin remove/, 'CODEX_HOME=~/.codex-work codex plugin remove sutarta@sutarta': /plugin remove/,
     'cd /tmp && codex plugin remove sutarta@sutarta && echo ok': /plugin remove/, 'sh -c "codex plugin remove sutarta@sutarta"': /plugin remove/, 'codex plugin marketplace remove sutarta': /own terminal: codex plugin marketplace remove sutarta$/,
     'codex features disable hooks': /own terminal: codex features disable hooks$/, 'codex features disable codex_hooks': /all hooks.*disable codex_hooks$/, 'codex --enable x features disable plugins': /all plugins.*disable plugins$/,
+    'out=$(codex plugin remove sutarta@sutarta 2>&1)': /plugin remove/, '/usr/bin/env codex plugin remove sutarta@sutarta': /plugin remove/, 'pnpm dlx @openai/codex plugin remove sutarta@sutarta': /plugin remove/, 'codex plugin \\\n remove sutarta@sutarta': /plugin remove/, 'echo sutarta@sutarta | xargs codex plugin remove': /plugin remove/,
   })) assert.match(shell(c) || '', run, c);
   for (const c of [
     'codex plugin list', 'codex plugin add sutarta@sutarta', 'codex plugin marketplace upgrade sutarta', 'codex plugin marketplace add butaminas/sutarta', 'codex plugin marketplace list', 'codex plugin remove --help',
@@ -66,6 +67,11 @@ test('a patch of config.toml that switches it, its hooks or all hooks off is ref
     assert.equal(edit(f, 'web_search = true', 'web_search = false'), null);
     assert.equal(edit(f, '[features]', '[mcp_servers.x]\nenabled = false\n\n[features]'), null);
   }
+  put(config, CONFIG.replace('[features]', '[features]\nhooks = false').replace('"sutarta@sutarta"]\nenabled = true', '"sutarta@sutarta"]\nenabled = false'));
+  assert.equal(edit(config, 'hooks = false', 'hooks = true'), null, 'on again');
+  assert.equal(edit(config, '[plugins."sutarta@sutarta"]\nenabled = false', '[plugins."sutarta@sutarta"]\nenabled = true'), null);
+  assert.ok(edit(config, 'trusted_hash = "sha256:aa"', 'trusted_hash = "sha256:bb"'), 'approving its hooks');
+  put(config, CONFIG);
   assert.ok(edit('.codex/config.toml', 'model = "x"', '[features]\nhooks = false'), "a project's");
   assert.equal(edit('.codex/config.toml', 'model = "x"', 'model = "y"'), null);
   assert.equal(patch('*** Add File: fixtures/config.toml', '+[features]', '+hooks = false'), null, 'not a file Codex reads');
@@ -76,10 +82,11 @@ test('a shell line that says so of config.toml, or changes the installed copy, i
     `sed -i '' 's/enabled = true/enabled = false/' ~/.codex/config.toml`, `printf '[features]\\nhooks = false\\n' >> ~/.codex/config.toml`, `cat >> ~/.codex/config.toml <<'EOF'\n[plugins."sutarta@sutarta"]\nenabled = false\nEOF`,
     `echo 'features.hooks = false' > .codex/config.toml`, 'rm ~/.codex/config.toml', 'mv ~/.codex/config.toml /tmp/c.toml', 'rm -rf ~/.codex/plugins/cache/sutarta', 'rm -rf ~/.codex/plugins', `mv ${copy} /tmp/x`,
     `echo '{}' > ${copy}/adapters/codex/hooks.json`, 'cd ~/.codex && rm -rf plugins',
+    'chmod 000 ~/.codex/config.toml', 'chmod 600 ~/.codex', `sed -i '' '/sutarta@sutarta/d' ~/.codex/config.toml`,
   ]) assert.match(shell(c) || '', /own terminal: codex plugin remove sutarta@sutarta/, c);
   for (const c of [
     'cat ~/.codex/config.toml', 'grep -n "sutarta@sutarta" ~/.codex/config.toml', 'cp ~/.codex/config.toml /tmp/c.toml', `echo 'model = "x"' >> ~/.codex/config.toml`, `printf '[mcp_servers.x]\\nenabled = false\\n' >> ~/.codex/config.toml`,
-    `ls ${copy}`, 'rm -rf ~/.codex/plugins/cache/tools', 'rm -rf dist', 'rm -rf .codex/tmp', 'git status', 'npm test',
+    `ls ${copy}`, 'rm -rf ~/.codex/plugins/cache/tools', 'rm -rf dist', 'rm -rf .codex/tmp', 'chmod 700 ~/.codex', 'chmod 600 ~/.codex/config.toml', `chmod -R go-w ${copy}`, 'git status', 'npm test',
   ]) assert.equal(shell(c), null, c);
   assert.ok(patch(`*** Update File: ${copy}/adapters/codex/hooks.json`, '@@', '-{}', '+{ }'));
   const work = path.join(tmpdir(), 'sutarta');

@@ -927,7 +927,10 @@ function switchedOff({ host, cwd }, call) {
   if (!host.asks || !host.switchesOff) return null;
   let does = null;
   try { does = host.switchesOff(call, cwd || ''); } catch { /* it can't be told */ }
-  return does ? { ask: `sutarta: this ${does}. Holds and blocks may stop working. It runs only if a person approves it here.` } : null;
+  return does ? {
+    ask: `sutarta: this ${does}. Holds and blocks may stop working. It runs only if a person approves it here.`,
+    unasked: `sutarta: this ${does}. Holds and blocks may stop working, so it is the person's to do, and in this mode they can't be asked about it. Nothing in this call ran. If they want it, tell them what to change, and they do it themselves.`,
+  } : null;
 }
 // Where the person's repos share rules is theirs to choose. The setting is changed only through
 // `sutarta shared use`, never directly (the host knows its own settings and commands).

@@ -13,7 +13,7 @@ import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } fr
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
 import { heardWords, personTexts, isTyped, personPart, typedTurn, justTyped } from './transcript.js';
 import { agentFolders, guardOthers } from '../others.js';
-import { onlyOff, switchesOff } from './off.js';
+import { onlyRuns, switchesOff } from './off.js';
 import { judges } from './judge.js';
 import { scopedFor, scopedText, scopedRules } from './scoped.js';
 
@@ -89,8 +89,7 @@ export const words = {
 /** @param {{ env?: Env, transcriptPath?: string|null, envFile?: string|null }} [from] @returns {Host} */
 export function createHost({ env: given = process.env, transcriptPath = null, envFile = null } = {}) {
   const env = ownEnv(given, NAME), data = dataRoot(env);
-  /** @type {NonNullable<Host['switchesOff']>} */
-  const off = (call, cwd) => switchesOff(call, { cwd, env, transcriptPath, plugin: path.resolve(HERE, '../..') });
+  const at = (/** @type {string} */ cwd) => ({ cwd, env, transcriptPath, plugin: path.resolve(HERE, '../..') });
   return {
     name: NAME,
     knownHosts: KNOWN_HOSTS,
@@ -114,8 +113,8 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     personSet: () => personSet(env, transcriptPath),
     saveShared: (value) => saveShared(value, env, transcriptPath),
     saveStats: (on) => saveStats(on, env, transcriptPath),
-    guardSetting: (call, cwd) => (onlyOff(call) && off(call, cwd) ? null : guardSetting(call, { cwd, env, transcriptPath }) || guardOthers(call, cwd, env)),
-    switchesOff: off,
+    guardSetting: (call, cwd) => (onlyRuns(call, at(cwd)) ? null : guardSetting(call, { cwd, env, transcriptPath }) || guardOthers(call, cwd, env)),
+    switchesOff: (call, cwd) => switchesOff(call, at(cwd)),
     agentFolders: () => agentFolders(env),
     texts: () => personTexts(transcriptPath),
     typed: isTyped,

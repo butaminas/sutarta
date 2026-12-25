@@ -256,13 +256,13 @@ These take a protection away or change how the repo works, so when Claude is abo
 
 #### Switching sutarta off
 
-In Claude Code you are also asked before Claude switches sutarta off. On your yes, the call runs as it is; it needs no call of its own.
+In Claude Code you are also asked before Claude switches sutarta off. On your yes, the call runs as it is; it needs no call of its own. For a command the prompt says why it asks; for a file edit Claude Code shows only the change. With `claude -p` nobody can answer, so it is refused. In bypass permissions mode Claude Code asks you about commands, but makes file edits without asking, so there sutarta refuses the edit and Claude tells you what to change (seen in Claude Code 2.1.358).
 
 - **Commands:** `claude plugin disable` and `uninstall` (`remove`, `rm`) for sutarta, `disable --all`, `prune`, and `claude plugin marketplace remove` for the marketplace it came from.
-- **Settings:** a change that turns sutarta off in `enabledPlugins`, sets `disableAllHooks`, or changes where its marketplace is, in your settings, the project's, or `settings.local.json`.
+- **Settings:** a change that turns sutarta off in `enabledPlugins`, sets `disableAllHooks`, or changes where its marketplace is, in your settings, the project's, `settings.local.json`, or the managed `managed-settings.json`.
 - **The installed copy:** changing, moving or deleting it, or Claude Code's list of installed plugins.
 
-Without a question: reading any of these, `plugin list`, `update`, `install`, `enable`, `marketplace update`, other plugins, other settings.
+Without a question: reading any of these, `plugin list`, `update`, `install`, `enable`, `marketplace update`, turning on auto-update, other plugins, other settings.
 
 **Not seen,** as plain commands are read and this is no sandbox: what a script, a variable or inline code (`node -e`, `python -c`) does; a shell command that rewrites a project's settings without naming what it leaves out; what git changes in settings files (`git rm`, `git checkout`); and another Claude started without hooks (`claude --bare`, `--safe-mode`, `--settings`, `--setting-sources`). Your own `/plugin` and `/config` never ask. [Codex](#codex) and [pi](#pi) can't ask, so there it is refused.
 
