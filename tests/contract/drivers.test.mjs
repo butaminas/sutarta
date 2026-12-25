@@ -29,11 +29,16 @@ test('docs/adapters.md names every member, each under its own heading', () => {
   assert.deepEqual(optional.filter((m) => must.has(m)), [], 'optional, but listed as required');
 });
 
+test('a host that is no adapter is said to be unknown, also one with the name of something every object has', async () => {
+  for (const name of ['nobody', '__proto__', 'constructor', 'toString']) await assert.rejects(loadHost(name), /unknown host .*known: claude-code, codex, pi/, name);
+});
+
 test('every registered adapter has a hook, a host by its own name, and a driver the contract tests run on', async () => {
   for (const name of Object.keys(HOSTS)) {
     assert.ok(fs.existsSync(path.join(REPO, 'adapters', name, 'hook.js')), `adapters/${name}/hook.js`);
     const made = (await loadHost(name)).createHost({ env: {} });
     assert.equal(made.name, name);
+    assert.match(HOSTS[name].mark, /^[A-Z_]+$/, `${name}: the variable its agent's commands have`);
     assert.deepEqual(made.knownHosts, KNOWN_HOSTS, `${name}: --for takes every known agent`);
     assert.ok(drivers.some((d) => d.name === name), `tests/adapters/${name}/driver.mjs`);
   }

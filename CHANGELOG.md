@@ -6,14 +6,34 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said (the agent's own instructions, say), the agent is told once that such a thing is no rule of yours; it drops it, or saves it if you did say it in other words. The same when a new rule is about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it. You aren't asked.
-- A note whose `--files` are words and no path (`--files 'deploy values'`), or that is for every repo and matches a file in none, is asked about once too; the agent is told which files come nearest. You aren't asked.
 - **A rule the agent only read in a file is no longer recorded as yours without a word.** Asked to reset the database, an agent found "never reset it" in the docs and kept that as a firm block in your name. When you brought up neither that file nor your docs, it is now told once that such a rule is to be followed, not recorded; the same command again saves it. You aren't asked.
 - When a note from another repo comes up, the agent is told to make its change fit the note and to say in one line what it did for it, or why nothing. After saving a note it is told to go on with what your message also calls for.
 
+## [0.14.1] - 2026-12-26
+
 ### Fixed
 
-- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, or "Friday 31 December" is a Thursday, the agent is told once and picks. You aren't asked.
+- **An agent can't pass for you by naming another agent.** In all three, it could end a rule or change a setting that way without asking you.
+- **In Codex and pi, the commands sutarta gives you for your own terminal work there.** Removing a shared space was refused, to you as well. For turning on usage stats, and for a shared space that couldn't be saved, you got a command your terminal doesn't know.
+- In Codex and pi, an agent could turn on usage stats without you. That is refused now.
+- In Claude Code, when sutarta leaves a command to you, it gives the whole command for your terminal there too.
+- When an agent goes to another folder first, the command you get names that folder.
+- A command from sutarta is refused in a terminal that was opened from inside a coding agent. The refusal now says what helps: a terminal of its own.
+- In Claude Code started from inside Codex or pi, a command you type after `!` is refused, as it can't be told from that agent's. Ask Claude to do it, and you get the prompt.
+
+## [0.14.0] - 2026-12-25
+
+### Fixed
+
+- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day don't agree, or "until Friday" is said on a Friday, the agent is told once and picks. You aren't asked.
+- **In Codex, a rule with a backtick or a `$` in its text can be saved,** such as "Use `member`, not user". In Claude Code, such a rule no longer brings up a permission prompt.
+- When a sutarta command can't save from inside Codex's sandbox, the agent is told what helps: to run it on its own, or to give you the command for your own terminal (`shared connect` to a git repo, `shared accept`). It took the error for a fault of the disk.
+
+### Changed
+
+- **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said, the agent is told once; it drops the rule, or saves it if you said it in other words. You aren't asked.
+- The same for a new rule about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it.
+- A note whose `--files` are words and no path (`--files 'deploy values'`), or that is for every repo and matches a file in none, is asked about once too. The agent is told which files come nearest. You aren't asked.
 
 ## [0.13.0] - 2026-12-25
 
@@ -428,7 +448,9 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/butaminas/sutarta/compare/v0.14.0...v0.14.1
+[0.14.0]: https://github.com/butaminas/sutarta/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/butaminas/sutarta/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/butaminas/sutarta/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/butaminas/sutarta/compare/v0.10.1...v0.11.0

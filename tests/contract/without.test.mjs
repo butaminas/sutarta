@@ -73,7 +73,13 @@ const ROWS = {
     s.ends();
     quiet(s.says('And the other one.'), "but Solo's notes");
   },
-  byPerson() {
+  nested() {
+    const { root, s } = start(), place = path.join(tmpdir(), 'rules');
+    const tries = (more) => engine.beforeTool(engine.context({ ...createHost({ env: { FAKE_DATA: s.data } }), asks: true, texts: () => [`Share our rules in ${place}`], ...more }, { cwd: root, sessionId: 'x', turnId: 'y' }), { kind: 'shell', command: `sutarta shared use ${place}` });
+    assert.ok(!tries({})?.ask);
+    assert.match(tries({ nested: true }).ask, /shares this project's rules in /);
+  },
+  typedByPerson() {
     const { s } = start();
     assert.equal(s.agentRuns(['hook', 'remove']).status, 4);
     ok(s.personRuns('hook', 'remove'));

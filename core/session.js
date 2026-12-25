@@ -40,7 +40,7 @@ import { syncListing } from './listing.js';
 import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.js';
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
-import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, themselves, HERE, THERE, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { replacesBare } from './here.js';
 import { doubleIds, doublesLine, idsIn, oldAndNew } from './replace.js';
 import { parseArgs } from './args.js';
@@ -976,8 +976,8 @@ function actsOn({ store, host, project, cwd }, args) {
   const m = ruleOf(args, { store, dataRoot, env })?.m;
   return m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}" (${attribution(m.meta)})` : '';
 }
-/** Where such a command would run. @param {Ctx} ctx */
-const runsAt = (ctx) => ({ host: ctx.host, project: () => ctx.project, store: () => ctx.store });
+/** Where such a command would run. In a nested session the command can't take the person's words as theirs, so they are asked. @param {Ctx} ctx */
+const runsAt = (ctx) => ({ host: ctx.host.nested ? { ...ctx.host, texts: undefined } : ctx.host, project: () => ctx.project, store: () => ctx.store });
 // A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
 // carries a token for that one command.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
@@ -993,10 +993,10 @@ function askPerson(ctx, command) {
   }
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
   let which = '';
-  if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(ctx.host, s, found)}` };
-  try { if (known && !('place' in s)) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
+  if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(at.host, s, found, alone ? HERE : THERE)}` };
+  try { if (known && !('place' in s) && (alone || found[0] !== 'hook')) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   const long = which.startsWith('.'); // the old rule and the new one, in lines of their own
-  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null)}` };
+  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null, alone ? HERE : THERE)}` };
   if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
 1. What stands before it, if anything, in its own call.
@@ -1004,7 +1004,7 @@ function askPerson(ctx, command) {
 3. What comes after it, on the same terms.` };
   }
   const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found);
-  if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${self}.` };
+  if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${themselves(ctx.host, s, found)}` };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
 // `sutarta end|move <id>`, or a --replaces <id>, on an active block: only the person lifts it, through the question askPerson puts.
@@ -1032,7 +1032,7 @@ function liftsBlock(ctx, command) {
       if (swap && !asks && plain(command)) return { deny: `sutarta: ${id} is a block, and this ${sensitive(swap, runsAt(ctx))?.does || 'takes its place'}. Only the person can do that, and they can't be asked here${actsOn(ctx, parseArgs(swap))}. Nothing in this call ran. ${leftToThem(ctx.host, swap)}` };
       if (swap) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. A rule takes its place only when the command can be read whole: run it as a call of its own, on one line, with the id and each text written out in single quotes. Whether the person has to approve it is settled then, so don't ask them first.` };
       if (asks) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. Only the person can lift it, and running something just this once is not lifting it. If they asked for it to be lifted, ${nextStep(['end', id, '--why', '<their words>'])}` };
-      return { deny: `sutarta: ${id} is a block; only the person can lift it, and they can't be asked here. Tell them what it stops and why. They can delete ${file}, or run this in their own terminal, in this folder:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}` };
+      return { deny: `sutarta: ${id} is a block; only the person can lift it, and they can't be asked here. Tell them what it stops and why. They can delete ${file}, or run this in their own terminal, ${plain(command) ? HERE : THERE}:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}` };
     }
   }
   // The shell works something out in this line, or it names the session's variable. That may be unrelated;

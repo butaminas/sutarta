@@ -122,7 +122,7 @@ A new process per event: yes, [each command hook is one][spawn]. Hooks run outsi
 
 One solution for both: when a call is a single `sutarta` command and core lets it run, **the hook runs it itself**, outside the sandbox, with the right `SUTARTA_*` values, and rewrites the call to print the result and end with the same exit code. A `sutarta` command inside a longer line gets the variables put in front; it can read, and is told to run on its own when it needs to save. Making the data folder writable for the sandbox would be simpler, but then the agent could edit the rules it is held to.
 
-**Optional members.** Worth having in the first version: `byPerson`, `typed` (from `agent_id`), `attended` (the transcript's first line names the [source][source]; `exec` means nobody is there), `texts`, `lastHeard`, `folderRules`, `scoped`, `guardSetting`, `ownEnv`, `sizeNotice`, `knownHosts`, `pluginDir`, `version`. Leave out `judges` at first: it would be a background Codex call for every message, out of the same plan.
+**Optional members.** Worth having in the first version: `byPerson` (now the `mark` in `adapters/index.js`), `typed` (from `agent_id`), `attended` (the transcript's first line names the [source][source]; `exec` means nobody is there), `texts`, `lastHeard`, `folderRules`, `scoped`, `guardSetting`, `ownEnv`, `sizeNotice`, `knownHosts`, `pluginDir`, `version`. Leave out `judges` at first: it would be a background Codex call for every message, out of the same plan.
 
 ## What gets past the hook
 

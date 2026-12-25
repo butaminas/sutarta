@@ -30,7 +30,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
-import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, where } from './approval.js';
+import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
 import { already, askWhich, asksOnce, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
@@ -122,6 +122,8 @@ function textOf(cmd, opt, key) {
 // The host this run serves and its data folder (set by main before any command runs).
 /** @type {Host} */
 let host;
+/** @type {Record<string, string>} */
+let marks = {};
 /** @type {string} */
 let dataRoot;
 /** Folders in the project that only the environment names as a shared space (together.js, envFor). @type {string[]} */
@@ -534,7 +536,7 @@ function useSpace({ pos, opt }) {
   if (loc.no !== undefined) throw new Refusal(2, `sutarta shared use: ${loc.no}`);
   const r = { where: saidLocation(host.texts ? host.texts() : null, loc.url, opts) || loc.url };
   const saved = host.personSet ? host.personSet() : null;
-  if (saved == null) throw new Refusal(1, `sutarta shared use: the person's settings can't be read, so nothing was changed. ${host.words.setByHand(r.where)}`);
+  if (saved == null) throw new Refusal(1, `sutarta shared use: the person's settings can't be read, so nothing was changed. ${host.words.setByHand(r.where, inTerminal(host, ['shared', 'use', r.where]), folder())}`);
   const before = savedPlaces(host);
   const already = before.some((l) => l.id === loc.id);
   const value = already ? saved : [saved, quoted(r.where)].filter(Boolean).join(' ');
@@ -550,8 +552,8 @@ function useSpace({ pos, opt }) {
   if (!already) {
     /** @type {import('./host.js').SaveResult} */
     const s = host.saveShared ? host.saveShared(value) : { unsupported: true };
-    if (s.unsupported) { out(`${listed} The setting isn't saved yet. ${host.words.setByHand(value)}`); return 0; }
-    if (s.error) throw new Refusal(1, `sutarta shared use: ${listed} The setting could not be saved: ${s.error}. ${host.words.setByHand(value)}`);
+    if (s.unsupported) { out(`${listed} The setting isn't saved yet. ${host.words.setByHand(value, inTerminal(host, ['shared', 'use', r.where]), folder())}`); return 0; }
+    if (s.error) throw new Refusal(1, `sutarta shared use: ${listed} The setting could not be saved: ${s.error}. ${host.words.setByHand(value, inTerminal(host, ['shared', 'use', r.where]), folder())}`);
   }
   if (loc.kind === 'git') markRoomAccepted(dataRoot, loc.id, { setting: true });
   markTurn(store, { recorded: true });
@@ -1005,7 +1007,7 @@ const commands = {
       const value = (/** @type {string} */ k) => textOf('shared connect', opt, k) || null;
       const store = open(project, { push: 'none' });
       const r = connect(dataRoot, cfg, project, { name: value('name'), join: value('join'), as: value('as'), team: value('team'), envValues: store.envValues });
-      if (r.error !== undefined) throw new Refusal(r.refused ? 2 : 1, `sutarta shared connect: ${r.error}`);
+      if (r.error !== undefined) throw Object.assign(new Refusal(r.refused ? 2 : 1, `sutarta shared connect: ${r.error}`), { unreached: r.unreached });
       const others = otherProjects(r.dir, [r.name]);
       const ask = needsAbout(r, repoKey(project)) ? ` ${ABOUT_ASK}` : '';
       keepYes(r.id);
@@ -1059,7 +1061,8 @@ const commands = {
     }
     if (sub === 'remove') {
       const r = pick(args.pos[1]);
-      if (!process.env.SUTARTA_SESSION) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared space, in their own message (for example "remove the ${r.name} shared space"). Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
+      // Where a session can ask, only there. Where it can't, their own terminal is the one place they have, and main() has seen that it is theirs.
+      if (host.asks && !process.env.SUTARTA_SESSION) throw new Refusal(4, `sutarta shared remove: only the person can remove a shared space, and only in a session: in their own message (for example "remove the ${r.name} shared space")${host.words.typedHere ? `, or with this command ${host.words.typedHere.replace('this', 'the')}` : ''}. Show them what it holds (sutarta shared show ${r.name}); don't remove it for them.`);
       if (r.transport.leavesMachine) {
         // What this clone recorded but never pushed would be lost with it: push first.
         const waiting = (() => { try { return unsent(r.transport.dir); } catch { return null; } })();
@@ -1154,16 +1157,17 @@ const commands = {
     const what = pos[0];
     if (what === 'on' || what === 'off') {
       const on = what === 'on';
-      const unread = on && process.env.SUTARTA_SESSION && !host.texts && !host.lastHeard; // whether they asked can't be told: theirs to set
-      if (on && !unread && process.env.SUTARTA_SESSION && !askedForStats(host)) throw new Refusal(4, "sutarta stats on: usage stats are the person's choice, so they are turned on only when they ask in their own message. Ask them.");
+      const theirs = on && byPerson(['stats', 'on']);
+      const unread = on && !theirs && !host.texts && !host.lastHeard; // whether they asked can't be told: theirs to set
+      if (on && !theirs && !unread && !askedForStats(host)) throw new Refusal(4, "sutarta stats on: usage stats are the person's choice, so they are turned on only when they ask in their own message. Ask them." + (nested() && ` ${nested()}`));
       const r = host.saveStats && !unread ? host.saveStats(on) : { unsupported: true };
       if (!on) purgeStats(dataRoot);
       if (r.ok) { out(on ? 'Usage stats are on: from now on sutarta counts what it does here, on this machine only (sutarta stats, sutarta report).' : 'Usage stats are off, and the counts kept so far are deleted.'); return 0; }
-      if (r.unsupported) { out(`${on ? 'Not turned on' : 'The counts kept so far are deleted, but the setting isn\'t saved'} from here: ${on ? 'tell the person to' : 'to keep it off,'} ${host.words.setStats(on)}.`); return on ? 1 : 0; }
+      if (r.unsupported) { out(`${on && marked().length ? nested() : ''}${on ? 'Not turned on' : 'The counts kept so far are deleted, but the setting isn\'t saved'} from here: ${on ? 'tell the person to' : 'to keep it off,'} ${host.words.setStats(on, inTerminal(host, ['stats', what]))}`); return on ? 1 : 0; }
       throw new Refusal(1, `sutarta stats ${what}: ${r.error}.${on ? '' : ' The counts kept so far are deleted.'}`);
     }
     if (what !== undefined) throw new Refusal(2, `sutarta stats: "${what}" isn't on, off or nothing.`);
-    if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn)); return 0; }
+    if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn(inTerminal(host, ['stats', 'on'])))); return 0; }
     const since = sinceOf('stats', opt);
     const from = since ? `since ${since}` : 'since counting began';
     if (opt.all !== undefined) {
@@ -1178,7 +1182,7 @@ const commands = {
   },
 
   report({ opt }) {
-    if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn)); return 0; }
+    if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn(inTerminal(host, ['stats', 'on'])))); return 0; }
     out(report(dataRoot, { since: sinceOf('report', opt), names: opt.names !== undefined, version: host.version || '' }));
     return 0;
   },
@@ -1236,7 +1240,7 @@ const commands = {
       out(`${meta.id}  ${meta.kind}${meta.status === 'ended' || past.has(meta.id) ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
     }
     // An agent that has only the id makes up the rest of a command that it can't run itself.
-    if (!host.asks && host.env.SUTARTA_SESSION && items.some(({ meta }) => meta.status !== 'ended' && meta.kind !== 'note')) out(`To end one, the person runs this in their own terminal, in this folder, with its id from above:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`);
+    if (!host.asks && host.env.SUTARTA_SESSION && items.some(({ meta }) => meta.status !== 'ended' && meta.kind !== 'note')) out(`To end one, the person runs this in their own terminal, ${folder()}, with its id from above:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`);
     if (native.length) {
       out('Recorded in project files:');
       for (const n of native) {
@@ -1269,12 +1273,34 @@ function relist() {
 function approved(argv) {
   const { SUTARTA_SESSION: sid, SUTARTA_TOKEN: token } = process.env;
   if (sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token)) return true;
-  return host.byPerson ? host.byPerson(argv) : !sid;
+  return byPerson(argv);
 }
+// Does a person run it themselves? Not with a session's variable or any agent CLI's mark set, whichever host the
+// environment names: an agent can name another one. The one exception is what they type into a session's own shell
+// prompt, and only that session's host may vouch for it: one with its own mark set, and no other's.
+/** @param {string[]} argv */
+function byPerson(argv) {
+  const set = marked();
+  if (!set.length && !process.env.SUTARTA_SESSION) return true;
+  return set.length === 1 && set[0] === host.name && !!host.typedByPerson?.(argv);
+}
+/** The CLIs whose mark is set here. */
+const marked = () => Object.keys(marks).filter((name) => process.env[marks[name]]);
+/** For a person whose terminal was opened from inside an agent CLI, and so has its variables: what helps them. */
+const nested = () => (!!marked().length !== !!process.env.SUTARTA_SESSION && marks[host.name] ? 'If a person ran this: this terminal was opened from inside a coding agent, so they can\'t be told from it here. Open a terminal of its own, not from the agent, and run it there. ' : '');
+/** The folder this ran in, for the person: "this folder" is the project's, and the line may have gone elsewhere first. */
+const folder = () => { const cwd = realish(process.cwd()), root = process.env.SUTARTA_PROJECT_ROOT; return root && realish(root) !== cwd ? `in the folder ${cwd}` : HERE; };
 
-// host: the host object (core/host.js) the adapter built for this run.
-/** @param {string[]} argv @param {{ host: Host }} run */
-export async function main(argv, { host: h }) {
+// host: the host object (core/host.js) the adapter built for this run. marks: the variable by which each CLI's agent is
+// known, by the host's name (adapters/index.js).
+/** @param {string[]} argv @param {{ host: Host, marks: Record<string, string> }} run */
+export async function main(argv, { host: h, marks: all }) {
+  marks = all;
+  // Another CLI's agent runs this: what this host reads of a conversation isn't that agent's, so it vouches for nothing.
+  // asks only chooses the words: in a session of this host's own that was started from inside the other one, a call of
+  // its agent does bring up the question. No session can be let off a mark it was born with: a record of that could be
+  // made by the agent that started it, which has the same mark.
+  if (marked().some((name) => name !== h.name)) h = { ...h, nested: true, asks: h.asks && !!process.env[marks[h.name]] && !!process.env.SUTARTA_SESSION, texts: undefined, lastHeard: undefined };
   host = h;
   useStats(h.env);
   const { pos, opt, twice = [] } = parseArgs(argv);
@@ -1303,13 +1329,15 @@ export async function main(argv, { host: h }) {
     // Before anyone is asked to approve it: does the new rule cover anything?
     const bare = no && !('place' in asks) && name === 'remember' ? replacesBare(opt, replacing(h, projectHere())) : '';
     if (bare) throw new Refusal(4, `sutarta remember: ${bare}`);
-    if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nameIt(h, asks, argv)}`);
-    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${where(h, asks)}.` : `They can't be asked here. ${leftToThem(h, argv)}`}`);
+    if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nested()}${nameIt(h, asks, argv, folder())}`);
+    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\n${h.nested ? `If a person typed this after !: this session was started from inside another agent, so they can't be told from it here. Ask the agent to do it, and you get a prompt.${asks.here ? '' : ` Or run it yourself, ${themselves(h, asks, argv, folder()).replace('their', 'your')}`}` : `If that is what you ran, leave it to them: they can run it themselves, ${themselves(h, asks, argv, folder())}`}` : `They can't be asked here. ${leftToThem(h, argv, folder(), 'place' in asks ? undefined : asks)}`}`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     if (code === 0 && (name === 'shared' || name === 'team')) noteAgent(h, projectHere()); // the person's other agents come to know the space
     return code;
   } catch (e) {
+    const shut = h.words.inSandbox, stopped = e instanceof Error && (('unreached' in e && e.unreached) || ('code' in e && /^(?:EPERM|EACCES|EROFS)$/.test(String(e.code))));
+    if (shut && stopped) { err(`sutarta ${name}: nothing was saved, as this ran in ${shut.where}. What is kept is fine, and nothing is wrong with the disk. ${shut.again || `This command isn't run outside it for you, so don't run it again. ${leftToThem(h, argv, folder())}`}`); return 1; }
     if (e instanceof Refusal) { err(e.message); return e.code; }
     if (e instanceof ReadOnlyError) { err(`sutarta ${name}: nothing was saved: ${e.message}. Tell the person.`); return 1; }
     if (e instanceof SecretError) { err(`sutarta ${name}: ${e.message}. Nothing was saved. Memories never hold a secret: run it again without the value, and tell the person it isn't kept.`); return 3; }
