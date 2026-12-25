@@ -6,6 +6,8 @@
 
 **Before a release:** README reviewed and updated for user-visible changes, including screenshots that no longer match.
 
+**The README is the front page.** It says what sutarta does, how to install it and what someone must know before using it, in short sentences and pictures. One section per agent; what is the same for all of them stands outside those sections. Limits a user would run into stay, in one sentence. Everything else goes elsewhere: details into the [reference](reference.md), what was tested and what is untried into [docs/design](design/) and [docs/proof](proof/). A new feature changes a line there before it adds one.
+
 **To release**, from an up-to-date `main` whose CI is green:
 
 ```

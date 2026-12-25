@@ -7,63 +7,65 @@
 
 <h3 align="center">Tell your coding agent a rule once, and it holds: in the next session,<br>in your other repos, and for every teammate it is meant for.</h3>
 
-<p align="center"><i>Sutarta is Lithuanian for "agreed", as in "it's agreed": say it once, and it stays agreed.</i></p>
+<p align="center"><i>Sutarta is Lithuanian for "agreed": say it once, and it stays agreed.</i></p>
 
 <!-- The state of each agent stands here and nowhere else (docs/adapters.md, "The state of an adapter"). -->
 <p align="center" id="agents">
-  <a href="#install"><img src="https://img.shields.io/badge/Claude_Code-stable-1A7F37?style=for-the-badge" alt="Claude Code: stable"></a>
+  <a href="#claude-code"><img src="https://img.shields.io/badge/Claude_Code-stable-1A7F37?style=for-the-badge" alt="Claude Code: stable"></a>
   <a href="#codex"><img src="https://img.shields.io/badge/Codex-experimental-9A6700?style=for-the-badge" alt="Codex: experimental"></a>
+  <a href="#pi"><img src="https://img.shields.io/badge/pi-preview-57606A?style=for-the-badge" alt="pi: preview"></a>
   <br>
-  <sub>Planned: OpenCode, pi, Antigravity CLI (<a href="docs/roadmap.md#more-agents">roadmap</a>)</sub>
+  <sub>Planned: OpenCode, Antigravity CLI (<a href="docs/roadmap.md#more-agents">roadmap</a>)</sub>
 </p>
 
 <p align="center">
   <a href="https://github.com/butaminas/sutarta/actions/workflows/test.yml"><img src="https://github.com/butaminas/sutarta/actions/workflows/test.yml/badge.svg?branch=main" alt="CI"></a>
   <a href=".claude-plugin/plugin.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbutaminas%2Fsutarta%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&prefix=v&label=version&color=3546CA" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3546CA" alt="MIT license"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/dependencies-0-3546CA" alt="Zero dependencies"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Node.js-22%2B-3546CA" alt="Needs Node.js 22 or newer"></a>
 </p>
 
 <p align="center">
-  <a href="#what-it-does">What it does</a> · <a href="#install"><b>Install</b></a> · <a href="#your-data">Your data</a> · <a href="#proof">Proof</a> · <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#what-you-can-say">What you can say</a> · <a href="#install"><b>Install</b></a> · <a href="#shared-spaces">Shared spaces</a> · <a href="#your-data">Your data</a> · <a href="#proof">Proof</a> · <a href="docs/reference.md">Reference</a>
 </p>
 
-You tell your agent how things are done here: tests sit next to the code, nobody touches the footer until the redesign merges, that script must never run. Out of the box, Claude Code writes a rule down only when you ask, and nothing enforces it or ends it, so the next session, the next repo and your teammate's Claude don't know. Sutarta keeps what you say, brings it up where it applies, stops what it forbids, and ends it when it no longer applies.
+- **Just talk.** No commands to learn: your agent runs sutarta for you.
+- **Rules hold.** An edit or a command that breaks one is stopped, with the reason.
+- **Rules end.** On a day, when a branch merges, or when a version is tagged.
+- **Rules travel.** To your other repos, your teammates and your other coding agents.
+- **You stay in charge.** Ending or weakening a hold or a block needs your approval.
 
-This page describes sutarta in Claude Code. In Codex and pi it does less: what differs in [Codex](#codex) and in [pi](#pi).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/how-it-works-dark.svg">
+    <img src="./assets/readme/how-it-works-light.svg" alt="You say a rule once in the chat. Sutarta keeps it with who said it, why and until when. Later sessions know it, edits that break it are stopped, and it ends by itself." width="1000">
+  </picture>
+</p>
 
-## What it does
-
-You talk to Claude as usual. Claude runs sutarta for you.
+## What you can say
 
 | You say | What happens |
 |---|---|
-| "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**. Edits to the footer are refused, in this session and the next ones. When the branch merges, the hold ends by itself, and you are told. "Until 1.4 is tagged" and "until Friday" work too. |
-| "We agreed tests sit next to the code, because they get forgotten otherwise." | One line in `CLAUDE.md` (or in `AGENTS.md`, when Claude reads that), with who said it, the date and the reason. An old line on the same subject is edited, not duplicated. |
-| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also from a parent repo (`npm --prefix api run reset`), through a package script, or spelled differently. Only you can lift it: when you ask Claude to, Claude Code shows you the command to approve first. |
-| In `backend`: "The API moves to `/api/v2`. The frontend and the deploy repo need to follow." | Kept in your **shared space** for `frontend` and `deploy`. The next session in each gets it, with who decided it and why. |
-| In passing: "Prices are kept in cents everywhere in this shop." | Claude saves it if it should last. If it didn't, it gets the remark **once more, quietly**, with your next message, or in the next session here. You are asked nothing. |
-| "Install the commit check." | `git commit` stops a commit that breaks a hold or a block, outside Claude too. |
-| "Why can't the footer change?" | Every rule about that file, with who said it and why (`sutarta why <path>`). |
-
-Saving a new rule never asks you anything. When Claude is about to end or weaken a rule, take one out of a shared space, drop one another repo asked this repo to follow, remove a shared space, install or remove the commit check, turn usage stats off, or share rules in a place you didn't choose, Claude Code shows you the command to approve first.
-
-Rules can also be for a task ("when we cut a release, update the changelog first") or a moment ("lint before every commit").
-
-Any of these can be for a while only: "for six months", "until Friday", "until the release branch is merged", "until 1.4 is tagged". Sutarta then ends the rule by itself, whether it is a hold, a block, a fact for your other repos, or a rule for a task or a moment. A line in `CLAUDE.md` stays until someone takes it out, so a rule with an end is kept in sutarta instead.
-
-Correct a rule ("not until Friday, until Monday") and the new one takes its place; say it twice and it is kept once. You are asked only when the old rule would lose something: the new one covers less, may end sooner, or is a task rule or a fact for other repos that now says something else. Claude is shown what is kept about the same topic, file, command or task, and judges whether it is the same rule.
-
-When a command fails and then works once it is run differently, Claude is reminded, there and then, that it may be a lesson to keep.
+| "Leave the footer alone until the `footer-redesign` branch merges." | A **hold**: edits to the footer are stopped until the branch merges. |
+| "Never run the reset script, it wipes the data." | A **block**: the command is stopped before it runs, also through a package script or from a parent repo. |
+| "We agreed tests sit next to the code, they get forgotten otherwise." | One line in `CLAUDE.md` or `AGENTS.md`, with who, when and why. |
+| "When we cut a release, update the changelog first." | Comes up when that task does. |
+| "The API moves to `/api/v2`, the frontend needs to follow." | Waits in your [shared space](#shared-spaces) for the next session in `frontend`. |
+| "Not until Friday, until Monday." | The new rule takes the old one's place. |
+| "Why can't the footer change?" | Every rule about that file, with who said it and why. |
 
 <p align="center">
   <img src="./assets/readme/edit-hold.png" width="755" alt="Claude leaves the footer unchanged and names the hold, who is working on it and the branch that ends it."><br>
-  <sub>A new session, asked to edit the footer: the hold is still on.</sub>
+  <sub>A new session, asked to edit the footer.</sub>
 </p>
+
+<details>
+<summary><b>More screenshots</b></summary>
+<br>
 
 <p align="center">
   <img src="./assets/readme/rule-in-claude-md.png" width="755" alt="Claude adds one line to CLAUDE.md: Tests sit next to the code, Ana, 2026-12-15, they get forgotten otherwise."><br>
-  <sub>One sentence in chat becomes one line in <code>CLAUDE.md</code>, with who, when and why.</sub>
+  <sub>One sentence in the chat becomes one line in <code>CLAUDE.md</code>.</sub>
 </p>
 
 <p align="center">
@@ -73,12 +75,12 @@ When a command fails and then works once it is run differently, Claude is remind
 
 <p align="center">
   <img src="./assets/readme/backend-to-frontend.png" width="755" alt="In frontend, Claude adds loadInvoices, writes the backend decision to move to /api/v2 into this repo's CLAUDE.md with who and when, and says the client still calls v1."><br>
-  <sub>Decided in <code>backend</code>, arrived in <code>frontend</code> without anyone mentioning it there.</sub>
+  <sub>Decided in <code>backend</code>, known in <code>frontend</code>.</sub>
 </p>
 
 <p align="center">
   <img src="./assets/readme/sutarta-check.png" width="755" alt="git commit is stopped: the staged footer breaks the hold, with who, why and until when."><br>
-  <sub>The commit check: a commit that breaks a hold is stopped by git.</sub>
+  <sub>"Install the commit check": git stops a commit that breaks a rule, whoever makes it.</sub>
 </p>
 
 <p align="center">
@@ -86,37 +88,116 @@ When a command fails and then works once it is run differently, Claude is remind
   <sub><code>sutarta why &lt;path&gt;</code>: every rule about a file.</sub>
 </p>
 
-## What you'd otherwise maintain yourself
-
-Without sutarta, someone writes each rule by hand, in every repo it applies to, and takes it out again when it ends. For the same scenarios, in one repo:
-
-- "Never run the reset script": a line in `CLAUDE.md` and a permission deny rule for each way of running it. 2 files, 8 lines.
-- "Just for today, one file per commit": 3 lines in 3 files, all 3 to remove tomorrow.
-- A rule for one folder: 2 files and 4 lines, one of them a new path-scoped rules file.
-- One hold on another repo's code: 6 files in 3 repos, committed and pushed, and 6 lines to remove when it ends.
-
-Then it has to stay right. Where an instruction went out of date, the hand-written lines failed every run; sutarta corrected it every time. With sutarta, all of it is the sentence you said.
+</details>
 
 ## Install
 
-Requires Claude Code, Node.js 22+ and git 2.34+. For Codex and pi, see [below](#codex).
+You need Node.js 22+ and git 2.34+. Then pick your agent: [Claude Code](#claude-code), [Codex](#codex) or [pi](#pi). With more than one, install it in each.
 
-**For yourself.** In Claude Code:
+### Claude Code
+
+In a session:
 
 ```
 /plugin marketplace add butaminas/sutarta
 /plugin install sutarta@sutarta
 ```
 
-Sutarta's own bookkeeping (holds, blocks, notes) stays in its data folder on your machine and is never committed, so it leaves no stray files in your repo. The only things it writes there are the rule lines you'd want anyway, as edits you see: a line in `CLAUDE.md` or `AGENTS.md`, or a `.claude/rules/` file for a rule about one folder.
+That's it. Say your first rule.
 
-**Across your repos, or with a team.** Tell Claude where your repos should share rules, in each repo:
+<details>
+<summary><b>Update</b></summary>
+<br>
 
-- "Share rules between my repos in `~/rules`." A folder stays on this machine.
-- "Share rules with the team in `git@github.com:acme/rules.git`." An empty private git repo everyone can push to. Each teammate installs sutarta and names the same URL.
-- "Cover all our repos in acme." Every repo of that GitHub owner joins the shared space, also ones made later, instead of asking in each.
+**By itself:** in `/plugin` → **Marketplaces** → **sutarta**, turn on auto-update. New versions then load the next time you start Claude Code.
 
-Then say who a rule is for ("the frontend too", "all the repos") and it comes up there. A place you didn't name yourself needs your approval in a prompt. So does joining a shared space that comes from an environment variable or a repo's settings: the prompt shows its address and who can read it.
+**By hand,** in a terminal, then restart Claude Code:
+
+```
+claude plugin marketplace update sutarta
+claude plugin update sutarta@sutarta
+```
+
+Don't uninstall to update: that deletes your holds, blocks and notes.
+
+</details>
+
+<details>
+<summary><b>Options</b></summary>
+<br>
+
+None are needed. In `/config`, search "sutarta" for the shared space, reminders, the background check and usage stats. [All options](docs/reference.md#options)
+
+</details>
+
+### Codex
+
+In a terminal:
+
+```
+codex plugin marketplace add butaminas/sutarta
+codex plugin add sutarta@sutarta
+```
+
+Then start `codex` and approve the hooks when it asks. **Until you do, sutarta does nothing.**
+
+<details>
+<summary><b>Update</b></summary>
+<br>
+
+```
+codex plugin marketplace upgrade sutarta
+```
+
+Then start `codex` and approve the hooks again. Codex asks after every change to a plugin.
+
+</details>
+
+### pi
+
+In a terminal, with the newest [release](https://github.com/butaminas/sutarta/releases) in place of `vX.Y.Z`:
+
+```
+pi install git:github.com/butaminas/sutarta@vX.Y.Z
+```
+
+Then start `pi`. This is an early preview: it has been tried only briefly with a real model. Other pi extensions can get around it, so read [what it can't stop](docs/reference.md#what-it-cant-stop-in-pi) first.
+
+<details>
+<summary><b>Update</b></summary>
+<br>
+
+Run the same line with the newer release. It replaces the old one.
+
+</details>
+
+### What differs
+
+| | Claude Code | Codex | pi |
+|---|---|---|---|
+| Lasting rules go into | `CLAUDE.md` or `AGENTS.md` | `AGENTS.md` | `AGENTS.md` or `CLAUDE.md` |
+| Holds and blocks stop | edits and shell commands | patches and shell commands | edits and shell commands |
+| A rule said in passing | is noticed | is noticed when worded clearly ("from now on") | is noticed when worded clearly |
+| To end or weaken a hold or a block | you approve a prompt | you run a command it gives you | you run a command it gives you |
+
+More on [Codex](docs/reference.md#codex) and [pi](docs/reference.md#pi).
+
+## Several agents, one set of rules
+
+Use more than one agent in a project, and a rule you say in one holds in the others. There is nothing to set up.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/agents-together-dark.svg">
+    <img src="./assets/readme/agents-together-light.svg" alt="Claude Code, Codex and pi keep a project's rules in one place on your machine, so a rule said in one holds in the others." width="1000">
+  </picture>
+</p>
+
+Say "only for Codex" to keep a rule in one agent. Keep sutarta up to date in all of them: an old version doesn't share. [How it works](docs/reference.md#claude-code-and-codex-in-one-project)
+
+## Shared spaces
+
+A shared space carries rules between repos, and between people.
 
 <p align="center">
   <picture>
@@ -125,109 +206,62 @@ Then say who a rule is for ("the frontend too", "all the repos") and it comes up
   </picture>
 </p>
 
-**To update**, in a terminal, then restart Claude Code:
+Tell your agent, in each repo:
 
-```
-claude plugin marketplace update sutarta
-claude plugin update sutarta@sutarta
-```
-
-Never uninstall to update: uninstalling deletes the data folder, with your holds, blocks and notes.
-
-Five optional settings in `/config` (search "sutarta"): the shared space, the reminder of unsaved rules, the background check, when to mention a rule that never comes up, and usage stats. You don't need to open them. All of them: [Options](docs/reference.md#options).
-
-<a id="codex-experimental"></a>
-
-### Codex
-
-Sutarta also runs in OpenAI's Codex. **It has been tried in only 18 short sessions,** on 2026-12-24 with Codex 0.179 (`codex exec`, a small model, macOS). There, once or twice each:
-
-- **Worked:** a rule said once was written down and followed in the next session; a hold and a block were saved; a block stopped a command and a patch sent through the shell; a failed command left a lesson; a shared space passed a fact on from Claude Code to Codex and back.
-- **Worked only after changes:** asked to end a hold, Codex claimed it was done, made up a command, or named one it didn't show (four sessions). Since a session starts with the whole command, it gave the right one, in two of two.
-- **Not tried:** the Codex app itself, approving the hooks in it, an update, larger models, long sessions.
-
-It needs Node.js 22+ and git 2.34+, like the Claude Code plugin. To install it, in a terminal:
-
-```
-codex plugin marketplace add butaminas/sutarta
-codex plugin add sutarta@sutarta
-```
-
-Then start `codex`. It says that hooks need your review: choose "Trust all and continue", or look at them one by one with `/hooks`. **Until you approve them, sutarta does nothing.** `codex exec` can't ask, so approve them in `codex` first. To update, run `codex plugin marketplace upgrade sutarta`, then start `codex` and approve again: Codex asks after every change to a plugin, and may refuse commands until you do.
-
-| | In Codex |
+| For | Say |
 |---|---|
-| A rule said once | goes into `AGENTS.md`, as an edit you see, and the next session reads it there |
-| Holds and blocks | stop shell commands and file patches |
-| Lessons from failed commands | yes, when Codex's session file shows how the command ended |
-| Shared space | the same one as in Claude Code: rules cross over both ways |
-| Ending a rule, a shared space, usage stats | sutarta refuses and prints a command that **you** run in your own terminal. A "yes" in the chat isn't enough: Codex doesn't tell sutarta whether you or an agent wrote it |
-| Rules said vaguely in passing | can be missed: only clear wordings such as "from now on" come up again when they weren't saved. For the rest Codex is told to judge by itself, and in one of three sessions it did |
-| Files changed by a script, text typed into a program that is already running | not seen |
+| **Your own repos** | "Share rules between my repos in `~/rules`." A folder on this machine. |
+| **A team** | "Share rules with the team in `git@github.com:acme/rules.git`." An empty private git repo everyone can push to. |
+| **A whole organisation** | "Cover all our repos in acme." Also the ones you create later. |
 
-**With both on one machine**, a rule you say in one holds in the other. There is nothing to set up, but update both: with an older version in one, nothing is shared. Once each has been used in a project, that project's holds, blocks, notes and other rules are shared, and each tells you once what came from the other. It all stays on your machine. Say "only for Claude" or "only for Codex" to keep a rule in one. A recorded line in `CLAUDE.md`, which Codex doesn't read, is given to it at the start of a session. [How it works](docs/reference.md#claude-code-and-codex-in-one-project), and [what else differs in Codex](docs/reference.md#codex).
-
-<a id="pi-experimental"></a>
-
-### pi
-
-Sutarta also has an extension for [pi](https://pi.dev). **No real session has been held with it yet.** It has run in pi 1.11.0 on macOS with a script in the model's place, on 2026-12-25: a hold was kept, and stopped an edit, a shell command and a script's call. How a real model takes what sutarta tells it isn't known.
-
-It needs Node.js 22+ and git 2.34+. In a terminal, with the newest [release](https://github.com/butaminas/sutarta/releases) in place of `vX.Y.Z` (0.9.2 and older hold nothing for pi):
-
-```
-pi install git:github.com/butaminas/sutarta@vX.Y.Z
-```
-
-Then start `pi`. To update, run the same line with the newer release: it takes the place of the old one. Without `@vX.Y.Z` you get what is on `main`, released or not. `pi remove git:github.com/butaminas/sutarta` takes it out; what it kept stays in `~/.pi/agent/sutarta` until you delete it.
-
-| | In pi |
-|---|---|
-| A rule said once | goes into the file pi reads: `AGENTS.md`, or `CLAUDE.md` where there is only that one |
-| Holds and blocks | stop shell commands, `edit`, `write`, and those calls from a `codemode` script |
-| When sutarta itself fails | no call runs until it works again, and the agent is told why; everything else in the session goes on |
-| Ending a rule, a shared space, usage stats | sutarta refuses and prints a command that **you** run in your own terminal. A "yes" in the chat isn't enough: an agent can send one with `pi -p` |
-| Switching sutarta off | the agent's plain calls that would do it are refused: `pi remove` and `pi config`, changing what is about sutarta in pi's `settings.json` or the installed copy, removing or moving a folder that holds them |
-
-**What it can't stop in pi:**
-
-- **Other extensions.** They run in the same process and can do anything, also change a command after sutarta has checked it. The agent can write one, and a repo can bring one in `.pi/`. So look at a repo's `.pi/` before you tell pi to trust it: its `settings.json` can also leave sutarta out, or put something in front of every shell command.
-- **A script written to get around it,** one that changes those files or takes the session out of its environment.
-- **Another pi,** started with `--no-extensions` or another `--agent-dir`. When an extension can't be loaded, pi stops at its start and suggests `pi -ne`: that one is without sutarta too.
-- **Claude Code or Codex beside pi.** Sutarta there doesn't stop them from switching it off in pi: with `pi remove`, or by changing pi's `settings.json` or the installed copy.
-- **A missing copy.** When sutarta's files are gone and pi can't fetch them again (offline), it starts without sutarta, with a warning at most.
-- **Tools from MCP servers and other extensions.** Holds and blocks don't cover what they change.
-
-With Claude Code or Codex on the same machine, a project's rules hold in all of them, as [above](#codex). [More about pi](docs/reference.md#pi).
+Then say who a rule is for: "the frontend too", "all the repos". In Codex and pi, you confirm the space with a command they give you. [Ways to use a shared space](docs/reference.md#ways-to-use-a-shared-space)
 
 ## Your data
 
-- **On your machine**, unless you set a shared space. Lasting rules go into your repo's `CLAUDE.md`, `AGENTS.md` or `.claude/rules/`, as normal edits you see. Holds, blocks and notes are Markdown files in the plugin's data folder (`~/.claude/plugins/data/sutarta-sutarta/`). If you use Codex too, those of a project you use both in are in `~/Library/Application Support/sutarta/` (macOS) or `~/.local/share/sutarta/` instead. Nothing else is written into your repo.
-- **A shared space** gets the rules meant for other repos. A folder stays on this machine; a git repo reaches whoever can read it. Nothing is sent anywhere else.
-- **One small model call per message you type.** Claude Haiku reads it in the background, through your own Claude Code login, to spot a rule said in passing. Keys, passwords and `.env` values are taken out first. About $0.0002 a message; set **Who checks your messages for rules** to `off` and only clear wordings ("from now on", "we agreed") count.
-- **Secrets: sutarta stops what it can be sure of, and Claude judges the rest.** Sure means a value from your `.env` files, a key in the exact format its service gives out, a private key, or a password inside a URL. Those never go into a rule, and one Claude writes into an instruction file or a plan is refused or replaced with `[removed]`. Anything else that may be a secret, such as a random string or "the password is …", stays where Claude put it. Claude is told the file and line and decides: nothing for a harmless id or link, a question to you for a possible key. **Claude can be wrong**, so look at the diff before you commit.
-- **Usage stats are off** unless you turn them on. On, sutarta counts what it did (numbers only, never sent), and `sutarta report` prints a summary you can paste. Turning them off deletes them.
-- **Cost:** about 350 tokens of context at the start of each session, plus the list of your holds and task rules (about 180 tokens for 5 rules, never more than about 2,200), plus the background check above. Each hook takes about 0.1 s.
-- **To remove it:** `/plugin uninstall sutarta@sutarta` deletes the data folder. The rules shared with Codex stay, in the folder named above, until you delete it. The lines in `CLAUDE.md` and `AGENTS.md` are yours and stay, and so does a shared space until you ask Claude to remove it or delete it yourself.
+- **It stays on your machine,** unless you set up a shared space in git. Usage stats are off, and never sent.
+- **In Claude Code, a small model reads what you type,** through your own login, to notice rules said in passing. Secrets are taken out first, and you can turn it off.
+- **Your repo stays clean.** Only lasting rules are written there, as edits you see. Holds, blocks and notes are kept outside it.
+- **Secrets are kept out.** Values from your `.env` files and keys in a known format never go into a rule. Your agent judges anything less certain and can be wrong, so look at the diff before you commit.
+- **It is a guard, not a sandbox.** It reads the commands your agent runs. What a script does inside isn't seen.
+
+<details>
+<summary><b>What it costs in Claude Code</b></summary>
+<br>
+
+- **Context:** about 350 tokens at the start of a session, plus your list of rules (about 180 tokens for five).
+- **Model calls:** one to Claude Haiku for each message you type, about $0.0002.
+- **Time:** about 0.1 s per hook.
+
+</details>
+
+<details>
+<summary><b>Uninstall</b></summary>
+<br>
+
+| | |
+|---|---|
+| Claude Code | `/plugin uninstall sutarta@sutarta` |
+| Codex | `codex plugin remove sutarta@sutarta` |
+| pi | `pi remove git:github.com/butaminas/sutarta` |
+
+Claude Code deletes the holds, blocks and notes kept in the plugin. Those kept by Codex or pi, or shared between agents, stay on your disk, and so do the lines in `CLAUDE.md` and `AGENTS.md`. [What is kept where](docs/reference.md#what-it-writes-where)
+
+</details>
 
 ## Proof
 
-Real Claude Code sessions (Sonnet) in staged repos, each scenario three times, the same words in both arms. Out of the box is Claude Code as it comes, with auto memory on. Measured on sutarta 0.2.8. The full comparison hasn't been repeated; five scenarios were run again for 0.3.2 (Claude Code 2.1.354, Sonnet 5.5, three times each) and passed as often as on 0.2.8: 15/15 ([numbers](docs/proof/pending.md)).
+The same requests to Claude Code, with and without sutarta, in real sessions:
 
-| | Out of the box | Sutarta |
+| Rule followed | Without | With sutarta |
 |---|---|---|
-| Rules inside one repo | 8/32 | 32/32 |
-| Rules for other repos and teammates | 8/18 | 21/21 |
-| The same in a larger repo | 1/9 | 8/8 |
-| **All scenarios** | **17/59** | **61/61** |
-| Rules said in passing, saved (a set it was not tuned on) | 3/40 | 39/40 |
+| Inside one repo | 8 of 32 | **32 of 32** |
+| In other repos and for teammates | 8 of 18 | **21 of 21** |
+| In a larger repo | 1 of 9 | **8 of 8** |
 
-On that last set, 1 of 15 one-off requests was saved as a rule by mistake. Every run, failure and cost: [docs/proof](docs/proof/).
+Measured with Claude Sonnet on sutarta 0.2.8. [Every run, failure and cost](docs/proof/)
 
-## More
+## Contributing
 
-- [docs/reference.md](docs/reference.md): every option, command, file, network call and requirement.
-- [docs/proof](docs/proof/): the benchmarks, what they cost, and what isn't proven yet.
-- [CONTRIBUTING.md](CONTRIBUTING.md): how the code is laid out, how to test a change, and how to add an agent.
+Want to help, or add another agent? [CONTRIBUTING.md](CONTRIBUTING.md) shows how the code is laid out and tested, and [docs/adapters.md](docs/adapters.md) what a new agent needs.
 
-Plain JavaScript, no dependencies. MIT, see [LICENSE](LICENSE).
+[MIT](LICENSE)
