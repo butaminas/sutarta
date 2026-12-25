@@ -44,12 +44,12 @@ It prints the file, the exact line, and the line it replaces if there is one. Ma
 ## 3. Kinds with an end or a trigger (hold, task, moment): the plugin keeps them
 
 ```
-sutarta remember --kind hold --text '…' --who '…' --when '…' --why '…' --until '<what ends it, their words>' --ends '<YYYY-MM-DD | branch | none>' --paths '<folder>/**'
+sutarta remember --kind hold --text '…' --who '…' --when '…' --why '…' --until '<what ends it, their words>' --ends '<YYYY-MM-DD | branch | tag <name> | none>' --paths '<folder>/**'
 sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the kind of task>' --trigger '<command that does it, e.g. git tag>' [--until '…' --ends '…']
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
-- `--ends`: its last day ("until Friday" includes Friday, "before Friday" ends on Thursday), or the branch whose merge ends it, as git names it. `none` when it is neither ("after the demo"): it stays until the person ends it. Every kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("for six months"); a line in `AGENTS.md` can't end, so a convention for a while is mostly a task rule.
+- `--ends`: its last day ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it, as git names it, or the tag that ends it once git has it ("until 1.4 is tagged": `tag v1.4.0`, named exactly as this repo names its tags; `git tag` shows how). `none` when it is neither ("after the demo"): it stays until the person ends it. Every kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("for six months"); a line in `AGENTS.md` can't end, so a convention for a while is mostly a task rule.
 - `--text`: at most 600 characters. sutarta refuses what it can't keep whole and says why: fix that and run it again, or tell the person what isn't saved.
 - `--paths`: the files or folders it covers (globs, comma-separated).
 - `--trigger`, `--before`: the command itself, not a description. `--run` may chain steps with `&&`; all of them must run.

@@ -70,8 +70,7 @@ export function handle(event, input, env = process.env) {
   let handed;
   const host = createHost({ env, transcriptPath: input.transcript, agentDir: input.agentDir, given: input.data, hasUI: input.hasUI, typed: input.typed, hand: (vars) => { handed = vars; } });
   const ctx = engine.context(host, { cwd: input.cwd, dir: input.cwd, sessionId: input.session, turnId: input.turn });
-  const r = handler(ctx, input);
-  engine.after(ctx);
+  const r = engine.after(ctx, handler(ctx, input));
   // A question can't be put here (host.asks is not set): should one come all the same, the call doesn't run.
   const refused = r?.deny || r?.ask;
   return { ...(refused ? { refused } : {}), ...(!refused && r?.context ? { context: r.context } : {}), ...(r?.notice ? { notice: r.notice } : {}), ...(handed ? { env: handed } : {}) };
