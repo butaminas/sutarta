@@ -847,7 +847,7 @@ function checkCall(ctx, call) {
       const more = commands(command).filter((c) => !/^(?:cd|pushd|popd)$/.test(c.argv[0])).length > 1;
       return bl.out && bl.out.deny && more ? { ...bl.out, deny: `${bl.out.deny} Nothing in this command ran; run its other parts on their own.` } : bl.out;
     }
-    const held = each((a) => checkHoldBash(a));
+    const held = each((a) => checkHoldBash({ ...a, host }));
     if (held) return held;
     const rule = each((a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
     if (rule) { remember(rule.keys); return rule.out; }
@@ -882,7 +882,7 @@ function checkCall(ctx, call) {
       const a = { rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo };
       const bl = checkBlock({ ...a, session, turnKey, asks: !!host.asks });
       if (bl) { remember(bl.keys); bump(store, bl.keys && bl.keys.length ? 'heldBack' : 'blocked'); return bl.out; }
-      const held = checkHoldWrite(a);
+      const held = checkHoldWrite({ ...a, host });
       if (held) return held;
     } catch { /* the write checks still run */ }
   }
@@ -1279,7 +1279,7 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   if (!all.length && !files.length) return '';
   // Where the person can't be asked, an agent that isn't told how a rule ends may just say that it has; and one that
   // has to look the command up may answer without doing so. So the whole command is here, and each rule's id.
-  const ending = host.asks ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder. When they want one ended, put this command in your answer, whole, with the id of that rule in it; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
+  const ending = host.asks ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder. When they want one ended, or you ask whether it is over, put this command in your answer, whole, with its id; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
   let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700 - ending.length; // 700: the fixed sentences
   /** @type {string[]} */
   const out = [], names = [];
@@ -1300,7 +1300,7 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   if (all.some((r) => r.long && out.includes(r.line))) out.push('(a rule above that is cut with … goes on: read it whole with sutarta list before a request it is about)');
   if (cutRules) out.push(`(${cutRules} more, which come up at their command or edit: sutarta list)`);
   if (cutFiles) out.push(`(${cutFiles} more lines are recorded in the project's instruction files)`);
-  return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:\n${out.join('\n')}${ending}`;
+  return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold${out.some((l) => l.startsWith('- on hold, ')) ? "; if it asks for just what a hold stops, don't leave that out in silence: ask whether the hold is over" : ''}:\n${out.join('\n')}${ending}`;
 }
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {

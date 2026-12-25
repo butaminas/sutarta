@@ -302,3 +302,27 @@ contract('…and saved at once when they named the files and nothing in them, or
   s.says('The same goes for the rest of the UI.');
   assert.doesNotMatch(wide(s, '--replaces', id).stderr, /this hold would stop/);
 }, { needs: 'heard' });
+
+contract('a refusal, and the list at session start, say to ask whether the hold is over when they ask for that change', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('Hands off docs until Ben says so.');
+  const id = idIn(ok(hold(s, 'docs/**', { until: 'Ben says so', ends: 'none' })));
+  const later = host.session(root, { data: s.data });
+  assert.match(later.first.context, /touches a hold; if it asks for just what a hold stops, don't leave that out in silence: ask whether the hold is over:\n- on hold, docs/);
+  later.says('Fix the typo in docs/CONTRIBUTING.md.');
+  for (const call of [edit('docs/CONTRIBUTING.md'), shell("sed -i '' 's/a/b/' docs/CONTRIBUTING.md")]) {
+    const { refused } = later.tries(call);
+    assert.match(refused, /tell the person why\. If their message asks for this very change, don't just leave it out: ask whether the hold is over/);
+    if (host.can.includes('ask')) assert.ok(refused.includes(`Once they say so, run: sutarta end ${id} --why '<what they said>'.`), refused);
+    else assert.match(refused, new RegExp(`for their own terminal in this folder:\\n.*SUTARTA_DATA=.* sh .*scripts/sutarta end ${id} --why '<what ended it>'$`), refused);
+  }
+});
+
+contract('…and a list without a hold in it says nothing of holds that are over', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('Every hotfix gets a changelog line.');
+  ok(s.sutarta('remember', '--kind', 'task', '--text', 'Every hotfix gets a changelog line', '--who', 'me', '--why', 'none', '--task', 'a hotfix'));
+  const { context } = host.session(root, { data: s.data }).first;
+  assert.match(context, /changelog line/);
+  assert.doesNotMatch(context, /hold is over/);
+});
