@@ -62,8 +62,9 @@ const ignoredHere = (root) => git(root, ['ls-files', '-z', '--others', '--ignore
 const submodules = (root) => gitlinks(root).slice(0, 200);
 /** Would git ignore it by its name, were it there? A .gitignore that starts with everything (/*) and lists what is kept says nothing about a name. @param {string} root @param {string} rel */
 function wouldIgnore(root, rel) {
-  const by = rel ? git(root, ['check-ignore', '-v', '--', rel]) : null, pattern = by && /^.*?:\d+:(.*)\t/.exec(by)?.[1];
-  return !!pattern && !pattern.startsWith('!') && !/^[/*]*$/.test(pattern);
+  const at = rel.replace(/\/+$/, ''); // and what would be in it: `dist/` there is only for a folder, and git can't tell that this is one
+  const by = at ? git(root, ['check-ignore', '-v', '--', at, `${at}/x`]) : null;
+  return !!by && by.split('\n').some((l) => { const pattern = /^.*?:\d+:(.*)\t/.exec(l)?.[1]; return !!pattern && !pattern.startsWith('!') && !/^[/*]*$/.test(pattern); });
 }
 
 /** The files of a folder without git, but for dependency and build folders: at most 20,000 entries. @param {string} root */

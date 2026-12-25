@@ -246,7 +246,7 @@ const runHit = (command, parts, runs, root, cwd = root) => (runs.length ? script
 const lineOf = (parts) => parts.map((p) => p.text).join(' && ');
 // A block's commands, in the repo it is kept in and in the repos inside it. A submodule's folder under --paths is a repo
 // of its own: a command is matched there as if the block were kept in it. When --paths are such folders and nothing else,
-// the command in another submodule is not what the block is about: only for a line that plainly runs there (elsewhere.js).
+// `git clean` in another submodule is not what the block is about, on a line that plainly runs there (elsewhere.js).
 /** @param {{ runs: string[], paths: string[], root: string, cwd?: string, command: string, parts?: Part[], inner?: Part[], typed?: { cwd: string, command: string } }} input @returns {string|null} */
 function runsHit({ runs, paths, root, cwd, command, parts, inner = [], typed }) {
   if (!runs.length) return null;
@@ -259,8 +259,7 @@ function runsHit({ runs, paths, root, cwd, command, parts, inner = [], typed }) 
   }
   const hit = runHit(command, parts, runs, root, cwd);
   if (!hit || !inner.length || parts?.length) return hit;
-  const hits = (/** @type {string} */ text, /** @type {string} */ dir) => !!runHit(text, [{ dir, text }], runs, chainOf(dir)[0] || dir);
-  return plainlyElsewhere({ line: typed?.command ?? command, cwd: typed?.cwd ?? cwd ?? root, root, paths, hits }) ? null : hit;
+  return plainlyElsewhere({ line: typed?.command ?? command, cwd: typed?.cwd ?? cwd ?? root, root, runs, paths }) ? null : hit;
 }
 /** @param {Where & { command?: string|null, parts?: Part[], file?: string|null }} input @returns {{ b: Memory, what: string }|null} */
 function blockHit({ rules, root, cwd, command, parts, inner, others, file }) {

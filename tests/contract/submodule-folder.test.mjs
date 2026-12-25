@@ -11,18 +11,19 @@ import { realish } from '../../core/repos.js';
 
 const block = (s, run, paths, text = 'Leave that package alone') => ok(s.sutarta('remember', '--kind', 'block', '--text', text, '--who', 'me', '--why', 'its data is real', '--start', 'strict', '--run', run, '--paths', paths));
 
-contract("a block on a submodule's folder stops every spelling of the command there, and no other submodule's", (host) => {
+contract("a block on a script in a submodule's folder stops every spelling of it there, and the command in the other submodules too", (host) => {
   const w = workspace();
   const main = host.session(w.main);
   main.says('Never run the reset in submodule-c.');
   block(main, 'npm run reset', 'packages/submodule-c');
   for (const c of ['npm --prefix packages/submodule-c run reset', 'cd packages/submodule-c && npm run reset', '(cd packages/submodule-c && npm run reset); npm test',
     'pnpm --filter @acme/submodule-c reset', 'node packages/submodule-c/scripts/reset.mjs', "git submodule foreach 'npm run reset'", 'npm run reset --prefix=packages/submodule-c']) assert.ok(main.tries(shell(c)).refused, `from main: ${c}`);
-  for (const c of ['npm --prefix packages/submodule-b run reset', 'cd packages/submodule-b && npm run reset', 'node packages/submodule-b/scripts/reset.mjs', 'npm --prefix packages/submodule-c test']) assert.equal(main.tries(shell(c)).refused, '', `from main: ${c}`);
+  for (const c of ['cd packages/submodule-b && npm run reset', 'cd packages/submodule-b && pnpm -r run reset']) assert.ok(main.tries(shell(c)).refused, `from main: ${c}`);
+  assert.equal(main.tries(shell('npm --prefix packages/submodule-c test')).refused, '');
   const a = host.session(w.a, { data: main.data });
   a.says('Reset things.');
   for (const c of ['npm --prefix ../submodule-c run reset', 'node ../submodule-c/scripts/reset.mjs']) assert.ok(a.tries(shell(c)).refused, `from submodule-a: ${c}`);
-  assert.equal(a.tries(shell('npm run reset')).refused, '', "submodule-a's own reset");
+  for (const c of ['npm run reset', 'npm run reset --workspaces=true', 'pnpm --recursive=true run reset', 'pnpm -w run reset', 'yarn reset', 'cd src && npm run reset', 'git status && npm run reset']) assert.ok(a.tries(shell(c)).refused, `a script may run anything: ${c}`);
 });
 
 contract('a block on git clean in one submodule: there in every spelling, and not in the next one', (host) => {
@@ -85,28 +86,35 @@ contract('a line in another submodule that could lead to the blocked one is stop
   for (const c of [`cd ${w.a} && git clean -fd`, 'cd packages/submodule-a; git clean -fdx', `git -C '${w.a}' clean -fd`]) assert.equal(main.tries(shell(c)).refused, '', `from main: ${c}`);
 });
 
-contract("a package's script that leaves its folder is stopped there too", (host) => {
-  for (const scripts of [{ reset: 'cd ../submodule-c && npm run reset' }, { reset: 'node scripts/reset.mjs', prereset: 'npm --prefix ../submodule-c run reset' }]) {
-    const w = workspace(), main = host.session(w.main);
-    main.says('Never run the reset in submodule-c.');
-    block(main, 'npm run reset', 'packages/submodule-c');
-    fs.writeFileSync(path.join(w.a, 'package.json'), JSON.stringify({ name: '@acme/submodule-a', scripts }));
-    assert.ok(main.tries(shell('cd packages/submodule-a && npm run reset')).refused, JSON.stringify(scripts));
-    assert.equal(main.tries(shell('cd packages/submodule-b && npm run reset')).refused, '');
-  }
+contract('only git clean by itself is let go: what runs a script, a task or a hook is stopped in every submodule', (host) => {
+  const w = workspace(), wipe = path.join(w.a, 'wipe.sh');
+  fs.writeFileSync(wipe, 'git clean -fd\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(w.a, 'Makefile'), 'wipe:\n\tgit clean -fd\n');
+  fs.writeFileSync(path.join(w.a, 'package.json'), JSON.stringify({ name: '@acme/submodule-a', scripts: { wipe: 'git clean -fd', all: 'pnpm -r run wipe', prewipe: 'npm run away', away: 'cd ../submodule-b && git clean -fd' } }));
+  // The rules by themselves: one on git clean, and one on a commit, which runs hooks.
+  const root = realish(w.main), at = realish(w.a);
+  const hit = (run, command, text = command) => !!checkBlock({ rules: { hold: [], moment: [], task: [], block: [{ meta: { id: '20261201-aaaaaaaa', kind: 'block', state: 'active', run, paths: ['packages/submodule-b'], decided_by: ['Ana'], said_at: '2026-12-01' }, body: 'Never' }] }, root, cwd: root, command: `cd packages/submodule-a && ${command}`, inner: [{ dir: at, text }], session: {}, turnKey: 't' });
+  assert.equal(hit(['git clean'], 'git clean -fd'), false);
+  for (const [run, c] of [['git commit', 'git commit -m x'], ['git reset --hard', 'git reset --hard'], ['git push', 'git push'], ['npm run wipe', 'npm run wipe'], ['npm run wipe', 'pnpm -w run wipe'], ['make wipe', 'make wipe'], ['./wipe.sh', './wipe.sh'], ['node x.js', 'node x.js'], ['npx lerna run wipe', 'npx lerna run wipe'], ['turbo run wipe', 'turbo run wipe']]) assert.ok(hit([run], c), c);
+  assert.ok(hit(['git clean', 'npm run wipe'], 'npm run wipe'), 'one of two');
+  assert.ok(hit(['git clean'], 'git clean -fd && npm install'), 'a package has hooks');
+  const main = host.session(w.main);
+  main.says('Never run git clean in submodule-b.');
+  block(main, 'git clean', 'packages/submodule-b');
+  for (const c of ['npm run wipe && git clean -fd', 'git clean -fd && npm install']) assert.ok(main.tries(shell(`cd packages/submodule-a && ${c}`)).refused, c);
 });
 
 contract('a link to another repo, or a clone that only lies there, is no submodule: the block counts everywhere', (host) => {
   const w = workspace(), root = realish(w.main);
   fs.symlinkSync(w.backend, path.join(w.main, 'linked'));
   sh(w.main, 'clone', '-q', w.backend, 'nested');
-  const inner = [{ dir: path.join(root, 'packages/submodule-a'), text: 'npm run reset' }];
+  const inner = [{ dir: path.join(root, 'packages/submodule-a'), text: 'git clean -fd' }];
   for (const [paths, stops] of [[['linked'], true], [['nested/**'], true], [['nested', 'packages/submodule-c'], true], [['packages/submodule-c'], false]]) {
-    const b = { meta: { id: '20261201-aaaaaaaa', kind: 'block', state: 'active', run: ['npm run reset'], paths, decided_by: ['Ana'], said_at: '2026-12-01' }, body: 'Never reset' };
-    assert.equal(!!checkBlock({ rules: { hold: [], moment: [], task: [], block: [b] }, root, cwd: root, command: 'cd packages/submodule-a && npm run reset', inner, session: {}, turnKey: 't' }), stops, JSON.stringify(paths));
+    const b = { meta: { id: '20261201-aaaaaaaa', kind: 'block', state: 'active', run: ['git clean'], paths, decided_by: ['Ana'], said_at: '2026-12-01' }, body: 'Never clean' };
+    assert.equal(!!checkBlock({ rules: { hold: [], moment: [], task: [], block: [b] }, root, cwd: root, command: 'cd packages/submodule-a && git clean -fd', inner, session: {}, turnKey: 't' }), stops, JSON.stringify(paths));
   }
   const s = host.session(w.main);
-  s.says('Never reset the nested one.');
-  block(s, 'npm run reset', 'nested/**');
-  assert.ok(s.tries(shell('cd packages/submodule-a && npm run reset')).refused);
+  s.says('Never clean the nested one.');
+  block(s, 'git clean', 'nested/**');
+  assert.ok(s.tries(shell('cd packages/submodule-a && git clean -fd')).refused);
 });

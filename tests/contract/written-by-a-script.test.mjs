@@ -37,7 +37,7 @@ contract('…and one the script did not write is not: the remark is still open',
 
 contract('…nor one that came in while the command only quotes it: the remark is still open', (host) => {
   const rule = '- Keep the footer as it is — Ana, 2026-12-01: legal text';
-  for (const c of [`git pull && grep -nF '${rule}' ${host.mainFile}`, `git commit -m '${rule}'`, `git checkout origin/main -- ${host.mainFile} && grep -nF '${rule}' ${host.mainFile}`, `git pull; echo '${rule}'`, `git pull && echo '${rule}' >> notes.txt`, `git merge x -F - <<'EOF'\n${rule}\nEOF`]) {
+  for (const c of [`git pull && grep -nF '${rule}' ${host.mainFile}`, `git commit -m '${rule}'`, `git checkout origin/main -- ${host.mainFile} && grep -nF '${rule}' ${host.mainFile}`, `git pull; echo '${rule}'`, `git pull && echo '${rule}' >> notes.txt`, `F=notes.txt; git pull; echo '${rule}' >> $F; cat ${host.mainFile}`, `git pull; { echo '${rule}'; } >> notes.txt`, `git merge x -F - <<'EOF'\n${rule}\nEOF`]) {
     const root = host.project(), s = host.session(root);
     s.says(SAID);
     s.tries(shell(c));
@@ -49,7 +49,8 @@ contract('…nor one that came in while the command only quotes it: the remark i
 
 contract('…and every plain way of writing it there records it', (host) => {
   const rule = '- Bump REVISION in server/revision.js with every change — Dev One, 2026-12-25: the app caches by it', f = host.mainFile;
-  for (const c of [`echo '${rule}' >> ${f}`, `printf '%s\\n' '${rule}' | tee -a ${f}`, `git pull; cat >> ${f} <<'EOF'\n${rule}\nEOF\ngit diff`, `LINE='${rule}'\necho "$LINE" >> ${f}`, `node -e "require('fs').appendFileSync('${f}', '${rule}')"`, `cd server && echo '${rule}' >> ../${f}`]) {
+  for (const c of [`echo '${rule}' >> ${f}`, `printf '%s\\n' '${rule}' | tee -a ${f}`, `git pull; cat >> ${f} <<'EOF'\n${rule}\nEOF\ngit diff`, `LINE='${rule}'\necho "$LINE" >> ${f}`, `node -e "require('fs').appendFileSync('${f}', '${rule}')"`, `cd server && echo '${rule}' >> ../${f}`,
+    `F=${f}; echo '${rule}' >> $F`, `F='${f}'\necho '${rule}' >> "${'$'}{F}"`, `{ echo '${rule}'; } >> ${f}`, `{\necho\necho '${rule}'\necho\n} >> ${f}`]) {
     const root = host.project(), s = host.session(root);
     s.says(SAID);
     s.tries(shell(c));
