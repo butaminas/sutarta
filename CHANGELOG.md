@@ -8,22 +8,25 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - A hold, a block or a "before you commit" rule that matches no file and no command of the project is no longer saved as if it worked. The agent is told once what isn't covered and what comes nearest (`ui/footer.html`, `npm run reset`), and corrects it or saves it for later. You aren't asked. Rules for other repos, ignored files and programs from elsewhere are saved as before.
 - A hold or block on a path outside the project (`/etc/hosts`, `~/.zshrc`), or on another repo's without naming that repo, is refused with the reason. Before, it was saved and stopped nothing.
-
 ### Fixed
 
 - **Holds and blocks now work on Nuxt, Next.js and SvelteKit pages with brackets in their name.** A hold on `pages/users/[id].vue`, `app/[slug]/page.tsx` or `app/[slug]/**` was saved and stopped nothing, since `[id]` was read as "an i or a d". And with `pages/**` on hold, `rm 'pages/users/[id].vue'` went through. Rules you saved earlier start working as they are. `file[12].js` still means `file1.js` and `file2.js`.
 - A path given as `/ui/footer.html` or as a whole path into the project is read from the project's root. Before, such a rule stopped nothing.
 - A day that isn't in the calendar (`2026-02-30`) is refused.
-- When such a rule is saved all the same, the answer says that it covers nothing here yet, not that what it covers is held back.
+- When a rule that covers nothing is saved all the same, the answer says that it covers nothing here yet, not that what it covers is held back.
 - An agent that made up a date for something you just said is told how many days ago that is, and to leave the date out. The skills no longer ask for one.
 - In pi, a sutarta command that doesn't exist, run by its whole path, gets the usage error and is no longer refused as "switching off sutarta".
+
+## [0.10.1] - 2026-12-25
+
+### Fixed
+
 - **Holds and blocks on files now see shell commands that write there without spelling the file out.** With `src/` on hold, these used to pass: a write through a link in the project or into another worktree of the repo, `git stash -- <file>`, `apply_patch` typed in the shell, `tar`, `unzip`, `scp` and `ditto`, most downloads with `curl` and `wget`, and the content of a folder copied with `rsync`. What an archive holds isn't read, so unpacking one is refused in a folder that is on hold, not when only a file in it is.
 - Fewer false alarms from holds: `cp -r lib/. src/`, `cp lib/* src/`, `git mv a.txt src/` and `git stash -- src` are refused only when they change a file on hold, and `rsync -n` never is.
-- When the folder with your rules can be listed but its files can't be opened (say after `chmod 600` on it), your holds and blocks go on as they were last read, and you are told. Before, they all stopped without a word.
+- **Your holds and blocks no longer stop working without a word when the folder that keeps them loses its permissions** (say after `chmod 600` on it). They go on as they were last read, and you are told. A rule saved or ended since then isn't known, nor one with a secret in it, and the notice says so.
+- **A saved change could be lost after a session was killed while it was saving:** when several others came next at the same moment, two of them could write at once. Now only one does.
+- After such a kill, the next session starts at once. It used to wait for several seconds.
 - Once a rule's file can be read again, sutarta stops saying that it can't, also when you only gave back its permissions.
-- When a session was killed while it saved something, the next one no longer waits several seconds at its start.
-- When a session was killed while it saved something and several others came next at the same moment, two of them could write at once and one saved change could be lost. No longer.
-- The notice about a closed folder also says that a rule ended since then isn't known.
 
 ## [0.10.0] - 2026-12-25
 
@@ -378,7 +381,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/butaminas/sutarta/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/butaminas/sutarta/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/butaminas/sutarta/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/butaminas/sutarta/compare/v0.9.0...v0.9.1
