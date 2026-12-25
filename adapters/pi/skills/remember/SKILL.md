@@ -13,7 +13,7 @@ Record it now, in this turn, without asking first: the person sees it and can un
 
 Never record a secret (a key, token, password or `.env` value), even when the person says it. Tell them the value isn't kept; record the rest only if it still says something useful, naming the secret instead ("the staging DB password"). If sutarta says part of a text may be a secret, run the same command again when you know it is harmless (an id, a hash, a link); otherwise leave the value out. If it says so about a file, say nothing about a harmless value; take out a real one, or ask the person, naming the file and line, never the value.
 
-If it only matters for the task at hand, or is recorded already, record nothing. What holds for a time ("just for today", "until Friday") is recorded with that end.
+If it only matters for the task at hand, or is recorded already, record nothing. What only holds while they are at it ("hang on with the README, I'm in it") you just heed. What holds for a time ("just for today", "until Friday") is recorded with that end.
 
 `--why` is the reason the person gave, in their words; if they gave none, `--why none`. Never supply one yourself. A lesson is the exception: its reason is the cause the failure showed.
 
