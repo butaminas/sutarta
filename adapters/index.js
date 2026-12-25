@@ -5,21 +5,27 @@
 import path from 'node:path';
 /** @import { Env } from '../core/host.js' */
 /** What an adapter's host.js gives. @typedef {{ createHost: (from: { env?: import('../core/host.js').Env, transcriptPath?: string|null, envFile?: string|null }) => import('../core/host.js').Host }} HostModule */
-/** @type {Record<string, () => Promise<HostModule>>} */
+/**
+ * mark: the variable the CLI gives every command of its agent, and none that the person types in a terminal of their
+ * own. While any of them is set nobody counts as the person, whichever host SUTARTA_HOST names (core/cli.js).
+ * @type {Record<string, { load: () => Promise<HostModule>, mark: string }>}
+ */
 export const HOSTS = {
-  'claude-code': () => import('./claude-code/host.js'),
-  codex: () => import('./codex/host.js'),
-  pi: () => import('./pi/host.js'),
+  'claude-code': { load: () => import('./claude-code/host.js'), mark: 'CLAUDECODE' },
+  codex: { load: () => import('./codex/host.js'), mark: 'CODEX_TOOL_CALL_ID' },
+  pi: { load: () => import('./pi/host.js'), mark: 'PI_SESSION_ID' },
 };
 export const DEFAULT_HOST = 'claude-code';
 /** The agents --for can name: a host.js gives these as knownHosts. */
 export const KNOWN_HOSTS = Object.keys(HOSTS);
+/** Each CLI's mark, by its name. */
+export const MARKS = Object.fromEntries(Object.entries(HOSTS).map(([name, { mark }]) => [name, mark]));
 
 /** @param {string} [name] */
 export async function loadHost(name = DEFAULT_HOST) {
-  const load = HOSTS[name || DEFAULT_HOST];
-  if (!load) throw new Error(`unknown host "${name}" (SUTARTA_HOST); known: ${Object.keys(HOSTS).join(', ')}`);
-  return load();
+  const known = HOSTS[name || DEFAULT_HOST];
+  if (!known) throw new Error(`unknown host "${name}" (SUTARTA_HOST); known: ${Object.keys(HOSTS).join(', ')}`);
+  return known.load();
 }
 
 // What a session start hands the agent's shell (host.handOff), which reaches every program started there.

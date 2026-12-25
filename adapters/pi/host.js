@@ -46,7 +46,7 @@ const words = {
   noData: 'the plugin data folder is unknown (run it inside a pi session with sutarta installed)',
   teamOff: 'Ask the person which folder or git URL their repos should share rules in, then run: sutarta shared use <it>. It gives you the command they run themselves.',
   statsOn: (run) => `the person runs this in their own terminal:\n${run}`,
-  setByHand: (_, run) => `Tell the person to run this in their own terminal, in this folder:\n${run}`,
+  setByHand: (_, run, folder) => `Tell the person to run this in their own terminal, ${folder}:\n${run}`,
   setStats: (_, run) => `run this in their own terminal:\n${run}`,
 };
 
@@ -79,8 +79,6 @@ export function createHost({ env: from = process.env, transcriptPath = null, age
     saveStats: (on) => saveSettings(data, { usage_stats: on }),
     guardSetting: (call, cwd) => guardSetting(call, { cwd, home, plugin: PLUGIN }) || guardOthers(call, cwd, env),
     agentFolders: () => agentFolders(env),
-    // pi gives every command of the agent PI_SESSION_ID, and one the person types after ! none. SUTARTA_SESSION is in both.
-    byPerson: () => !(env.SUTARTA_SESSION || env.PI_SESSION_ID),
     heard: () => heardWords(transcriptPath),
     handOff({ project, team, sessionId }) {
       hand?.({

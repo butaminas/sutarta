@@ -50,8 +50,8 @@
  * @property {(turnId: string) => boolean|null} [typedTurn]  the same for a turn, as the host wrote it down; null: not known
  * @property {boolean} [asks]         it can put a question to the person before a call runs, and on a yes run another command in its place. Without it
  *                                    core refuses what needs their approval, and gives the command for their own terminal
- * @property {(argv: string[]) => boolean} [byPerson]  is a person running this sutarta command (its arguments) themselves (their own terminal, or typed into the
- *                                    session's own shell prompt)? Without it: whoever runs it outside a session
+ * @property {(argv: string[]) => boolean} [typedByPerson]  did the person just type this sutarta command (its arguments) into the session's own shell prompt, where it
+ *                                    gets the same environment as the agent's? Without it nothing run in a session is the person's
  * @property {() => import('./judge.js').Judge[]} [judges]  who may be asked in the background whether a message holds a rule, in order; none: the check is off
  * @property {boolean} [attended]     a person is at this session (false: headless, no greeting)
  * @property {(root: string) => ScopedRule[]} [folderRules]  the instruction files that hold for some paths only
@@ -113,7 +113,7 @@
  * @property {string} teamOff         how to set a shared space
  * @property {(run: string) => string} statsOn  how the person turns usage stats on, as a sentence's end; run, here and below:
  *                                        the whole command for their own terminal, which has no sutarta on its PATH
- * @property {(where: string, run: string) => string} setByHand  the step for the person when saveShared is unsupported
+ * @property {(where: string, run: string, folder: string) => string} setByHand  the step for the person when saveShared is unsupported
  * @property {(on: boolean, run: string) => string} setStats  the same for saveStats, read after "tell the person to" ("open ….")
  * @property {string} [typedHere]     how the person runs a command themselves inside the session ("after ! in this session"), when they can
  * @property {{ where: string, again: string }} [inSandbox]  set while the command runs where it can't save: where that is, and how to run it so that it is saved ('': only the person can)

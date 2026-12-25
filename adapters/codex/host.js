@@ -47,7 +47,7 @@ const words = {
   noData: 'the plugin data folder is unknown (run it inside a Codex session with the plugin on)',
   teamOff: 'Ask the person which folder or git URL their repos should share rules in, then run: sutarta shared use <it>. It gives you the command they run themselves.',
   statsOn: (run) => `the person runs this in their own terminal:\n${run}`,
-  setByHand: (_, run) => `Tell the person to run this in their own terminal, in this folder:\n${run}`,
+  setByHand: (_, run, folder) => `Tell the person to run this in their own terminal, ${folder}:\n${run}`,
   setStats: (_, run) => `run this in their own terminal:\n${run}`,
 };
 
@@ -89,7 +89,6 @@ export function createHost({ env: given = process.env, transcriptPath = null } =
     // it could pass for theirs.
     guardSetting: (call, cwd) => (/\bCODEX_TOOL_CALL_ID\b/.test(call.command || '') ? "sutarta: CODEX_TOOL_CALL_ID says that a command is yours and not the person's, so no call may name it. Nothing ran." : guardOff(call, { cwd, home, plugin: PLUGIN }) || guardOthers(call, cwd, env)),
     agentFolders: () => agentFolders(env),
-    byPerson: () => !(env.SUTARTA_SESSION || env.CODEX_TOOL_CALL_ID),
     heard: () => heardWords(transcriptPath),
     handOff() { /* Codex has no way to give the agent's shell anything at the start: command.js does it per call */ },
     words: { ...words, inSandbox: inSandbox(env.SUTARTA_SANDBOX) },

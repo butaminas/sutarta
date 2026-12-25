@@ -127,7 +127,8 @@ contract('in a longer line it is refused, with the command to run on its own: th
   for (const why of ["it's done; (really) > that", 'a\\b *.js ~ {1,2}', '']) {
     const it = end(hold(s, 'ui/**', 'Leave the ui alone'), why);
     const alone = aloneIn(s.tries(shell(`npm test; ${commandOf(it)} 2>&1 | tail -3`)).refused);
-    assert.equal(alone, commandOf(it));
+    // In a terminal an empty reason would only fail, so there the command has one.
+    assert.equal(alone, commandOf(why || host.can.includes('ask') ? it : end(it[1], 'the person ended it')));
     told(host, s, alone);
     if (why && s.approval()) ok(s.agentShell(s.approval()));
   }

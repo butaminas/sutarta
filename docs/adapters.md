@@ -22,7 +22,7 @@ Which CLIs were looked at for a next adapter, and what each lacks: [roadmap](roa
 |---|---|
 | `adapters/<name>/host.js` | `createHost({ env, transcriptPath, envFile })`: an object that describes the CLI (below) |
 | `adapters/<name>/hook.js` | `main([event])`: reads the CLI's event, calls core, prints the answer. The CLI runs it as `node core/entry.cjs hook <name> <event>` |
-| `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
+| `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `mark` is the variable the CLI gives every command of its agent; without it the agent would count as the person. `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
 | `adapters/<name>/folders.js` | where the CLI keeps sutarta's data, with its line in `FOLDERS` in `adapters/others.js`: the agents beside it leave that alone, also before the CLI was ever started |
 | `adapters/<name>/skills/remember/SKILL.md` | what the agent is told about recording a rule. Start from Codex's |
 | the CLI's manifest | what the CLI reads to find the hooks and the skill, such as `.codex-plugin/plugin.json`, or the `pi` key in `package.json`. `scripts/release.mjs` lists the files with a version, and those whose change needs a changelog line |
@@ -90,7 +90,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 | `asks` | what needs the person's approval (ending a rule, the commit check, …) is refused, and the agent gets the whole command for the person to run in their own terminal. Set `true` only if the CLI can put a question to the person and run another command in place of the original, and only in sessions where no program can answer for them |
 | `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are noticed, and come up once more when they weren't recorded. The session start tells the agent to judge the rest itself |
 | `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
-| `byPerson` | whoever runs the command without `SUTARTA_SESSION` counts as the person |
+| `typedByPerson` | nothing run in a session is the person's, also what they type into its own shell prompt, where that gets the same environment as the agent's commands. Core settles the rest for every CLI: with a session's variable or any CLI's `mark` set, nobody counts as the person |
 | `attended` | the session counts as attended. Set `false` where nobody is there |
 | `texts`, `lastHeard` | it can't be told that the person named a place, so with `asks` they are asked each time, and without it this isn't done from a session, also when they named it: `sutarta shared use` (a folder too), `shared cover`, sharing through a git repo. Usage stats aren't turned on from a session either. Core tells the agent what the person does instead: a setting (`words`), or a command in their own terminal |
 | `personSet`, `saveShared`, `saveStats` | the person sets the shared space and usage stats by hand; core tells them how (`words.setByHand`, `words.setStats`, `words.statsOn`: each is given the whole command for their own terminal, which has no `sutarta` on its PATH) |

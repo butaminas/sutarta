@@ -73,7 +73,7 @@ const ROWS = {
     s.ends();
     quiet(s.says('And the other one.'), "but Solo's notes");
   },
-  byPerson() {
+  typedByPerson() {
     const { s } = start();
     assert.equal(s.agentRuns(['hook', 'remove']).status, 4);
     ok(s.personRuns('hook', 'remove'));

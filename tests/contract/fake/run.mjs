@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { withoutToken } from '../../../core/approval.js';
 import * as engine from '../../../core/session.js';
 import { main as command } from '../../../core/cli.js';
+import { MARKS } from '../../../adapters/index.js';
 import { createHost } from './host.mjs';
 
 /** @import { Ctx } from '../../../core/session.js' */
@@ -29,7 +30,7 @@ const [mode, ...args] = process.argv.slice(2);
 const host = createHost({ env: process.env });
 if (process.env.FAKE_ASKS) host.asks = true;
 if (host.dataRoot === process.env.FAKE_DATA) host.givenData = host.dataRoot; // the CLI gave it, and no variable another
-if (mode === 'cli') process.exitCode = await command(args, { host });
+if (mode === 'cli') process.exitCode = await command(args, { host, marks: MARKS });
 else {
   /** @type {FakeEvent} */
   const e = JSON.parse(fs.readFileSync(0, 'utf8'));

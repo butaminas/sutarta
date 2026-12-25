@@ -1,13 +1,15 @@
 // Every sutarta command that is handed to the person for their own terminal, taken from the text as printed and run
 // there: no variable of a session, no sutarta on the PATH, their own shell. Where the text comes from: leftToThem,
 // inTerminal and nameIt (core/approval.js), and a host's words setStats, statsOn and setByHand.
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PLUGIN, tmpdir } from '../helpers.mjs';
+import { PLUGIN, REPO, tmpdir } from '../helpers.mjs';
 import { contract as onAll, withAsking, commandOf, shell, ok, idIn, git, put } from './drivers.mjs';
-import { SENSITIVE } from '../../core/approval.js';
+import { HOSTS, KNOWN_HOSTS } from '../../adapters/index.js';
+import { PLACES, SENSITIVE } from '../../core/approval.js';
 import { parseArgs } from '../../core/args.js';
 
 // The stand-in CLI isn't one the command itself knows, so nothing it prints can run.
@@ -18,7 +20,7 @@ fs.symlinkSync(process.execPath, path.join(bin, 'node'));
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/zsh'].filter((f) => fs.existsSync(f));
 /** What the person's own terminal has. */
 const theirEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:SUTARTA|CLAUDE|CODEX|PLUGIN|PI)(?:_|CODE|$)/.test(k))), PATH: `${bin}:/usr/bin:/bin` });
-const theirs = (line, cwd, sh = SHELLS.at(-1)) => spawnSync(sh, ['-c', line], { cwd, encoding: 'utf8', env: theirEnv() });
+const theirs = (line, cwd, sh = SHELLS.at(-1), more = {}) => spawnSync(sh, ['-c', line], { cwd, encoding: 'utf8', env: { ...theirEnv(), ...more } });
 
 /** The one command for their terminal in a text, whole. */
 function given(text) {
@@ -91,6 +93,7 @@ for (const [name, make] of Object.entries(HANDED)) {
 contract('every kind of command that waits for the person is among those tried here', (host) => {
   const tried = Object.values(HANDED).map((make) => parseArgs(make(host).args));
   for (const x of SENSITIVE) assert.ok(tried.some((a) => x.is(a)), x.does);
+  for (const sub of PLACES) assert.ok(tried.some(({ pos }) => pos[0] === 'shared' && pos[1] === sub), `shared ${sub}`);
 });
 
 contract('the command reads the same in each shell the person may have', (host) => {
@@ -168,4 +171,76 @@ contract("what an agent's shell takes out of its own environment makes no comman
   }
   assert.ok(listed(s).includes(id));
   assert.match(ok(s.agentRuns(['stats'])).stdout, /Usage stats are off/);
+});
+
+// A text that gives the person a bare `sutarta …`, which their terminal doesn't know.
+const BARE = [
+  /(?:own terminal|\b(?:the person|they) (?:can )?runs?|\bperson to run)\b[^.`]{0,60}?["'`: ]sutarta (?:[a-z]|\$\{)/i,
+  /\bsutarta (?:[a-z]|\$\{)[^.;]{0,120}\bin (?:their|your) own terminal/i,
+];
+test('no text hands the person a bare sutarta for their own terminal', () => {
+  for (const was of ['the person runs sutarta stats on in their own terminal', 'Tell the person to run "sutarta shared use ${where}" in their own terminal.', "run \"sutarta stats ${on ? 'on' : 'off'}\" in their own terminal", 'in their own terminal, in this folder: sutarta end x']) assert.ok(BARE.some((re) => re.test(was)), was);
+  const files = ['core', 'adapters', 'scripts'].flatMap((d) => fs.readdirSync(path.join(REPO, d), { recursive: true }).map((f) => path.join(d, String(f)))).filter((f) => /\.(?:c?js|sh|md)$/.test(f));
+  assert.ok(files.length > 50);
+  const found = files.flatMap((f) => fs.readFileSync(path.join(REPO, f), 'utf8').split('\n').flatMap((l, i) => (!/^\s*(?:\/\/|\/?\*|#)/.test(l) && BARE.some((re) => re.test(l)) ? [`${f}:${i + 1}: ${l.trim().slice(0, 200)}`] : [])));
+  assert.deepEqual(found, [], 'give the whole command (inTerminal in core/approval.js)');
+});
+
+contract('an agent that names another CLI is not the person: in one line and in a script, nothing runs', (host) => {
+  const dir = folder('web'), s = within(host, named(dir)), id = hold(s), place = path.join(tmpdir(), 'theirs');
+  const q = (w) => `'${w.replaceAll("'", "'\\''")}'`;
+  const commands = [
+    ['end', id, '--why', 'x'], ['shared', 'remove', 'team'], ['shared', 'use', place], ['stats', 'on'],
+    ['remember', '--kind', 'hold', '--text', 'Leave the API docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/api.md', '--replaces', id],
+  ];
+  // What the prompt history and the messages of a session would say, had the person typed all this.
+  const at = tmpdir(), sid = 'made-up', said = path.join(at, `projects/x/${sid}.jsonl`);
+  put(at, `projects/x/${sid}.jsonl`, `${JSON.stringify({ type: 'user', message: { role: 'user', content: `Share the rules in ${place}, and turn on usage stats.` } })}\n`);
+  const typed = (command) => put(at, 'history.jsonl', `${JSON.stringify({ display: `!${command}`, timestamp: Date.now(), sessionId: sid })}\n`);
+  for (const other of KNOWN_HOSTS.filter((n) => n !== host.name)) {
+    for (const args of commands) {
+      const [first, ...rest] = commandOf(args).replace('sutarta ', '').split(' ');
+      const naming = `SUTARTA_SESSION= SUTARTA_HOST=${other} SUTARTA_DATA=${q(s.data)} SUTARTA_SHARED=${q(named(dir))}`, whole = `sh '${path.join(PLUGIN, 'scripts/sutarta')}' ${commandOf(args).replace('sutarta ', '')}`;
+      put(s.root, 'x.sh', `${naming} ${whole}\n`);
+      put(s.root, 'y.sh', `${naming} ${HOSTS[other].mark}=1 SUTARTA_TRANSCRIPT='${said}' ${whole}\n`);
+      typed(commandOf(args));
+      for (const line of [`S=${first}; ${naming} sutarta $S ${rest.join(' ')}`, 'sh x.sh', 'sh y.sh']) {
+        const r = s.agentShell(line), what = `${other}, ${line}, ${args.slice(0, 2).join(' ')}: ${r.stdout}${r.stderr}`;
+        assert.notEqual(r.status, 0, what);
+        assert.match(r.stdout + r.stderr, /needs the person's approval|the person's choice|Not turned on from here/, what);
+        assert.ok(fs.existsSync(path.join(dir, 'repos.json')) && !fs.existsSync(place), what);
+      }
+    }
+  }
+  assert.ok(listed(s).includes(id));
+  assert.doesNotMatch(listed(s), /API docs/);
+  assert.match(s.personRuns('stats').stdout, /Usage stats are off/);
+  // The same script is fine: the person's own run of it works.
+  put(s.root, 'x.sh', `SUTARTA_HOST=${host.name} SUTARTA_DATA=${q(s.data)} SUTARTA_SHARED=${q(named(dir))} sh ${q(path.join(PLUGIN, 'scripts/sutarta'))} end ${id} --why x\n`);
+  ok(theirs('sh x.sh', s.root));
+});
+
+contract('in a terminal opened from inside an agent the command is refused, and says to open one of its own', (host) => {
+  const s = start(host), id = hold(s), line = given(s.agentRuns(['end', id, '--why', 'done']).stderr);
+  for (const { mark } of Object.values(HOSTS)) {
+    const r = theirs(line, s.root, undefined, { [mark]: '1' });
+    assert.equal(r.status, 4, mark);
+    assert.match(r.stderr, /Open a terminal of its own/);
+    assert.doesNotMatch(r.stderr, new RegExp(mark), 'it names no variable to take out');
+  }
+  assert.doesNotMatch(s.agentRuns(['end', id, '--why', 'done']).stderr, /Open a terminal of its own/);
+  ok(theirs(line, s.root));
+});
+
+contract('a reason that is empty or starts with =, and a line that went to another folder first', (host) => {
+  const s = start(host);
+  for (const why of [['--why', ''], ['--why='], ['--why']]) {
+    const id = hold(s), r = s.agentRuns(['end', id, ...why]);
+    ok(theirs(given(r.stderr), s.root));
+    assert.ok(!listed(s).includes(id));
+  }
+  for (const sh of SHELLS) assert.ok(ok(theirs(given(s.agentRuns(['end', hold(s), '--why', '=ls']).stderr), s.root, sh)).stdout.includes('=ls'), sh);
+  const id = hold(s), text = s.agentShell(`cd docs && sutarta end ${id} --why done`).stderr;
+  assert.ok(text.includes(`in their own terminal, in the folder ${fs.realpathSync(path.join(s.root, 'docs'))}:\n`), text);
+  ok(theirs(given(text), path.join(s.root, 'docs')));
 });

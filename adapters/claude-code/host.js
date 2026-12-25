@@ -121,7 +121,7 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     personPart,
     typedTurn: (turnId) => typedTurn(transcriptPath, turnId),
     // The Bash tool and a command typed after ! get the same environment; only the prompt history tells them apart.
-    byPerson: (argv) => !(env.CLAUDECODE || env.SUTARTA_SESSION) || justTyped(transcriptPath, (text) => /^\s*!/.test(text) && calls(text.replace('!', ''), process.cwd()).some((a) => isDeepStrictEqual(a, argv))),
+    typedByPerson: (argv) => justTyped(transcriptPath, (text) => /^\s*!/.test(text) && calls(text.replace('!', ''), process.cwd()).some((a) => isDeepStrictEqual(a, argv))),
     judges: () => judges(coreEnv(env, transcriptPath), { root: env.CLAUDE_PROJECT_DIR || process.cwd() }),
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),

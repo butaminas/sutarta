@@ -6,12 +6,20 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day don't agree, or "until Friday" is said on a Friday, the agent is told once and picks. You aren't asked.
-- **In Codex, a rule with a backtick or a `$` in its text can be saved,** such as "Use `member`, not user". In Claude Code, such a rule no longer brings up a permission prompt.
-- When a sutarta command can't save from inside Codex's sandbox, the agent is told what helps: to run it on its own, or to give you the command for your own terminal (`shared connect` to a git repo, `shared accept`). It took the error for a fault of the disk.
 - **In Codex and pi, the commands sutarta gives you for your own terminal work there.** Removing a shared space was refused with "only the person can remove a shared space", to you as well. For turning on usage stats, and for a shared space that couldn't be saved, you got a bare `sutarta …`, which your terminal doesn't know; now it is the whole command.
 - In Claude Code, when sutarta leaves a command to you to run in your own terminal, it gives the whole command there too.
 - In Codex and pi, an agent could turn usage stats on by taking the session's variable out of its command. That is refused now.
+- **An agent can't pass for you by naming another agent.** From Claude Code, a command that said it came from Codex or pi could end a rule without asking you; the same from Codex and pi. Now a command run by any of the three is never taken for yours.
+- When you run a command from sutarta in a terminal that was opened from inside a coding agent, it is refused, and now it says what helps: a terminal of its own.
+- When an agent goes to another folder first, the command you get names that folder.
+
+## [0.14.0] - 2026-12-25
+
+### Fixed
+
+- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day don't agree, or "until Friday" is said on a Friday, the agent is told once and picks. You aren't asked.
+- **In Codex, a rule with a backtick or a `$` in its text can be saved,** such as "Use `member`, not user". In Claude Code, such a rule no longer brings up a permission prompt.
+- When a sutarta command can't save from inside Codex's sandbox, the agent is told what helps: to run it on its own, or to give you the command for your own terminal (`shared connect` to a git repo, `shared accept`). It took the error for a fault of the disk.
 
 ### Changed
 
@@ -432,7 +440,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/butaminas/sutarta/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/butaminas/sutarta/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/butaminas/sutarta/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/butaminas/sutarta/compare/v0.10.1...v0.11.0
