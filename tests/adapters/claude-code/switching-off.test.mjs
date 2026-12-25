@@ -91,6 +91,23 @@ test('nested quotes, redirects, -execdir and code in a heredoc hide nothing', ()
   ]) assert.equal(shell(c), null, c);
 });
 
+test('no comment, heredoc or subshell around it hides a command that runs', () => {
+  const off = 'claude plugin disable sutarta';
+  for (const c of [
+    `# just in case it's still on\n${off}`, `cat > a.md <<EOF\ndone\nEOF\n# we don't need it\n${off}`, `(\n  # it's here\n  ${off}\n)`, `x=$(\n  ls # it's here\n  ${off}\n)`, `. venv/bin/activate && cat > a.md <<EOF\nit's done\nEOF\n${off}`, `cd My\\ #1; ${off}`,
+    "# we don't need it\nrm -rf .claude", "cat > a.md <<EOF\nit's done\nEOF\n# don't\nrm -rf .claude", 'x=`ls # a`; rm -rf .claude',
+  ]) assert.ok(shell(c), c);
+  // Scripts put together from what comes before the command, what it stands in, and what comes after it.
+  const before = ['', "# it's off\n", "# just in case it's on\n", 'echo "a # b"\n', "ls # don't\n", "cat > a.md <<EOF\nit's\nEOF\n", "cat > a.md <<'EOF'\n# it's \"\nEOF\n", ". venv/bin/activate && cat > a.md <<EOF\nit's\nEOF\n", "source x.sh\n# that's all\n", "case $1 in\n  a) echo it;; # it's a\nesac\n", 'cd My\\ #1; ', 'y=${x%% #*}; ', 'echo "$(echo "Fix # 1")" && ', "(\n  ls # it's\n)\n", 'grep "<<EOF" x.sh\n', "bash <<EOF\necho \"it's\"\nEOF\n"];
+  const around = [(c) => c, (c) => `(\n# it's\n${c}\n)`, (c) => `x=$(\nls # it's\n${c}\n)`, (c) => `if true; then\n  ${c}\nfi`, (c) => `bash <<EOF\n${c}\nEOF`, (c) => `eval "$(cat <<EOF\n${c}\nEOF\n)"`, (c) => `f() {\n  ${c}\n}\nf`], after = ['', " # it's --help", '\n# done, isn\'t it', "\ncat > b.md <<EOF\nit's\nEOF"];
+  const missed = [];
+  for (const run of [off, `rm -rf ${app}/.claude`]) for (const a of before) for (const b of before) for (const w of around) for (const z of after) if (!shell(a + b + w(run) + z)) missed.push(a + b + w(run) + z);
+  assert.deepEqual([missed.length, ...missed.slice(0, 3)], [0]);
+  for (const c of [`# ${off}\nls`, `ls # it's ${off}`, "claude plugin uninstall fmt # it's not sutarta", "rm -rf dist # don't touch ~/.claude", `cat > a.md <<EOF\nit's ${off}\n${off}\nEOF\n# don't\nls`]) assert.equal(shell(c), null, c);
+  for (const run of ['cp {} {}.bak', 'cp -t /tmp/b {}', 'cp {} -t /tmp/b', 'cp -t/tmp/b {}', 'cp --target-directory=/tmp/b {}', 'cp --target-directory /tmp/b {}']) assert.equal(shell(`find .claude -name '*.json' -execdir ${run} \\;`), null, run);
+  for (const run of ['cp -t . /tmp/x', 'cp --target-directory=. /tmp/x', 'cp -t{} /tmp/x', 'cp /tmp/x {}/../settings.json']) assert.ok(shell(`find .claude -name '*.json' -execdir ${run} \\;`), run);
+});
+
 test('an edit of the settings that switches it off, or all hooks, is asked about; every other one passes', () => {
   const on = '"sutarta@sutarta": true', off = '"sutarta@sutarta": false', model = '"model": "sonnet"';
   for (const f of ['.claude/settings.json', path.join(cfg, 'settings.json'), path.join(home, '.claude-work/settings.json')]) {

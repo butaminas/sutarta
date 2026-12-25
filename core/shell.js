@@ -152,10 +152,11 @@ function places(text) {
   const at = [], stack = [''];
   /** @type {[number, number][]} */
   const comments = [];
+  let escaped = -1;
   for (let i = 0; i < text.length; i++) {
     const c = text[i], top = stack[stack.length - 1];
     at[i] = top;
-    if (top === "'") { if (c === "'") stack.pop(); } else if (c === '\\') at[++i] = top;
+    if (top === "'") { if (c === "'") stack.pop(); } else if (c === '\\') { at[++i] = top; escaped = i; }
     else if (top === "$'") { if (c === "'") stack.pop(); } else if (c === '`' || c === '"') { if (top === c) stack.pop(); else stack.push(c); }
     else if (c === '$' && /[({]/.test(text[i + 1] || '')) { at[++i] = top; stack.push(text[i] === '(' ? ')' : '}'); }
     else if (c === top) stack.pop();
@@ -163,21 +164,31 @@ function places(text) {
     else if (c === "'") stack.push(text[i - 1] === '$' ? "$'" : c);
     else if (top === '}') continue;
     else if (c === '(') stack.push(')');
-    else if (c === '#' && (!i || /[\s;&|()]/.test(text[i - 1]))) {
+    else if (c === '#' && (!i || (escaped !== i - 1 && /[\s;&|()]/.test(text[i - 1])))) {
       const from = i;
-      while (i + 1 < text.length && text[i + 1] !== '\n') at[++i] = top;
-      if (stack.length === 1) comments.push([from, i + 1]);
+      while (i + 1 < text.length && text[i + 1] !== '\n' && !(top === '`' && text[i + 1] === top)) at[++i] = top;
+      comments.push([from, i + 1]);
     }
   }
-  return { at, comments, whole: stack.length === 1 };
+  return { at, comments };
 }
-/** Is what follows this text in quotes, so no part of the command? @param {string} text */
-export const inQuotes = (text) => /['"}]/.test(places(`${text}<`).at[text.length]);
-/** A line without its comments. Where it can't be told what is one (a heredoc, a case, a quote that stays open), all of it. @param {string} line */
-export function uncommented(line) {
-  const { comments, whole } = places(line);
-  if (!whole || /<<|\bcase\b/.test(line)) return line;
-  return comments.reverse().reduce((l, [from, to]) => l.slice(0, from) + l.slice(to), line);
+/** Is what follows this text in quotes, so that a << there starts no heredoc? The text of the heredocs before it has quotes that are none. @param {string} before */
+export function inQuotes(before) {
+  const text = before.replace(/^(.*<<-?[ \t]*(['"]?)([\w.-]+)\2.*\n)(?:.*\n)*?[ \t]*\3$/gm, '$1');
+  return /['"}]/.test(places(`${text}<`).at[text.length]);
+}
+/**
+ * A line as it may be read, for a guard that asks when any of these shows what it looks for: which quote, # or << counts
+ * can't always be told without a shell. As it is, its comments apart from the commands in front of them; without comments,
+ * also those in ( … ) and $( … ); and without what a pattern takes for one. Each also without the text of its heredocs.
+ * @param {string} line
+ */
+export function readings(line) {
+  const without = line.replace(/^((.*)<<-?[ \t]*(['"]?)([\w.-]+)\3.*\n)(?:.*\n)*?[ \t]*\4(?=\n|$)/gm, (all, first, before, _q, _end, at) => (inQuotes(line.slice(0, at) + before) ? all : first));
+  return [...new Set([line, without].flatMap((l) => {
+    const { comments } = places(l), put = (/** @type {(text: string) => string} */ as) => comments.reduceRight((all, [from, to]) => all.slice(0, from) + as(all.slice(from, to)) + all.slice(to), l);
+    return [put((text) => `\n: ${text.slice(1)}`), put(() => ''), l.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|(^|[\s;&|()])#.*/g, (m, before) => before ?? m)];
+  }))];
 }
 
 // A command line as the list of its words and operators, to tell whether two lines are the same command. Only blanks

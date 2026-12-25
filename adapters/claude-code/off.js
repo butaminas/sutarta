@@ -7,7 +7,7 @@ import path from 'node:path';
 import { callsOf, undoes, writesInto } from '../../core/guards.js';
 import { realish } from '../../core/repos.js';
 import { configDir } from './knowledge.js';
-import { onlyCommands, pluginId, withoutTexts } from './setting.js';
+import { commandsIn, pluginId, withoutTexts } from './setting.js';
 
 /** @import { Env, ToolCall } from '../../core/host.js' */
 
@@ -67,13 +67,13 @@ export function switchesOff(call, { cwd, env, transcriptPath, plugin }) {
   const copy = /[\\/]plugins[\\/]cache[\\/]/.test(plugin) ? plugin : null; // a checkout the person works on is a project like any other
   const COPY = 'changes or removes the installed copy of sutarta, or what Claude Code needs to load it';
   if (call.kind === 'shell') {
-    const c = onlyCommands(String(call.command || '')), does = byCommand(c, market);
+    const lines = commandsIn(String(call.command || '')), does = lines.map((c) => byCommand(c, market)).find(Boolean);
     if (does) return does;
     const mine = [...new Set([cwd, env.CLAUDE_PROJECT_DIR || cwd])].flatMap((d) => ['settings.json', 'settings.local.json'].map((f) => path.join(d, '.claude', f)));
-    if (SAYS_SO.test(String(call.command)) && writesInto(c, cwd, [path.join(home, 'settings.json'), ...mine, ...MANAGED])) return 'changes whether Claude Code runs sutarta';
+    if (SAYS_SO.test(String(call.command)) && lines.some((c) => writesInto(c, cwd, [path.join(home, 'settings.json'), ...mine, ...MANAGED]))) return 'changes whether Claude Code runs sutarta';
     // Many a line is about the whole project; only one that names this folder is asked about.
-    const held = /\.claude\b/.test(c) ? mine.filter((f) => says(read(f), market).on) : [];
-    return undoes(c, cwd, { home, copy, files: [path.join(home, 'settings.json'), ...lists, ...held] }) || writesInto(c, cwd, [], lists) ? COPY : null;
+    const held = lines.some((c) => /\.claude\b/.test(c)) ? mine.filter((f) => says(read(f), market).on) : [];
+    return lines.some((c) => undoes(c, cwd, { home, copy, files: [path.join(home, 'settings.json'), ...lists, ...held] }) || writesInto(c, cwd, [], lists)) ? COPY : null;
   }
   if (call.kind !== 'write' || !call.file) return null;
   const file = realish(path.resolve(cwd, call.file));

@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { callsOf, undoes, writesInto } from '../../core/guards.js';
 import { realish } from '../../core/repos.js';
-import { onlyCommands } from '../claude-code/setting.js';
+import { commandsIn } from '../claude-code/setting.js';
 
 /** @import { ToolCall } from '../../core/host.js' */
 
@@ -54,10 +54,10 @@ export function guardOff(call, { cwd, home, plugin }) {
   const config = path.join(home, 'config.toml'), COPY = refusal('changes or removes the installed copy of sutarta, or what Codex needs to load it', REMOVE);
   const SETS = refusal("changes what Codex's config.toml says of sutarta, or switches off its hooks or plugins", REMOVE);
   if (call.kind === 'shell') {
-    const c = onlyCommands(String(call.command || '')), does = byCommand(c, market);
+    const lines = commandsIn(String(call.command || '')), does = lines.map((c) => byCommand(c, market)).find(Boolean);
     if (does) return does;
-    if (SAYS_SO.test(String(call.command)) && writesInto(c, cwd, [config, path.join(cwd, '.codex/config.toml')])) return SETS;
-    return undoes(c, cwd, { home, copy, files: [config] }) ? COPY : null;
+    if (SAYS_SO.test(String(call.command)) && lines.some((c) => writesInto(c, cwd, [config, path.join(cwd, '.codex/config.toml')]))) return SETS;
+    return lines.some((c) => undoes(c, cwd, { home, copy, files: [config] })) ? COPY : null;
   }
   if (call.kind !== 'write' || !call.file || !call.edit) return null;
   const file = realish(path.resolve(cwd, call.file));

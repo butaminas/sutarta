@@ -255,15 +255,26 @@ const configures = (/** @type {string} */ command) => /configure|--config/i.test
   return (path.basename(a[0] || '') === 'claude' || /^\$/.test(a[0] || '')) && /\bplugins?\b/.test(rest) && /\bconfigure\b|--config\b/.test(rest) && /sutarta|[$`]/i.test(rest);
 });
 /** Is a heredoc in this line given to a program that runs it? @param {string} line */
-const givenTo = (line) => commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w)))) || splitCommands(line).some(({ text }) => /^(?:eval|source|\.)$/.test(simple(text).argv[0] || ''));
-/** Is a << after this text in quotes, and so no heredoc? The text of those before it has quotes that are none. @param {string} before */
-const isText = (before) => inQuotes(before.replace(/^(.*<<-?[ \t]*(['"]?)([\w.-]+)\2.*\n)(?:.*\n)*?[ \t]*\3$/gm, '$1'));
+const givenTo = (line) => commands(line).some((c) => c.argv.some((w) => TAKES_CODE.test(path.basename(w))));
 /** The line without what a quoted heredoc holds: that is no command, unless it is given to a program that runs it. @param {string} command */
-export const withoutTexts = (command) => command.replace(/^((.*)<<-?\s*(['"])([\w.-]+)\3.*\n)[\s\S]*?\n\s*\4(?=\n|$)/gm, (all, line, before, _q, _end, at) => (givenTo(line) || isText(command.slice(0, at) + before) ? all : line));
-/** The same without what an unquoted one holds, but with the commands the shell runs in it: $(…) and backticks. @param {string} command */
-export function onlyCommands(command) {
-  const c = withoutTexts(command);
-  return c.replace(/^((.*)(?<!<)<<-?[ \t]*([A-Za-z_][\w.-]*).*\n)((?:.*\n)*?)[ \t]*\3(?=\n|$)/gm, (all, line, before, _end, body, at) => (givenTo(line) || isText(c.slice(0, at) + before) ? all : line + substitutions(body, false).join('\n')));
+export const withoutTexts = (command) => command.replace(/^(.*<<-?\s*(['"])([\w.-]+)\2.*\n)[\s\S]*?\n\s*\3(?=\n|$)/gm, (all, line) => (givenTo(line) ? all : line));
+/** Do eval, source or . run it? @param {string} line */
+const evals = (line) => splitCommands(line).some(({ text }) => /^(?:eval|source|\.)$/.test(simple(text).argv[0] || ''));
+/**
+ * What the shell runs of a line, in each way it may be read (readings in core/shell.js reads each of them on): without
+ * the text of its heredocs, but with the $(…) and backticks in an unquoted one; the same with a heredoc that is run, or
+ * whose << stands in quotes; and the text of each that is run on its own, where its quotes hide nothing else.
+ * @param {string} command
+ */
+export function commandsIn(command) {
+  /** @type {string[]} */
+  const run = [];
+  const read = (/** @type {(line: string, before: string, body: string) => boolean} */ keeps) => {
+    const c = command.replace(/^((.*)<<-?\s*(['"])([\w.-]+)\3.*\n)([\s\S]*?)\n\s*\4(?=\n|$)/gm, (all, line, before, _q, _end, body, at) => (keeps(line, command.slice(0, at) + before, body) ? all : line));
+    return c.replace(/^((.*)(?<!<)<<-?[ \t]*([A-Za-z_][\w.-]*).*\n)((?:.*\n)*?)[ \t]*\3(?=\n|$)/gm, (all, line, before, _end, body, at) => (keeps(line, c.slice(0, at) + before, body) ? all : line + substitutions(body, false).join('\n')));
+  };
+  const plain = read(givenTo), careful = read((line, before, body) => { const runs = givenTo(line) || evals(line); if (runs) run.push(body); return runs || inQuotes(before); });
+  return [...new Set([plain, careful, ...run])];
 }
 // What a shell command does to a settings file: 'set' (with Claude Code's own command), 'in' (writes it), 'over' (puts a
 // folder over one above it), 'untold' (it names the file, and what it does can't be told), or null: nothing. A script that

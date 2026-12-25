@@ -10,7 +10,7 @@ import { certainAt, findSecrets, CERTAIN } from './secrets.js';
 import { shortHash } from './store.js';
 import { sameTopic, normLine as norm, PROV } from './text.js';
 import { rel as relPath, addedLines, rawAdded, stripFrontmatterWithOffset, readSafe } from './lines.js';
-import { commands, isShell, simple, substitutions, uncommented, words } from './shell.js';
+import { commands, isShell, readings, simple, substitutions, words } from './shell.js';
 import { realish } from './repos.js';
 import { comesUpon, startsOf } from './find.js';
 import { readsOnly } from './strict.js';
@@ -249,9 +249,10 @@ function unredirected(run) {
 function onlyReads(run, inDir) {
   const { argv: [name = '', ...args] } = simple(run.map(quoted).join(' ')), program = path.basename(name), plain = args.filter((w) => !w.startsWith('-'));
   if (/^(?:cp|ln|rsync|scp|ditto|install)$/.test(program)) {
-    const to = !/^(?:cp|ln|install)$/.test(program) || !args.some((w) => /^(?:-\w*t|--target)/.test(w)) ? plain.at(-1) || '' : args.filter((w, i) => /^(?:-\w*t.|--target\S*=)/.test(w) || /^(?:-\w*t|--target\S*)$/.test(args[i - 1] || '')).join(' ');
+    const to = !/^(?:cp|ln|install)$/.test(program) || !args.some((w) => /^(?:-\w*t|--target)/.test(w)) ? plain.at(-1) || '' : args.filter((w, i) => /^(?:-\w*t.|--target\S*=)/.test(w) || /^(?:-\w*t|--target[\w-]*)$/.test(args[i - 1] || '')).map((w) => w.replace(/^(?:-\w*?t|--target[\w-]*=)/, '')).join(' ');
+    if (/^\{\}[\w.-]+$/.test(to)) return true; // {}.bak is a new file
     if (inDir && !/^(?:\/|(?:~|\$HOME|\$\{HOME\})\/)/.test(to)) return false;
-    return !args.some((w) => /^--rem/.test(w)) && !to.replace(/^\{\}[\w.-]+$/, '').includes('{}'); // {}.bak is a new file
+    return !args.some((w) => /^--rem/.test(w)) && !to.includes('{}');
   }
   if (/^python[\d.]*$/.test(program)) return args[0] === '-m' && args[1] === 'json.tool' && !writtenBy(program, args)?.files.length;
   if (program === 'node') return /^(?:-c|--check)$/.test(args[0] || '');
@@ -266,8 +267,7 @@ function onlyReads(run, inDir) {
  * @param {string} command @param {RegExp} program @returns {string[][]}
  */
 export function callsOf(command, program) {
-  const line = uncommented(command).replace(/\\\r?\n/g, ' ');
-  return [line, ...substitutions(line)].flatMap((l) => commands(l).flatMap(({ argv, text }) => {
+  return readings(command).map((l) => l.replace(/\\\r?\n/g, ' ')).flatMap((line) => [line, ...substitutions(line)]).flatMap((l) => commands(l).flatMap(({ argv, text }) => {
     const given = /\bxargs\b/.test(text) && (/sutarta/i.test(l) || !/^\s*(?:echo|printf)\b/.test(l)) ? ['sutarta'] : [];
     // By its path, a wrapper's own options are still in the way.
     if (/\/(?:env|sudo|nice)$/.test(argv[0])) return callsOf([path.basename(argv[0]), ...argv.slice(1)].map(quoted).join(' '), program).map((words) => [...words, ...given]);
@@ -284,8 +284,10 @@ const quoted = (/** @type {string} */ w) => `'${w.replaceAll("'", "'\\''")}'`;
  * @param {string} command @param {string} cwd @param {{ home: string, copy: string|null, files: string[] }} at
  */
 export function undoes(command, cwd, { home, copy, files }) {
-  const line = uncommented(command);
-  command = [line, ...substitutions(line)].join('\n');
+  return readings(command).some((line) => undoesAsRead([line, ...substitutions(line)].join('\n'), cwd, { home, copy, files }));
+}
+/** @param {string} command @param {string} cwd @param {{ home: string, copy: string|null, files: string[] }} at */
+function undoesAsRead(command, cwd, { home, copy, files }) {
   if (copy && writesInto(command, cwd, [], [copy])) return true;
   if (copy && GIT.test(command) && command.includes(path.relative(realish(home), realish(copy)).replace(/^(?:\.\.\/)+/, ''))) return true;
   return takesAway(command, cwd, [...files, ...(copy ? [copy] : [])]);
