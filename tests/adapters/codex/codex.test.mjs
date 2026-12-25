@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, PRELOADED, tmpdir } from '../../helpers.mjs';
-import { edit, get, idIn, ok, project, put, shell, write } from '../../contract/drivers.mjs';
+import { edit, get, git, idIn, ok, project, put, shell, write } from '../../contract/drivers.mjs';
 import { changesOf } from '../../../adapters/codex/patch.js';
 import { exitCode, headless, heardWords } from '../../../adapters/codex/transcript.js';
 import { asWritten } from '../../../adapters/codex/command.js';
@@ -132,6 +132,100 @@ test('called by its full path, it is the same command: it saves outside the sand
     assert.match(ok(s.sutarta('list')).stdout, new RegExp(`Leave part ${i} alone`));
     assert.match(s.tries(shell(`${head} end ${id} --why done`)).refused, /can't be asked here/);
   }
+});
+
+const alone = (text, more = '') => `sutarta remember --kind hold --text ${text} --who Ana --why none --until 'the audit' --ends none --paths 'docs/**'${more}`;
+test('a rule with a backtick or a $ in single quotes is saved by the hook, letter for letter', () => {
+  for (const [text, kept] of [
+    ["'Use `member`, not user'", 'Use `member`, not user'], ["'Prices start with $ and `$(touch pwned)`'", 'Prices start with $ and `$(touch pwned)`'], ["'Don'\\''t write `$HOME`'", "Don't write `$HOME`"], ["'`a`'\\''`b` \\ $'", "`a`'`b` \\ $"], ["'Say \"`x`; $y\"'", 'Say "`x`; $y"'],
+  ]) {
+    const s = start(); s.says('go on');
+    const { updatedInput: { command } } = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: alone(text) }, tool_use_id: 'exec-1' }).hookSpecificOutput;
+    assert.doesNotMatch(command, /export SUTARTA_HOST/, text);
+    assert.equal(asWritten(command), alone(text));
+    const r = ok(spawnSync('sh', ['-c', command], { cwd: s.root, encoding: 'utf8', env: { ...PRELOADED, PATH: process.env.PATH } }));
+    assert.match(r.stdout, /Recorded hold/, text);
+    assert.ok(ok(s.sutarta('list')).stdout.includes(kept), text);
+    assert.ok(!fs.existsSync(path.join(s.root, 'pwned')));
+  }
+});
+
+test('nothing else leaves the sandbox: what a shell would work out, and any other command on the line', () => {
+  const s = start(); s.says('go on');
+  for (const line of [
+    alone('"Use `touch pwned`"'), alone('"Use $(touch pwned)"'), alone('"Use $HOME"'), alone('"Use \\$HOME"'), alone('"Use \\`x\\`"'), alone('"It\'s `touch pwned`"'), alone("$'Use `x`'"), alone('$"Use x"'), alone("'Use '`touch pwned`"), alone("'Use '$HOME"), alone("'Use '\\$HOME"), alone("'Use '\\'`touch pwned`\\'"), alone("'a'$'b'"),
+    alone("'Use `x`'", '; touch pwned'), alone("'Use `x`'", ' && touch pwned'), alone("'Use `x`'", ' | tee pwned'), alone("'Use `x`'", ' > pwned'), alone("'Use `x`'", ' &'), alone("'Use `x`'", '\ntouch pwned'), alone("'Use `x`\n$y'"), `${alone("'Use `x`'")}\n${alone("'Use `y`'")}`,
+    `cd docs && ${alone("'Use `x`'")}`, `A=\`x\` ${alone("'Use `x`'")}`, `echo '\`' ; ${alone("'Use `x`'")}`, alone("'Use `x`"), alone("'Use `x`' '"), `(${alone("'Use `x`'")})`,
+  ]) {
+    const command = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: line }, tool_use_id: 'exec-1' })?.hookSpecificOutput?.updatedInput?.command;
+    if (command) assert.match(command, /\nexport SUTARTA_HOST=/, line); // only made findable: it stays in the sandbox
+  }
+  assert.doesNotMatch(ok(s.sutarta('list')).stdout, /Use/);
+  assert.ok(!fs.existsSync(path.join(s.root, 'pwned')));
+  // Ending a rule stays the person's, however its words are quoted.
+  ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Use `x`', '--who', 'Ana', '--why', 'none', '--until', 'x', '--ends', 'none', '--paths', 'docs/**'));
+  const id = /\d{8}-[0-9a-f]{8}/.exec(ok(s.sutarta('list')).stdout)[0];
+  assert.match(s.tries(shell(`sutarta end ${id} --why '\`x\` is $done'`)).refused, /can't be asked here/);
+});
+
+test('saving from inside the sandbox fails with what to do, not with a fault of the storage', { skip: process.getuid?.() === 0 && 'root can write anywhere' }, () => {
+  const s = start(); s.says('go on');
+  fs.rmSync(s.data, { recursive: true }); fs.mkdirSync(s.data); fs.chmodSync(s.data, 0o500);
+  try {
+    const { stderr, status } = s.agentShell(`true && ${alone("'Use x'")}`);
+    assert.equal(status, 1);
+    assert.match(stderr, /^sutarta remember: nothing was saved, as this ran in Codex's sandbox\. .*Run the same sutarta command again as a call of its own, on one line, with each text in single quotes/);
+    assert.doesNotMatch(stderr, /EPERM|EACCES|permission denied|Tell the person/);
+    // Outside the sandbox it is a fault of the folder.
+    assert.match(s.personRuns('remember', '--kind', 'hold', '--text', 'Use x', '--who', 'Ana', '--why', 'none', '--until', 'x', '--ends', 'none', '--paths', 'docs/**').stderr, /permission denied/);
+  } finally { fs.chmodSync(s.data, 0o700); }
+});
+
+test("the hook's own run is outside the sandbox: a disk fault is one there, also when Codex was started from an agent's shell", { skip: process.getuid?.() === 0 && 'root can write anywhere' }, () => {
+  for (const mark of ['again', 'theirs']) {
+    const s = start({ env: { CODEX_TOOL_CALL_ID: 'call_outer', SUTARTA_SANDBOX: mark } }); s.says('go on');
+    fs.rmSync(s.data, { recursive: true }); fs.mkdirSync(s.data); fs.chmodSync(s.data, 0o500);
+    try {
+      const { stderr, status } = s.agentShell(alone("'Use x'"));
+      assert.equal(status, 1);
+      assert.match(stderr, /permission denied.*Tell the person/);
+      assert.doesNotMatch(stderr, /sandbox|again/);
+    } finally { fs.chmodSync(s.data, 0o700); }
+  }
+});
+
+test('a plain command that the hook leaves in the sandbox is given to the person, not to be run again', { skip: process.getuid?.() === 0 && 'root can write anywhere' }, () => {
+  const root = project('AGENTS.md'), src = tmpdir(), bare = path.join(tmpdir(), 'rules.git');
+  git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
+  put(src, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
+  git(src, 'init', '-q', '-b', 'main'); git(src, 'add', '-A'); git(src, 'commit', '-qm', 'start'); git(src, 'clone', '-q', '--bare', src, bare);
+  const s = start({}, root); s.says('go on');
+  const lock = (how) => assert.equal(spawnSync('chmod', ['-R', how, s.data]).status, 0);
+  const file = path.join(PLUGIN, 'scripts/sutarta');
+  const theirs = (args, by = 'sutarta') => {
+    const line = `${by} ${args}`;
+    assert.equal(s.tries(shell(line)).refused, '', line);
+    lock('a-w');
+    try {
+      const { stderr, status } = s.agentShell(line);
+      assert.equal(status, 1, line + stderr);
+      assert.match(stderr, /nothing was saved, as this ran in Codex's sandbox/, line);
+      assert.doesNotMatch(stderr, /Run the same|EPERM|EACCES|permission denied/i, line);
+      const run = stderr.trim().split('\n').at(-1);
+      assert.match(stderr, /in their own terminal, in this folder:\n/, line);
+      assert.ok(run.startsWith('SUTARTA_HOST=codex SUTARTA_DATA=') && run.endsWith(`/scripts/sutarta ${args}`), run);
+      // In a longer line it is told to run on its own first, and then the same as above.
+      assert.match(s.agentShell(`true && ${line}`).stderr, /Run the same sutarta command again as a call of its own/, line);
+      lock('u+w');
+      const env = { ...process.env }; delete env.CODEX_TOOL_CALL_ID;
+      ok(spawnSync('sh', ['-c', run], { cwd: root, encoding: 'utf8', env }));
+    } finally { lock('u+w'); }
+  };
+  ok(s.personRuns('shared', 'use', `file://${bare}`));
+  theirs('shared connect'); // no copy of the space here yet
+  theirs('shared connect');
+  theirs('shared accept team');
+  for (const by of [file, `sh ${file}`, `'${file}'`]) { theirs("shared connect --name 'x y'", by); theirs('shared accept team', by); }
 });
 
 test('when Codex only looks at a call, nothing is saved', () => {

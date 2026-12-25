@@ -129,8 +129,8 @@ function isOurs(file) {
 }
 // What is quoted in a line: an escaped character, "…" or '…'.
 const QUOTED = /\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'/.source;
-/** Is it written plainly, so that what is read here is what runs? ($ and a backtick are text inside single quotes.) @param {string} command */
-export const plain = (command) => sutartaSafe(command.replace(new RegExp(QUOTED, 'g'), (q) => (q[0] === "'" ? q.replace(/[$`]/g, '_') : q)));
+/** Is it written plainly, so that what is read here is what runs? */
+export const plain = sutartaSafe;
 /** @param {string} w */
 const word = (w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
 /** Where the person can run such a command without being asked. @param {Host} host @param {Sensitive|Unnamed|Lessened|undefined} s */

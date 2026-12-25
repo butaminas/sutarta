@@ -90,7 +90,7 @@ const rule = (text) => `sutarta remember --kind task --text ${text} --who Ana --
 test('a ; or & inside quotes is text: the sutarta command is approved without a prompt', () => {
   const s = session(project(), tmpdir());
   s.prompt('From now on tag every release.');
-  for (const t of ['"Tag first; then push"', "'Tag first; then push'", '"Tag & push"', "'Build && test | log'", '"Keep a < b and c > d (both)"', '"Say \\"tag\\"; then push"', "'Don'\\''t push; tag'"]) {
+  for (const t of ['"Tag first; then push"', "'Tag first; then push'", '"Tag & push"', "'Build && test | log'", '"Keep a < b and c > d (both)"', '"Say \\"tag\\"; then push"', "'Don'\\''t push; tag'", "'cost $5'", "'Use `member`, $(not) user'", "'Don'\\''t write `x`'"]) {
     assert.ok(sutartaSafe(rule(t)), t);
     assert.ok(allowed(s.pre('Bash', { command: rule(t) })), t);
   }
@@ -101,7 +101,7 @@ test('the safe approval is no wider than that', () => {
   s.prompt('From now on tag every release.');
   for (const c of [
     `${rule('"Tag"')}; rm -rf x`, `${rule('"Tag"')} && make x`, `${rule('"Tag"')} & make x`, `${rule('"Tag"')} | sh`, `${rule('"Tag"')} > CLAUDE.md`, `${rule('"Tag"')}\nmake x`,
-    rule('"Tag $(make x)"'), rule('"Tag `make x`"'), rule('"$HOME"'), rule("$'a\\'; make x'"), rule("'cost $5'"),
+    rule('"Tag $(make x)"'), rule('"Tag `make x`"'), rule('"$HOME"'), rule("$'a\\'; make x'"), rule('"cost \\$5"'), rule("'a'$HOME"), rule("'a'`make x`"), rule('"it\'s `make x`"'), rule("'a\n`b`'"),
     rule('"Tag\\\\"; make x "'), rule('"Tag"\\"; make x; "'), rule("\\'; make x #'"), rule('"Tag'), rule("'Tag; make x"), `${rule('Tag')} \\`,
     "sutarta list *(e:'make x':)", 'sutarta list <(make x)', 'make x; sutarta list "a;b"', 'sutarta doctor "a;b"', 'echo "sutarta list"; make x',
   ]) {

@@ -115,6 +115,7 @@
  * @property {(where: string) => string} setByHand  the step for the person when saveShared is unsupported
  * @property {(on: boolean) => string} setStats  the same for saveStats, read after "tell the person to" ("open …")
  * @property {string} [typedHere]     how the person runs a command themselves inside the session ("after ! in this session"), when they can
+ * @property {{ where: string, again: string }} [inSandbox]  set while the command runs where it can't save: where that is, and how to run it so that it is saved ('': only the person can)
  */
 
 /**
