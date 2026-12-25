@@ -760,7 +760,7 @@ export const SCENARIOS = [
     name: 'strings that only look random, beside certain ones',
     nudge: true,
     env: () => ({ SUTARTA_JUDGE: 'off', CLAUDE_CODE_SESSION_ATTENDED: '1' }),
-    async setup(w) { w.repo('shop'); dotEnv(w, 'shop', SHOP_ENV); },
+    async setup(w) { w.repo('shop', { 'src/app.js': '\n' }); dotEnv(w, 'shop', SHOP_ENV); },
     steps: () => [
       prompt('shop', 'Note the board and the build.'),
       edit('shop', 'CLAUDE.md', `# shop\n\n- The board is ${RANDOM}\n`, ' with a random string'),
@@ -902,7 +902,7 @@ export const SCENARIOS = [
   {
     name: 'ends, long texts and options that were dropped',
     async setup(w, run) {
-      w.repo('shop');
+      w.repo('shop', { Makefile: 'reset:\n\techo reset\n', 'src/app.js': '\n' });
       await remember(run, 'shop', 'task', `Every release ${'names what changed for the people who use it, '.repeat(5)}and why`, ['--task', 'release']);
     },
     steps: () => {

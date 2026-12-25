@@ -41,6 +41,7 @@ import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.j
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { replacesBare } from './here.js';
 import { doubleIds, doublesLine, idsIn, oldAndNew } from './replace.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
@@ -78,7 +79,7 @@ const P = 'sutarta: ';
 // lock file, cp .env.example .env, a build output): only these rule a failure out as a lesson.
 const SETUP_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|composer\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|\.env(?:\.[\w.-]+)?|\.envrc)$|(?:^|\/)(?:node_modules|vendor|dist|build|\.venv|venv|target|data|tmp|\.cache)(?:\/|$)/;
 const codeEdit = (/** @type {string} */ p) => !/^(?:\.$|:)|(?:^|\/)\*$/.test(p) && !SETUP_FILE.test(p);
-const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it, the date and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing and say nothing about it.`;
+const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing and say nothing about it.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
 // Drafts (remarks.js), once more. The agent judges; the person sees nothing of it.
 /** @param {import('./remarks.js').Remark[]} list @param {string} sid @param {Host['words']} w */
@@ -972,6 +973,11 @@ function askPerson(ctx, command) {
   const s = found && sensitive(found, at);
   if (!found || !s) return null;
   const { does } = s, self = where(ctx.host, s);
+  // The agent first makes sure that the rule covers something: the person is asked once, about the rule that will be saved.
+  if (!('place' in s) && plain(command)) {
+    const args = parseArgs(found), bare = args.pos[0] === 'remember' ? replacesBare(args.opt, replacing(ctx.host, ctx.project, () => ctx.store)) : '';
+    if (bare) return { deny: `sutarta: ${bare}` };
+  }
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
   let which = '';
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(ctx.host, s, found)}` };

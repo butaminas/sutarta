@@ -10,6 +10,7 @@ import { attribution } from './render.js';
 import { findInRooms, globsFor, nameIn, planRooms, rebaseGlobs, repoSpec, roomAccepted, roomStore, runIn, siblings } from './route.js';
 import { canonical, endsInGit, endsOn, noteTopics, over, stem } from './rules.js';
 import { commands, spelled } from './shell.js';
+import { fromHere } from './within.js';
 import { ID_RE, doublesTold, markDoubles, shortHash } from './store.js';
 import { oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
 
@@ -50,7 +51,7 @@ const runs = (/** @type {unknown} */ run) => (Array.isArray(run) ? run.filter((r
 const plainGlob = (/** @type {string} */ g) => g.replace(/^\.\//, '').replace(/\/+$/, '');
 // as: two spellings that the disk takes for one count as one (./disk.js).
 /** @param {string[]} globs @param {Spelling} as */
-const covering = (globs, as) => { const whole = globs.map((g) => butClasses(plainGlob(g), as)); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?[\]{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
+const covering = (globs, as) => { const whole = globs.map((g) => butClasses(plainGlob(g), as)); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
 // A glob to look for in them: as it is written, and for each path it stands for, the folders it lies in and itself.
 /** @param {string} g @param {Spelling} as */
 const lookedFor = (g, as) => { const whole = butClasses(plainGlob(g), as), all = expandBraces(whole); return { g, whole, under: all.some((x) => /(?:^|\/)\.\.(?:\/|$)/.test(x)) ? [] : all.map((x) => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))) }; };
@@ -141,14 +142,18 @@ export function pendingAlready(drafts, text, { store, project, dataRoot }) {
 /** @param {Memory} m */
 const line = ({ meta, body }) => `- ${meta.kind} ${meta.id} (${attribution(meta)}${meta.repo ? `, said in ${oneLine(meta.repo, 40)}` : ''}${meta.until ? `, until ${oneLine(meta.until, 80).replace(/^until\s+/i, '')}` : ''}): "${oneLine(body.split('\n')[0], 600)}"`;
 const SHOWN = 5;
+/** Is this the first time a question of this sort is put about these? It then counts as put. @param {Store} store @param {string} sort @param {string[]} about */
+export function asksOnce(store, sort, about) {
+  if (store.readOnly) return false;
+  const key = `${sort}-${shortHash(about.map(said).join('\n'))}`;
+  let known = false;
+  store.updateState('asked', (cur) => { known = Object.hasOwn(cur, key); return known ? cur : Object.fromEntries([...Object.entries(cur), [key, new Date().toISOString().slice(0, 10)]].slice(-500)); }, /** @type {Record<string, string>} */ ({}));
+  return !known;
+}
 // The question before a second rule about the same thing is saved. Asked once: the same command again goes through.
 /** @param {{ m: Memory, both: string }[]} near @param {string} text @param {Store} store */
 export function askWhich(near, text, store) {
-  if (!near.length || store.readOnly) return '';
-  const key = `near-${shortHash([said(text), ...near.map(({ m }) => m.meta.id).sort()].join('\n'))}`;
-  let known = false;
-  store.updateState('asked', (cur) => { known = Object.hasOwn(cur, key); return known ? cur : Object.fromEntries([...Object.entries(cur), [key, new Date().toISOString().slice(0, 10)]].slice(-500)); }, /** @type {Record<string, string>} */ ({}));
-  if (known) return '';
+  if (!near.length || !asksOnce(store, 'near', [text, ...near.map(({ m }) => m.meta.id).sort()])) return '';
   const more = near.length - SHOWN;
   return `nothing was saved yet: kept here already, about the same thing (${[...new Set(near.map((n) => n.both))].slice(0, 3).join(', ')}):\n${near.slice(-SHOWN).map(({ m }) => line(m)).join('\n')}${more > 0 ? `\n(and ${more} more: sutarta list --kind ${near[0].m.meta.kind})` : ''}\nIf what was said now corrects, repeats or adds to one of them, run this again with --replaces ${near.length > 1 ? '<its id>' : near[0].m.meta.id} and, in --text, the whole rule as it holds now: it takes the old one's place. If it is another rule, run the same command again, and both stay. You judge which; don't ask the person, and say nothing about this question.`;
 }
@@ -211,7 +216,7 @@ export function doublesLine(store) {
 
 // What the new rule would be, from the same options the command reads. null: the command refuses it by itself.
 /** @param {Options} opt @param {At} at */
-function drafted(opt, { store, project, dataRoot, env }) {
+export function drafted(opt, { store, project, dataRoot, env }) {
   if (!complete(opt)) return null;
   const spec = repoSpec(opt);
   if (spec && spec.error !== undefined) return null;
@@ -224,6 +229,11 @@ function drafted(opt, { store, project, dataRoot, env }) {
   }
   const text = (/** @type {string} */ k) => { const v = opt[k]; return typeof v === 'string' ? v : undefined; };
   let paths = splitGlobs(text(opt.kind === 'note' ? 'files' : 'paths') || '');
+  if (opt.kind !== 'note') {
+    const from = fromHere(paths, { root: project.root, names: store.team?.names, far: !!parts });
+    if (from.no) return null;
+    paths = from.globs;
+  }
   if (parts) {
     const names = [...new Set(parts.flatMap((p) => p.names))], r = rebaseGlobs(paths, { root: project.root, names, nameOf: (k) => nameIn(dataRoot, env, k), data: dataRoot });
     if (r.error !== undefined) return null;

@@ -12,7 +12,7 @@ import { parse } from '../../core/frontmatter.js';
 import { project } from './drivers.mjs';
 
 const OLD = ['v0.5.0', 'v0.6.0', 'v0.7.0', 'v0.8.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
-const SHARES = ['v0.9.0', 'v0.9.1', 'v0.9.2', 'v0.10.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
+const SHARES = ['v0.9.0', 'v0.9.1', 'v0.9.2', 'v0.10.0', 'v0.10.1'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
 test.after(() => { for (const o of [...OLD, ...SHARES]) o.remove(); });
 
 /** A session of one CLI, with the sutarta in this folder. */
@@ -88,6 +88,7 @@ for (const old of SHARES) for (const [back, other] of [['codex', 'claude-code'],
     block(open(back, old.dir, root, dataA), 'Leave the server alone', 'server/**');
     block(open(other, PLUGIN, root, dataB), 'Leave the ui alone', 'ui/**');
     for (const [i, plugin] of [old.dir, PLUGIN, old.dir, PLUGIN].entries()) {
+      fs.mkdirSync(path.join(root, `part${i}`)); fs.writeFileSync(path.join(root, `part${i}/a.js`), 'a\n');
       const a = open(back, plugin, root, dataA), b = open(other, PLUGIN, root, dataB);
       const id = block(a, `Leave part ${i} alone`, `part${i}/**`), dirs = ['server', 'ui', ...Array.from({ length: i + 1 }, (_, k) => `part${k}`)];
       for (const s of [a, b]) {

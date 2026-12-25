@@ -224,6 +224,23 @@ This is about what the plugin keeps itself: holds, task and moment rules, blocks
 
 You are asked whenever less would hold than before, for every kind of rule: see [What you approve](#what-you-approve). A new wording of a hold, a block or a moment rule isn't asked about, since what it stops doesn't depend on it: Claude tells you in one short sentence what the rule says now. The text of a task rule or a note is all there is of it, so other words (but for case and blanks) are asked about.
 
+### A rule that covers nothing
+
+A hold on `footer*` where the file is `ui/footer.html`, or a block on `reset script` where the command is `npm run reset`, would be saved and stop nothing. So before `remember` saves a hold, a block or a moment rule for this repo, `sutarta` looks whether anything here matches:
+
+- **`--paths`**: a file git has, or a new one it doesn't ignore, also in a submodule. A pattern for what git ignores (`.env`, `dist/**`) is fine as it is.
+- **`--run`**: a script in `package.json` or `composer.json`, a target of the Makefile, justfile or Taskfile, a file in the repo, or a program: one on PATH, one the project uses, or a well-known one (`terraform`, `prisma`).
+
+If nothing does, the rule isn't saved yet: Claude is told what isn't covered and what comes nearest, at most five files and commands. It corrects the command, or runs the same one again, which saves the rule, since a rule for a file that comes later is right. The answer then says that it covers nothing here yet. You aren't asked about any of it. A rule that takes the place of another is looked at before you are asked to approve it.
+
+One match among several patterns or commands is enough. A rule for other repos, a rule of a project that is several repos in the shared space, and a program this machine doesn't have when nothing here comes near it are never questioned, nor is anything in a project that has no files yet.
+
+**Paths** are read from the project's root. `/ui/footer.html`, when there is no such file on the machine, and a whole path into the project (`~/shop/ui/**`) are read from there too, and the answer says so. A path outside the project (`/etc/hosts`, `~/.zshrc`, `../other/**`) can't be held, and one of another repo (`api:src/**`) needs `--repos`: both are refused with the reason.
+
+**Names with brackets.** `pages/users/[id].vue`, `app/[slug]/**` and `[[...rest]]` name the file or folder that is called so, and `file[12].js` is `file1.js` and `file2.js`. Both readings always count, whatever is on the disk, so a hold on `pages/users/[id].vue` also covers a `pages/users/i.vue`.
+
+**The day.** Without `--when`, a rule is dated today. When a date is given that is a week or more past, the answer says how many days ago that is, and that `--when` is left out for something said now.
+
 ### Nothing is dropped without a word
 
 `remember` and `place` keep what they are given, or refuse it, say why, and save nothing. Refused: a text over 600 characters (with its length), an option the kind doesn't use, words outside the quotes, an option given twice, an end already past, a `--written` file that isn't there, and an HTML comment, which is taken out wherever a rule is shown. A line break in a text becomes a space.

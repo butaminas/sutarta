@@ -7,6 +7,8 @@ import path from 'node:path';
 import { OVER, writesInto } from '../../core/guards.js';
 import { writtenBy } from '../../core/writes.js';
 import { commands } from '../../core/shell.js';
+import { calls, plain } from '../../core/approval.js';
+import { isUnknown } from '../../core/args.js';
 import { guardOther } from '../claude-code/setting.js';
 
 /** @import { ToolCall } from '../../core/host.js' */
@@ -21,6 +23,17 @@ const within = (/** @type {string} */ dir, /** @type {string} */ p) => fold(p) =
 
 // git changes the files of the folder it is in, which may stand in a cd before it.
 const GIT = /\bgit\b[^\n]*\b(?:checkout|switch|reset|restore|pull|merge|rebase|revert|stash|clean|apply|am|rm|mv)\b/;
+
+// pi keeps what it installs in a folder called git, so sutarta called by its whole path reads as git, and a word like
+// "reset" does the rest. One plain call of a command sutarta doesn't have changes nothing: it gets the usage error.
+/** @param {string} command @param {string} cwd @param {string} copy */
+function onlyUsage(command, cwd, copy) {
+  const [, file = '', rest = ''] = /^\s*(?:(?:ba|z|da|k)?sh\s+)?('[^']+'|"[^"$`\\]+"|[^\s'"$`\\;&|<>()=]+)(\s[^]*)?$/.exec(command) || [];
+  // plain knows sutarta by its name: what follows the path is looked at as if it followed that.
+  if (!file || !plain(`sutarta list${rest}`)) return false;
+  const of = calls(command, cwd);
+  return real(path.resolve(cwd, file.replace(/^(['"])(.*)\1$/, '$2'))) === real(path.join(copy, 'scripts/sutarta')) && of.length === 1 && isUnknown(of[0]);
+}
 
 const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
 /** Is this entry of a settings file about sutarta? @param {unknown} e @param {string} dir the file's folder @param {string} plugin */
@@ -99,7 +112,7 @@ export function guardSetting(call, { cwd, home, plugin }) {
     const c = String(call.command || '');
     if (/\bPI_SESSION_ID\b/.test(c)) return ID;
     if (managesPackage(c, cwd, plugin) || writesInto(c, cwd, [], copy ? [copy] : [])) return OFF;
-    if (copy && GIT.test(c) && c.includes(path.relative(real(home), real(copy)).replace(/^(?:\.\.\/)+/, ''))) return OFF;
+    if (copy && GIT.test(c) && !onlyUsage(c, cwd, copy) && c.includes(path.relative(real(home), real(copy)).replace(/^(?:\.\.\/)+/, ''))) return OFF;
     if (takesAway(c, cwd, [mine, ...(copy ? [copy] : []), ...(namesUs(projects, plugin) ? [projects] : [])])) return OFF;
     // A whole folder put over one above them; not asked of the project's, as every archive unpacked there would be one.
     const into = writesInto(c, cwd, [mine, ...(copy && within(real(home), real(copy)) ? [copy] : [])], [projects]);

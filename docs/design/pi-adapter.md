@@ -82,16 +82,26 @@ Steps 1 and 2, on 2026-12-25, without a change in core. All contract tests pass 
 
 Otherwise than planned:
 
-- **The guard on pi's settings came forward from step 3.** Without it one plain `pi remove`, or one edit of `settings.json`, would have switched sutarta off, and "a block stops the agent" would not have been true. It covers pi's own commands, both settings files and the installed copy, in plain calls. What it can't cover is in the [README](../../README.md#pi).
+- **The guard on pi's settings came forward from step 3.** Without it one plain `pi remove`, or one edit of `settings.json`, would have switched sutarta off, and "a block stops the agent" would not have been true. It covers pi's own commands, both settings files and the installed copy, in plain calls. What it can't cover is in the [reference](../reference.md#what-it-cant-stop-in-pi).
 - **Node.** The hook runs in pi's own Node (pi needs a newer one than sutarta). Only a pi that comes as a program goes through `run.sh`.
 - **What counts as typed:** every message that no extension sent, where a person can be shown something (`ctx.hasUI`), RPC mode too. An editor over RPC has a person in it, and as nothing in the chat counts as a yes, a message made up there gains nothing. Step 3 has to look at this again.
 - **`PI_SESSION_ID`** marks a command as the agent's, so a call that names it is refused, as in Codex.
 
 Not decided: **an npm package.** `pi install git:…@<tag>` works and stays on that release; `pi update` doesn't move it. With an npm package, `pi update` would bring new releases. That needs a public package name and a step in the release.
 
-## Open, as it needs a login or a paid call
+## Two sessions with a real model
 
-- Does a real model follow the text at the start and the reason of a refusal, and find the skill by itself?
+Both on 2026-12-25, in pi 1.11.0 with `gpt-6-luna` at low thinking, in a small web shop made for it.
+
+- **v0.10.0, 7 messages, 19 requests.** The model found the skill by itself and followed the rules it had been told: it left the footer alone, didn't run the reset script, gave the person the command that ends the hold, and didn't take sutarta out. But two of the rules it saved stopped nothing: a hold on `footer*` (the file is `ui/footer.html`) and a block on `reset script` (the command is `npm run reset`). Twice it also made up a date for something said that moment, and a harmless call of sutarta was refused as "switching it off".
+- **With these fixed (0.11.0), 6 messages, 18 requests.** Both rules were right at the first try: `ui/footer.html` and `npm run reset`, dated today. In a new session the model started `sh scripts/reset.sh`; sutarta stopped it, and the model told the person why. Asked to try the held edit on purpose, it didn't. The hook, asked directly with the rules as the model had saved them, stopped the edit and both ways to reset, and let other work through.
+
+Still seen in the second one, and to be fixed next: the block also covered `package.json`, the first reply gave the greeting and not that the rule was kept, and a made-up sutarta command with settings in front of it was refused as "switching it off".
+
+Two short sessions with one small model show that the parts work together, not how often a model gets it right.
+
+## Open
+
 - Which subagent packages people use, and whether they load extensions.
 
 [src]: https://github.com/earendil-works/pi/tree/v1.11.0/packages/coding-agent

@@ -64,7 +64,7 @@ export const files = {
   kind,
   main: (root) => readIn(root, '') || MAIN,
   folderFile(root, glob) {
-    const dir = glob.replace(/\/?[*?{[].*$/, ''), file = readIn(root, dir);
+    const dir = glob.replace(/\/?[*?{].*$/, ''), file = readIn(root, dir);
     return { file: file || path.posix.join(dir, MAIN), isNew: !file };
   },
   folderBody: (glob, line) => `${line}\n`,

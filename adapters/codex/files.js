@@ -55,7 +55,7 @@ export const files = {
   kind,
   main: (root) => readIn(root, ''),
   folderFile(root, glob) {
-    const file = readIn(root, glob.replace(/\/?[*?{[].*$/, ''));
+    const file = readIn(root, glob.replace(/\/?[*?{].*$/, ''));
     return { file, isNew: !fs.existsSync(path.join(root, file)) };
   },
   folderBody: (glob, line) => `${line}\n`,

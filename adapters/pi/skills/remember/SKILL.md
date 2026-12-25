@@ -33,25 +33,26 @@ If it only matters for the task at hand, or is recorded already, record nothing.
 ## 2. Lasting kinds (decision, convention, lesson): ask where it goes, then make the edit
 
 ```
-sutarta place --kind decision --text '<the rule, one sentence, their words>' --who '<names; me = the person you are talking to>' --when '<today | yesterday | YYYY-MM-DD>' --why '<the reason they said, or none>' --where '<folder, or all>'
+sutarta place --kind decision --text '<the rule, one sentence, their words>' --who '<names; me = the person you are talking to>' --why '<the reason they said, or none>' --where '<folder, or all>'
 ```
 
 It prints the file, the exact line, and the line it replaces if there is one. Make that edit with the `edit` tool (`write` for a new file), exactly as printed. A rule for the whole project goes in the `AGENTS.md` at the root, a rule for one folder in that folder's. Where there is only a `CLAUDE.md`, pi reads that one, and the rule goes there.
 
+- sutarta dates it today, here and in `remember`. Add `--when '<yesterday | N days ago | YYYY-MM-DD>'` only when they say it was decided on an earlier day. Never write a date you weren't given.
 - Line format: `- <rule> — <who>, <YYYY-MM-DD>: <why>`. A line without that ending was written by a person: never add one to it.
 - A lesson takes `--failed '<the command that failed>'` instead of `--who`. It names the step and the command it comes before, with no condition the next session can't check: "Run `make deps` before `make test`".
 
 ## 3. Kinds with an end or a trigger (hold, task, moment): the plugin keeps them
 
 ```
-sutarta remember --kind hold --text '…' --who '…' --when '…' --why '…' --until '<what ends it, their words>' --ends '<YYYY-MM-DD | branch | tag <name> | none>' --paths '<folder>/**'
+sutarta remember --kind hold --text '…' --who '…' --why '…' --until '<what ends it, their words>' --ends '<YYYY-MM-DD | branch | tag <name> | none>' --paths '<folder>/**'
 sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the kind of task>' --trigger '<command that does it, e.g. git tag>' [--until '…' --ends '…']
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
 - `--ends`: its last day ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it, as git names it, or the tag that ends it once git has it ("until 1.4 is tagged": `tag v1.4.0`, named exactly as this repo names its tags; `git tag` shows how). `none` when it is neither ("after the demo"): it stays until the person ends it. Every kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("for six months"); a line in `AGENTS.md` can't end, so a convention for a while is mostly a task rule.
 - `--text`: at most 600 characters. sutarta refuses what it can't keep whole and says why: fix that and run it again, or tell the person what isn't saved.
-- `--paths`: the files or folders it covers (globs, comma-separated).
+- `--paths`: the files or folders it covers (globs, comma-separated), from the project's root: look where they are first (`ui/footer.html`, not `footer*`).
 - `--trigger`, `--before`: the command itself, not a description. `--run` may chain steps with `&&`; all of them must run.
 
 Don't also write these to `AGENTS.md`: there they would never end. To drop one: `sutarta end <id> --why '…'` (`sutarta list` shows the ids), which the person runs.
@@ -62,7 +63,7 @@ Don't also write these to `AGENTS.md`: there they would never end. To drop one: 
 sutarta remember --kind block --text '<the rule, their words>' --who '…' --why '…' --run '<every command that breaks it, comma-separated>' --paths '<the exact files it protects>' --written '<file that already says so, if any>' --start strict
 ```
 
-- `--run`: every way the project does it: the package script, and the command inside it.
+- `--run`: every way the project does it, as it is typed: look up the package script (`npm run reset`) and the command inside it. Not what the person calls it ("the reset script").
 - `--paths`: the exact files, not whole folders. Reading them stays allowed.
 - `--start strict`: the person said it outright. Leave it out when you infer the rule from an objection: then the next attempt is held back once, and a second one blocks.
 - Never ask for a block to be lifted because it is in your way; "just this once" is not lifting it.
@@ -73,7 +74,7 @@ A line on the same topic exists: change that line. A rule is reversed: the old l
 
 A correction to a rule sutarta keeps (a hold, task, moment, block or note): the same `sutarta remember …` with `--replaces <id>` and, in `--text`, the whole rule as it holds now. The old one ends in the same step; `--replaces <id>,<id>` makes one of several. If the new rule would do less than the old one, of any kind (cover less, end sooner, be another kind, reach fewer), or a task rule or note says something else, sutarta refuses and prints the command for the person. If only the wording of a hold, block or moment rule changed, tell them in one short sentence what the rule says now.
 
-sutarta holds a save back once when a rule about the same topic, path, command or task is kept already, and names it. You judge: the same rule → run it again with `--replaces`; another rule → the same command again. Don't ask the person, and don't mention it.
+sutarta holds a save back once when a rule about the same topic, path, command or task is kept already, and names it. You judge: the same rule → run it again with `--replaces`; another rule → the same command again. Don't ask the person, and don't mention it. It does the same when `--paths` match no file or `--run` no command here, and names what comes nearest: run it again with what is meant, or the same command again when the rule is for something still to come.
 
 Don't copy a rule to a second place. When asked why something is done a certain way, answer from the recorded line: who decided it, when and why.
 

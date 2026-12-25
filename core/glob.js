@@ -1,6 +1,8 @@
 // @ts-check
 // A small glob matcher (no dependencies; the built-in glob helpers print warnings on Node 22).
 // Supports **, *, ?, [abc], {a,b}. Paths are relative, with forward slashes.
+// Nuxt, Next and SvelteKit name files and folders pages/[id].vue, app/[slug] and [[...rest]]. So [id] is always read both
+// ways, as that name and as one of these letters: what is on the disk doesn't decide, or a rule would lapse with a mkdir.
 import path from 'node:path';
 import { foldsCase, foldsForm, meets, spellingAt } from './disk.js';
 
@@ -22,16 +24,32 @@ function anyCaseOf(c) {
 /** A glob's text changed but for its [...]: what is in there is about the letters as they are written. @param {string} glob @param {Spelling} as */
 export const butClasses = (glob, as) => glob.split(/(\[[^\]]*\])/).map((x, i) => (i % 2 ? x : as(x))).join('');
 
+// A [ that is only that character.
+const BRACKET = '[[]';
+/** @param {string} letters what stands in [...] */
+const classOf = (letters) => { const x = `[${letters.replace(/^!/, '^').replace(/\\/g, '\\\\')}]`; try { return new RegExp(x) && x; } catch { return null; } }; // [user-id]: r-i is no range
+/** Every way to read the glob, for a program that knows [...] only as one of these letters (git). @param {string} glob @returns {string[]} */
+export function readings(glob) {
+  let out = [''];
+  for (const x of glob.split(/(\[[^\]]*\])/)) {
+    const name = x.replaceAll('[', BRACKET), ways = !/^\[.*\]$/.test(x) || x === BRACKET ? [x] : classOf(x.slice(1, -1)) ? [x, name] : [name];
+    out = out.flatMap((o) => (out.length > 32 ? ways.slice(-1) : ways).map((w) => o + w));
+  }
+  return out;
+}
+
 /** @param {string} glob @param {boolean} [anyCase] its letters in any case, but for those in [...] @returns {GlobRegExp} */
 export function globToRegExp(glob, anyCase = false) {
   const id = anyCase ? `i:${glob}` : `:${glob}`, hit = cache.get(id);
   if (hit) return hit;
-  let re = '', i = 0, depth = 0;
+  let re = '', i = 0, depth = 0, open = false; // open: it ends in * or ?, so it names no folder
+  const char = (/** @type {string} */ c) => (anyCase && anyCaseOf(c)) || c.replace(/[.+^${}()|[\]\\*?]/g, '\\$&');
   let g = glob.replace(/^\.\//, '');
   let tail = '';
   if (/\/\*\*$/.test(g)) { g = g.slice(0, -3); tail = '(?:/.*)?'; } // "dir/**" also matches "dir"
   while (i < g.length) {
     const c = g[i];
+    open = c === '*' || c === '?';
     if (c === '*') {
       if (g[i + 1] === '*') {
         const atStart = i === 0 || g[i - 1] === '/';
@@ -44,18 +62,22 @@ export function globToRegExp(glob, anyCase = false) {
     if (c === '?') { re += '[^/]'; i++; continue; }
     if (c === '[') {
       const end = g.indexOf(']', i + 1);
-      if (end > i) { re += '[' + g.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\') + ']'; i = end + 1; continue; }
+      if (end > i) {
+        const letters = g.slice(i + 1, end), one = classOf(letters), name = [...`[${letters}]`].map(char).join('');
+        re += letters === '[' ? '\\[' : one ? `(?:${one}|${name})` : name;
+        i = end + 1; continue;
+      }
     }
     if (c === '{') { re += '(?:'; depth++; i++; continue; }
     if (c === '}' && depth) { re += ')'; depth--; i++; continue; }
     if (c === ',' && depth) { re += '|'; i++; continue; }
-    re += (anyCase && anyCaseOf(c)) || c.replace(/[.+^${}()|\\]/g, '\\$&');
+    re += char(c);
     i++;
   }
   re += ')'.repeat(depth); // an unclosed {
   // A pattern naming a folder ("server/api" or "server/api/") covers everything under it.
   let rx;
-  try { rx = new RegExp('^' + re + (tail || (/[*?\]]$/.test(g) ? '' : '(?:/.*)?')) + '$'); } catch { rx = /(?!)/; } // a glob that can't compile matches nothing
+  try { rx = new RegExp('^' + re + (tail || (open ? '' : '(?:/.*)?')) + '$'); } catch { rx = /(?!)/; } // a glob that can't compile matches nothing
   const out = Object.assign(rx, { ok: rx.source !== '(?!)' });
   cache.set(id, out);
   return out;
@@ -66,8 +88,11 @@ const plain = (p) => String(p).replace(/\\/g, '/').replace(/^\.\//, '');
 // root: the folder both are relative to; the disk there says whether two spellings are one file.
 /** @param {string} glob @param {string} relPath @param {string} root */
 export function matches(glob, relPath, root) {
-  const p = plain(relPath), g = glob.replace(/\/+$/, ''), at = path.join(root, p);
+  const p = plain(relPath), at = path.join(root, p);
+  let g = glob.replace(/\/+$/, '');
   if (!g.includes('[')) return meets(at, g, p, (a, b) => globToRegExp(a).test(b));
+  if (!globToRegExp(g.normalize('NFC'), true).test(p.normalize('NFC'))) return false; // no reading of it meets this path
+  g = g.replace(/^\.\//, '');
   // comp/[A-Z]*.tsx is about Index.tsx and not index.tsx on every disk: only what is around the [...] is read loosely.
   const fits = (/** @type {boolean} */ cases, /** @type {boolean} */ forms) => globToRegExp(forms ? g.normalize('NFC') : g, cases).test(forms ? p.normalize('NFC') : p);
   if (fits(false, false)) return true;

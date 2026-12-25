@@ -249,6 +249,7 @@ contract('only the day or branch given ends a hold: words that name one don\'t, 
   const s = host.session(root);
   s.says('Leave docs alone until after the demo, not on Friday.');
   for (const [i, until] of ['after the demo, not on Friday', 'until the release on friday is out', 'iki penktadienio', 'when demo is merged'].entries()) {
+    put(root, `docs/${i}/a.md`, 'a\n');
     const r = ok(s.sutarta('remember', '--kind', 'hold', '--text', `Leave part ${i} alone`, '--who', 'me', '--why', 'none', '--until', until, '--paths', `docs/${i}/**`));
     assert.match(r.stdout, /No day, branch or tag ends it by itself, so it stays until: sutarta end/, until);
   }

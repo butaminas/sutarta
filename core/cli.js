@@ -8,7 +8,7 @@ import path from 'node:path';
 import { identify, whoami } from './project.js';
 import { openStore, readIdentity, ReadOnlyError, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
-import { attribution, localDate } from './render.js';
+import { attribution, daysAgo, localDate } from './render.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
 import { certainAt, maybeSecrets } from './secrets.js';
@@ -19,7 +19,7 @@ import { endsOn, endsInGit, newestTags, conditionMet, noteTopics, over, taskWord
 import { commands as shellCommands } from './shell.js';
 import { canonical, asScript, tooBroad } from './rules.js';
 import { envFor, noteAgent, togetherStatus } from './together.js';
-import { teamConfig, connect, describe, otherProjects, noteHint, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX, TEXT_MAX } from './team.js';
+import { teamConfig, connect, describe, otherProjects, noteHint, manifest, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX, TEXT_MAX } from './team.js';
 import { rooms, roomAccepted, planRooms, repoSpec, nameIn as nameInRooms, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
 import { markRoomAccepted, yesAddress, clearLock, removeDir, removeFile, moveDir, markHere, messageOf } from './store.js';
 import { unsent } from './transports/git.js';
@@ -29,9 +29,9 @@ import { reposUnder, rootOf, realish } from './repos.js';
 import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
-import { KEPT, isKept, list, parseArgs } from './args.js';
-import { inTerminal, leftToThem, nameIt, nextStep, roomOf, ruleOf, sensitive, spend, where } from './approval.js';
-import { already, askWhich, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
+import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
+import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, where } from './approval.js';
+import { already, askWhich, asksOnce, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -42,14 +42,9 @@ import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, us
 /** @import { Plan, PlanPart, ReadableRoom, ReposSpec } from './route.js' */
 /** @import { Args, KeptKind } from './args.js' */
 
-// A program name that resolves: a path to a file, or a name found on PATH.
-/** @param {string} prog */
-function onPath(prog) {
-  if (!prog || !/^[\w./+-]+$/.test(prog)) return false;
-  if (prog.includes('/')) return fs.existsSync(prog);
-  return String(process.env.PATH || '').split(path.delimiter).some((d) => { try { return fs.statSync(path.join(d, prog)).isFile(); } catch { return false; } });
-}
-import { splitGlobs, validGlob, matchesAny } from './glob.js';
+import { splitGlobs, validGlob } from './glob.js';
+import { anyFileMatches, nothingHere, onPath, replacesBare, severalRepos } from './here.js';
+import { fromHere } from './within.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
 
 /** --since, read; a refusal when it can't be. @param {string} name @param {Record<string, unknown>} opt */
@@ -67,16 +62,17 @@ function askedForStats(host) {
 
 const HELP = (/** @type {string} */ title) => `${title}
 
-  sutarta place --kind decision|convention|lesson --text '…' --who '…' [--when '…'] --why '…' --where <folder>|all
+  sutarta place --kind decision|convention|lesson --text '…' --who '…' --why '…' --where <folder>|all
       a lesson learned from a failure: --failed '<the command that failed>' instead of --who
       Where a lasting rule goes and the exact line to write. Writes nothing itself.
-  sutarta remember --kind hold|task|moment|block|note --text '…' --who '…' [--when '…'] --why '…'
+  sutarta remember --kind hold|task|moment|block|note --text '…' --who '…' --why '…'
       hold:   --until '<what ends it>' --ends '<YYYY-MM-DD|branch|tag <name>|none>' --paths '<glob>[,<glob>]'
       task:   --task '<the kind of task, in the words people use>' [--trigger '<command>[,<command>]'] [--until '…' --ends '…']
       moment: --before '<command>' --run '<the command that must run first>' [--until '…' --ends '…']
       block:  --run '<commands that break the rule, comma-separated>' and/or --paths '<files it protects>' [--written '<file that already says so>'] [--start strict: said outright, stopped from the first time] [--until '…' --ends '…']
       note:   --about '<topics, comma-separated>' [--files '<globs>'] [--until '…' --ends '…']  a fact the other repos must account for
       each ends by itself after the day, once the branch is merged, or once git here has the tag, that --ends gives; --text: at most ${TEXT_MAX} characters
+      said on an earlier day (here and in place): --when '<yesterday|N days ago|YYYY-MM-DD>'; left out, it is dated today
       other repos (with a shared space): --repos this|all|<names> [--room <name>]; one agent only: --for <host>
       a correction: --replaces <id>[,<id>]: it takes that rule's place, which ends; the person approves it only when less would hold than before
       Keeps a rule that ends or applies only at one moment. The plugin brings it up by itself.
@@ -260,6 +256,9 @@ function forOption(cmd, opt) {
 // A shared space by its name (repos.json `name`, else the last part of its location).
 /** @param {{ id: string, url: string }} t */
 const roomLabel = (t) => rooms(dataRoot, host.env).find((r) => r.id === t.id)?.name || t.url;
+// A day given as a date and a week or more past: how many days, else 0. An agent that isn't told today's date makes one up.
+/** @param {unknown} when @param {string} said */
+const longAgo = (when, said) => { const n = /^\s*\d{4}-/.test(String(when ?? '')) ? daysAgo(said) : 0; return n >= 7 ? n : 0; };
 // The agent says the scope back to the person, so a wrong reading of their words is caught at once.
 /** @param {Memory} m */
 const homeName = (m) => String(m.meta.repo || 'the repo it was said in').split('/').pop();
@@ -276,27 +275,6 @@ function scopeSpec(cmd, opt) {
 }
 // The name a repo has in the rooms this machine reads, or null.
 const nameIn = (/** @type {string|null} */ key) => nameInRooms(dataRoot, host.env, key);
-// Whether any file of a repo matches these globs (a walk that stops at the first match, skipping
-// .git and dependency and build folders, at most 20,000 entries: past that it says yes).
-/** @param {string} root @param {string[]} globs */
-function anyFileMatches(root, globs) {
-  const SKIP = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', '.venv', 'venv', 'target', '.cache']);
-  let seen = 0;
-  /** @param {string} dir @param {string} rel @returns {boolean} */
-  const walk = (dir, rel) => {
-    /** @type {fs.Dirent[]} */
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
-    for (const e of entries) {
-      if (++seen > 20000) return true;
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) { if (!SKIP.has(e.name) && (matchesAny(globs, r, root) || walk(path.join(dir, e.name), r))) return true; }
-      else if (matchesAny(globs, r, root)) return true;
-    }
-    return false;
-  };
-  return walk(root, '');
-}
 // For a rule kept for other repos: the repos on disk where its --paths match no file (each read as
 // that repo reads them), as one sentence, or ''.
 /** @param {Project} project @param {Plan} plan @param {string[]|undefined} globs */
@@ -621,7 +599,9 @@ const commands = {
           ? `\nShared space: ${noteHint(others)} If it is one, run that instead of the edit above; if it only concerns this repo, make the edit. A convention for other repos too: sutarta place … --repos <names>.`
           : `\nShared space: ${store.team.url} also lists ${others.join(', ')}. If this is something those repos must account for, the person has to say yes to that shared space first (sutarta shared accept); then record it as a note (sutarta remember --kind note) instead of the edit above.`;
       }
-      out(r.text + hint);
+      const long = opt.from === undefined ? longAgo(opt.when, resolveWhen(opt.when) || '') : 0;
+      const day = long ? `\nThe line says it was decided ${long} days ago. If it was said now, that day is wrong: don't make this edit, run this again without --when.` : '';
+      out(r.text + day + hint);
       bumpSaved(store, String(opt.kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)), ...(typeof opt.from === 'string' ? { placed_from: opt.from } : {}) });
       return 0;
     }
@@ -635,6 +615,8 @@ const commands = {
     const when = resolveWhen(opt.when ?? 'today');
     if (!when) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
     checkSecrets(store, 'sutarta place', placed(opt), true);
+    const long = longAgo(opt.when, when);
+    if (long && asksOnce(store, 'day', [text, when])) throw new Refusal(4, `sutarta place: nothing was saved yet: --when '${when}' is ${long} days ago. If it was said now, run this again without --when; if it was said on that day, run the same command again.`);
     const plan = planFor('place', project, store, spec, opt);
     const myName = (/** @type {PlanPart} */ p) => namesHere(project, p.room);
     let here = false;
@@ -690,13 +672,17 @@ const commands = {
     if (kind === 'block' && typeof opt.run !== 'string' && typeof opt.paths !== 'string') throw new Refusal(2, KEPT.block.msg);
     // From here every option is its text, or wasn't given.
     const value = (/** @type {string} */ k) => textOf('remember', opt, k);
-    const until = value('until'), givenEnd = value('ends'), run = value('run'), paths = value('paths'), trigger = value('trigger'), writtenIn = value('written'), start = value('start');
+    const until = value('until'), givenEnd = value('ends'), run = value('run'), given = value('paths'), trigger = value('trigger'), writtenIn = value('written'), start = value('start');
     const task = value('task') || '', before = value('before') || '', about = value('about') || '';
     if (start !== undefined && !/^(?:strict|watch)$/.test(start)) throw new Refusal(2, 'sutarta remember: --start is strict (stopped from the first time: the person said never, outright) or watch (held back once, then stopped).');
     if (writtenIn !== undefined && !fs.existsSync(path.resolve(project.root, writtenIn))) throw new Refusal(2, `sutarta remember: --written '${writtenIn}' is not a file here. Nothing was saved. Give the file that already says so, from this project's root, or leave it out.`);
     if (writtenIn !== undefined && start === 'watch') throw new Refusal(2, 'sutarta remember: a rule that is already written down (--written) is stopped from the first time, so --start watch would be lost. Nothing was saved. Leave one of them out.');
-    const bad = paths !== undefined ? splitGlobs(paths).find((g) => !validGlob(g.replace(/^[a-z0-9._-]{1,40}:/, ''))) : null;
+    const bad = given !== undefined ? splitGlobs(given).find((g) => !validGlob(g.replace(/^[a-z0-9._-]{1,40}:/, ''))) : null;
     if (bad) throw new Refusal(2, `sutarta remember: --paths '${bad}' is not a glob I can read. Use folder/**, a file, or {a,b} with both braces.`);
+    // From the project's root, however they were given (/ui/a.html, ~/shop/ui/**): drafted (replace.js) reads them the same way.
+    const from = given === undefined ? null : fromHere(splitGlobs(given), { root: project.root, names: store.team?.names, far: !!spec });
+    if (from?.no) throw new Refusal(2, `sutarta remember: --paths ${from.no}. Nothing was saved.`);
+    const paths = from?.globs.join(',');
     const all = paths !== undefined ? splitGlobs(paths).find((g) => /^(?:\.\/?|\*+(?:\/\*+)*)$/.test(g.replace(/^[a-z0-9._-]{1,40}:/, '').trim())) : null;
     if (all) throw new Refusal(2, `sutarta remember: --paths '${all}' covers every file, so it would stop all work. A ${kind} covers the folders or files it is about; a habit or preference ("keep commits to one file") is not a ${kind}. If it applies to one kind of task, it is a task rule (sutarta remember --kind task --task '<e.g. commit>', with --until '<when it ends>' if it is only for a while); if it lasts and applies to all work, it is a convention (sutarta place).`);
     if (opt.files === true) throw new Refusal(2, "sutarta remember: --files needs globs, e.g. --files '**/values*.yaml, **/*.env*'");
@@ -709,7 +695,7 @@ const commands = {
     const said = resolveWhen(opt.when ?? 'today');
     if (!said) throw new Refusal(2, `sutarta remember: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
     checkSecrets(store, 'sutarta remember', ['text', 'who', 'why', 'until', 'ends', 'paths', 'task', 'before', 'run', 'trigger', 'written', 'about', 'files'].map((k) => [`--${k}`, opt[k]]), !!spec || (!!store.team && (store.team.inFolder || (store.team.accepted && opt.audience !== 'me'))));
-    const me = whoami(project.root);
+    const me = whoami(project.root), long = longAgo(opt.when, said);
     /** @type {MetaDraft} */
     const meta = { kind, decided_by: whoSaid('remember', who, project.root).split(/, | and /), said_at: said, recorded_by: me, why: /^none$/i.test(why) ? null : why };
     if (forHosts) meta.for = forHosts;
@@ -808,7 +794,7 @@ const commands = {
     // Said before, as it is: that one is kept. About the same thing as another: the agent judges, once, which it is.
     const { same, twins, near: alike } = already(plan ? plan.parts.map((p) => ({ meta: partMeta(meta, p), room: p.room })) : [{ meta, room: null }], text, replaced, { store, project, dataRoot, env: host.env });
     // Put in its own place, with nothing about it changed, not who said it or why either.
-    const itself = olds.length === 1 && twins.every(({ meta: t }) => (t.id === replaced[0] || (!!t.group && t.group === olds[0].m.meta.group)) && sameSource(meta, t));
+    const itself = olds.length === 1 && twins.every(({ meta: t }) => (t.id === replaced[0] || (!!t.group && t.group === olds[0].m.meta.group)) && sameSource(meta, t) && t.said_at === said);
     if (same && (!olds.length || itself)) {
       const ids = same.map((m) => m.meta.id);
       out(`Already kept as ${ids.join(' and ')} (${attribution(same[0].meta, { me })}): nothing new was saved.${sameSource(meta, same[0].meta) ? '' : ` It keeps who said it and why as they are; to change them, run this again with --replaces ${ids[0]}.`}`);
@@ -823,10 +809,15 @@ const commands = {
       try { if (!lessens(its, () => ({ store, project, dataRoot, env: host.env }))) olds.push(...toReplace(project, store, its)); } catch (e) { if (!(e instanceof Refusal)) throw e; }
     }
     const near = alike.filter(({ m }) => !olds.some(({ m: { meta: o } }) => o.id === m.meta.id || (!!o.group && o.group === m.meta.group)));
-    if (near.length && !olds.length) {
-      const which = askWhich(near, text, store);
-      if (which) throw new Refusal(4, `sutarta remember: ${which}`);
-    }
+    // Of a rule for this repo, code can tell whether it covers anything. Both questions at once: the same again is one yes.
+    // A project of several repos (one entry of repos.json) shares its rules: one may be about the files of another of them.
+    const several = !plan && meta.audience === 'team' && severalRepos(store);
+    const bare = plan ? null : nothingHere(project.root, { kind, text, paths: meta.paths, runs: [meta.run || []].flat(), several }, store);
+    const asks = [near.length && !olds.length ? askWhich(near, text, store) : '', bare?.ask() || ''].filter(Boolean);
+    if (asks.length) throw new Refusal(4, `sutarta remember: ${asks.join('\nAlso: ')}`);
+    if (bare?.note) ends = bare.note + ends.replace(' It is in force now: what it covers is stopped before it runs.', ' From then on it is stopped before it runs.').replace(' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.', ' From then on it is held back once as a reminder; if it is broken again it is blocked.');
+    if (from?.moved.length) ends = ` Read from ${plan ? "each repo's" : "this project's"} root: --paths ${from.moved.map((g) => `'${oneLine(g, 120)}'`).join(', ')}.${ends}`;
+    const day = long ? ` It is kept as said on ${said}, ${long} days ago. If it was said now, that day is wrong: run this again without --when, with --replaces <new>.` : '';
     if (near.length) meta.beside = near.slice(-50).map(({ m }) => m.meta.id); // the agent has seen them: nobody is told of these again
     const others = near.length && olds.length ? ` Also about the same thing: ${near.slice(-5).map(({ m }) => `${m.meta.id} ("${oneLine(m.body.split('\n')[0], 120)}")`).join(', ')}. If one of them says what this one does, run this again with --replaces <its id>.` : '';
     if (plan) {
@@ -834,7 +825,7 @@ const commands = {
       const ended = takePlace(project, store, olds, r.ids, { drop: r.undo, keep: r.send }), sent = r.send();
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}${others}${now}`);
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}${others}${now}`);
       bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
       return 0;
     }
@@ -844,7 +835,7 @@ const commands = {
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
     const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
-    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}${now}`);
+    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${day.replace('<new>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}${now}`);
     bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
     return 0;
   },
@@ -1168,21 +1159,6 @@ const commands = {
   },
 };
 
-// The options each command takes. Any other is refused (exit 2), so a flag this version doesn't know
-// is never silently dropped (a hold given --repos by a newer skill would otherwise apply everywhere).
-/** @type {Record<string, string[]>} */
-const FLAGS = {
-  help: [], status: [], stats: ['all', 'since'], report: ['since', 'names'],
-  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'repos', 'room', 'from', 'decline', 'until', 'ends'],
-  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'ends', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'audience', 'repos', 'room', 'files', 'for', 'replaces'],
-  end: ['who', 'why'],
-  move: ['to'],
-  team: ['team', 'as', 'join', 'name'],
-  shared: ['team', 'as', 'join', 'name'],
-  list: ['all', 'kind', 'task', 'json'],
-  why: [], check: ['staged'], hook: [],
-};
-
 // The commands that keep or change a rule, and how many words each takes beside its options. Any more are the rest
 // of a text without quotes, and an option given twice keeps only its last value: refused, or half a rule is kept.
 /** @type {Record<string, number>} */
@@ -1215,7 +1191,7 @@ export async function main(argv, { host: h }) {
   if (opt.help !== undefined || pos.includes('-h')) return commands.help({ pos: [], opt: {} });
   const cmd = Object.hasOwn(commands, name) ? commands[name] : null;
   if (!cmd) { err(`sutarta: unknown command "${name}". Run: sutarta help`); return 2; }
-  const unknown = Object.keys(opt).filter((k) => !(FLAGS[name] || []).includes(k));
+  const unknown = unknownOptions(name, opt);
   if (unknown.length) { err(`sutarta ${name}: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `--${k}`).join(', ')}: nothing was done. Run: sutarta help`); return 2; }
   if (Object.hasOwn(WORDS, name)) {
     const more = pos.slice(WORDS[name]);
@@ -1231,6 +1207,9 @@ export async function main(argv, { host: h }) {
   try {
     const asks = sensitive(argv, { host: h, project: projectHere });
     const no = asks && !approved(argv);
+    // Before anyone is asked to approve it: does the new rule cover anything?
+    const bare = no && !('place' in asks) && name === 'remember' ? replacesBare(opt, replacing(h, projectHere())) : '';
+    if (bare) throw new Refusal(4, `sutarta remember: ${bare}`);
     if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nameIt(h, asks, argv)}`);
     if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${h.asks ? `Next, ${nextStep(argv)}\nIf that is what you ran, leave it to them: they can run it themselves, ${where(h, asks)}.` : `They can't be asked here. ${leftToThem(h, argv)}`}`);
     const code = cmd({ pos, opt });
