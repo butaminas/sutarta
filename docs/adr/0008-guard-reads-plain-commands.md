@@ -20,7 +20,9 @@ agent that takes a short way on its own, not one that wants to get around it. It
 - **Refused:** a write, copy, move, link, unpack or download that lands on such a path, and a whole folder or an
   archive put over a folder above one. For `settings.json` also a line that names it where what it does can't be told.
 - **Passes:** reading, copying elsewhere, a mention in a text.
-- **Not seen:** what a script, a variable or a program it doesn't know as one that writes does with a path it doesn't show.
+- **Not seen:** what a script, a variable or a program it doesn't know as one that writes does with a path it doesn't show; and, on a
+  `settings.json` that isn't the session's own, a script written and run in one line, the other outputs of `curl`, `wget`
+  and `rsync` (headers, a log), and `tar` extracting onto the file by its name.
 
 ## Consequences
 - **It isn't extended case by case.** Another way around it is expected, and no reason for another rule. A false alarm
