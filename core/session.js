@@ -468,7 +468,7 @@ const byRoom = (named) => {
   /** @type {Map<string, string[]>} */
   const g = new Map();
   for (const x of named) g.set(x.room.name, [...(g.get(x.room.name) || []), x.self ? `${x.name} (this repo)` : x.name]);
-  return [...g].map(([room, names]) => `${names.join(', ')} in space "${room}"`).join('; ');
+  return [...g].map(([room, names], i) => `${names.join(', ')} in ${i ? '' : 'space '}"${room}"`).join('; ');
 };
 const RECORD_FOR = (/** @type {Host['words']} */ w) => `For them: --repos <names> with the ${w.remember} (a rule, a note) or sutarta place (a convention); if the person's words could mean different repos, ask which.`;
 // The start line: where what is recorded here goes, the repos the session reaches, and how to record

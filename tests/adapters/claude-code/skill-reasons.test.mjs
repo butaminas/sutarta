@@ -44,9 +44,9 @@ test('a lesson: a fix in the code or a script is not a record', () => {
 
 test('the skill and the note after a failure say the same about a lesson', () => {
   for (const sure of [true, false]) {
-    const q = lessonLine({ remember: 'sutarta:remember skill' }, sure);
-    assert.match(q, /with the sutarta:remember skill and the cause you saw as its reason/);
+    const q = lessonLine(sure);
+    assert.match(q, /sutarta place --kind lesson --failed '<that command>' .*--why '<the cause you saw>'/);
     assert.match(q, /instruction files or sutarta say it already/);
-    assert.match(q, /the fix sitting in the code or a script is no record/);
+    assert.match(q, /The fix sitting in the code or a script is no record/);
   }
 });
