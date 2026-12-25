@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-25
+
 ### Fixed
 
 - **Holds and blocks on files now see shell commands that write there without spelling the file out.** With `src/` on hold, these used to pass: a write through a link in the project or into another worktree of the repo, `git stash -- <file>`, `apply_patch` typed in the shell, `tar`, `unzip`, `scp` and `ditto`, most downloads with `curl` and `wget`, and the content of a folder copied with `rsync`. What an archive holds isn't read, so unpacking one is refused in a folder that is on hold, not when only a file in it is.
@@ -366,7 +368,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/butaminas/sutarta/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/butaminas/sutarta/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/butaminas/sutarta/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/butaminas/sutarta/compare/v0.9.0...v0.9.1
