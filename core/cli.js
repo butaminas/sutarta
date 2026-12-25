@@ -1249,6 +1249,8 @@ export async function main(argv, { host: h }) {
     if (e instanceof ReadOnlyError) { err(`sutarta ${name}: nothing was saved: ${e.message}. Tell the person.`); return 1; }
     if (e instanceof SecretError) { err(`sutarta ${name}: ${e.message}. Nothing was saved. Memories never hold a secret: run it again without the value, and tell the person it isn't kept.`); return 3; }
     // The disk is full, a folder can't be written: said as it is, without the program's own trace.
+    const shut = e instanceof Error && 'code' in e && /^(?:EPERM|EACCES|EROFS)$/.test(String(e.code)) && h.words.inSandbox;
+    if (shut) { err(`sutarta ${name}: nothing was saved, as this ran in ${shut}`); return 1; }
     if (e instanceof Error && 'code' in e && /^E[A-Z]+$/.test(String(e.code))) { err(`sutarta ${name}: ${messageOf(e)}, so it could not be done. Tell the person; sutarta list shows what is kept.`); return 1; }
     throw e;
   }

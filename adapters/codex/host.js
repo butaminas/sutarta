@@ -51,6 +51,9 @@ const words = {
   setStats: (on) => `run "sutarta stats ${on ? 'on' : 'off'}" in their own terminal`,
 };
 
+// Only the agent's shell has CODEX_TOOL_CALL_ID, and that shell is in the sandbox; the hook that runs a plain command isn't.
+const inSandbox = "Codex's sandbox. What is kept is fine, and nothing is wrong with the disk. Run the same sutarta command again as a call of its own, on one line, with each text in single quotes ('\\'' for one inside): sutarta then runs it outside the sandbox.";
+
 /** @param {{ env?: Env, transcriptPath?: string|null }} [from] @returns {Host} */
 export function createHost({ env: given = process.env, transcriptPath = null } = {}) {
   const env = ownEnv(given, NAME), data = dataFolder(env, NAME) || env.PLUGIN_DATA || null;
@@ -84,6 +87,6 @@ export function createHost({ env: given = process.env, transcriptPath = null } =
     byPerson: () => !(env.SUTARTA_SESSION || env.CODEX_TOOL_CALL_ID),
     heard: () => heardWords(transcriptPath),
     handOff() { /* Codex has no way to give the agent's shell anything at the start: command.js does it per call */ },
-    words,
+    words: env.CODEX_TOOL_CALL_ID ? { ...words, inSandbox } : words,
   };
 }

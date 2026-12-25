@@ -134,6 +134,53 @@ test('called by its full path, it is the same command: it saves outside the sand
   }
 });
 
+const alone = (text, more = '') => `sutarta remember --kind hold --text ${text} --who Ana --why none --until 'the audit' --ends none --paths 'docs/**'${more}`;
+test('a rule with a backtick or a $ in single quotes is saved by the hook, letter for letter', () => {
+  for (const [text, kept] of [
+    ["'Use `member`, not user'", 'Use `member`, not user'], ["'Prices start with $ and `$(touch pwned)`'", 'Prices start with $ and `$(touch pwned)`'], ["'Don'\\''t write `$HOME`'", "Don't write `$HOME`"], ["'`a`'\\''`b` \\ $'", "`a`'`b` \\ $"], ["'Say \"`x`; $y\"'", 'Say "`x`; $y"'],
+  ]) {
+    const s = start(); s.says('go on');
+    const { updatedInput: { command } } = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: alone(text) }, tool_use_id: 'exec-1' }).hookSpecificOutput;
+    assert.doesNotMatch(command, /export SUTARTA_HOST/, text);
+    assert.equal(asWritten(command), alone(text));
+    const r = ok(spawnSync('sh', ['-c', command], { cwd: s.root, encoding: 'utf8', env: { ...PRELOADED, PATH: process.env.PATH } }));
+    assert.match(r.stdout, /Recorded hold/, text);
+    assert.ok(ok(s.sutarta('list')).stdout.includes(kept), text);
+    assert.ok(!fs.existsSync(path.join(s.root, 'pwned')));
+  }
+});
+
+test('nothing else leaves the sandbox: what a shell would work out, and any other command on the line', () => {
+  const s = start(); s.says('go on');
+  for (const line of [
+    alone('"Use `touch pwned`"'), alone('"Use $(touch pwned)"'), alone('"Use $HOME"'), alone('"Use \\$HOME"'), alone('"Use \\`x\\`"'), alone('"It\'s `touch pwned`"'), alone("$'Use `x`'"), alone('$"Use x"'), alone("'Use '`touch pwned`"), alone("'Use '$HOME"), alone("'Use '\\$HOME"), alone("'Use '\\'`touch pwned`\\'"), alone("'a'$'b'"),
+    alone("'Use `x`'", '; touch pwned'), alone("'Use `x`'", ' && touch pwned'), alone("'Use `x`'", ' | tee pwned'), alone("'Use `x`'", ' > pwned'), alone("'Use `x`'", ' &'), alone("'Use `x`'", '\ntouch pwned'), alone("'Use `x`\n$y'"), `${alone("'Use `x`'")}\n${alone("'Use `y`'")}`,
+    `cd docs && ${alone("'Use `x`'")}`, `A=\`x\` ${alone("'Use `x`'")}`, `echo '\`' ; ${alone("'Use `x`'")}`, alone("'Use `x`"), alone("'Use `x`' '"), `(${alone("'Use `x`'")})`,
+  ]) {
+    const command = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: line }, tool_use_id: 'exec-1' })?.hookSpecificOutput?.updatedInput?.command;
+    if (command) assert.match(command, /\nexport SUTARTA_HOST=/, line); // only made findable: it stays in the sandbox
+  }
+  assert.doesNotMatch(ok(s.sutarta('list')).stdout, /Use/);
+  assert.ok(!fs.existsSync(path.join(s.root, 'pwned')));
+  // Ending a rule stays the person's, however its words are quoted.
+  ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Use `x`', '--who', 'Ana', '--why', 'none', '--until', 'x', '--ends', 'none', '--paths', 'docs/**'));
+  const id = /\d{8}-[0-9a-f]{8}/.exec(ok(s.sutarta('list')).stdout)[0];
+  assert.match(s.tries(shell(`sutarta end ${id} --why '\`x\` is $done'`)).refused, /can't be asked here/);
+});
+
+test('saving from inside the sandbox fails with what to do, not with a fault of the storage', { skip: process.getuid?.() === 0 && 'root can write anywhere' }, () => {
+  const s = start(); s.says('go on');
+  fs.rmSync(s.data, { recursive: true }); fs.mkdirSync(s.data); fs.chmodSync(s.data, 0o500);
+  try {
+    const { stderr, status } = s.agentShell(`true && ${alone("'Use x'")}`);
+    assert.equal(status, 1);
+    assert.match(stderr, /^sutarta remember: nothing was saved, as this ran in Codex's sandbox\. .*Run the same sutarta command again as a call of its own, on one line, with each text in single quotes/);
+    assert.doesNotMatch(stderr, /EPERM|EACCES|permission denied|Tell the person/);
+    // Outside the sandbox it is a fault of the folder.
+    assert.match(s.personRuns('remember', '--kind', 'hold', '--text', 'Use x', '--who', 'Ana', '--why', 'none', '--until', 'x', '--ends', 'none', '--paths', 'docs/**').stderr, /permission denied/);
+  } finally { fs.chmodSync(s.data, 0o700); }
+});
+
 test('when Codex only looks at a call, nothing is saved', () => {
   const s = start(); s.says('go on');
   const o = s.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: "sutarta remember --kind hold --text 'Wait' --who Ana --why none --until x --ends none --paths 'docs/**'" }, tool_use_id: 'exec-1', review_only: true });

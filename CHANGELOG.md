@@ -4,6 +4,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- **In Codex, a rule with a backtick or a `$` in its text can be saved,** such as "Use `member`, not user". It stayed in Codex's sandbox and failed. In Claude Code, such a rule no longer brings up a permission prompt.
+- When Codex runs a sutarta command inside its sandbox, where it can't save, the agent is told how to run it so that it can. It took the error for a fault of the disk.
+
 ## [0.13.0] - 2026-12-25
 
 ### Fixed
