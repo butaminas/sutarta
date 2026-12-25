@@ -8,6 +8,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **Holds and blocks on files now see shell commands that write there without spelling the file out.** With `src/` on hold, these used to pass: a write through a link in the project or into another worktree of the repo, `git stash -- <file>`, `apply_patch` typed in the shell, `tar`, `unzip`, `scp` and `ditto`, most downloads with `curl` and `wget`, and the content of a folder copied with `rsync`. What an archive holds isn't read, so unpacking one is refused in a folder that is on hold, not when only a file in it is.
 - Fewer false alarms from holds: `cp -r lib/. src/`, `cp lib/* src/`, `git mv a.txt src/` and `git stash -- src` are refused only when they change a file on hold, and `rsync -n` never is.
+- When the folder with your rules can be listed but its files can't be opened (say after `chmod 600` on it), your holds and blocks go on as they were last read, and you are told. Before, they all stopped without a word.
+- Once a rule's file can be read again, sutarta stops saying that it can't, also when you only gave back its permissions.
+- When a session was killed while it saved something, the next one no longer waits several seconds at its start.
+- When a session was killed while it saved something and several others came next at the same moment, two of them could write at once and one saved change could be lost. No longer.
+- The notice about a closed folder also says that a rule ended since then isn't known.
 
 ## [0.10.0] - 2026-12-25
 

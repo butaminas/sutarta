@@ -12,6 +12,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { serialize, parse } from './frontmatter.js';
 import { redact, redactDeep, findSecrets, splitGuesses, CERTAIN, guardSecrets, storeSecrets } from './secrets.js';
@@ -76,29 +77,109 @@ function readJson(file, fallback) {
 }
 
 export const LOCKED = 'store is locked';
-// Run fn while holding a lock folder. A lock older than staleMs was left by a process that died.
+// Who holds a lock: its process, and where that number means that process. Two machines on one shared disk may have the same
+// name, so: this start of this machine and this container, or its network address. '': not known, so nobody is taken for gone.
+let where = /** @type {string|null} */ (null);
+function here() {
+  if (where !== null) return where;
+  let id = '';
+  try {
+    id = process.platform === 'linux' ? `${fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8')} ${fs.readlinkSync('/proc/self/ns/pid')}`
+      : Object.values(os.networkInterfaces()).flat().find((n) => n && !n.internal && /[1-9a-f]/.test(n.mac))?.mac || '';
+  } catch { /* not known */ }
+  return (where = id && shortHash(`${os.hostname()} ${id}`));
+}
+/** Was it left by a process of this machine that is gone? Not known: no. @param {string} owner */
+function leftBehind(owner) {
+  const [pid, , at] = owner.split('.');
+  if (!at || at !== here() || !(Number(pid) > 0)) return false;
+  try { process.kill(Number(pid), 0); return false; } catch (e) { return codeOf(e) === 'ESRCH'; }
+}
+// What another process on the same lock can cause: it was there, it had just gone. On macOS that can
+// also be EINVAL (a file made in a folder that is being renamed); on Windows a file that another one reads gives EPERM or EACCES.
+const PASSING = ['EEXIST', 'ENOTEMPTY', 'ENOENT', 'EINVAL', 'EBUSY', ...(process.platform === 'win32' ? ['EPERM', 'EACCES'] : [])];
+/** @param {unknown} e */
+const passing = (e) => PASSING.includes(String(codeOf(e)));
+/** @param {string} lock */
+const holder = (lock) => { try { return fs.readFileSync(path.join(lock, 'owner'), 'utf8'); } catch { return ''; } };
+// Where a lock goes that someone left behind: a folder with its owner's name, which stays. So a lock is moved away once:
+// whoever comes later with the same news finds the place taken, and the lock that is there by then is not touched.
+/** @param {string} lock @param {string} owner */
+const graveOf = (lock, owner) => `${lock}.stale.${shortHash(owner)}`;
+/** Remove what a lock left beside it, if older than ms (a process that is late by a day is not to be expected). @param {string} lock @param {number} [ms] */
+export function clearLock(lock, ms = 0) {
+  const dir = path.dirname(lock), base = path.basename(lock);
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.startsWith(`${base}.stale.`) && !f.startsWith(`${base}.new.`)) continue;
+      const at = path.join(dir, f);
+      try { if (Date.now() - fs.statSync(at).mtimeMs >= ms) fs.rmSync(at, { recursive: true, force: true }); } catch { /* another one did */ }
+    }
+  } catch { /* next time */ }
+}
+/** Move a lock away that was left behind. @param {string} lock @param {number} staleMs @param {() => boolean} put @returns {'taken'|'free'|''} '': it is someone's */
+function moveAway(lock, staleMs, put) {
+  const owner = holder(lock);
+  let at = 0;
+  try { at = fs.statSync(lock).mtimeMs; } catch { return ''; }
+  const old = Date.now() - at > staleMs;
+  if (!old && !leftBehind(owner)) return '';
+  if (!owner && put()) return 'taken'; // empty: killed before its name was in it
+  try {
+    const now = new Date();
+    fs.utimesSync(lock, now, now); // the age of the grave counts from here
+    // Still the same one, now that its owner is known to be gone: so it won't leave by itself, only to that grave.
+    if (holder(lock) !== owner) return '';
+    fs.renameSync(lock, graveOf(lock, owner || String(at)));
+  } catch { return ''; }
+  clearLock(lock, 24 * 3600e3);
+  return 'free';
+}
+// Run fn while holding a lock folder. One whose process is gone is taken at once; where that can't be told, one older than staleMs.
 /** @template T @param {string} lock @param {() => T} fn @param {{ staleMs?: number, tries?: number }} [opts] @returns {T} */
 export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
   fs.mkdirSync(path.dirname(lock), { recursive: true });
-  const me = `${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
-  for (let i = 0; ; i++) {
-    try { fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'owner'), me); break; } catch (e) {
-      if (codeOf(e) !== 'EEXIST') throw e;
+  const me = `${process.pid}.${crypto.randomBytes(4).toString('hex')}.${here()}`, mine = `${lock}.new.${me}`;
+  let since = 0;
+  // The lock appears with its owner's name in it, in one step. That fails if there is one with a name in it.
+  const put = () => {
+    const now = new Date();
+    since = now.getTime();
+    fs.utimesSync(mine, now, now);
+    try { fs.renameSync(mine, lock); } catch (e) { if (!passing(e)) throw e; return false; }
+    // Again: asleep between the two (a laptop closed there), it would wake with a lock that looks left behind.
+    try { const t = new Date(); fs.utimesSync(lock, t, t); since = t.getTime(); } catch { /* the first time counts */ }
+    return true;
+  };
+  try {
+    fs.mkdirSync(mine);
+    fs.writeFileSync(path.join(mine, 'owner'), me);
+    for (let i = 0; ;) {
+      let odd = null;
       try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) {
-          // Rename first: of two processes that saw the same stale lock, only one rename succeeds.
-          const grave = `${lock}.stale.${process.pid}.${crypto.randomBytes(3).toString('hex')}`;
-          try { fs.renameSync(lock, grave); fs.rmSync(grave, { recursive: true, force: true }); } catch { /* the other one won */ }
-          continue;
-        }
-      } catch { continue; }
-      if (i > tries) throw new Error(LOCKED);
+        // Versions up to 0.10.0 make the folder first and write the name then: never put ours over such an empty one.
+        // (On Windows nothing is renamed over a folder, empty or not.)
+        if (process.platform !== 'win32') fs.mkdirSync(lock);
+        if (put()) break;
+      } catch (e) {
+        if (!passing(e)) throw e;
+        if (codeOf(e) !== 'EEXIST') odd = e;
+      }
+      const got = moveAway(lock, staleMs, put);
+      if (got === 'taken') break;
+      if (got === 'free') continue;
+      if (i++ > tries) throw odd || new Error(LOCKED);
       sleep(20);
     }
-  }
+  } catch (e) { fs.rmSync(mine, { recursive: true, force: true }); throw e; }
   try { return fn(); } finally {
-    // Release only our own lock: if it was taken over as stale, it is someone else's now.
-    try { if (fs.readFileSync(path.join(lock, 'owner'), 'utf8') === me) fs.rmSync(lock, { recursive: true, force: true }); } catch { /* gone */ }
+    // Release only our own lock: if it was taken over as stale, it is someone else's now. In one step too.
+    const grave = graveOf(lock, me);
+    for (let i = 0; i < 50 && holder(lock) === me; i++) {
+      try { fs.renameSync(lock, grave); } catch (e) { if (!passing(e)) break; sleep(5); }
+    }
+    // Held so long that another one may just have found it stale: then the grave stays, as above.
+    if (Date.now() - since < staleMs / 2) try { fs.rmSync(grave, { recursive: true, force: true }); } catch { /* cleared later */ }
   }
 }
 
@@ -504,7 +585,8 @@ export class Store {
     const base = path.join(this.indexDir, `scan-${this.indexName}`);
     if (!deep) {
       const c = readJson(`${base}.${which}.json`, /** @type {ScanFile|null} */ (null));
-      if (c && c.v === 3 && c.key === key && Array.isArray(c.items)) { this._scan.bad = c.bad || []; return (this._scan[which] = this.unskip(c.items)); }
+      // With a file that couldn't be read, look again: put right by its permissions, the folder hasn't changed.
+      if (c && c.v === 3 && c.key === key && Array.isArray(c.items) && !c.bad?.length) { this._scan.bad = []; return (this._scan[which] = this.unskip(c.items)); }
     }
     const cached = readJson(`${base}.all.json`, /** @type {ScanFile|null} */ (null));
     const old = cached && cached.v === 3 && Array.isArray(cached.items) ? cached.items : null;
@@ -520,26 +602,33 @@ export class Store {
     const items = [];
     /** @type {string[]} */
     const bad = [];
-    let changed = !old || names.length !== old.length;
+    let changed = !old;
     for (const f of names) {
-      let s;
-      try { s = fs.statSync(path.join(this.memDir, f)); } catch { changed = true; continue; }
       const prev = known.get(f);
+      /** @type {fs.Stats|null} */
+      let s = null;
+      try { s = fs.statSync(path.join(this.memDir, f)); } catch (e) {
+        if (codeOf(e) === 'ENOENT') continue; // gone; anything else: it is there and can't be read
+        bad.push(f);
+        if (prev && !prev.skip) items.push(prev);
+        continue;
+      }
       if (prev && !prev.skip && prev.t === s.mtimeMs && prev.n === s.size) { items.push(prev); continue; }
-      changed = true;
       const m = this.parseFile(f, s);
       if (m === undefined) continue;
-      if (m) { items.push(m); continue; }
+      // Unchanged and read all the same: the index doesn't keep one with a secret in it.
+      if (m) { changed ||= !(prev && prev.t === s.mtimeMs && prev.n === s.size); items.push(m); continue; }
       bad.push(f);
       if (prev && !prev.skip) items.push(prev); // what was last read of it still holds
     }
+    changed ||= items.length !== old?.length || bad.join() !== (cached?.bad || []).join();
     const active = items.filter((i) => i.meta.status === 'active');
     const now = { key, all: items, active, bad, checked: deep };
     this._scan = now;
     this.deep = false;
     // Nothing changed and the folder may still change: the index stays as it is (writing it means a
     // secret check of all of it). Once the folder has settled, it is written with the new key.
-    if (!this.readOnly && !(deep && !changed)) {
+    if (!this.readOnly && (changed || (!deep && !(bad.length && cached?.key === key)))) {
       try {
         this.writeIndex(`${base}.all.json`, key, items, bad);
         this.writeIndex(`${base}.active.json`, key, active, bad);

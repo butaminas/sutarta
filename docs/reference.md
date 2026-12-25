@@ -151,7 +151,7 @@ The plugin itself edits instruction and memory files (these, plans, Claude's aut
 | `after/<session>` | Set when the hook after a tool call must start Node in this session (a failure noted this turn, or a watched block or moment rule the call reached) | Until the next turn's first tool call |
 | `mark-key` | A random key, made on this machine, for the hashes of strings that may be secrets, so a string can't be worked out from its hash alone. Never sent anywhere | Until removed |
 | `no-node-notice` | The day the "needs Node 22+" notice was last shown | Until removed |
-| `.lock`, `shared/<id>/lock` | Short-lived lock folders, so two sessions don't write at once | Removed when done |
+| `.lock`, `shared/<id>/lock` | Short-lived lock folders, so two sessions don't write at once | Removed when done. After a session was killed, a small `.lock.stale.…` or `.lock.new.…` may stay beside it; one older than a day goes when the next such lock is cleared |
 | `shared/<id>/repo/`, `README`, `cloning`, `failed` | A git shared space only: a clone of each one, a note saying what the folder is, a marker while cloning, the last clone error | Until removed |
 | `shared/<id>/accepted` | Your yes to sending to that shared space, on this machine | Until removed; one that came from the option, until you take the URL out of it |
 | `shared/<id>/attempt` | When this machine last tried to sync it (a session started within 90 seconds of that doesn't try again) | Replaced at each try |
