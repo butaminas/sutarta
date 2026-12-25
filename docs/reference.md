@@ -192,7 +192,7 @@ Claude runs it; you can too (`sutarta help`). In a session it is on `PATH`; outs
 | Command | What |
 |---|---|
 | `sutarta place --kind decision\|convention\|lesson --text … --who … --why … --where <folder>\|all` | Where a lasting rule goes and the exact line to write. Writes nothing itself. A lesson takes `--failed '<command>'` instead of `--who`. |
-| `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` (what ends it, in words), `--ends` (the last day as `YYYY-MM-DD`, the branch whose merge ends it, or `tag <name>`; `none`: only you can end it) and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; blocks `--run` and/or `--paths` (`--start strict`: said outright, so stopped from the first time); notes `--about`. Each of them takes `--until` and `--ends`. The text has at most 600 characters. `--replaces <id>[,<id>]`: it takes the place of that rule ([One rule for one thing](#one-rule-for-one-thing)). |
+| `sutarta remember --kind hold\|task\|moment\|block\|note --text … --who … --why …` | Keeps a rule that ends or applies only at one moment. Holds take `--until` (what ends it, in words), `--ends` (the last day as `YYYY-MM-DD`, the branch whose merge ends it, or `tag <name>`; `none`: only you can end it; left out, a day that `--until` names, such as `today`, `Friday` or `the end of the week`, is the last day) and `--paths`; task rules `--task`, `--trigger`; moment rules `--before`, `--run`; blocks `--run` and/or `--paths` (`--start strict`: said outright, so stopped from the first time); notes `--about`. Each of them takes `--until` and `--ends`. The text has at most 600 characters. `--replaces <id>[,<id>]`: it takes the place of that rule ([One rule for one thing](#one-rule-for-one-thing)). |
 | `sutarta end <id> --why …` | A kept rule no longer applies. In a session you approve it first. A block is yours to lift, so the prompt names the block; where nobody can be asked, Claude is refused. You can lift one yourself from a terminal (`SUTARTA_DATA` set to the data folder), or delete its file. |
 | `sutarta list [--all] [--kind k] [--task '<name>']` | What is recorded (`--all` includes ended ones; `--task`: the rules for that task, by any part of its name, or as the session start names it, `in <repo>, <name>`), and the drafts: remarks that may be a rule and weren't saved (the newest 20, kept 90 days). Claude gets each once more; nothing else is made of them. |
 | `sutarta why <path>` | Every rule about a file or folder: what it does there, who said it and why. |
@@ -224,6 +224,14 @@ This is about what the plugin keeps itself: holds, task and moment rules, blocks
 
 You are asked whenever less would hold than before, for every kind of rule: see [What you approve](#what-you-approve). A new wording of a hold, a block or a moment rule isn't asked about, since what it stops doesn't depend on it: Claude tells you in one short sentence what the rule says now. The text of a task rule or a note is all there is of it, so other words (but for case and blanks) are asked about.
 
+### A rule that may be none
+
+Three more things are held back once. Claude is told what sutarta sees and runs the same command again if it is right; you aren't asked.
+
+- **A rule kept as yours of which you said no word** in this session, nor in a remark sutarta kept from an earlier one: often a line of Claude's own instructions. Not asked after a plain "yes" or "ok" from you, when you wrote letters English doesn't have (it may be a translation), for lessons, or when what you said can't be read.
+- **A rule about a command that a block in force here stops.** Claude is told of the block, and that only you can lift it. Not asked when the rule forbids the command too, or for a block that only reminds.
+- **An end that doesn't fit the words**: `--until 'today'` with a later `--ends`, "until Friday" said on a Friday, which can mean today or a week from now, or a weekday and a date that disagree ("Friday 31 December"). For the last two the same command again takes the later day.
+
 ### A rule that covers nothing
 
 A hold on `footer*` where the file is `ui/footer.html`, or a block on `reset script` where the command is `npm run reset`, would be saved and stop nothing. So before `remember` saves a hold, a block or a moment rule for this repo, `sutarta` looks whether anything here matches:
@@ -233,7 +241,7 @@ A hold on `footer*` where the file is `ui/footer.html`, or a block on `reset scr
 
 If nothing does, the rule isn't saved yet: Claude is told what isn't covered and what comes nearest, at most five files and commands. It corrects the command, or runs the same one again, which saves the rule, since a rule for a file that comes later is right. The answer then says that it covers nothing here yet. You aren't asked about any of it. A rule that takes the place of another is looked at before you are asked to approve it.
 
-One match among several patterns or commands is enough. A note for other repos is questioned in the same way when none of them has a file its `--files` match (what git has or ignores there counts), if all of them are on this machine, next to this repo or reached from it. Any other rule for other repos, a rule of a project that is several repos in the shared space, and a program this machine doesn't have when nothing here comes near it are never questioned, nor is anything in a project that has no files yet.
+One match among several patterns or commands is enough. A note for other repos is questioned in the same way when none of them has a file its `--files` match (what git has or ignores there counts), if all of them are on this machine, next to this repo or reached from it, or when `--files` are plain words and no path (`deploy values`). Any other rule for other repos, a rule of a project that is several repos in the shared space, and a program this machine doesn't have when nothing here comes near it are never questioned, nor is anything in a project that has no files yet.
 
 **Paths** are read from the project's root. `/ui/footer.html`, when there is no such file on the machine, and a whole path into the project (`~/shop/ui/**`) are read from there too, and the answer says so. A path outside the project (`/etc/hosts`, `~/.zshrc`, `../other/**`) can't be held, and one of another repo (`api:src/**`) needs `--repos`: both are refused with the reason.
 

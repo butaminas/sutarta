@@ -35,10 +35,10 @@ const native = (root, c) => {
 
 export default {
   name: 'claude-code',
-  can: ['ask', 'allow', 'judge', 'sweep', 'helpers', 'read'],
+  can: ['ask', 'allow', 'judge', 'sweep', 'helpers', 'read', 'heard'],
   remember: 'sutarta:remember skill',
   mainFile: 'CLAUDE.md',
-  session(root, { data = tmpdir(), env = {}, judge = 'off' } = {}) {
+  session(root, { data = tmpdir(), env = {}, judge = 'off', writes = false } = {}) { // writes: the messages stand in the transcript too
     const extra = { SUTARTA_JUDGE: judge, ...env };
     const s = claude(root, data, extra);
     let approval = null; // the command a yes to the last question runs
@@ -48,7 +48,10 @@ export default {
       root, data, first: said(s.first),
       transcript: s.base.transcript_path, // where the hooks read the person's messages
       starts: (source = 'startup') => said(hook('SessionStart', { ...s.base, source }, s.env)),
-      says: (text) => said(s.prompt(text)),
+      says(text) {
+        if (writes) { fs.mkdirSync(path.dirname(s.base.transcript_path), { recursive: true }); fs.appendFileSync(s.base.transcript_path, `${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`); }
+        return said(s.prompt(text));
+      },
       tries(call, helper) {
         const o = s.pre(...native(root, call), by(helper));
         approval = o?.hookSpecificOutput?.permissionDecision === 'ask' ? o.hookSpecificOutput.updatedInput.command : null;

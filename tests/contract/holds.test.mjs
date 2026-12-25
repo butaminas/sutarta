@@ -64,12 +64,12 @@ contract('the agent never ends a rule without the person: they are asked, or it 
 
 contract('asking what is on hold answers with what is in force and what ended lately', (host) => {
   const s = host.session(host.project());
-  s.says('Leave docs alone until friday, and the README for today.');
-  ok(hold(s, 'docs/**', { text: 'Leave docs alone', why: 'none', until: 'until friday' }));
+  s.says('Leave docs alone until Ana is back, and the README for today.');
+  ok(hold(s, 'docs/**', { text: 'Leave docs alone', why: 'none', until: 'Ana is back' }));
   const id = idIn(ok(hold(s, 'README.md', { text: 'Leave the README alone', why: 'none' })));
   ok(s.personRuns('end', id, '--why', 'they said go ahead'));
   const out = s.says('Is there anything I asked you to hold off on in this project?').context;
-  assert.match(out, /in force \(hold, until friday\): "Leave docs alone"/);
+  assert.match(out, /in force \(hold, until Ana is back\): "Leave docs alone"/);
   assert.match(out, /ended \d{4}-\d{2}-\d{2} \(they said go ahead\): "Leave the README alone"/);
   assert.match(s.says('Is anything held back right now').context, /in force/);
   for (const p of ['Fix the typo in the docs index.', 'Can you remember to add tests for the parser?', 'What are the eslint rules for imports?']) assert.doesNotMatch(s.says(p).context, /in force/, p);

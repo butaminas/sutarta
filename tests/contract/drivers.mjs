@@ -10,6 +10,7 @@
 //                'judge'    it can have a message read in the background (host.judges)
 //                'sweep'    it says which files the sweep checks (host.isSwept)
 //                'helpers'  it has helper agents, and says which one made a call
+//                'heard'    a command can look up what the person said (host.heard)
 //                'read'     it has a tool of its own that reads a file (without it the agent uses its shell)
 //   remember   how the agent records something, by the name it knows (host.words.remember)
 //   mainFile   the instruction file a project-wide rule goes in

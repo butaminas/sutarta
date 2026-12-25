@@ -8,11 +8,12 @@ import { complete, isKept, list } from './args.js';
 import { butClasses, expandBraces, splitGlobs } from './glob.js';
 import { attribution } from './render.js';
 import { findInRooms, globsFor, nameIn, planRooms, rebaseGlobs, repoSpec, roomAccepted, roomStore, runIn, siblings } from './route.js';
-import { canonical, endsInGit, endsOn, noteTopics, over, stem } from './rules.js';
+import { canonical, endGiven, endsInGit, noteTopics, over, stem } from './rules.js';
 import { commands, spelled } from './shell.js';
 import { fromHere } from './within.js';
 import { ID_RE, doublesTold, markDoubles, shortHash } from './store.js';
 import { oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
+import { resolveWhen } from './place.js';
 
 /** @import { Spelling } from './disk.js' */
 /** @import { Env } from './host.js' */
@@ -243,7 +244,7 @@ export function drafted(opt, { store, project, dataRoot, env }) {
   const given = text('ends'), until = text('until') ?? given;
   /** @type {End|null} */
   let end = {};
-  if (until !== undefined && !/^none$/i.test(given || '')) { end = endsOn(given ?? until, { root: project.root }); if (!end && !parts && given === undefined) end = {}; }
+  if (until !== undefined && !/^none$/i.test(given || '')) { end = endGiven({ until, ends: given, said: resolveWhen(text('when') ?? 'today') || undefined }, { root: project.root }); if (!end && !parts && given === undefined) end = {}; }
   return { kind: opt.kind, parts, paths, run: text('run') || '', before: text('before') || '', task: text('task') || '', trigger: text('trigger') || '', about: text('about') || '', text: text('text') || '', runs: list(text('run') || '').map((r) => spelled(parts ? runIn(r, project.root) : r)), end, hosts: opt.for === undefined ? null : list(String(opt.for).toLowerCase()), me: opt.audience === 'me', watch: opt.start === 'watch' };
 }
 /** @typedef {NonNullable<ReturnType<typeof drafted>>} Drafted */

@@ -80,6 +80,7 @@ contract('one case: a hold on [A-Z]*.js is about the files that begin with a cap
 
 contract('one case: a shared space, and a note about a file', (host) => onOneCaseDisk(() => {
   const root = app(host), space = tmpdir();
+  put(root, 'server/auth/login.js', 'a\n');
   git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/web.git');
   put(space, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { web: { match: ['example.invalid/acme/web'] } } }));
   const env = { SUTARTA_SHARED: space }, s = host.session(root, { env });
