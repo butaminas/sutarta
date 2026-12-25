@@ -1,6 +1,6 @@
 # A pi adapter
 
-**Yes, pi can meet [the contract](../adapters.md).** No required part is missing. Nothing is built yet.
+**Yes, pi can meet [the contract](../adapters.md).** No required part is missing. Step 2 of [the order of work](#order-of-work) is built; what it does otherwise than planned here stands under [What was built](#what-was-built).
 
 - **Looked at:** pi 1.11.0 (2026-12-21), npm package `@earendil-works/pi-coding-agent`, source at [`v1.11.0`][src]. Its docs: [extensions][ext], [packages][pkg], [context files][conf], [environment][env].
 - **Ran:** that version on macOS with Node 26, on 2026-12-25, in a temp home, with a test extension and a local script in the model's place. No login, no model. **ran** below means seen there; **read** means only in the docs or source.
@@ -75,6 +75,19 @@ About 500 lines in `adapters/pi/` (Codex: 517), 90 for the skill, 350 for the dr
 2. **The adapter, experimental:** all events, refusing, failures, instruction files, `pi` key, driver. Without `asks`: the person runs the commands that need them. Then a few real sessions, and the README section.
 3. **Asking** in the terminal interface, and the guard on pi's settings.
 4. **Connecting instruction files** for pi, and helpers, if people use them.
+
+## What was built
+
+Steps 1 and 2, on 2026-12-25, without a change in core. All contract tests pass but one: pi has no prompts that the agent sets for later. In pi 1.11.0, with a script in the model's place, these were seen: a rule recorded by the agent's own shell command; a hold that refused `edit`, `bash` and a `codemode` script's `write`; the reason in the next request; the same in `pi -p`; a hook that didn't answer, after which every call was refused and the session went on; installing by tag, and a newer tag taking the place of the older.
+
+Otherwise than planned:
+
+- **The guard on pi's settings came forward from step 3.** Without it one plain `pi remove`, or one edit of `settings.json`, would have switched sutarta off, and "a block stops the agent" would not have been true. It covers pi's own commands, both settings files and the installed copy, in plain calls. What it can't cover is in the [README](../../README.md#pi).
+- **Node.** The hook runs in pi's own Node (pi needs a newer one than sutarta). Only a pi that comes as a program goes through `run.sh`.
+- **What counts as typed:** every message that no extension sent, where a person can be shown something (`ctx.hasUI`), RPC mode too. An editor over RPC has a person in it, and as nothing in the chat counts as a yes, a message made up there gains nothing. Step 3 has to look at this again.
+- **`PI_SESSION_ID`** marks a command as the agent's, so a call that names it is refused, as in Codex.
+
+Not decided: **an npm package.** `pi install git:…@<tag>` works and stays on that release; `pi update` doesn't move it. With an npm package, `pi update` would bring new releases. That needs a public package name and a step in the release.
 
 ## Open, as it needs a login or a paid call
 

@@ -263,9 +263,22 @@ Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small mo
 - **Not in this version:** the background check of your messages; a warning when `AGENTS.md` grows long (Codex reads 32 KB); a check of instruction files outside the project; the names in `project_doc_fallback_filenames`.
 - **Not seen:** what is typed into a program that already runs, and files a script changes.
 
+## pi
+
+Tried only with a script in the model's place (pi 1.11.0, macOS, 2026-12-25): [what was seen](design/pi-adapter.md). How to install it, and what it can't stop: [README](../README.md#pi).
+
+- **Where things are kept.** Lasting rules: in each folder pi reads one file, the first of `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` that is there, and a rule goes into that one. pi loads those of the folder it starts in and of the folders above; sutarta hands over the one of a folder below when work reaches it. Holds, blocks, notes and settings: `~/.pi/agent/sutarta/`, or `sutarta/` in the folder `PI_CODING_AGENT_DIR` or `--agent-dir` names.
+- **What needs you.** The same as [in Codex](#codex): sutarta refuses, and gives the command for your own terminal. After `!` in pi it is refused too.
+- **When a check fails or takes over 60 seconds,** the call is refused, whatever tool it is. If anything else of sutarta fails, you are told once and the session goes on.
+- **pi's settings.** The agent can change `settings.json` with its edit tool, but not the entries about sutarta, those that leave an extension or skill out, `shellPath` and `shellCommandPrefix`. In a shell command it can only read that file.
+- **How a command ended** comes from pi itself. One you stopped with Esc counts neither as done nor as failed.
+- **Text before a call** can't be given in pi without refusing it: the agent gets it with the result.
+- **Without a person** (`pi -p`, `--mode json`), the same checks run. What is said there isn't taken for a remark of yours. Over RPC (an editor, say) it is: a remark is kept the same way as one you type, whoever sent it. The text of a file given with `@` isn't taken for your words.
+- **Not in this version:** the background check of your messages, answering sutarta's questions in pi, helper agents that run inside the same process.
+
 ## Claude Code and Codex in one project
 
-With sutarta in both, on one machine, a project's rules are shared as soon as each has started a session there. Nothing is asked and nothing leaves the machine.
+The same holds for [pi](#pi), as a third one or in place of either. With sutarta in both, on one machine, a project's rules are shared as soon as each has started a session there. Nothing is asked and nothing leaves the machine.
 
 - **What is shared:** holds, blocks, task and moment rules, notes. Ending one works from either, with the same approval as before. A rule for one of them only (`--for claude-code`, `--for codex`) stays there: the other never sees it and can't end it.
 - **Where:** `~/Library/Application Support/sutarta/` on macOS, `~/.local/share/sutarta/` elsewhere, in a folder per project that only you can open. No setting or variable changes this, so a cloned repo can't either. `sutarta status` shows it. Someone who uses one tool has only a note there (the project's path and the plugin's data folder), no rules.
