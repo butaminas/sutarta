@@ -43,7 +43,7 @@ function said(o) {
 
 export default {
   name: 'codex',
-  can: ['helpers'],
+  can: ['helpers', 'heard'],
   remember: 'sutarta:remember skill',
   mainFile: 'AGENTS.md',
   cannot: {

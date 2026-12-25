@@ -4,7 +4,8 @@
 // format may change: what isn't found is "not known", never a guess.
 import fs from 'node:fs';
 import { tokens } from '../../core/text.js';
-import { AGREE, YES_MARK, tail } from '../claude-code/transcript.js';
+import { marksIn } from '../../core/heard.js';
+import { tail } from '../claude-code/transcript.js';
 
 /** @typedef {{ type?: string, id?: string, exit_code?: number|null, content?: { type?: string, text?: string }[] }} Item */
 /** @typedef {{ type?: string, payload?: { type?: string, source?: unknown, item?: Item } }} Line */
@@ -37,7 +38,7 @@ export function exitCode(file, id) {
 export function heardWords(file) {
   const texts = file && items(file, '"UserMessage"')?.flatMap((x) => (x.type === 'UserMessage' ? x.content || [] : []).flatMap((c) => c.text || []));
   if (!texts || !texts.length) return null;
-  return new Set(texts.flatMap((t) => [...tokens(t), ...(AGREE.test(t) ? [YES_MARK] : [])]));
+  return new Set(texts.flatMap((t) => [...tokens(t), ...marksIn(t)]));
 }
 
 /** Was the session started by `codex exec`, where nobody can answer? The first line says so. @param {string|null} file */

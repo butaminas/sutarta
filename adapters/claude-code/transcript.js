@@ -3,16 +3,12 @@
 // session start): their messages only, read in memory, nothing kept. host.heard for Claude Code.
 import fs from 'node:fs';
 import path from 'node:path';
+import { marksIn } from '../../core/heard.js';
 import { tokens, withoutToolText } from '../../core/text.js';
 
 /** A line of the transcript (the fields read here). @typedef {{ type?: string, timestamp?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
 
 const TAIL = 16 * 1024 * 1024; // the last 16 MB: a long session with large tool output still keeps its earlier messages
-
-// A message that agrees to what was asked ("yes", "ok, go ahead"): its words are stop words, so it is
-// marked with YES_MARK, which no token can be.
-export const YES_MARK = 'yes!';
-export const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 
 // Text Claude Code wraps around a message that no person typed: a background agent's report, another
 // session's message, a teammate's, a channel's, a cloud routine's. And /loop and /schedule: what they
@@ -108,8 +104,7 @@ export function heardWords(transcriptPath, { latest = false } = {}) {
   /** @type {Set<string>} */
   const out = new Set();
   for (const p of latest ? texts.slice(-1) : texts) {
-    for (const t of tokens(p)) out.add(t);
-    if (AGREE.test(p)) out.add(YES_MARK);
+    for (const t of [...tokens(p), ...marksIn(p)]) out.add(t);
   }
   return out;
 }

@@ -910,7 +910,7 @@ export const SCENARIOS = [
       const said = (step, label) => ({ ...step, label: `shop: ${label}` });
       return [
         start('shop'),
-        said(must(sutarta('shop', rule('block', 'Never run make reset', '--run', 'make reset', '--start', 'strict', '--until', '24 June', '--ends', '2099-06-24')), /^status: 0$/), 'a block with an end'),
+        said(must(sutarta('shop', rule('block', 'Never run make reset', '--run', 'make reset', '--start', 'strict', '--until', '24 June 2099', '--ends', '2099-06-24')), /^status: 0$/), 'a block with an end'),
         said(sutarta('shop', ['list']), 'the list'),
         must(bash('shop', 'make reset'), /^permissionDecision: deny$/),
         said(must(sutarta('shop', rule('task', `Long: ${'x'.repeat(640)}`, '--task', 'deploy')), /^status: 2$/), 'a text that is too long'),

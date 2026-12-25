@@ -386,10 +386,8 @@ export function onlyAwkEnd(line) {
     const run = runOf(part), { words, name, wrapped } = run;
     if (setsSpecial(run) || setBy(run).some((w) => READ_BY_IT.test(w.raw) || NAMED.test(w.text))) return false;
     if (/^g?awk$/.test(name) && !wrapped) {
-      let i = 1;
-      while (/^-[Fv]/.test(words[i]?.text || '')) i += words[i].text.length === 2 ? 2 : 1;
-      const program = words[i];
-      if (!program || program.live || /^-/.test(program.text) || NAMED.test(program.text) || /system|getline|@|(?<!\|)\|(?!\|)/.test(program.text)) return false;
+      const program = awkProgram(words);
+      if (!program || NAMED.test(program.text)) return false;
       if (words.some((w) => w !== program && ENDS.test(w.text))) return false;
       continue;
     }
@@ -401,6 +399,54 @@ export function onlyAwkEnd(line) {
   return !(others && (fed || parts.some((p) => p.out.length > 0)));
 }
 const ENDS = /\b(?:end|move)\b/i;
+/** What awk is given to run, written out and starting no other program; else null. @param {Word[]} words */
+function awkProgram(words) {
+  let i = 1;
+  while (/^-[Fv]/.test(words[i]?.text || '')) i += words[i].text.length === 2 ? 2 : 1;
+  const program = words[i];
+  return !program || program.live || /^-/.test(program.text) || /system|getline|@|(?<!\|)\|(?!\|)/.test(program.text) ? null : program;
+}
+
+// Do the lines of this command that a guard was about to refuse (hit) only read and print? Each has to stand by itself,
+// outside every group, loop, quote and pipe of the lines around it, write no file, and set nothing but the variable of a
+// loop of its own, which no other line uses. The rest of the command then runs as if these lines weren't there.
+/** @param {string} command @param {(line: string) => boolean} hit @param {RegExp} [hostEnv] */
+export function hitsOnlyRead(command, hit, hostEnv) {
+  const whole = strictParts(command);
+  // Nothing in all of it may change what a command is, or run text that isn't read here.
+  if (!whole || whole.some((p) => { const run = runOf(p); return runsText(run) || setsSpecial(run) || setBy(run).some((w) => READ_BY_IT.test(w.raw) || hostEnv?.test(w.raw)); })) return false;
+  const lines = command.split('\n');
+  return lines.every((line, i) => {
+    if (!hit(line)) return true;
+    const above = lines.slice(0, i).join('\n'), below = lines.slice(i + 1).join('\n');
+    const own = strictParts(line), before = strictParts(above), after = strictParts(below);
+    if (!own || !before || !after || own.length + before.length + after.length !== whole.length || !closed(own) || !closed(before)) return false;
+    if (/[|&\\]\s*$/.test(line) || /[|&\\]\s*$/.test(above)) return false; // it goes on in the next one
+    return own.every((part) => {
+      const run = runOf(part), { sets, words, name, wrapped } = run;
+      if (wrapped || sets.length || part.out.length) return false;
+      if (!words.length) return true; // done, fi
+      if (name === 'cd' && lines.length > 1) return false; // the lines after it run there
+      if (name === 'for') return setBy(run).every((w) => /^[A-Za-z_]\w*$/.test(w.raw) && !new RegExp(`(?<!\\s-)\\b${w.raw}\\b`).test(`${above}\n${below}`));
+      if (/^g?awk$/.test(name)) { const program = awkProgram(words); return !!program && !/\bprintf?\b[^]*>/.test(program.text); } // print > file
+      if (name === 'git') return /^(?:log|diff|show|status|blame|grep)$/.test(words[1]?.text || '') && onlyShows(words.map((w) => w.text));
+      return !/^(?:export|sutarta|gh)$/.test(name) && onlyShows(words.map((w) => w.text));
+    });
+  });
+}
+// Is every loop, test and group that these lines open closed in them too?
+/** @param {Part[]} parts */
+function closed(parts) {
+  /** @type {Record<string, number>} */
+  const n = {};
+  for (const { words } of parts) for (const w of words) {
+    if (w.raw === 'for') n.for = (n.for || 0) + 1;
+    if (!KEYWORDS.has(w.raw)) break;
+    n[w.raw] = (n[w.raw] || 0) + 1;
+  }
+  const same = (/** @type {string} */ a, /** @type {string} */ b) => (n[a] || 0) === (n[b] || 0);
+  return same('do', 'done') && same('if', 'fi') && same('{', '}') && (n.for || 0) + (n.while || 0) + (n.until || 0) === (n.do || 0);
+}
 
 // Commands that only print text, write it to a file or look at files, whatever that text is.
 const WRITERS = new Set(['cat', 'tee', 'echo', 'printf', 'head', 'tail', 'wc', 'grep', 'ls', 'mkdir', 'chmod', 'cd', 'pwd', 'true', 'test', '[']);

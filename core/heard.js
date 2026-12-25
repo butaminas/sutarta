@@ -23,5 +23,19 @@ export function unsaidWords(why, heardFn) {
   return missing.length && missing.length / Math.max(1, words.length) >= 0.2 ? missing : [];
 }
 
+// What the readers of a conversation add to its words (no word has a "!"): the person agreed to something, so a rule may be
+// in the agent's words; they wrote letters English doesn't have, so it may be a translation.
+export const YES_MARK = 'yes!', OTHER_MARK = 'other!';
+export const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
+/** @param {string} text */
+export const marksIn = (text) => [...(AGREE.test(text) ? [YES_MARK] : []), ...(/(?![\x00-\x7f])\p{L}/u.test(text) ? [OTHER_MARK] : [])];
+/** Did the person say not one word of this rule? No, too, where that can't be told. @param {(string|undefined)[]} rule @param {(() => Set<string>|null)|null} [heardFn] */
+export function noneSaid(rule, heardFn) {
+  const heard = heardFn ? heardFn() : null, words = [...tokens(rule.filter(Boolean).join(' '))];
+  if (!heard || !words.length || heard.has(YES_MARK) || heard.has(OTHER_MARK)) return false;
+  const stems = new Set([...heard].map((w) => w.slice(0, 4)));
+  return stems.size > 0 && !words.some((w) => stems.has(w.slice(0, 4)));
+}
+
 /** @param {string} cmd @param {string} why */
 export const unsaidRefusal = (cmd, why) => `${cmd}: the person didn't give this reason in this conversation ("${why}"). Record only a reason they actually said, in their words; if they gave none, use --why none. Don't infer one: a guess stored as their reason is worse than none.`;

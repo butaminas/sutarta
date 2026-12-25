@@ -280,6 +280,9 @@ function blockHit({ rules, root, cwd, command, parts, inner, others, file }) {
   return null;
 }
 
+/** The block that would stop this command here, or null. @param {Memory[]} blocks @param {string} root @param {string} command */
+export const stoppedBy = (blocks, root, command) => blocks.find((b) => blockHit({ rules: { hold: [], task: [], moment: [], block: [b] }, root, cwd: root, command })) || null;
+
 // asks: can the CLI put a question to the person? If not, they end a block in their own terminal.
 /** @param {Memory} b @param {string} root @param {string} what @param {string|null|undefined} repo @param {boolean} asks */
 const blockedText = (b, root, what, repo, asks) => `${P}stopped before it ran: ${what} breaks ${b.meta.start === 'strict' ? 'a rule of' : 'a rule that was broken before in'} ${repo || 'this project'}: ${said(b, root)}. Nothing ran. Don't try another way to do the same thing; tell the person, and offer what the rule allows instead. Only they can lift it, ${asks ? `by saying so in their own message (then: sutarta end ${b.meta.id} --why '<their words>')` : `in their own terminal. If they want that, run sutarta end ${b.meta.id} --why '<their words>' here: it is refused, and prints the whole command to give them`}${b.meta.audience === 'team' ? '; that lifts it for everyone who shares it' : ''}.${b.meta.until ? ` It ends when: ${b.meta.until}.` : ''}`;

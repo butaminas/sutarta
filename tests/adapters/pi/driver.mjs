@@ -27,7 +27,7 @@ function said({ refused = '', context = '', notice = '', env, ...rest }) {
 
 export default {
   name: 'pi',
-  can: ['read'],
+  can: ['read', 'heard'],
   remember: 'remember skill',
   mainFile: 'AGENTS.md',
   cannot: {

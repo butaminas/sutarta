@@ -7,12 +7,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - A block on `git clean` whose paths are only submodule folders no longer stops it in the other submodules: with it blocked for `packages/submodule-b`, `cd packages/submodule-a && git clean -fd` runs. A block on a script (`npm run reset`) or any other command for one submodule also stops it in the others, as before.
-- A note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`) is no longer saved without a word: the agent is told once, and corrects it or saves it for later. You aren't asked.
+- **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said (the agent's own instructions, say), the agent is told once that such a thing is no rule of yours; it drops it, or saves it if you did say it in other words. The same when a new rule is about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it. You aren't asked.
+- A note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`) is no longer saved without a word: the agent is told once, and corrects it or saves it for later. The same for words that are no path (`--files 'deploy values'`), also in a note for every repo; it is told which files come nearest. You aren't asked.
 
 ### Fixed
 
 - **A block on a command in a submodule's folder now stops every way to run it there.** Saved in the main repo with `packages/submodule-c` as its path, it let `npm --prefix packages/submodule-c run reset`, `pnpm --filter`, the script's own path and `git submodule foreach` through. Blocks you saved earlier start working as they are.
 - A rule that the agent writes into `CLAUDE.md` or `AGENTS.md` with a script (`python3 - <<EOF`) counts as recorded. Before, the agent was told in a later session that it wasn't, and wrote it again.
+- **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, the agent is told once and picks. You aren't asked.
+- Fewer false alarms: a command that only searches or prints (`grep -rn 'SUTARTA_SHARED=' tests`, a loop with `awk … END` over logs in a folder named `sutarta`) is no longer refused as if it changed a setting or ended a rule. Whatever sets, writes or runs something still is.
 
 ## [0.12.0] - 2026-12-25
 

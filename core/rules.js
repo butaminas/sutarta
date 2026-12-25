@@ -85,6 +85,57 @@ export function endsOn(ends, { root }) {
   return out;
 }
 
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const nth = (/** @type {string[]} */ names, /** @type {string} */ w) => (w.length < 3 ? -1 : names.findIndex((n) => n === w || (n.startsWith(w) && w.length <= 4)));
+/**
+ * The last day that words name exactly ("just for today", "until Friday", "the end of the week", "31 December"), counted
+ * from the day they were said; null: they name none. or: the later day they may mean as well ("until Friday", said on a
+ * Friday). fits: may this day be meant by them? ("until Friday" may leave Friday out.)
+ * @param {string|undefined} words @param {string} [said] @returns {{ day: string, or?: string, fits: (day: string) => boolean }|null}
+ */
+export function dayNamed(words, said = localDate(new Date())) {
+  const from = (/** @type {string} */ day, /** @type {number} */ n) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return localDate(d); };
+  let w = String(words || '').toLowerCase().replace(/['"`‘’“”]/g, '').replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+  w = w.replace(/^(?:just |only )?(?:(?:for|until|till|through) )?/, '');
+  const before = /^before /.test(w);
+  if (before) w = w.slice(7);
+  const rest = w.replace(/^(?:the )?(?:end|rest) of (?:the )?/, ''), whole = rest !== w;
+  if (before && whole) return null;
+  w = rest.replace(/ (?:ends|is over)$/, '');
+  /** @param {string} day @param {string} [or] */
+  const on = (day, or) => {
+    const days = [day, ...(or ? [or] : [])].map((d) => (before ? from(d, -1) : d));
+    return { day: days[0], ...(or ? { or: days[1] } : {}), fits: (/** @type {string} */ d) => days.some((x) => d === x || (!before && x > said && d === from(x, -1))) };
+  };
+  if (/^(?:today|tonight)$/.test(w) || (whole && w === 'day')) return before ? null : on(said);
+  if (w === 'tomorrow') return on(from(said, 1));
+  const now = new Date(`${said}T12:00:00`).getDay();
+  if (w === 'this week' || (whole && w === 'week')) { const day = from(said, (7 - now) % 7); return before ? null : { day, fits: (d) => d >= said && d <= day }; }
+  const week = /^(this |next )?([a-z]+)$/.exec(w), on7 = week ? nth(DAYS, week[2]) : -1;
+  if (week && on7 >= 0) {
+    const n = (on7 - now + 7) % 7;
+    if (!n) return before || week[1] === 'next ' ? on(from(said, 7)) : on(said, from(said, 7));
+    return week[1] === 'next ' ? on(from(said, n), from(said, n + 7)) : on(from(said, n));
+  }
+  w = w.replace(/^([a-z]+),? (?=.*\d)/, (all, d) => (nth(DAYS, d) >= 0 ? '' : all));
+  if (validDay(w)) return on(w);
+  const m = /^(?:the )?(\d{1,2})(?:st|nd|rd|th)?(?: of)? ([a-z]+)(?:,? (\d{4}))?$/.exec(w), us = /^([a-z]+) (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/.exec(w);
+  const [d, month, year] = m ? [m[1], nth(MONTHS, m[2]), m[3]] : us ? [us[2], nth(MONTHS, us[1]), us[3]] : ['', -1, ''];
+  if (month < 0) return null;
+  const day = (/** @type {string|number} */ y) => `${y}-${String(month + 1).padStart(2, '0')}-${d.padStart(2, '0')}`, y = Number(said.slice(0, 4));
+  const found = year ? day(year) : day(y) >= said ? day(y) : day(y + 1);
+  return validDay(found) ? on(found) : null;
+}
+// What ends a rule: --ends where it is given, else what --until names by itself, a branch or a day. Of two days it may
+// mean, the later. {}: nothing sutarta checks (--ends none); null: neither can be read.
+/** @param {{ until: string, ends?: string, said?: string }} given @param {{ root: string }} at @returns {End|null} */
+export function endGiven({ until, ends, said }, at) {
+  if (/^none$/i.test(ends || '')) return {};
+  const end = endsOn(ends ?? until, at), named = end || ends !== undefined ? null : dayNamed(until, said);
+  return named ? { last_day: named.or || named.day } : end;
+}
+
 /** The newest tags here, or null without a git repo. @param {string} root */
 export const newestTags = (root) => git(root, ['for-each-ref', '--sort=-creatordate', '--count=3', '--format=%(refname)', 'refs/tags'])?.split('\n').filter(Boolean).map((r) => r.slice(10)) ?? null;
 // By the name git gives back: a pattern also finds v1/x for v1, and a file name V1 for v1 where case doesn't count.
