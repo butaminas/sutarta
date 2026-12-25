@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Store, SecretError, openStore, roomYes, writeEnvFile, shortHash, readIdentity, writeIdentity } from '../../core/store.js';
+import { Store, SecretError, openStore, roomYes, writeEnvFile, shortHash, dirLock, readIdentity, writeIdentity } from '../../core/store.js';
 import { teamConfig } from '../../core/team.js';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { REPO } from '../helpers.mjs';
 import { tmpdir } from '../helpers.mjs';
 
@@ -151,4 +151,39 @@ test('a yes given per project, before it was per shared space, counts once and i
   assert.deepEqual(open().getState('team', {}), {}, 'and is cleared');
   fs.rmSync(path.join(data, 'shared', id, 'accepted')); // the space removed, and a new copy later
   assert.equal(open().team.accepted, false, 'not a yes again');
+});
+
+test('a file of a rule that is there and cannot be looked at: its last version stays, and it is unread until it can', () => {
+  const data = tmpdir(), project = { key: 'c'.repeat(16), root: tmpdir(), git: false, origin: null, rootCommit: null };
+  const open = () => openStore(project, { data });
+  const id = open().write({ kind: 'hold', decided_by: ['Ana'], paths: ['a/**'], why: null }, 'One').meta.id;
+  assert.equal(open().list().length, 1);
+  const old = new Date(Date.now() - 1e6);
+  fs.utimesSync(open().memDir, old, old);
+  const was = fs.statSync;
+  fs.statSync = (p, ...a) => { if (String(p).endsWith(`${id}.md`)) throw Object.assign(new Error('closed'), { code: 'EACCES' }); return was(p, ...a); };
+  try { const s = open(); assert.equal(s.list().length, 1); assert.deepEqual(s.unread(), [`${id}.md`]); } finally { fs.statSync = was; }
+  // Put right by its permissions: neither the folder nor the file has changed.
+  const later = open();
+  assert.equal(later.list().length, 1);
+  assert.deepEqual(later.unread(), []);
+});
+
+test('a lock left by a process that is gone is taken at once; one of a living process, or of another machine, is waited for', () => {
+  const lock = path.join(tmpdir(), '.lock'), owner = path.join(lock, 'owner');
+  let mine = '';
+  dirLock(lock, () => { mine = fs.readFileSync(owner, 'utf8'); });
+  const [, hex, where] = mine.split('.');
+  if (process.platform === 'linux') assert.ok(where);
+  const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  const held = (by) => { fs.mkdirSync(lock); fs.writeFileSync(owner, by); };
+  if (where) { // a Mac without a network can't tell
+    held(`${gone}.${hex}.${where}`);
+    assert.equal(dirLock(lock, () => 'taken', { tries: 0 }), 'taken');
+  }
+  for (const by of [`${process.pid}.${hex}.${where}`, `${gone}.${hex}.elsewhere`, `${gone}.${hex}`, '']) {
+    held(by);
+    assert.throws(() => dirLock(lock, () => {}, { tries: 1 }), /locked/, by);
+    fs.rmSync(lock, { recursive: true });
+  }
 });
