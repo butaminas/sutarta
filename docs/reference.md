@@ -283,6 +283,8 @@ Without a question: reading any of these, `plugin list`, `update`, `install`, `e
 
 **Not seen,** as plain commands are read and this is no sandbox: what a script, a variable or inline code (`node -e`, `python -c`) does; a shell command that rewrites a project's settings without naming what it leaves out; what git changes in settings files (`git rm`, `git checkout`); and another Claude started without hooks (`claude --bare`, `--safe-mode`, `--settings`, `--setting-sources`). Your own `/plugin` and `/config` never ask. [Codex](#codex) and [pi](#pi) can't ask, so there it is refused.
 
+Nor, in any of them: a command after an apostrophe in a heredoc whose tag is written `<<\EOF` or `<<'END OF'`, `case` inside `$( )`, and `find … -exec rsync --remove-source-files {} {}.bak`.
+
 ## Codex
 
 Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small model `gpt-6-luna`, macOS): [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
