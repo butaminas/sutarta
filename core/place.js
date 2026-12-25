@@ -8,6 +8,7 @@ import { localDate } from './render.js';
 import { whoami } from './project.js';
 import { sameTopic, topicScore, rulePart, PROV, tokens } from './text.js';
 import { topFolders, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
+import { validDay } from './rules.js';
 import { commands } from './shell.js';
 import { unsaidWords, unsaidRefusal } from './heard.js';
 
@@ -44,7 +45,7 @@ const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'frida
 export function resolveWhen(when, now = new Date()) {
   const w = String(when || 'today').trim().toLowerCase().replace(/[.!]+$/, '');
   const back = (/** @type {number} */ n) => { const d = new Date(now); d.setDate(d.getDate() - n); return localDate(d); };
-  if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return w <= localDate(now) ? w : null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(w)) return validDay(w) && w <= localDate(now) ? w : null;
   if (/^(?:today|now|just now|this morning|this afternoon|this evening|tonight|earlier|earlier today)$/.test(w)) return back(0);
   if (/^(?:yesterday|last night|yesterday (?:morning|afternoon|evening))$/.test(w)) return back(1);
   let m = w.match(/^(\d+|a|one|two|three|four|five|six) days? ago$/);
@@ -97,7 +98,7 @@ export function resolveWhere(where, root, text, ownDirs = []) {
   if (/^(?:all|project|everywhere|\.|\/)$/i.test(w)) return { all: true };
   const given = w.replace(/\/\*\*.*$|\/\*.*$/, '').replace(/\/+$/, '');
   const base = onDisk(root, given);
-  const isGlob = /[*?{[]/.test(w);
+  const isGlob = /[*?{]/.test(w); // app/[slug] is a folder's name
   let full = null;
   try { full = base ? fs.statSync(path.join(root, base)) : null; } catch { /* not there */ }
   if (!base || !full || (!full.isDirectory() && (isGlob || !full.isFile()))) {

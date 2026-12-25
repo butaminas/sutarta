@@ -103,7 +103,7 @@ test('the instructions of a folder below come with the first call that works the
 
 test("pi's commands and files that would switch sutarta off are the person's; the rest of them the agent can use", () => {
   const cwd = tmpdir(), home = path.join(tmpdir(), 'agent'), plugin = path.join(home, 'git/example.invalid/x/sutarta');
-  fs.mkdirSync(plugin, { recursive: true }); fs.mkdirSync(path.join(cwd, '.pi'));
+  fs.mkdirSync(path.join(plugin, 'scripts'), { recursive: true }); fs.writeFileSync(path.join(plugin, 'package.json'), '{"name":"sutarta"}'); fs.writeFileSync(path.join(plugin, 'scripts/sutarta'), ''); fs.mkdirSync(path.join(cwd, '.pi'));
   const why = (call) => guardSetting(call, { cwd, home, plugin }), run = (command) => why({ kind: 'shell', command });
   const mine = path.join(home, 'settings.json');
   for (const c of [
@@ -114,6 +114,10 @@ test("pi's commands and files that would switch sutarta off are the person's; th
   ]) assert.ok(run(c), c);
   // pi keeps it in git/<host>/…: that folder's name is not the command git, whatever the words after it.
   for (const c of [`${plugin}/scripts/sutarta check --run 'reset script'`, `sh ${plugin}/scripts/sutarta check --run 'clean up'`]) assert.equal(run(c), null, c);
+  // Only a command sutarta doesn't have, alone and plain: whatever else names the copy and a word of git's stays refused.
+  const cli = `${plugin}/scripts/sutarta`;
+  for (const c of [`cd ${plugin} && gh pr checkout 5`, `cd ${plugin} && hub checkout x`, `cd ${plugin} && jj restore`, `cd ${plugin} && g""it pull`, `${cli} check --run 'reset script' && cd ${plugin} && gh pr checkout 5`, `${cli} check --run 'reset script'; cd ${plugin} && jj restore`,
+    `${cli} check --run "$(cd ${plugin} && jj restore)"`, `NODE_OPTIONS=--import=./x.mjs ${cli} check --run 'reset script'`, `${cli} end x --why 'the reset is done'`, `${cli} --help 'reset script'`, `/tmp/sutarta check --run '${plugin} reset'`]) assert.ok(run(c), c);
   for (const c of ['pi list', 'pi install npm:other', 'pi remove npm:other', 'pi --version', 'npm install', `cat ${mine}`, `jq .packages ${mine}`, 'cat .pi/settings.json', `ls ${plugin}`, `git -C ${plugin} log`, 'git checkout main', 'git commit -m "say how to run pi remove"', 'tar xf x.tgz', 'cp -r x/. .', `echo x > ${home}/prompts/x.md`]) assert.equal(run(c), null, c);
 
   const settings = (file, before, after) => why({ kind: 'write', file, text: '', edit: { before: before && JSON.stringify(before), after: typeof after === 'string' ? after : JSON.stringify(after) } });

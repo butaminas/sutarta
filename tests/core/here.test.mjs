@@ -53,8 +53,12 @@ test('a folder without git, and one with nothing in it', () => {
   const root = repo({ 'ui/footer.html': 'x\n', 'node_modules/a/index.js': 'x\n' }, false);
   fine(root, { paths: ['ui/**'] });
   assert.match(asks(root, { paths: ['footer*'] }), /ui\/footer\.html/);
-  const empty = repo({}, false);
-  assert.match(asks(empty, { paths: ['src/app.js'] }), /Nothing here goes by its words/);
+  assert.match(asks(repo({ 'main.go': '' }, false), { paths: ['src/app.js'] }), /Nothing here goes by its words/);
+  // Everything is still to come in a new project.
+  for (const files of [{}, { 'README.md': '', LICENSE: '', '.gitignore': '', '.github/x.yml': '' }]) for (const inGit of [true, false]) {
+    const about_ = about(repo(files, inGit), { paths: ['src/app.js'], runs: ['npm run reset'] });
+    assert.equal(about_.ask(), ''); assert.match(about_.note, /covers nothing here yet/);
+  }
 });
 
 test('a word one letter off, or in the plural, still finds it; at most five are named', () => {
@@ -78,4 +82,43 @@ test('in a repo of 20,000 files the answer comes at once', () => {
   const from = performance.now();
   assert.match(asks(root, { text: 'Leave the footer alone', paths: ['part17/f3*'], runs: ['the build'] }), /src\/part17/);
   assert.ok(performance.now() - from < 4000, `${Math.round(performance.now() - from)} ms`);
+});
+
+test('what a project will only have elsewhere: programs its work is done with, bun, and targets a Makefile makes up', () => {
+  const root = repo({ 'package.json': JSON.stringify({ scripts: { reset: 'x', destroy: 'x', downgrade: 'x', seed: 'no-such-orm seed' }, devDependencies: { 'no-such-cli': '1' } }), 'src/tool.ts': '',
+    Makefile: 'TARGETS = up down\n$(TARGETS):\n\tx\n', 'db/Makefile': 'db\\:reset: a\n\tx\na:\n\tx\n' });
+  for (const run of ['prisma migrate reset', 'npx prisma migrate reset', 'terraform destroy', 'alembic downgrade base', 'no-such-orm reset', 'no-such-cli destroy', 'bun test', 'bun test src/a.test.ts', 'bun run src/tool.ts', 'bun run reset', 'make up', 'cd db && make db:reset']) fine(root, { runs: [run] });
+  assert.match(asks(root, { runs: ['bun run src/tol.ts'] }), /no command known/);
+  assert.match(asks(root, { runs: ['bun run rset'] }), /run reset/);
+  assert.match(asks(root, { runs: ['cd db && make dbreset'] }), /no command known/);
+});
+
+test('what is certainly said and not typed is asked about, with what is typed; what may be a program is not', () => {
+  const root = repo({ 'package.json': '{"scripts":{"deploy":"x"}}' });
+  git(root, 'remote', 'add', 'origin', 'https://example.invalid/a.git');
+  for (const [run, said] of [['push to main', /'git push origin main', 'git push'/], ['git push to main', /'git push origin main', 'git push'/], ['force push', /'git push --force'/], ['production deploy', /'npm run deploy'/]]) assert.match(asks(root, { runs: [run] }), said, run);
+  for (const run of ['git push origin main', 'git push --force', 'git merge main', 'docker push', 'no-such-tool sync', 'no-such-tool push all']) assert.equal(asks(root, { runs: [run] }), '', run);
+  git(root, 'remote', 'add', 'to', 'https://example.invalid/b.git');
+  fine(root, { runs: ['git push to main'] });
+});
+
+test('files of a submodule, and a .gitignore that lists what is kept', () => {
+  const root = repo({ 'src/a.ts': '', 'mods/one/lib/x.js': '' });
+  const sub = path.join(root, 'mods/one'); git(sub, 'init', '-q'); git(sub, 'add', '-A'); git(sub, '-c', 'user.name=a', '-c', 'user.email=a@x.invalid', 'commit', '-qm', 'x'); git(root, 'add', '-A');
+  for (const p of ['mods/*/lib/**', '**/lib/*.js', 'mods/one/lib/x.js']) fine(root, { paths: [p] });
+  assert.match(asks(root, { paths: ['**/lib/*.py'] }), /no file matches/);
+  const wp = repo({ '.gitignore': '/*\n!/theme\n*.log\n', 'theme/ui/footer.html': '', 'core.php': '' });
+  assert.match(asks(wp, { paths: ['footer*'] }), /theme\/ui\/footer\.html/);
+  for (const p of ['core.php', 'debug.log', 'theme/**']) fine(wp, { paths: [p] });
+});
+
+test('what is offered can be used as it stands: no far wider folder, nothing cut, nothing that looks like a secret', () => {
+  const long = `ui/${'very-long-'.repeat(9)}banner.html`, key = 'AKIA' + 'QWERTYUIOPASDFGH';
+  const root = repo({ 'ui/footer.html': '', 'ui/header.html': '', 'src/ui/x.js': '', [long]: '', [`keys/banner-${key}.pem`]: '', 'package.json': '{"scripts":{"reset":"x"}}' });
+  for (const p of ['ui/banner.html', 'ui/*.htm']) {
+    const said = asks(root, { paths: [p] });
+    assert.match(said, /'ui\/footer\.html'/, p); assert.doesNotMatch(said, /ui\/\*\*|very-long|AKIA/, p);
+  }
+  assert.match(asks(root, { paths: ['iu/**'], text: 'Leave the ui alone' }), /'ui\/\*\*'/);
+  assert.match(asks(root, { runs: ['npm run rest'] }), /'npm run reset'/);
 });

@@ -10,6 +10,7 @@ import { attribution } from './render.js';
 import { findInRooms, globsFor, nameIn, planRooms, rebaseGlobs, repoSpec, roomAccepted, roomStore, runIn, siblings } from './route.js';
 import { canonical, endsInGit, endsOn, noteTopics, over, stem } from './rules.js';
 import { commands, spelled } from './shell.js';
+import { fromHere } from './within.js';
 import { ID_RE, doublesTold, markDoubles, shortHash } from './store.js';
 import { oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
 
@@ -50,7 +51,7 @@ const runs = (/** @type {unknown} */ run) => (Array.isArray(run) ? run.filter((r
 const plainGlob = (/** @type {string} */ g) => g.replace(/^\.\//, '').replace(/\/+$/, '');
 // as: two spellings that the disk takes for one count as one (./disk.js).
 /** @param {string[]} globs @param {Spelling} as */
-const covering = (globs, as) => { const whole = globs.map((g) => butClasses(plainGlob(g), as)); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?[\]{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
+const covering = (globs, as) => { const whole = globs.map((g) => butClasses(plainGlob(g), as)); return { whole: new Set(whole), folders: new Set(whole.flatMap(expandBraces).map((g) => g.replace(/\/\*\*$/, '')).filter((g) => g && !/[*?{}]|(?:^|\/)\.\.?(?:\/|$)/.test(g))) }; };
 // A glob to look for in them: as it is written, and for each path it stands for, the folders it lies in and itself.
 /** @param {string} g @param {Spelling} as */
 const lookedFor = (g, as) => { const whole = butClasses(plainGlob(g), as), all = expandBraces(whole); return { g, whole, under: all.some((x) => /(?:^|\/)\.\.(?:\/|$)/.test(x)) ? [] : all.map((x) => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))) }; };
@@ -215,7 +216,7 @@ export function doublesLine(store) {
 
 // What the new rule would be, from the same options the command reads. null: the command refuses it by itself.
 /** @param {Options} opt @param {At} at */
-function drafted(opt, { store, project, dataRoot, env }) {
+export function drafted(opt, { store, project, dataRoot, env }) {
   if (!complete(opt)) return null;
   const spec = repoSpec(opt);
   if (spec && spec.error !== undefined) return null;
@@ -228,6 +229,11 @@ function drafted(opt, { store, project, dataRoot, env }) {
   }
   const text = (/** @type {string} */ k) => { const v = opt[k]; return typeof v === 'string' ? v : undefined; };
   let paths = splitGlobs(text(opt.kind === 'note' ? 'files' : 'paths') || '');
+  if (opt.kind !== 'note') {
+    const from = fromHere(paths, { root: project.root, names: store.team?.names, far: !!parts });
+    if (from.no) return null;
+    paths = from.globs;
+  }
   if (parts) {
     const names = [...new Set(parts.flatMap((p) => p.names))], r = rebaseGlobs(paths, { root: project.root, names, nameOf: (k) => nameIn(dataRoot, env, k), data: dataRoot });
     if (r.error !== undefined) return null;

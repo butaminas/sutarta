@@ -6,13 +6,15 @@
 // have) is never called wrong, and what git ignores counts as there: a rule on .env or dist/ is a good one.
 import fs from 'node:fs';
 import path from 'node:path';
-import { asksOnce } from './replace.js';
-import { globPrefix, globToRegExp, matches, matchesAny, reaches, splitGlobs } from './glob.js';
+import { list } from './args.js';
+import { asksOnce, drafted } from './replace.js';
+import { globPrefix, globToRegExp, matches, matchesAny, reaches } from './glob.js';
 import { git } from './git.js';
 import { UNKNOWN, asScript, canonical, fileAt, stem, taskWords } from './rules.js';
+import { findSecrets } from './secrets.js';
 import { commands, isShell, scriptName } from './shell.js';
 import { isRemovedScript } from './stale.js';
-import { oneLine } from './team.js';
+import { manifest, oneLine } from './team.js';
 
 /** @import { Store } from './store.js' */
 /** What a rule covers nothing with: patterns of --paths, commands of --run. doubt: one may well be meant as it is. @typedef {{ paths: string[], runs: string[], doubt: boolean }} Misses */
@@ -57,8 +59,11 @@ const gitFiles = (root) => git(root, ['ls-files', '-z', '--cached', '--others', 
 const ignoredHere = (root) => git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'], { timeout: 10000 })?.split('\0').filter(Boolean).map((f) => f.replace(/\/$/, '')) ?? [];
 /** @param {string} root */
 const submodules = (root) => git(root, ['ls-files', '-z', '-s'], { timeout: 10000 })?.split('\0').filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1)).slice(0, 200) ?? [];
-/** Would git ignore it, were it there? @param {string} root @param {string} rel */
-const wouldIgnore = (root, rel) => !!rel && git(root, ['check-ignore', '-q', '--', rel]) !== null;
+/** Would git ignore it by its name, were it there? A .gitignore that starts with everything (/*) and lists what is kept says nothing about a name. @param {string} root @param {string} rel */
+function wouldIgnore(root, rel) {
+  const by = rel ? git(root, ['check-ignore', '-v', '--', rel]) : null, pattern = by && /^.*?:\d+:(.*)\t/.exec(by)?.[1];
+  return !!pattern && !pattern.startsWith('!') && !/^[/*]*$/.test(pattern);
+}
 
 /** The files of a folder without git, but for dependency and build folders: at most 20,000 entries. @param {string} root */
 function walked(root) {
@@ -81,17 +86,28 @@ function project(root) {
   const text = (/** @type {string} */ f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return ''; } };
   /** @returns {Record<string, unknown>} */
   const scriptsIn = (/** @type {string} */ f) => { try { return JSON.parse(text(f)).scripts || {}; } catch { return {}; } };
+  /** @type {string[]|undefined} */
+  let inner;
+  const packages = () => [...new Set(['package.json', ...(all() || []).filter((f) => path.basename(f) === 'package.json').slice(0, 200), ...submodules(root).map((d) => `${d}/package.json`)])].reverse();
+  /** @returns {Record<string, unknown>} */
+  const asked = (/** @type {string} */ f) => { try { const p = JSON.parse(text(f)); return { ...p.dependencies, ...p.devDependencies }; } catch { return {}; } };
   const first = (/** @type {string[]} */ names) => names.find((f) => fs.existsSync(path.join(root, f))) || '';
   // The names a file of recipes gives, or null when it may get more from elsewhere.
-  const recipes = (/** @type {string} */ file, /** @type {RegExp} */ more, /** @type {RegExp} */ line) => { const t = text(file); return more.test(t) ? null : [...t.matchAll(line)].flatMap((m) => m[1].trim().split(/\s+/)).filter((n) => !n.startsWith('.')); };
+  const recipes = (/** @type {string} */ file, /** @type {RegExp} */ more, /** @type {RegExp} */ line) => { const t = text(file); return more.test(t) ? null : [...t.matchAll(line)].flatMap((m) => m[1].trim().split(/\s+/)).map((n) => n.replace(/\\(?=[:#])/g, '')).filter((n) => !n.startsWith('.')); };
   return {
     root, all,
     // For what comes nearest, also in a folder without git.
     seen: () => all() || walked(root),
     // A workspace's packages have scripts of their own, and so have submodules; a rule goes by the script's name.
-    packages: () => Object.assign({}, ...[...new Set(['package.json', ...(all() || []).filter((f) => path.basename(f) === 'package.json').slice(0, 200), ...submodules(root).map((d) => `${d}/package.json`)])].reverse().map(scriptsIn)),
+    packages: () => Object.assign({}, ...packages().map(scriptsIn)),
+    // The files of its submodules: a rule here covers those too.
+    inner: () => (inner ??= submodules(root).flatMap((d) => (gitFiles(path.join(root, d)) || []).map((f) => `${d}/${f}`))),
+    // Does the project use this program: what one of its scripts starts, or a package it asks for?
+    uses: (/** @type {string} */ prog) => packages().some((f) => Object.values(scriptsIn(f)).some((b) => typeof b === 'string' && commands(b).some((c) => c.argv[0] === prog)) || Object.hasOwn(asked(f), prog)),
+    // Has it anything yet, but for what a repo starts with (a README, dotfiles)?
+    begun: () => (all() || walked(root)).some((f) => !f.startsWith('.') && !/\.md$|^(?:licen[cs]e|readme|notice)\b/i.test(f)),
     composer: () => scriptsIn('composer.json'),
-    make: () => { const f = first(['GNUmakefile', 'makefile', 'Makefile']); return f ? recipes(f, /^\s*-?s?include\s|^[^\t#=]*%[^=]*:/m, /^([\w./-]+(?:[ \t]+[\w./-]+)*)[ \t]*::?(?!=)/gm) : []; },
+    make: () => { const f = first(['GNUmakefile', 'makefile', 'Makefile']); return f ? recipes(f, /^\s*-?s?include\s|^[^\t#=]*%[^=]*:|^[^\t#=:\n]*\$[({][^=\n]*:(?!=)/m, /^((?:[\w./-]|\\[:#])+(?:[ \t]+(?:[\w./-]|\\[:#])+)*)[ \t]*::?(?!=)/gm) : []; },
     just: () => { const f = first(['justfile', 'Justfile', '.justfile']); return f ? recipes(f, /^(?:import|mod)\b/m, /^(?:alias[ \t]+(?=[\w-]+[ \t]*:=)|@)?([\w-]+)(?:(?<=^alias[ \t]+[\w-]+)[ \t]*:=|(?:[ \t][^:\n]*)?:(?!=))/gm) : []; },
     task: () => { const f = first(['Taskfile.yml', 'Taskfile.yaml', 'taskfile.yml', 'taskfile.yaml']); return f ? recipes(f, /^includes:/m, /^ {2}['"]?([\w:.-]+)['"]?:/gm) : []; },
     manager: () => (first(['pnpm-lock.yaml']) ? 'pnpm' : first(['yarn.lock']) ? 'yarn' : first(['bun.lock', 'bun.lockb']) ? 'bun' : 'npm'),
@@ -104,13 +120,11 @@ function project(root) {
 /** Does the pattern cover a file here, or one that can't be known? @param {string} glob @param {Here} here */
 function coversFile(glob, here) {
   const { root } = here, g = glob.replace(/^\.\//, '').replace(/\/+$/, '');
-  // Another repo's (web:src/**), or outside this project. A whole path into it never matches: a rule reads from the root.
-  if (/^[a-z0-9._-]{1,40}:/.test(g) || /^~|^\.\.(?:\/|$)/.test(g) || (path.isAbsolute(g) && !`${g}/`.startsWith(`${root}/`))) return true;
-  if (path.isAbsolute(g)) return false;
   const files = here.all();
   if (!files) return anyFileMatches(root, [g]);
   const plain = globToRegExp(g);
   if (files.some((f) => plain.test(f)) || files.some((f) => reaches(g, f, root))) return true;
+  if (here.inner().some((f) => plain.test(f))) return true;
   // A folder that is there with nothing in it git knows: rules are kept on it for what goes into it.
   if (fs.existsSync(path.join(root, g.replace(/(?:\/\*+)+$/, '')))) return true;
   if (ignoredHere(root).some((f) => reaches(g, f, root) || matches(g, f, root) || (globPrefix(g) + '/').startsWith(`${f}/`))) return true;
@@ -121,6 +135,10 @@ function coversFile(glob, here) {
 const WORDY = new Set(['reset', 'test', 'clear', 'script', 'install', 'split', 'join', 'look', 'open', 'write', 'say', 'apply', 'batch', 'export', 'import']);
 const PROSE = /^[\p{L}'’]+(?: [\p{L}'’]+)+$/u, NAMES_IT = /\b(?:the|our|scripts?|commands?|tasks?)\b/i;
 const BUILTIN = new Set(['.', 'source', 'export', 'unset', 'set', 'alias', 'exec', 'eval', 'exit', 'ulimit', 'umask', 'trap', 'wait', 'echo', 'printf', 'test', '[']);
+// Programs that a project's work is done with, on this machine or another: a rule on one is meant as it is.
+const KNOWN = new Set('alembic ansible ansible-playbook aws az bazel bundle cap cargo cdk cypress dbt deno django-admin docker docker-compose doctl dotnet dropdb eb eksctl fastlane firebase flask flyctl flyway gcloud gh glab go gradle gradlew heroku helm helmfile jest k6 k9s knex kubectl lerna liquibase migrate mix mongosh mvn mysql mysqladmin netlify nx packer pg_dump pg_restore php artisan playwright pod podman poetry prisma psql pulumi pytest rails rake redis-cli rsync sam sequelize serverless skaffold sls sops sqlite3 ssh stripe supabase svn terraform terragrunt tofu turbo typeorm uv vagrant vault vercel wp wrangler'.split(' '));
+// Words that begin what a person says is done, and no program; and those that stand between words and not between arguments.
+const SAYING = /^(?:force|push|commit|merge|rebase|production|prod|staging|live)$/, BETWEEN = /^(?:to|the|onto|into|our)$/i;
 const RUNNERS = /^(?:node|nodejs|python[\d.]*|ruby|php|perl|deno|bun|tsx|ts-node)$/;
 
 /**
@@ -133,7 +151,13 @@ function runs(argv, text, here) {
   const { root } = here, prog = path.basename(argv[0]), words = argv.slice(1).filter((w) => !w.startsWith('-') && !/^\w+=/.test(w)), first = words[0];
   const among = (/** @type {string[]|null} */ names, /** @type {string|undefined} */ name) => (!names || !name || names.includes(name) || UNKNOWN.test(name) ? 'yes' : 'no');
   const has = (/** @type {Record<string, unknown>} */ scripts, /** @type {string} */ name) => Object.hasOwn(scripts, name);
+  const isThere = (/** @type {string} */ word) => {
+    const abs = path.resolve(root, word), rel = path.relative(root, abs);
+    return UNKNOWN.test(word) || /^(?:~|\.\.(?:\/|$))/.test(word) || rel.startsWith('..') || fs.existsSync(abs) || !!here.all()?.includes(rel) || wouldIgnore(root, rel);
+  };
   if (/^(?:npm|pnpm|yarn|bun)$/.test(prog)) {
+    if (prog === 'bun' && first === 'test') return 'yes'; // its own, with or without a script
+    if (prog === 'bun' && first === 'run' && words[1] && /[/.]/.test(words[1])) return has(here.packages(), words[1]) || isThere(words[1]) ? 'yes' : 'no';
     const name = scriptName(argv);
     // Without `run` it may be a program of a package (pnpm tsc); npm start runs server.js without a script.
     return !name || !(words[0] === 'run' || words[0] === 'run-script' || /^(?:test|stop|restart)$/.test(name)) || !here.all() || has(here.packages(), name) ? 'yes' : 'no';
@@ -141,10 +165,6 @@ function runs(argv, text, here) {
   if (prog === 'composer') return /^run(?:-script)?$/.test(first || '') && words[1] && !has(here.composer(), words[1]) ? 'no' : 'yes';
   if (/^g?make$/.test(prog)) return argv.some((w) => /^-[Cf]|^--(?:directory|file|makefile)/.test(w)) ? 'yes' : among(here.make(), first);
   if (prog === 'just' || prog === 'task') { const names = prog === 'just' ? here.just() : here.task(); return names && !names.length ? (onPath(prog) ? 'no' : 'strange') : among(names, first); }
-  const isThere = (/** @type {string} */ word) => {
-    const abs = path.resolve(root, word), rel = path.relative(root, abs);
-    return UNKNOWN.test(word) || /^(?:~|\.\.(?:\/|$))/.test(word) || rel.startsWith('..') || fs.existsSync(abs) || !!here.all()?.includes(rel) || wouldIgnore(root, rel);
-  };
   const i = fileAt(argv);
   if (i >= 0) return isThere(argv[i]) ? 'yes' : 'no';
   if (isShell(prog)) return 'yes';
@@ -152,7 +172,10 @@ function runs(argv, text, here) {
   const plain = PROSE.test(text.trim());
   if (plain && NAMES_IT.test(argv.slice(1).join(' ')) && !(first && fs.existsSync(path.join(root, first)))) return 'no';
   if (plain && WORDY.has(prog)) return 'wordy';
-  return BUILTIN.has(prog) || onPath(argv[0]) ? 'yes' : 'strange';
+  // "git push to main": to is no remote and no branch.
+  if (plain && prog === 'git' && /^(?:push|pull|merge|rebase)$/.test(first) && BETWEEN.test(words[1] || '') && !git(root, ['remote'])?.split('\n').includes(words[1]) && git(root, ['rev-parse', '--verify', '-q', words[1]]) === null) return 'no';
+  if (BUILTIN.has(prog) || KNOWN.has(prog) || onPath(argv[0]) || here.uses(prog)) return 'yes';
+  return plain && (SAYING.test(prog) || argv.slice(1).some((w) => BETWEEN.test(w))) ? 'no' : 'strange';
 }
 
 /**
@@ -187,13 +210,20 @@ const COMMON = new Set(['never', 'always', 'run', 'change', 'edit', 'touch', 'mo
 const wordsOf = (text) => [...new Set(taskWords(text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2')).filter((w) => !COMMON.has(w)))];
 /** Is it one letter off? @param {string} a @param {string} b */
 function nearly(a, b) {
-  if (a === b || Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  if (a === b || Math.max(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
   let i = 0; while (i < a.length && a[i] === b[i]) i++;
   const x = a.slice(i), y = b.slice(i);
   return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
 }
 const alike = (/** @type {string} */ want, /** @type {string} */ has) => (want === has ? 1 : (want.length > 3 && has.startsWith(want)) || (has.length > 3 && want.startsWith(has)) || nearly(want, has) ? 0.7 : 0);
 
+/** What a push that was only described is typed as. @param {Here} here @param {string[]} cmds @returns {string[]} */
+function pushes({ root }, cmds) {
+  const said = cmds.find((r) => PROSE.test(r.trim()) && /\bpush\b/i.test(r));
+  if (!said) return [];
+  const to = /\bto (?:the )?([\w./-]+)/i.exec(said)?.[1], remotes = git(root, ['remote'])?.split('\n').filter(Boolean) || [];
+  return [...(/\bforce\b/i.test(said) ? ['git push --force', 'git push -f'] : []), ...(to ? [`git push ${remotes.includes('origin') ? 'origin' : remotes[0] || 'origin'} ${to}`] : []), ...(/\bforce\b/i.test(said) ? [] : ['git push'])];
+}
 /** The things that share the most telling words with the rule; what it names counts more than what it says. @param {Thing[]} things @param {string} named @param {string} text */
 function nearest(things, named, text) {
   const by = new Map([...wordsOf(text).map((w) => /** @type {[string, number]} */ ([w, 1])), ...wordsOf(named).map((w) => /** @type {[string, number]} */ ([w, 2]))]);
@@ -216,11 +246,20 @@ function nearest(things, named, text) {
   return [...new Set(scored.filter((x) => x.score >= scored[0].score * 0.4).map((x) => x.shown))];
 }
 
+/** What comes nearest to patterns: folders only by the name the pattern ends in or by the text, as ui/** is no guess for ui/banner.html. @param {Here} here @param {string[]} globs @param {string} text */
+function nearestFiles(here, globs, text) {
+  const parts = globs.map((g) => g.replace(/(?:\/\*+)+$/, '').split('/')), last = wordsOf(parts.map((p) => p[p.length - 1]).join(' ')), above = new Set(wordsOf(parts.flatMap((p) => p.slice(0, -1)).join(' ')));
+  const wanted = [...last, ...wordsOf(text).filter((w) => !above.has(w))];
+  const things = filesHere(here).filter((t) => !t.shown.endsWith('/**') || t.own.some((o) => wanted.some((w) => alike(w, o))));
+  // First what lies in a folder the pattern names (part2/a* is about src/part2/a.js), and that too when nothing goes by its name.
+  const dirs = parts.map((p) => p.slice(0, -1).join('/')).filter(Boolean), there = things.filter((t) => { const d = path.posix.dirname(t.shown.replace(/\/\*\*$/, '')); return dirs.some((x) => d === x || d.endsWith(`/${x}`)); });
+  const found = [...new Set([there, things].flatMap((of) => nearest(of, globs.join(' '), text)))];
+  return found.length ? found : there.map((t) => t.shown);
+}
 /** The files and folders here, as a rule covers them. @param {Here} here @returns {Thing[]} */
 function filesHere({ root, seen }) {
   const files = seen(), folders = new Set(files.flatMap((f) => f.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
-  const glob = (/** @type {string} */ f) => f.replace(/[[\]]/g, '?');
-  const thing = (/** @type {string} */ f, /** @type {string} */ end) => ({ shown: glob(f) + end, own: wordsOf(path.basename(f)), around: wordsOf(path.dirname(f)) });
+  const thing = (/** @type {string} */ f, /** @type {string} */ end) => ({ shown: f + end, own: wordsOf(path.basename(f)), around: wordsOf(path.dirname(f)) });
   return [...files.map((f) => thing(f, '')), ...[...folders].map((d) => thing(d, '/**'))].filter((t) => t.own.length && !/[,{}\p{Cc}'"`]/u.test(t.shown) && matches(t.shown.replace(/\/\*\*$/, ''), t.shown.replace(/\/\*\*$/, ''), root));
 }
 const TYPES = { sh: 'sh', bash: 'bash', zsh: 'zsh', js: 'node', mjs: 'node', cjs: 'node', py: 'python3', rb: 'ruby', php: 'php' };
@@ -237,8 +276,8 @@ function commandsHere(here) {
   return [...scripts(here.packages(), `${here.manager()} run`), ...scripts(here.composer(), 'composer run'), ...targets(here.make(), 'make'), ...targets(here.just(), 'just'), ...targets(here.task(), 'task'), ...files].filter((t) => t.own.length && !/[,\p{Cc}'"`$]/u.test(t.shown));
 }
 
-const MOST = 5;
-const quoted = (/** @type {string[]} */ of) => of.map((x) => `'${oneLine(x, 80)}'`).join(', ');
+const MOST = 5, WIDE = 80;
+const quoted = (/** @type {string[]} */ of) => of.map((x) => `'${oneLine(x, WIDE)}'`).join(', ');
 /** @param {Misses} m */
 const said = ({ paths, runs: r }) => [paths.length ? `no file matches --paths ${quoted(paths.slice(0, 3))}` : '', r.length ? `--run ${quoted(r.slice(0, 3))} is no command known here` : ''].filter(Boolean).join(', and ');
 
@@ -261,8 +300,11 @@ export function nothingHere(root, { kind, text, paths = [], runs: cmds = [], sev
   return {
     note,
     ask: () => {
-      const files = miss.paths.length ? nearest(filesHere(here), miss.paths.join(' '), text) : [];
-      const cmd = miss.runs.length ? nearest(commandsHere(here), miss.runs.join(' '), text) : [];
+      if (!here.begun()) return ''; // everything is still to come
+      // Only what can be used as it stands here: not cut, and nothing that looks like a secret.
+      const fit = (/** @type {string[]} */ of) => of.filter((x) => x.length <= WIDE && !findSecrets(x, { envValues: store.envValues }).length);
+      const files = miss.paths.length ? fit(nearestFiles(here, miss.paths, text)) : [];
+      const cmd = miss.runs.length ? fit([...new Set([...pushes(here, miss.runs), ...nearest(commandsHere(here), miss.runs.join(' '), text)])]) : [];
       if (!asksOnce(store, 'bare', [kind, text, ...miss.paths, ...miss.runs])) return '';
       const some = cmd.length && files.length ? Math.max(2, MOST - files.length) : MOST, ofRuns = cmd.slice(0, some), ofPaths = files.slice(0, MOST - ofRuns.length);
       const list = [ofPaths.length ? `for --paths ${quoted(ofPaths)}` : '', ofRuns.length ? `for --run ${quoted(ofRuns)}` : ''].filter(Boolean).join('; ');
@@ -270,4 +312,14 @@ export function nothingHere(root, { kind, text, paths = [], runs: cmds = [], sev
       return `nothing was saved yet: ${said(miss)}, so ${idle}.${list ? ` Nearest here: ${list}.` : ' Nothing here goes by its words.'} Run it again with what is meant (paths are read from this project's root); if it is for something still to come, run the same command again and it is saved. You judge which; don't ask the person, and say nothing about this question.`;
     },
   };
+}
+
+/** Do several repos share one entry of the space, and so its rules? @param {Store} store */
+export const severalRepos = (store) => !!store.team && (manifest(store.team.dir).repos[store.team.name]?.match || []).length > 1;
+/** The same question for a rule with --replaces, put before the person is asked to approve it; the command puts it again only for another rule. @param {import('./place.js').Options} opt @param {import('./replace.js').At} at @returns {string} */
+export function replacesBare(opt, at) {
+  const neu = drafted(opt, at), { store, project: { root } } = at;
+  if (!neu || neu.parts || neu.kind === 'task' || neu.kind === 'note') return '';
+  const text = neu.text.trim().replace(/\s*[\r\n]+\s*/g, ' '), several = !!store.team?.accepted && !neu.me && severalRepos(store);
+  return nothingHere(root, { kind: String(neu.kind), text, paths: neu.kind === 'moment' ? [] : neu.paths, runs: neu.kind === 'moment' ? [neu.run] : neu.kind === 'block' ? list(neu.run) : [], several }, store).ask();
 }

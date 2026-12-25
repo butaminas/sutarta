@@ -1,8 +1,9 @@
 // A rule that covers nothing here: asked about once, by the agent, with what comes nearest. And the day a rule is dated.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { contract, add, edit, git, idIn, ok, put, quiet, shell } from './drivers.mjs';
+import { commandOf, contract, add, edit, git, idIn, ok, put, quiet, shell } from './drivers.mjs';
 import { repos } from './kinds.mjs';
 
 function shop(host) {
@@ -75,13 +76,60 @@ contract('good rules are saved at the first try: ignored files, one of several, 
   // Another of these may be about the same thing: that question is a different one.
   const good = (r, of) => assert.doesNotMatch(r.stdout + r.stderr, /covers nothing|no file matches|no command known/, of);
   let n = 0;
-  for (const paths of ['.env', '.env*', 'out/**', 'node_modules/**', 'ui/**', 'ui', '**/footer.html', '*.json', 'ui/new.html', 'yarn.lock, package.json', '{ui,web}/**', 'scripts', 'app/[id].vue', '../other/src/**', '~/notes.md']) {
+  for (const paths of ['.env', '.env*', 'out/**', 'node_modules/**', 'ui/**', 'ui', '**/footer.html', '*.json', 'ui/new.html', 'yarn.lock, package.json', '{ui,web}/**', 'scripts', 'app/[id].vue']) {
     good(save(s, 'block', `Rule ${++n}`, '--paths', paths), paths);
   }
   for (const run of ['npm run reset', 'pnpm reset', 'npm test', 'yarn tsc', 'npm publish', 'git push --force', 'rm -rf ui', 'scripts/reset.sh', 'sh scripts/reset.sh', 'bash -c "npm run reset"', 'node scripts/lint.mjs --fix', 'cd ui && git stash', 'node_modules/.bin/tsc -b', 'git tag, npm run nowhere', 'curl https://example.invalid/hook', 'ssh prod ls', 'terraform destroy', 'kubectl delete ns', '/opt/tool/run now']) {
     const r = save(s, 'block', `Rule ${++n}`, '--run', run);
     good(r, run); // also what this machine doesn't have
   }
+});
+
+contract('a path from the root of the project, or a whole one into it, is read from there, and the answer says so', (host) => {
+  const s = shop(host), at = fs.realpathSync(s.root), real = path.join(at, 'ui/footer.html');
+  put(s.root, 'app/[slug]/page.tsx', 'a\n');
+  for (const [given, kept, file] of [['/ui/footer.html', 'ui/footer.html', 'ui/footer.html'], [real, 'ui/footer.html', 'ui/footer.html'], [`${at}/ui/*.html`, 'ui/*.html', 'ui/header.html'], [`../${path.basename(at)}/ui/**`, 'ui/**', 'ui/header.html'], ['/app/[slug]/**', 'app/[slug]/**', 'app/[slug]/page.tsx']]) {
+    const t = shop(host); put(t.root, 'app/[slug]/page.tsx', 'a\n');
+    const here = given.replace(at, fs.realpathSync(t.root)).replace(path.basename(at), path.basename(t.root));
+    const r = ok(save(t, 'hold', FOOTER, '--paths', here));
+    assert.ok(r.stdout.includes(`Read from this project's root: --paths '${kept}'.`), `${given}: ${r.stdout}`); assert.doesNotMatch(r.stdout, /covers nothing/);
+    assert.match(t.tries(edit(file)).refused, /on hold/, given);
+    assert.match(t.tries(shell(`rm '${file}'`)).refused, /on hold/, given);
+  }
+  asked(save(s, 'hold', FOOTER, '--paths', '/ui/banner.html'), /no file matches --paths 'ui\/banner\.html'/);
+  assert.match(save(s, 'hold', FOOTER, '--paths', '/**').stderr, /covers every file/);
+});
+
+contract('what is outside the project, or in another repo that is not named, is refused with the reason', (host) => {
+  const s = shop(host);
+  for (const paths of ['/etc/hosts', '~/.zshrc', '../other/src/**', `${os.tmpdir()}/x.txt`, 'ui/footer.html, ~/.zshrc']) for (const kind of ['hold', 'block']) {
+    const r = save(s, kind, 'Leave it alone', '--paths', paths);
+    assert.equal(r.status, 2, paths); assert.match(r.stderr, /is outside this project .*can't be held.*Nothing was saved/, paths);
+  }
+  const r = save(s, 'hold', 'Leave the orders alone', '--paths', 'api:src/orders/**');
+  assert.equal(r.status, 2); assert.match(r.stderr, /'api:src\/orders\/\*\*' is about a repo called api.*--repos api.*Nothing was saved/);
+  assert.match(s.sutarta('list').stdout, /^(?!.*alone)/s);
+});
+
+contract('a rule that takes the place of another: asked about before the person is, and only then', (host) => {
+  const s = shop(host), id = idIn(ok(save(s, 'hold', FOOTER, '--paths', 'ui/footer.html')));
+  const args = (paths) => ['remember', '--kind', 'hold', '--text', FOOTER, '--who', 'me', '--why', 'none', '--until', 'the audit is over', '--ends', 'none', '--paths', paths, '--replaces', id];
+  const first = s.tries(shell(commandOf(args('banner*'))));
+  assert.equal(first.asks, ''); assert.match(first.refused, /nothing was saved yet: no file matches --paths 'banner\*'.*You judge which; don't ask the person/s); assert.doesNotMatch(first.refused, /approv/);
+  // Corrected, or the same again: now it is the person's, and nothing is asked after their yes.
+  const again = s.tries(shell(commandOf(args('banner*'))));
+  assert.match(again.asks || again.refused, /replaces a rule with one that may not cover all/);
+  const yes = host.can.includes('ask') ? s.approval() : null;
+  assert.match(ok(yes ? s.agentShell(yes) : s.personRuns(...args('banner*'))).stdout, /takes the place of/);
+  // Run without the check before it, the command asks the same first.
+  const other = shop(host), old = idIn(ok(save(other, 'hold', FOOTER, '--paths', 'ui/footer.html')));
+  const run = () => other.agentRuns(args('nowhere/x*').map((a) => (a === id ? old : a)));
+  assert.match(run().stderr, /no file matches/); assert.match(run().stderr, /needs the person's approval/);
+});
+
+contract('a day that is not in the calendar is no day', (host) => {
+  const s = shop(host), r = save(s, 'hold', FOOTER, '--paths', 'ui/footer.html', '--when', '2026-02-30');
+  assert.equal(r.status, 2); assert.match(r.stderr, /'2026-02-30' is not a day/);
 });
 
 contract('a rule for other repos is not asked about', (host) => {

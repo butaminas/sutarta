@@ -41,6 +41,7 @@ import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.j
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
+import { replacesBare } from './here.js';
 import { doubleIds, doublesLine, idsIn, oldAndNew } from './replace.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
@@ -972,6 +973,11 @@ function askPerson(ctx, command) {
   const s = found && sensitive(found, at);
   if (!found || !s) return null;
   const { does } = s, self = where(ctx.host, s);
+  // The agent first makes sure that the rule covers something: the person is asked once, about the rule that will be saved.
+  if (!('place' in s) && plain(command)) {
+    const args = parseArgs(found), bare = args.pos[0] === 'remember' ? replacesBare(args.opt, replacing(ctx.host, ctx.project, () => ctx.store)) : '';
+    if (bare) return { deny: `sutarta: ${bare}` };
+  }
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
   let which = '';
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(ctx.host, s, found)}` };

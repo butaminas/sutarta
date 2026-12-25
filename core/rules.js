@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
-import { butClasses, matches, reaches, globToRegExp, expandBraces } from './glob.js';
+import { butClasses, matches, reaches, readings, globToRegExp, expandBraces } from './glob.js';
 import { rel } from './lines.js';
 import { asSpelled, foldsCase, realPath, spellingAt } from './disk.js';
 import { commands, expand, isShell, normalise, scriptName, words } from './shell.js';
@@ -55,7 +55,7 @@ const isAncestor = (root, a, b) => git(root, ['merge-base', '--is-ancestor', a, 
 /** @param {string} x */
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /** @param {string} d */
-const validDay = (d) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
+export const validDay = (d) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const x = new Date(d + 'T12:00:00'); return !Number.isNaN(x.getTime()) && localDate(x) === d; };
 
 /** When a rule ends. @typedef {Pick<Partial<Meta>, 'branch'|'into'|'branch_tip'|'base'|'ahead'|'tag'|'last_day'>} End */
 // What ends a rule, as the agent gives it: its last day (YYYY-MM-DD), a branch (once it is merged into the
@@ -97,7 +97,9 @@ export const endsInGit = (meta) => !!(meta.branch || meta.tag);
 /** @param {string[]} globs @param {string} root */
 const pathspecs = (globs, root) => {
   const icase = foldsCase(spellingAt(root));
-  return (globs || []).flatMap(expandBraces).map((g) => {
+  return (globs || []).flatMap(expandBraces).flatMap((g) => readings(g, root))
+    // git takes a pattern for the folder it names only, not for what is in it.
+    .flatMap((g) => (g.includes('[') && !/[*?]$/.test(g) ? [g, `${g.replace(/\/$/, '')}/**`] : [g])).map((g) => {
     if (icase && g.includes('[')) return `:(glob)${butClasses(g, (x) => x.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`))}`;
     const how = [/[*?[]/.test(g) ? 'glob' : '', icase ? 'icase' : ''].filter(Boolean).join();
     return how ? `:(${how})${g}` : g;
@@ -378,7 +380,8 @@ export function bashWrites(command, { root, cwd, alone = false }) {
   };
   const add = (/** @type {string|null|undefined} */ p, itself = false) => {
     if (!p || p.startsWith('-')) return;
-    if (GLOB.test(p)) for (const r of expandGlob(root, here, p)) put(path.join(root, r), itself); else put(p, itself);
+    if (!GLOB.test(p) || isName(p)) put(p, itself);
+    if (GLOB.test(p)) for (const r of expandGlob(root, here, p)) put(path.join(root, r), itself);
   };
   // What a folder's content, or an archive's, becomes where it lands.
   const land = (/** @type {import('./writes.js').Written['lands'][0]} */ { from, to, fresh, all }, itself = false) => {
@@ -387,6 +390,8 @@ export function bashWrites(command, { root, cwd, alone = false }) {
     for (const n of [...(names || []), ...made.filter((x) => !SOMETHING.test(x))]) if (!fresh || isCut(full(to)) || !fs.existsSync(path.join(full(to), n))) put(path.join(to, n), itself);
     if (!names || made.some((x) => SOMETHING.test(x))) put(isDir(to) && (!all || alone) ? path.join(to, '*') : to, itself);
   };
+  // pages/[id].vue: quoted it is that file, and unquoted too when no other fits. Any other pattern only where a file is called so.
+  const isName = (/** @type {string} */ p) => !/[*?{]/.test(p) || fs.existsSync(full(p));
   const exists = (/** @type {string} */ p) => { if (GLOB.test(p)) return expandGlob(root, here, p).length > 0; try { fs.statSync(path.resolve(here, p)); return true; } catch { return false; } };
   const isDir = (/** @type {string} */ p, noLink = false) => { try { return !isCut(full(p)) && (noLink ? fs.lstatSync : fs.statSync)(full(p)).isDirectory(); } catch { return false; } };
   // What a command substitution runs writes too: $(…), `…` and <(…) are looked at on their own.

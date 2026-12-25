@@ -50,3 +50,26 @@ export const complete = (opt) => {
   const given = (/** @type {string} */ k) => typeof opt[k] === 'string' && !!String(opt[k]).trim();
   return isKept(opt.kind) && ['text', 'who', 'why', ...KEPT[opt.kind].need].every((k) => given(k) || (k === 'until' && given('ends'))) && (opt.kind !== 'block' || given('run') || given('paths'));
 };
+
+// The options each command takes. Any other is refused (exit 2), so a flag this version doesn't know
+// is never silently dropped (a hold given --repos by a newer skill would otherwise apply everywhere).
+/** @type {Record<string, string[]>} */
+const FLAGS = {
+  help: [], status: [], stats: ['all', 'since'], report: ['since', 'names'],
+  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'repos', 'room', 'from', 'decline', 'until', 'ends'],
+  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'ends', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'audience', 'repos', 'room', 'files', 'for', 'replaces'],
+  end: ['who', 'why'],
+  move: ['to'],
+  team: ['team', 'as', 'join', 'name'],
+  shared: ['team', 'as', 'join', 'name'],
+  list: ['all', 'kind', 'task', 'json'],
+  why: [], check: ['staged'], hook: [],
+};
+/** @param {string} name @param {Options} opt */
+export const unknownOptions = (name, opt) => Object.keys(opt).filter((k) => !(Object.hasOwn(FLAGS, name) ? FLAGS[name] : []).includes(k));
+/** Is it a command there is none of, or with an option it doesn't know? All it gets is the usage error. @param {string[]} argv */
+export function isUnknown(argv) {
+  const { pos, opt } = parseArgs(argv);
+  if (!pos.length || opt.help !== undefined || pos.includes('-h')) return false;
+  return !Object.hasOwn(FLAGS, pos[0]) || unknownOptions(pos[0], opt).length > 0;
+}

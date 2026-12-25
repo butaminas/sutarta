@@ -50,7 +50,7 @@ export function scopedRules(root) {
 /** @param {string} command @param {{ root: string, cwd: string }} at */
 export function namedPaths(command, { root, cwd }) {
   const out = new Set();
-  for (const m of String(command).matchAll(/(?:^|[\s'"`=(,:])((?:\.{1,2}\/|\/)?[\w.@-]+(?:\/[\w.*?@{},-]*)+|[\w-]+\.\w{1,6})(?=$|[\s'"`),;:|&>])/g)) {
+  for (const m of String(command).matchAll(/(?:^|[\s'"`=(,:])((?:\.{1,2}\/|\/)?[\w.@[\]-]+(?:\/[\w.*?@{}[\],-]*)+|[\w-]+\.\w{1,6})(?=$|[\s'"`),;:|&>])/g)) {
     let p = m[1].split(/[*?{]/)[0];
     if (!p || /^\w+:\/\//.test(p)) continue;
     const abs = path.resolve(cwd || root, p);
