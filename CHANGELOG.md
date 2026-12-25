@@ -4,22 +4,27 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
-### Changed
+### Fixed
 
-- A hold, a block or a "before you commit" rule that matches no file and no command of the project is no longer saved as if it worked. The agent is told once what isn't covered and what comes nearest (`ui/footer.html`, `npm run reset`), and corrects it or saves it for later. You aren't asked. Rules for other repos, ignored files and programs from elsewhere are saved as before.
-- A hold or block on a path outside the project (`/etc/hosts`, `~/.zshrc`), or on another repo's without naming that repo, is refused with the reason. Before, it was saved and stopped nothing.
+- "Never run the reset script" no longer also stops every change to `package.json`: agents are told to name the command or the files, whichever the rule is about.
+- The first reply after the install also says that your rule was kept, not only that sutarta is on.
+- An option the agent gives empty (`--written ''`) counts as left out.
+- In pi, a sutarta command that doesn't exist gets the usage error also when it is run the way sutarta writes it for your terminal. It was refused as "switching off sutarta".
+
+## [0.11.0] - 2026-12-25
 
 ### Fixed
 
 - **Holds and blocks now work on Nuxt, Next.js and SvelteKit pages with brackets in their name.** A hold on `pages/users/[id].vue`, `app/[slug]/page.tsx` or `app/[slug]/**` was saved and stopped nothing, since `[id]` was read as "an i or a d". And with `pages/**` on hold, `rm 'pages/users/[id].vue'` went through. Rules you saved earlier start working as they are. `file[12].js` still means `file1.js` and `file2.js` too.
-- A path given as `/ui/footer.html` or as a whole path into the project is read from the project's root. Before, such a rule stopped nothing.
-- "Never run the reset script" no longer also stops every change to `package.json`: the skills now ask for the command or the files, whichever the rule is about.
-- The first reply after the install also says that your rule was kept, not only that sutarta is on.
-- An option the agent gives empty (`--written ''`) counts as left out.
+- **So do those on a path written as `/ui/footer.html`, or as a whole path into the project.** It is read from the project's root. Before, such a rule stopped nothing.
 - A day that isn't in the calendar (`2026-02-30`) is refused.
-- When a rule that covers nothing is saved all the same, the answer says that it covers nothing here yet, not that what it covers is held back.
-- An agent that made up a date for something you just said is told how many days ago that is, and to leave the date out. The skills no longer ask for one.
-- In pi, a sutarta command that doesn't exist, run by its whole path or the way sutarta writes it for your terminal, gets the usage error and is no longer refused as "switching off sutarta".
+- An agent that makes up a date for something you just said is told how many days ago that is, and to leave the date out.
+- In pi, a sutarta command that doesn't exist, run by its whole path, gets the usage error. It was refused as "switching off sutarta".
+
+### Changed
+
+- **A rule that would stop nothing is no longer saved as if it worked.** When a hold, a block or a "before you commit" rule matches no file and no command of the project, your agent is told once what isn't covered and what comes nearest (`ui/footer.html`, `npm run reset`). It corrects the rule, or saves it for later and says that it covers nothing here yet. You aren't asked. Rules for other repos, ignored files and programs from elsewhere are saved as before.
+- A hold or block on a path outside the project (`/etc/hosts`, `~/.zshrc`), or on another repo's without naming that repo, is refused with the reason. Before, it was saved and stopped nothing.
 
 ## [0.10.1] - 2026-12-25
 
@@ -385,7 +390,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/butaminas/sutarta/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/butaminas/sutarta/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/butaminas/sutarta/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/butaminas/sutarta/compare/v0.9.1...v0.9.2
