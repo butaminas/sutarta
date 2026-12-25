@@ -22,7 +22,7 @@ export function repos(host, shared) {
   if (shared) put(folder, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: Object.fromEntries(['web', 'api'].map((n) => [n, { match: [`example.invalid/acme/${n}`] }])) }));
   const [web, api] = ['web', 'api'].map((n) => { const root = host.project(); git(root, 'remote', 'add', 'origin', `https://example.invalid/acme/${n}.git`); return root; });
   const start = (root) => host.session(root, { data, env: shared ? { SUTARTA_SHARED: folder } : {} });
-  return { web, here: () => start(web), there: () => start(api), files: () => kept(shared ? folder : data).filter((f) => /memories\/[^/]+\.md$/.test(f.file)) };
+  return { web, api, here: () => start(web), there: () => start(api), files: () => kept(shared ? folder : data).filter((f) => /memories\/[^/]+\.md$/.test(f.file)) };
 }
 /** The command that saves one; a hold always has an end. */
 export const rule = (kind, text, ...more) => [EVERY[kind].line ? 'place' : 'remember', '--kind', kind, '--text', text, '--who', 'Ana', '--why', 'none', ...(EVERY[kind].args || []), ...(kind === 'hold' && !more.includes('--until') ? ['--until', 'Ana says so'] : []), ...more];

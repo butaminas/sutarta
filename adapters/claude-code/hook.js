@@ -90,8 +90,7 @@ export async function handle(event, input, env = process.env) {
   // After the call its command still has the approval's token: taken off here, before anything reads or keeps it.
   if (event.startsWith('PostToolUse') && typeof input.tool_input?.command === 'string') input.tool_input.command = withoutToken(input.tool_input.command);
   const ctx = context(input, env);
-  const result = await handler(ctx, input);
-  engine.after(ctx);
+  const result = engine.after(ctx, await handler(ctx, input));
   const out = render(event, result, input);
   // With usage stats on: how long this hook has taken, from Node's start (stats.js).
   noteTime(ctx.host.dataRoot, event === 'PreToolUse' || event === 'PostToolUse' ? `${event}:${String(input.tool_name || '').replace(/[^A-Za-z]/g, '').slice(0, 20)}` : event, performance.now());

@@ -7,6 +7,9 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Added
 
 - **An extension for pi, not yet tried with a real model.** Install it with `pi install git:github.com/butaminas/sutarta@<this release>`. Holds and blocks stop shell commands, edits and writes there, rules go into the file pi reads, and a project's rules are shared with Claude Code and Codex. What needs your approval you run in your own terminal. What it can't stop in pi: [README](README.md#pi).
+- **A rule can end when a git tag appears**: "leave the docs alone until 1.4 is tagged". That goes for a hold, a block, a task or moment rule and a note, also in a shared space. It ends once your local git has a tag of exactly that name; Claude sees the newest ones when it saves the rule, to get the name right.
+- When a merge or a tag ends a hold or a block, sutarta tells you itself, once. Before, only Claude heard of it, and of a block nobody did. When a shared rule ends, that goes for the first machine that sees it; on the others you hear of it only from Claude, when it edits what a hold covered.
+- When the branch a rule waits for is deleted and no merge of it is seen, the agent asks you, once, whether the rule is over (it may have been squash-merged). It holds until you answer.
 
 ## [0.9.2] - 2026-12-25
 

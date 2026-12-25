@@ -13,7 +13,7 @@ import { serialize } from '../../core/frontmatter.js';
 import { REPO, tmpdir } from '../helpers.mjs';
 
 // The release this branch is compared with. A tag, not origin/main: after the merge, main is this code.
-export const BASELINE = 'v0.9.0';
+export const BASELINE = 'v0.9.2';
 
 const DATE = '2026-12-01T10:00:00Z';
 // No housekeeping in the background: it repacks a repo while the folder is being copied.
@@ -271,10 +271,10 @@ const recorded = (world) => [...written(world)]
 
 function normalizer(world, plugins, known, setup) {
   const made = new Map();
-  // Today, as a record writes it (UTC) and as it is printed (local), and the day before, for a run that
-  // crosses midnight. The corpus's own dates are fixed and far from all three.
+  // Today, as a record writes it (UTC) and as it is printed (local): one day for the whole run (clock.cjs).
+  // The corpus's own dates are fixed and far from both.
   const local = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const days = [...new Set([new Date(), new Date(Date.now() - 864e5)].flatMap((d) => [local(d), d.toISOString().slice(0, 10)]))];
+  const days = [...new Set([local(new Date()), new Date().toISOString().slice(0, 10)])];
   // A time of day first: its date is part of it.
   const timed = (l) => l.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, '<time>');
   const named = (line) => setup.reduce((l, id, i) => l.replaceAll(id, `<kept${i + 1}>`), line);

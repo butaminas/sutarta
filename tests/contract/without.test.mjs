@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { REPO, cliData, tmpdir } from '../helpers.mjs';
+import { PRELOADED, REPO, cliData, tmpdir } from '../helpers.mjs';
 import * as engine from '../../core/session.js';
 import { createHost } from './fake/host.mjs';
 import fake from './fake/driver.mjs';
@@ -26,7 +26,7 @@ function inTheirTerminal(root, text) {
   assert.ok(line?.includes(PROGRAM), text);
   return sh(root, line, {});
 }
-const sh = (cwd, line, env) => spawnSync('sh', ['-c', line.replace(PROGRAM, `'${process.execPath}' '${path.join(REPO, 'tests/contract/fake/run.mjs')}' cli `)], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
+const sh = (cwd, line, env) => spawnSync('sh', ['-c', line.replace(PROGRAM, `'${process.execPath}' '${path.join(REPO, 'tests/contract/fake/run.mjs')}' cli `)], { cwd, encoding: 'utf8', env: { ...PRELOADED, PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
 
 const ROWS = {
   helperStart() {

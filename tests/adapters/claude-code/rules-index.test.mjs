@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { project, session, denied, reasonOf, ctxOf, write, git } from './flow.mjs';
-import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { PLUGIN, PRELOADED, tmpdir } from '../../helpers.mjs';
 
 // The index of the one project in a data folder.
 const indexAt = (data) => { const d = path.join(data, 'projects'); const p = fs.existsSync(d) ? fs.readdirSync(d) : []; return p.length ? path.join(d, p[0], 'INDEX.md') : path.join(d, 'none', 'INDEX.md'); };
@@ -15,7 +15,7 @@ const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
 const id = (r) => /\b\d{8}-[0-9a-f]{8}\b/.exec(ok(r))[0];
 const hold = (s, over = {}) => s.sutarta('remember', ...Object.entries({ kind: 'hold', text: "Don't touch the billing folder", who: 'Ana', when: '2026-12-01', why: 'none', until: 'the audit is done', paths: 'docs/billing/**', ...over }).flatMap(([k, v]) => [`--${k}`, v]));
 // The command as the git hook runs it: the plugin and this machine's data folder, no session.
-const machine = (s, ...args) => spawnSync('sh', [path.join(PLUGIN, 'scripts/sutarta'), ...args], { cwd: s.base.cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, SUTARTA_DATA: s.data } });
+const machine = (s, ...args) => spawnSync('sh', [path.join(PLUGIN, 'scripts/sutarta'), ...args], { cwd: s.base.cwd, encoding: 'utf8', env: { ...PRELOADED, PATH: process.env.PATH, HOME: process.env.HOME, SUTARTA_DATA: s.data } });
 const commit = (root, ...a) => spawnSync('git', ['-c', 'user.name=Ben', '-c', 'user.email=b@x.invalid', 'commit', '-qm', 'x', ...a], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME } });
 const status = (root) => execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean).map((l) => l.slice(3)).sort();
 

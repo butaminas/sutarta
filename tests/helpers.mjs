@@ -35,8 +35,12 @@ process.env.HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sutart
 // The system's record of it too, here and in every Node a test starts.
 const USER_HOME = path.join(REPO, 'tests/lib/user-home.cjs');
 process.env.TEST_USER_HOME = process.env.HOME;
-process.env.NODE_OPTIONS = `--require "${USER_HOME}"`;
-createRequire(import.meta.url)(USER_HOME);
+// One day for the whole run, whenever it starts and however long it takes.
+const PRELOAD = [USER_HOME, path.join(REPO, 'tests/lib/clock.cjs')];
+process.env.NODE_OPTIONS = PRELOAD.map((f) => `--require "${f}"`).join(' ');
+for (const f of PRELOAD) createRequire(import.meta.url)(f);
+/** What a process needs of that when a test gives it an environment of its own. */
+export const PRELOADED = Object.fromEntries(['NODE_OPTIONS', 'TEST_USER_HOME', 'TEST_CLOCK_AHEAD'].map((k) => [k, process.env[k]]));
 /** A data folder as a CLI gives one: in the home folder. (tmpdir() is outside it, so nothing kept there is shared.) */
 export const cliData = () => fs.mkdtempSync(path.join(process.env.HOME, '.cli-'));
 
