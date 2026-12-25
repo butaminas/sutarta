@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { project, session, write } from './flow.mjs';
+import { onOneCaseDisk } from '../../lib/one-case.mjs';
 import { namedPaths } from '../../../adapters/claude-code/scoped.js';
 
 const ctx = (o) => o?.hookSpecificOutput?.additionalContext || '';
@@ -32,3 +33,13 @@ test('named paths', () => {
   assert.deepEqual(n('curl https://example.com/a/b.js'), []);
   assert.ok(n('grep -n x checks.js', path.join(root, 'server/api')).includes('server/api/checks.js'));
 });
+
+test("a folder's rules come however the folder is spelled, on a disk that takes the spellings for one", () => onOneCaseDisk(() => {
+  const root = project();
+  write(root, '.claude/rules/server-api.md', '---\npaths:\n  - "server/api/**"\n---\n\n- Bump the API revision\n');
+  for (const command of ['cat SERVER/Api/checks.js', 'cd Server/API && grep -n slug checks.js']) {
+    const s = session(root);
+    s.prompt('Look.');
+    assert.match(ctx(s.pre('Bash', { command })), /Bump the API revision/, command);
+  }
+}));

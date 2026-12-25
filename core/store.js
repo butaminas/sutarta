@@ -19,6 +19,8 @@ import { localDate } from './render.js';
 import { teamsFor, sanitize, appliesIn, pathsFor, forHost, inReach, TEXT_MAX } from './team.js';
 import { dayOver } from './rules.js';
 import { NOTE, joinedAt } from './machine.js';
+import { foldsCase, foldsForm, spellingAt } from './disk.js';
+import { takeOver } from './former.js';
 
 /** @import { EnvEntry, EnvValue, Kind, Memory, Meta, MetaDraft, Project, ProjectFile, Room, ScanFile, ScanItem, SessionState, Baseline, SecretKind, SkippedItem, TeamMatch } from './types.js' */
 /** @import { SendResult } from './transports/index.js' */
@@ -26,6 +28,16 @@ import { NOTE, joinedAt } from './machine.js';
 
 export const FORMAT = 1;
 const SESSION_TTL_MS = 3 * 24 * 3600 * 1000;
+
+// The folders of the hot file once more, as patterns for the runner, where the disk takes SRC/Footer.js for
+// src/footer.js: a letter in either case, and * for what isn't plain ASCII.
+/** @param {string[]} lines @param {string} root */
+function otherSpellings(lines, root) {
+  const as = spellingAt(root), cases = foldsCase(as), forms = foldsForm(as);
+  return lines.filter((l) => l.startsWith('/') && (cases || (forms && /[^\x00-\x7f]/.test(l))))
+    .map((l) => [...l].map((c) => (cases && /[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : /[\w/ .-]/.test(c) ? c : '*')).join(''))
+    .map((p) => `~${p}\n~${p}/*\n`).join('');
+}
 
 /** A project whose memory a newer version wrote: a rule must not seem kept, or ended, when it isn't. */
 export class ReadOnlyError extends Error { constructor() { super("this project's memory was written by a newer version of sutarta, so this one only reads it. Update sutarta, then run this again"); } }
@@ -63,6 +75,7 @@ function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
+export const LOCKED = 'store is locked';
 // Run fn while holding a lock folder. A lock older than staleMs was left by a process that died.
 /** @template T @param {string} lock @param {() => T} fn @param {{ staleMs?: number, tries?: number }} [opts] @returns {T} */
 export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
@@ -79,7 +92,7 @@ export function dirLock(lock, fn, { staleMs = 10000, tries = 100 } = {}) {
           continue;
         }
       } catch { continue; }
-      if (i > tries) throw new Error('store is locked');
+      if (i > tries) throw new Error(LOCKED);
       sleep(20);
     }
   }
@@ -165,7 +178,7 @@ export function newId(now = new Date()) {
 }
 
 /** @typedef {{ status?: 'active'|'ended'|null, kind?: string|string[]|null }} ListOptions */
-/** The scan of one state of the folder. @typedef {{ key: string, all?: ScanItem[], active?: ScanItem[], checked?: boolean }} Scan */
+/** The scan of one state of the folder. @typedef {{ key: string, all?: ScanItem[], active?: ScanItem[], bad?: string[], checked?: boolean }} Scan */
 /**
  * @typedef {object} StoreOptions
  * @property {string} data
@@ -192,6 +205,8 @@ export class Store {
   /** @param {StoreOptions} opts */
   constructor({ data, project, envValues = [], guardValues = envValues, memDir = null, lockDir = null, lockStaleMs = 10000, indexDir = null, hostName = null, indexName = null }) {
     this.data = data;
+    /** The environment with the shared space setting (openStore). @type {Env} */
+    this.env = {};
     this.project = project;
     /** @type {string|undefined} */
     this.markKey = undefined;
@@ -216,6 +231,8 @@ export class Store {
     this.rooms = [];
     /** @type {Room|null} */
     this.team = null;
+    /** The files of rules kept under the project's former key that couldn't be brought over yet (former.js). @type {import('./former.js').Left[]} */
+    this.left = [];
     /** This store holds a shared space's memories. */
     this.shared = false;
     /** Check each memory file at the next scan. */
@@ -299,6 +316,7 @@ export class Store {
     /** @type {ProjectFile} */
     const next = this.clean({ ...prev, ...this.project, format: FORMAT, first_seen: prev.first_seen || new Date().toISOString() });
     delete next.last_seen;
+    delete next.was;
     if (JSON.stringify(prev, Object.keys(prev).sort()) !== JSON.stringify(next, Object.keys(next).sort())) {
       this.safeWrite(file, JSON.stringify(next, null, 2) + '\n');
     }
@@ -486,15 +504,22 @@ export class Store {
     const base = path.join(this.indexDir, `scan-${this.indexName}`);
     if (!deep) {
       const c = readJson(`${base}.${which}.json`, /** @type {ScanFile|null} */ (null));
-      if (c && c.v === 3 && c.key === key && Array.isArray(c.items)) return (this._scan[which] = this.unskip(c.items));
+      if (c && c.v === 3 && c.key === key && Array.isArray(c.items)) { this._scan.bad = c.bad || []; return (this._scan[which] = this.unskip(c.items)); }
     }
     const cached = readJson(`${base}.all.json`, /** @type {ScanFile|null} */ (null));
     const old = cached && cached.v === 3 && Array.isArray(cached.items) ? cached.items : null;
     let names;
-    try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch { return []; }
+    try { names = fs.readdirSync(this.memDir).filter((f) => ID_FILE.test(f)).sort(); } catch {
+      // Closed, or a file in its place: what was last read of the rules holds, whenever the folder last changed (damage.js says so).
+      const last = this.unskip(old || []);
+      this._scan = { key, all: last, active: last.filter((i) => i.meta.status === 'active'), checked: true };
+      return this._scan[which] || [];
+    }
     const known = new Map((old || []).map((i) => [i.f, i]));
     /** @type {ScanItem[]} */
     const items = [];
+    /** @type {string[]} */
+    const bad = [];
     let changed = !old || names.length !== old.length;
     for (const f of names) {
       let s;
@@ -503,38 +528,45 @@ export class Store {
       if (prev && !prev.skip && prev.t === s.mtimeMs && prev.n === s.size) { items.push(prev); continue; }
       changed = true;
       const m = this.parseFile(f, s);
-      if (m) items.push(m);
+      if (m === undefined) continue;
+      if (m) { items.push(m); continue; }
+      bad.push(f);
+      if (prev && !prev.skip) items.push(prev); // what was last read of it still holds
     }
     const active = items.filter((i) => i.meta.status === 'active');
-    const now = { key, all: items, active, checked: deep };
+    const now = { key, all: items, active, bad, checked: deep };
     this._scan = now;
     this.deep = false;
     // Nothing changed and the folder may still change: the index stays as it is (writing it means a
     // secret check of all of it). Once the folder has settled, it is written with the new key.
     if (!this.readOnly && !(deep && !changed)) {
       try {
-        this.writeIndex(`${base}.all.json`, key, items);
-        this.writeIndex(`${base}.active.json`, key, active);
+        this.writeIndex(`${base}.all.json`, key, items, bad);
+        this.writeIndex(`${base}.active.json`, key, active, bad);
       } catch { /* no index: read the files next time */ }
     }
     return now[which];
   }
-  /** @param {string} f @param {fs.Stats|null} [s] @returns {ScanItem|null} */
+  /** The files of the last scan that hold no rule that can be read (damage.js). @returns {string[]} */
+  unread() { return this._scan?.bad || []; }
+  // null: it can't be read, or is no rule; undefined: it is gone.
+  /** @param {string} f @param {fs.Stats|null} [s] @returns {ScanItem|null|undefined} */
   parseFile(f, s = null) {
     try {
       s = s || fs.statSync(path.join(this.memDir, f));
       const m = parse(fs.readFileSync(path.join(this.memDir, f), 'utf8'));
+      if (typeof m.meta.kind !== 'string' || typeof m.meta.status !== 'string') return null;
       return { f, t: s.mtimeMs, n: s.size, meta: m.meta, body: m.body };
-    } catch { return null; } // unreadable: left out
+    } catch (e) { return /** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' ? undefined : null; }
   }
   // The index never holds a secret. A memory that would put one in it (a teammate's text with a value
   // of this project's .env) is kept in the index by name only and read from its file each time, so
   // one such memory doesn't make every hook read them all.
-  /** @param {string} file @param {string} key @param {ScanItem[]} items */
-  writeIndex(file, key, items) {
-    try { this.safeWrite(file, JSON.stringify({ v: 3, key, items }), CERTAIN); return; } catch (e) { if (!(e instanceof SecretError)) throw e; }
+  /** @param {string} file @param {string} key @param {ScanItem[]} items @param {string[]} bad */
+  writeIndex(file, key, items, bad) {
+    try { this.safeWrite(file, JSON.stringify({ v: 3, key, items, ...(bad.length ? { bad } : {}) }), CERTAIN); return; } catch (e) { if (!(e instanceof SecretError)) throw e; }
     const safe = items.map((i) => (findSecrets(JSON.stringify(i), { envValues: this.envValues, kinds: CERTAIN }).length ? { f: i.f, t: i.t, n: i.n, skip: true } : i));
-    this.safeWrite(file, JSON.stringify({ v: 3, key, items: safe }), CERTAIN);
+    this.safeWrite(file, JSON.stringify({ v: 3, key, items: safe, ...(bad.length ? { bad } : {}) }), CERTAIN);
   }
   /** @param {Array<ScanItem|SkippedItem>} items @returns {ScanItem[]} */
   unskip(items) {
@@ -679,6 +711,7 @@ export class Store {
     let text = lines.join('\n') + '\n';
     if (!lines.length) text = '*\n';
     if (lines.length > 32 || lines.some((r) => /["\\\u0000-\u001f]/.test(r)) || findSecrets(text).length) text = '*\n';
+    else if (text !== '*\n') text += otherSpellings(lines, this.project.root);
     if (cur !== text) atomicWrite(f, text);
   }
 
@@ -811,7 +844,10 @@ export function sweepLines(file, envValues, keep = null) {
 export function openStore(project, { data, env = process.env, push = 'later', hostName = null } = {}) {
   if (!data) throw new Error('the data folder is unknown');
   const envValues = storeSecrets(project.root), guardValues = guardSecrets(project.root);
+  const left = takeOver(project, data);
   const store = new Store({ data, project, envValues, guardValues, hostName });
+  store.env = env;
+  store.left = left;
   // Each shared space that lists the project: a second store over its memories/. Sending memory to
   // a git repo needs the person's yes, given once per shared space on this machine (sutarta shared
   // accept, or connect); a folder stays on this machine, so being listed is the yes.

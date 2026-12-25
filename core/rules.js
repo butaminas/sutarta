@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
 import { createHash } from 'node:crypto';
-import { matches, globToRegExp, expandBraces } from './glob.js';
+import { butClasses, matches, reaches, globToRegExp, expandBraces } from './glob.js';
+import { rel } from './lines.js';
+import { asSpelled, foldsCase, realPath, spellingAt } from './disk.js';
 import { commands, expand, isShell, normalise, scriptName, words } from './shell.js';
 import { localDate } from './render.js';
 import { STOP } from './text.js';
@@ -89,8 +91,16 @@ const hasTag = (root, tag) => (git(root, ['for-each-ref', '--format=%(refname)',
 /** Does something in git end it, which only the repo it is in can see? @param {Partial<Meta>} meta */
 export const endsInGit = (meta) => !!(meta.branch || meta.tag);
 
-/** @param {string[]} globs */
-const pathspecs = (globs) => (globs || []).flatMap(expandBraces).map((g) => (/[*?[]/.test(g) ? `:(glob)${g}` : g));
+// git's icase would read [A-Z] in either case too, so a glob with one spells its other letters both ways instead.
+/** @param {string[]} globs @param {string} root */
+const pathspecs = (globs, root) => {
+  const icase = foldsCase(spellingAt(root));
+  return (globs || []).flatMap(expandBraces).map((g) => {
+    if (icase && g.includes('[')) return `:(glob)${butClasses(g, (x) => x.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`))}`;
+    const how = [/[*?[]/.test(g) ? 'glob' : '', icase ? 'icase' : ''].filter(Boolean).join();
+    return how ? `:(${how})${g}` : g;
+  });
+};
 
 // A branch that had nothing of its own and then only took `into` in (git merge main: a fast-forward)
 // looks merged, but nothing was done on it yet. Its log tells, where this checkout has one.
@@ -177,10 +187,10 @@ export function branchGone(m, { root, home = '', cache }) {
 
 // --- holds ----------------------------------------------------------------------------------------
 
-/** @param {Memory[]} holds @param {string|null} relPath */
-export function holdFor(holds, relPath) {
+/** @param {Memory[]} holds @param {string|null} relPath @param {string} root */
+export function holdFor(holds, relPath, root) {
   if (!relPath) return null;
-  return holds.find((h) => (h.meta.paths || []).some((g) => matches(g, relPath))) || null;
+  return holds.find((h) => (h.meta.paths || []).some((g) => matches(g, relPath, root))) || null;
 }
 
 const READERS = new Set(['cat', 'less', 'more', 'head', 'tail', 'grep', 'rg', 'ag', 'ls', 'wc', 'diff', 'file', 'stat', 'bat', 'jq', 'tree', 'echo', 'printf', 'test', '[']);
@@ -191,29 +201,17 @@ const EDITORS = new Set(['ed', 'ex', 'vi', 'vim', 'nvim', 'nano', 'emacs', 'pico
 const WRITES_CODE = /\b(?:write\w*|append(?:File)\w*|unlink\w*|rmSync|rmdir\w*|rename\w*|copyFile\w*|truncate\w*|rmtree)\s*\(|\b(?:os|shutil)\.(?:replace|move|remove|rename|copy\w*)\s*\(|\.(?:unlink|rename|rmdir|touch|write_text|write_bytes)\s*\(|\bopen\s*\([^)]*,\s*['"][wax+]|\.write_(?:text|bytes)\b/;
 
 /** @param {string} root @param {string} cwd @param {string} p */
-function toRel(root, cwd, p) {
-  const abs = path.resolve(cwd || root, p.replace(/^~(?=\/)/, process.env.HOME || '~'));
-  const inside = (/** @type {string} */ x) => { const r = path.relative(root, x); return r.startsWith('..') || path.isAbsolute(r) ? null : r.split(path.sep).join('/'); };
-  const r = inside(abs);
-  if (r !== null) return r;
-  // Reached through a symlink: resolve the nearest part that exists.
-  let head = abs, tail = '';
-  for (let i = 0; i < 40 && head !== path.dirname(head); i++) {
-    try { return inside(path.join(fs.realpathSync(head), tail)); } catch { tail = path.join(path.basename(head), tail); head = path.dirname(head); }
-  }
-  return null;
-}
+const toRel = (root, cwd, p) => rel(root, p.replace(/^~(?=\/)/, process.env.HOME || '~'), cwd);
 
 const GLOB = /[*?[{]/;
 // A shell glob in an argument, expanded on disk (as the shell would), relative to the root.
 /** @param {string} root @param {string} here @param {string} p @returns {string[]} */
 function expandGlob(root, here, p) {
-  const rel = toRel(root, here, p.split(/[*?[{]/)[0].replace(/[^/]*$/, '') || '.');
-  if (rel === null) return [];
-  const full = toRel(root, here, '.') ;
-  const pattern = path.posix.join(full === null ? '' : full, p).replace(/^\.\//, '');
+  // The folder before the first wildcard, wherever and however it is written; the shell matches the rest by name.
+  const top = p.split(/[*?[{]/)[0].replace(/[^/]*$/, ''), from = toRel(root, here, top || '.');
+  if (from === null) return [];
   let re;
-  try { re = globToRegExp(pattern.startsWith('/') ? path.posix.relative(root, pattern) : pattern); } catch { return []; }
+  try { re = globToRegExp(path.posix.normalize(p.slice(top.length))); } catch { return []; }
   /** @type {string[]} */
   const out = [];
   const walk = (/** @type {string} */ dir, /** @type {number} */ depth) => {
@@ -222,11 +220,11 @@ function expandGlob(root, here, p) {
     for (const e of entries) {
       if (out.length >= 2000 || e.name === '.git' || e.name === 'node_modules') continue;
       const r = dir ? `${dir}/${e.name}` : e.name;
-      if (re.test(r)) out.push(r);
+      if (re.test(from ? r.slice(from.length + 1) : r)) out.push(r);
       else if (e.isDirectory() && depth < 6) walk(r, depth + 1);
     }
   };
-  walk(rel, 0);
+  walk(from, 0);
   return out;
 }
 
@@ -630,6 +628,13 @@ const inRepo = (root) => (/** @type {string} */ x, /** @type {number} */ i) => {
   if (path.isAbsolute(x)) return root && (x === root || x.startsWith(root + '/')) ? path.relative(root, x) || '.' : x;
   return path.normalize(x);
 };
+// A path argument as the disk spells it, when it only differs in that: node SCRIPTS/db.mjs runs scripts/db.mjs.
+/** @param {string} root */
+const spelledArg = (root) => (/** @type {string} */ x, /** @type {number} */ i) => {
+  if (i === 0 || !root || /^-|:\/\//.test(x) || !/[/.]/.test(x)) return x;
+  const abs = path.resolve(root, x), as = asSpelled(abs);
+  return as === abs ? x : path.isAbsolute(x) ? as : path.relative(realPath(root), as);
+};
 // What runs the file named after it: a shell, or this shell itself (. x.sh, source x.sh).
 const startsFile = (/** @type {string} */ program) => isShell(program) || program === '.' || program === 'source';
 // What can't be known before the shell runs: a variable, what a command prints, a glob, another person's home.
@@ -661,11 +666,11 @@ export const runsScript = (run, root) => { const top = commands(run); return top
 const namesFile = (/** @type {string[]} */ argv) => { const i = fileAt(argv); return i === -2 || (i >= 0 && !UNKNOWN.test(argv[i]) && canonical(argv)[0] === path.basename(argv[0])); };
 /** @param {string} line @param {string[]} runs @param {string} root */
 export function runsBlocked(line, runs, root) {
-  const all = expand(line, root), as = (/** @type {{ argv: string[] }[]} */ cs) => cs.map((c) => canonical(c.argv.map(inRepo(root))));
+  const all = expand(line, root), as = (/** @type {{ argv: string[] }[]} */ cs) => cs.map((c) => canonical(c.argv.map(spelledArg(root)).map(inRepo(root))));
   const every = as(all), unnamed = as(all.filter((c) => !namesFile(c.argv)));
   for (const r of runs) {
     const have = runsScript(r, root) ? unnamed : every;
-    for (const want of spellings(r, root)) {
+    for (const want of spellings(r, root).map((w) => w.map(spelledArg(root)))) {
       if (want.length && have.some((h) => covers(h, want))) return r;
     }
   }
@@ -680,11 +685,11 @@ export function hitsPath(written, globs, root) {
   if (!globs || !globs.length) return null;
   if (written === '.') return globs[0];
   if (written === DISCARD || written === DISCARD_ALL) return globs.find((g) => root && dirty(root, g, written === DISCARD_ALL)) || null;
-  return globs.find((g) => matches(g, written) || expandBraces(g).some((x) => x.replace(/\/\*\*$/, '').startsWith(written + '/'))) || null;
+  return globs.find((g) => reaches(g, written, root)) || null;
 }
 
 /** @param {string} root @param {string} glob @param {boolean} ignored */
 function dirty(root, glob, ignored) {
-  const out = git(root, ['status', '--porcelain', '--untracked-files=all', ...(ignored ? ['--ignored'] : []), '--', ...pathspecs([glob])]);
+  const out = git(root, ['status', '--porcelain', '--untracked-files=all', ...(ignored ? ['--ignored'] : []), '--', ...pathspecs([glob], root)]);
   return out === null ? true : out.length > 0; // can't tell: assume it would
 }

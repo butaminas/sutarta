@@ -9,13 +9,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.js';
+import { realPath } from './disk.js';
 import { facts } from './repos.js';
 
 /** @param {string} s */
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
-
-/** @param {string} p */
-function real(p) { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 
 // An origin on this machine (a folder, a file:// URL, a relative path): no remote. It would put a
 // machine path where teammates' machines look for the repo's name.
@@ -35,20 +33,27 @@ export function normaliseRemote(url) {
   return u.toLowerCase();
 }
 
+// Up to 0.9.2 a path counted as it was typed, or as git had noted it: a worktree goes on naming its repo App/.git after
+// that folder was renamed to app. The rules kept under that key are taken over (former.js).
+/** @param {string} p */
+const asTyped = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+/** @param {string} kind @param {string} now @param {string} typed */
+const keys = (kind, now, typed) => ({ key: hash(kind + now), ...(asTyped(typed) !== now ? { was: hash(kind + asTyped(typed)) } : {}) });
+
 /** @param {string} [cwd] @returns {import('./types.js').Project} */
 export function identify(cwd) {
-  const dir = real(cwd || process.cwd());
+  const dir = realPath(cwd || process.cwd());
   const top = git(dir, ['rev-parse', '--show-toplevel']);
   if (top === null) {
-    return { key: hash('dir:' + dir), root: dir, git: false, origin: null, rootCommit: null };
+    return { ...keys('dir:', dir, cwd || process.cwd()), root: dir, git: false, origin: null, rootCommit: null };
   }
   let common = git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!common) common = path.join(top, '.git');
   // Its name across machines (repos.js): the origin, else the first commit (never in a shallow clone).
-  const f = facts(real(top));
+  const f = facts(realPath(top));
   return {
-    key: hash('git:' + real(common)),
-    root: real(top),
+    ...keys('git:', realPath(common), common),
+    root: realPath(top),
     git: true,
     origin: f.origin,
     rootCommit: f.rootCommit,

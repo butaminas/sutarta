@@ -10,7 +10,7 @@ import { PLUGIN, tmpdir } from '../../helpers.mjs';
 
 const ENTRY = path.join(PLUGIN, 'core/entry.cjs');
 /** Without the variables of a pi these tests are run in. */
-const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('PI_')));
+const clean = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('PI_'))); // read each time: a test may change it
 
 /** The call as pi's own tools take it. */
 export const native = (c) => {
@@ -36,7 +36,7 @@ export default {
   session(root, { data = tmpdir(), env = {}, writes = false } = {}) { // writes: the messages stand in the session file too
     const id = crypto.randomUUID(), agentDir = tmpdir();
     const transcript = path.join(agentDir, `sessions/--project--/2026-12-25T01-20-07-123Z_${id}.jsonl`);
-    const outer = { ...clean, ...env, PI_CODING_AGENT_DIR: agentDir };
+    const outer = { ...clean(), ...env, PI_CODING_AGENT_DIR: agentDir };
     let turn = crypto.randomUUID(), handed = {};
     const line = (o) => fs.appendFileSync(transcript, JSON.stringify({ id: crypto.randomUUID().slice(0, 8), parentId: null, timestamp: new Date().toISOString(), ...o }) + '\n');
     fs.mkdirSync(path.dirname(transcript), { recursive: true });
@@ -74,7 +74,7 @@ export default {
       approval: () => null,
       handed: () => handed,
       agentRuns: (args) => agentShell(`sutarta ${words(args)}`),
-      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...clean, ...env, SUTARTA_HOST: 'pi', SUTARTA_DATA: data } }),
+      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...clean(), ...env, SUTARTA_HOST: 'pi', SUTARTA_DATA: data } }),
     };
   },
 };
