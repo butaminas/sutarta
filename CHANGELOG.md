@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
 ### Added
 
 - **An extension for pi, not yet tried with a real model.** Install it with `pi install git:github.com/butaminas/sutarta@v0.10.0`. Holds and blocks stop shell commands, edits and writes there, rules go into the file pi reads, and a project's rules are shared with Claude Code and Codex. What needs your approval you run in your own terminal. What it can't stop in pi: [README](README.md#pi).
@@ -355,7 +357,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/butaminas/sutarta/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/butaminas/sutarta/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/butaminas/sutarta/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/butaminas/sutarta/compare/v0.8.0...v0.9.0
