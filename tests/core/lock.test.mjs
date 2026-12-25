@@ -53,6 +53,19 @@ test('one that comes late to a dead lock does not move the lock another one hold
   }
 });
 
+test('one that slept just before its lock was there does not wake with one that looks left behind', () => {
+  const { lock } = setUp(), rename = fs.renameSync;
+  let slept = 0;
+  fs.renameSync = (from, to) => { if (to === lock) { slept++; fs.utimesSync(from, ago(60000), ago(60000)); } return rename(from, to); };
+  try {
+    dirLock(lock, () => {
+      fs.renameSync = rename;
+      assert.throws(() => dirLock(lock, () => {}, { tries: 0 }), /locked/);
+    });
+  } finally { fs.renameSync = rename; }
+  assert.equal(slept, 1);
+});
+
 test('a lock with no name in it (killed in between) is waited for, and taken once it is old', () => {
   const { lock, owner } = setUp();
   fs.mkdirSync(lock);
