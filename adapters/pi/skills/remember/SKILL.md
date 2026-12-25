@@ -61,14 +61,11 @@ Don't also write these to `AGENTS.md`: there they would never end. To drop one: 
 
 ```
 sutarta remember --kind block --text '<the rule, their words>' --who '…' --why '…' --run '<every command that breaks it, comma-separated>' --start strict
-sutarta remember --kind block --text '<the rule, their words>' --who '…' --why '…' --paths '<the exact files it protects>' --start strict
 ```
 
-- `--run`: every way the project does it, as it is typed: look up the package script (`npm run reset`) and the command inside it. Not what the person calls it ("the reset script").
-- `--run` for a rule about a command, `--paths` for one about files; both only when they said both. "Never run the reset script" is `--run` alone: with `--paths 'package.json'` every other change to that file would be stopped too.
-- `--paths`: the exact files, not whole folders. Reading them stays allowed.
-- `--start strict`: the person said it outright. Leave it out when you infer the rule from an objection: then the next attempt is held back once, and a second one blocks.
-- `--written '<file>'`: only when a file in the project already says so.
+- `--run`: every way the project does it, as typed: look up the package script (`npm run reset`) and the command inside it, not "the reset script".
+- For files, `--paths '<the exact files>'` in place of `--run`; reading them stays allowed. Not `package.json` for a script in it: that stops every change to it.
+- `--start strict`: the person said it outright (or `--written '<file>'`: it says so already). Inferred from an objection, leave it out: the next attempt is held back once, a second one blocks.
 - Never ask for a block to be lifted because it is in your way; "just this once" is not lifting it.
 
 ## 5. Replace, never add

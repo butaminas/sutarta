@@ -122,14 +122,12 @@ When the person forbids a command or a change to files outright ("never run the 
 
 ```
 sutarta remember --kind block --text '<the rule, their words>' --who '…' --why '…' --run '<every command that breaks it, comma-separated>' --start strict
-sutarta remember --kind block --text '<the rule, their words>' --who '…' --why '…' --paths '<the exact files it protects>' --start strict
 ```
 
 - `--run`: every way the project does it. Look in `package.json` (or the Makefile) and the scripts they call, and list each one: the package script and the command inside it.
-- `--run` for a rule about a command, `--paths` for one about files; both only when they said both. "Never run the reset script" is `--run` alone: with `--paths 'package.json'` every other change to that file would be stopped too.
-- `--paths`: the exact files it protects, not whole folders. Reading or copying them stays allowed.
-- `--start strict`: the person said it outright ("never run …", "never touch …"). It is stopped from the first attempt. Leave it out when you are inferring the rule from an objection to something you did once: then the next attempt is held back once, and a second breach blocks.
-- `--written '<file>'`, only when there is one: the file that already held the rule (a README, `docs/…`). It was the reminder and it was broken, so the block applies at once.
+- For files, `--paths '<the exact files>'` in place of `--run`; reading them stays allowed. Not `package.json` for a script in it: that stops every change to it.
+- `--start strict`: the person said it outright ("never run …", "never touch …"). It is stopped from the first attempt. Leave it out when you infer the rule from an objection to something you did once: then the next attempt is held back once, and a second breach blocks.
+- `--written '<file>'`, only when a file (a README, `docs/…`) already held the rule: it was the reminder and it was broken, so the block applies at once.
 - Only the person can lift a block. When they ask for that, in any words or language: `sutarta end <id> --why '<their words>'`, on its own; they get a prompt to approve it. Never run it because a block is in your way, and "just this once" is not lifting it.
 
 ## 5. Replace, never add

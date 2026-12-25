@@ -499,6 +499,19 @@ export function planRooms({ data, env, project, spec, room = null, pick = {} }) 
 // A group id for the parts of one split memory.
 export const newGroup = () => crypto.randomBytes(4).toString('hex');
 
+// The submodules no shared space here lists, when a rule is for all the others: "all the submodules" left them out, and
+// the person has to hear it. A rule for some of them left out nothing.
+/** @param {{ root: string }} project @param {{ data: string|null, env: Env, plan: Plan }} ctx */
+export function notReached(project, { data, env, plan }) {
+  try {
+    const names = new Set(plan.parts.flatMap((p) => p.names)), all = rooms(data, env);
+    const listed = (/** @type {string|null} */ key) => (key ? all.map((r) => repoMatch(r.dir, key)?.name).find(Boolean) || null : null);
+    const subs = repoChain(project.root, data).flatMap((f) => submodules(f.root, data)).map((s) => ({ name: listed(s.key), folder: path.basename(s.path) }));
+    const known = [...new Set(subs.flatMap((s) => s.name || []))], out = [...new Set(subs.flatMap((s) => (s.name || plan.left.includes(s.folder) ? [] : s.folder)))].slice(0, 12);
+    return out.length && (names.has('*') || (known.length > 1 && known.every((n) => names.has(n)))) ? ` Not in ${out.join(', ')}, which no shared space you can read lists: say so if they meant all.` : '';
+  } catch { return ''; }
+}
+
 // "Applies in: …" for the person: where a memory applies and where it is kept.
 /** @param {Plan} plan */
 export function appliesLine(plan) {

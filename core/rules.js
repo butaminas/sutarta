@@ -307,7 +307,7 @@ function patchFilesAt(file) {
 
 // Heredoc bodies taken out of a command line (so their lines aren't read as commands), returned apart.
 /** @param {string} line */
-function heredocs(line) {
+export function heredocs(line) {
   /** @type {string[]} */
   const bodies = [];
   const text = String(line).replace(/(<<-?\s*(['"]?)([A-Za-z_]\w*)\2[^\n]*)\n([\s\S]*?)\n[ \t]*\3[ \t]*(?=\n|$)/g, (m, head, q, tag, body) => { bodies.push(body); return head; });

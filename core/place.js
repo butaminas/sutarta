@@ -239,7 +239,31 @@ export const HAND_LINE = 'Never add a `— name, date` ending to a line that has
 // --- the whole command ------------------------------------------------------------------------------
 
 // host: the host object (host.js); heard: () => the person's words this session (a Set), or null.
-/** What place prints, and the edit it stands for. @typedef {{ text: string, target: string, line: string, replaces?: Same|null, after?: Same }} Placing */
+/** What place prints, and the edit it stands for; there: the rule is in that file already, and no edit is given.
+ * @typedef {{ text: string, target: string, line: string, replaces?: Same|null, after?: Same, there?: boolean }} Placing */
+
+// The files a rule for the whole project may stand in, each read as a whole.
+/** @param {string} root @param {Host} host @param {boolean} together */
+const wholeFiles = (root, host, together) => [host.files.main(root), ...(host.files.mains ? host.files.mains(root) : []), ...(together && host.files.unloaded ? host.files.unloaded(root).filter((f) => !f.paths.length).map((f) => f.file) : [])];
+const plainText = (/** @type {string} */ s) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').replace(/[\s.]+$/, '').trim();
+// The line that says this rule already, word for word, where it would go. A reason the line doesn't give is news;
+// a lesson's reason is the agent's own wording, and says nothing new.
+/** @param {Options} opt @param {string} root @param {Host} host @param {boolean} together @returns {FileLine|null} */
+function standing(opt, root, host, together) {
+  const { kind, text, why } = opt;
+  if (typeof text !== 'string' || typeof why !== 'string') return null;
+  /** @type {string[]} */
+  let files;
+  try {
+    const where = kind === 'lesson' ? { all: true, glob: '' } : resolveWhere(opt.where, root, text, host.files.ownDirs);
+    files = where.all ? wholeFiles(root, host, together) : [host.files.folderFile(root, /** @type {string} */ (where.glob)).file];
+  } catch { return null; } // refused below, with what is wrong
+  const reason = kind === 'lesson' || /^none$/i.test(why.trim()) ? '' : plainText(why);
+  for (const file of new Set(files)) for (const { n, line } of ruleLines(root, file)) {
+    if (plainText(rulePart(line)) === plainText(text) && plainText(line).includes(reason)) return { file, line: n, text: line };
+  }
+  return null;
+}
 // together: the person's other agents share the project's rules (together.js), so the files only those read count too.
 /** @param {Options} opt @param {{ root: string, host: Host, now?: Date, heard?: () => Set<string>|null, together?: boolean }} ctx @returns {Placing} */
 export function place(opt, { root, host, now = new Date(), heard = () => null, together = false }) {
@@ -254,6 +278,8 @@ export function place(opt, { root, host, now = new Date(), heard = () => null, t
   if (opt.failed !== undefined && !failed) throw new Refusal(2, "sutarta place: --failed takes the command that failed, e.g. --failed 'npm test'");
   if (!failed && (!opt.who || opt.who === true)) throw new Refusal(2, `sutarta place: add --who '<who decided or said it>' (me = the person you are talking to; several: 'Ana, me')${kind === 'lesson' ? ", or --failed '<the command that failed>' for a lesson learned from a failure" : ''}`);
   if (typeof why !== 'string' || !why) throw new Refusal(2, "sutarta place: add --why '<the reason they gave>', or --why none if they gave none");
+  const there = opt.from === undefined ? standing(opt, root, host, together) : null; // a kept rule is marked as placed by its edit
+  if (there) return { text: `Already recorded in ${there.file}, line ${there.line}: nothing to do.\n`, target: there.file, line: there.text, there: true };
   // A lesson's reason comes from the failure and the code, not from the person.
   if (kind !== 'lesson' && unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
   const date = resolveWhen(opt.when ?? 'today', now);
@@ -270,7 +296,7 @@ export function place(opt, { root, host, now = new Date(), heard = () => null, t
   const theirs = together && files.unloaded ? files.unloaded(root) : [];
   const list = () => [...new Set([...files.list(root), ...theirs.map((f) => f.file)])];
   const same = findSameTopic(root, list, to.file, text, kind);
-  const wide = where.all ? [...(files.mains ? files.mains(root) : []), ...theirs.filter((f) => !f.paths.length).map((f) => f.file)] : [];
+  const wide = where.all ? wholeFiles(root, host, together) : [];
   const target = same && (same.plugin || same.sameCommand) && wide.includes(same.file) ? same.file : to.file;
   let isNew = to.isNew;
   if (!isNew && !fs.existsSync(path.join(root, target))) isNew = true;
