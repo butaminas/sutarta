@@ -27,7 +27,7 @@ import { damageSaid } from './damage.js';
 import { cue, statements, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
-import { bashWrites, noteMatches, subjectWords } from './rules.js';
+import { bashWrites, writesWith, noteMatches, subjectWords } from './rules.js';
 import { staleLines, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
 import { refresh, endedNotice, goneLine, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { base, dataFolders } from './machine.js';
@@ -70,7 +70,7 @@ import { attribution } from './render.js';
  */
 /** One repo a call reaches. own: the session's; repo: the name it is known by when it isn't. @typedef {{ root: string, project: Project, store: Store, own: boolean, repo: string|null, rules: () => Rules, setRules: (r: Rules) => void }} Scope */
 /** A call, seen from one repo: file is relative to it, command the parts that reach it,
- * parts the ones that run in it, each with its own folder (a package). @typedef {{ s: Scope, cwd: string, file?: string, command?: string, parts?: import('./route.js').Part[], others?: import('./rules.js').Checkouts }} Route */
+ * parts the ones that run in it, each with its own folder (a package), inner the ones that run in a repo inside it. @typedef {{ s: Scope, cwd: string, file?: string, command?: string, parts?: import('./route.js').Part[], inner?: import('./route.js').Part[], others?: import('./rules.js').Checkouts }} Route */
 /** A repo the session reaches, as the readable rooms name it. @typedef {{ name: string, room: ReadableRoom, about: string, self: boolean, via: string }} NamedRepo */
 /** @import { Pending } from './pending.js' */
 
@@ -210,7 +210,7 @@ function endTravelled(store, host) {
 /** @param {Ctx} ctx @param {string} command @returns {(Route & { command: string })[]} */
 export function shellRoutes(ctx, command) {
   const cwd = ctx.cwd || ctx.project.root;
-  /** @type {Map<string, { cwd: string, texts: string[]|null, parts?: import('./route.js').Part[] }>} */
+  /** @type {Map<string, { cwd: string, texts: string[]|null, parts?: import('./route.js').Part[], inner?: import('./route.js').Part[] }>} */
   const map = new Map();
   for (const r of rootsOf(ctx, realish(cwd))) map.set(r, { cwd, texts: null });
   /** @type {import('./route.js').Part[]} */
@@ -221,7 +221,7 @@ export function shellRoutes(ctx, command) {
     for (const r of roots) {
       const e = map.get(r) || { cwd: p.dir, texts: [] };
       map.set(r, e);
-      if (r === roots[0]) (e.parts || (e.parts = [])).push(p);
+      (r === roots[0] ? e.parts ||= [] : e.inner ||= []).push(p);
       if (e.texts && !e.texts.includes(p.text)) e.texts.push(p.text);
     }
   }
@@ -233,7 +233,7 @@ export function shellRoutes(ctx, command) {
     // Another checkout of a repo that is in already (a worktree): the same rules, for what the line writes there.
     if (same) { const { roots } = same.others ||= { cwd, command, roots: [] }; if (roots.length < MAX_SCOPES) roots.push(sc.root); continue; }
     // Its parts say what runs in it; what the line writes there is read from the line as typed, with the folder it starts in.
-    out.push({ s: sc, cwd: e.cwd, command: e.texts ? e.texts.join(' && ') : command, parts: e.parts, ...(e.texts ? { others: { cwd, command, roots: [sc.root] } } : {}) });
+    out.push({ s: sc, cwd: e.cwd, command: e.texts ? e.texts.join(' && ') : command, parts: e.parts, inner: e.inner, ...(e.texts ? { others: { cwd, command, roots: [sc.root] } } : {}) });
   }
   return out;
 }
@@ -275,8 +275,8 @@ function sweep(ctx, mode, { fresh = false } = {}) {
   /** @type {string[]} */
   let wrote = [];
   try { if (sid) wrote = store.getSession(sid).wrote || []; } catch { /* none */ }
-  const { removed, guesses } = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
-  return { notice: sweptNotice(removed, shown(ctx)), guesses };
+  const { removed, guesses, rules } = syncKnowledge(store, sid, freshWalks(fresh, () => host.knowledgeFiles(project.root, { wrote })), mode);
+  return { notice: sweptNotice(removed, shown(ctx)), guesses, rules };
 }
 /** The files the sweep checks, as they are now. @param {Ctx} ctx */
 const sweptFiles = ({ host, store, project, sessionId: sid }) => () => host.knowledgeFiles(project.root, { wrote: (sid && store.getSession(sid).wrote) || [] });
@@ -703,7 +703,7 @@ export function prompt(ctx, text, { planning = false } = {}) {
   // Edits made between turns are the person's: take them as the baseline. If the last turn never
   // reached its end (interrupted), sweep what it left first.
   /** @type {ReturnType<typeof sweep>} */
-  let swept = { notice: null, guesses: [] };
+  let swept = { notice: null, guesses: [], rules: [] };
   if (sid) {
     try {
       const t = store.getSession(sid).turn;
@@ -838,7 +838,7 @@ function checkCall(ctx, call) {
     const rs = routesOr(ctx, () => shellRoutes(ctx, command), { cwd: ctx.cwd, command });
     afterNeeded(ctx, rs, session);
     /** @type {<T>(fn: (a: import('./enforce.js').Where & { command: string, parts?: import('./route.js').Part[], others?: import('./rules.js').Checkouts }) => T|null) => T|null} */
-    const each = (fn) => { for (const r of rs) { try { const x = fn({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, parts: r.parts, others: r.others, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
+    const each = (fn) => { for (const r of rs) { try { const x = fn({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: r.command, parts: r.parts, inner: r.inner, others: r.others, repo: r.s.repo }); if (x) return x; } catch { /* the next repo */ } } return null; };
     const bl = each((a) => checkBlock({ ...a, session, turnKey, asks: !!host.asks }));
     if (bl) {
       remember(bl.keys);
@@ -1078,8 +1078,8 @@ function pendingReached(ctx, rs, session, count = true) {
 
 // The edit `sutarta place --from <id>` printed has landed in an instruction file: placed in this
 // checkout (kept here, so rewording it later doesn't bring the ask back), and in the room for this repo.
-/** @param {Ctx} ctx @param {ToolCall} call */
-function placedHere(ctx, call) {
+/** @param {Ctx} ctx @param {string} text what was written */
+function placedHere(ctx, text) {
   const { store, project, sessionId: sid } = ctx;
   if (!sid) return;
   /** @type {Turn} */
@@ -1087,7 +1087,7 @@ function placedHere(ctx, call) {
   try { t = turnOf(store.getSession(sid), ctx.turnId); } catch { return; }
   const { placed_from: id, placed_line: line } = t;
   if (!id || !line) return;
-  if (!String(call.text || '').split('\n').some((l) => shortHash(normLine(l)) === line)) return;
+  if (!text.split('\n').some((l) => shortHash(normLine(l)) === line)) return;
   try { markHere(store, project.root, id, { placed: true }); } catch { /* asked again */ }
   for (const r of store.rooms) {
     if (!r.accepted || !r.store.hasOwn(id)) continue;
@@ -1108,9 +1108,13 @@ export function afterTool(ctx, call) {
   let swept = null;
   /** @type {string|null} */
   let judge = null;
+  /** @type {ReturnType<typeof sweep>['rules']} */
+  let rulesIn = []; // the rules with who and when that are new in the instruction files
+  const ruleFile = (/** @type {string} */ abs) => { const r = relPath(project.root, abs); return !!r && ['always', 'scoped', 'knowledge'].includes(host.files.kind(r, null)); };
   try {
-    const s = sweep(ctx, 'sweep');
-    swept = s.notice;
+    // An instruction file the command names may be a new one, in a folder the session's list has none for.
+    const s = sweep(ctx, 'sweep', { fresh: call.kind === 'shell' && pathsIn(String(call.command || ''), ctx.cwd).some(ruleFile) });
+    swept = s.notice; rulesIn = s.rules;
     judge = guessed(ctx, [...s.guesses, ...(call.kind === 'shell' ? shellAdded(ctx, String(call.command || '')) : [])]);
   } catch { /* best effort */ }
   if (store.readOnly) return swept || judge ? { ...(judge ? contextOut(judge) : {}), ...(swept ? { notice: swept } : {}) } : null;
@@ -1120,6 +1124,14 @@ export function afterTool(ctx, call) {
   // which makes a second copy in the agent's own memory a drift.
   let recorded = false, inProject = false, edited = false, masked = false, learned = false, wrote = false, saves = 0;
   const c = String(call.command || '');
+  // A rule that is now in an instruction file: recorded, as with sutarta place. lines: those with who and when.
+  const ruleKept = (/** @type {string[]} */ lines) => {
+    const t = turnOf(store.getSession(sid), ctx.turnId);
+    recorded = true; learned = lines.some((l) => /\blearned when\b/.test(l)) || !t.open?.length;
+    saves = lines.filter((l) => !/\blearned when\b/.test(l)).length;
+    // Counted as saved once: sutarta place counted the line it gave; another line counts here.
+    wrote = lines.some((l) => !t.placed_line || shortHash(normLine(l)) !== t.placed_line);
+  };
   if (call.kind === 'write' && call.notebook) edited = true;
   else if (call.kind === 'write' && call.file) {
     const abs = path.resolve(ctx.cwd || project.root, call.file);
@@ -1130,15 +1142,9 @@ export function afterTool(ctx, call) {
         // Recorded only when it adds a rule with who and when (what sutarta place prints). Correcting a
         // stale line is upkeep: a remark in the same turn still has to be recorded.
         const prov = String(call.text || '').split('\n').filter((l) => PROV.test(l));
-        if (prov.length) {
-          const t = turnOf(store.getSession(sid), ctx.turnId);
-          recorded = true; learned = /\blearned when\b/.test(call.text || '') || !t.open?.length;
-          saves = prov.filter((l) => !/\blearned when\b/.test(l)).length;
-          // Counted as saved once: sutarta place counted the line it gave; another line counts here.
-          wrote = prov.some((l) => !t || !t.placed_line || shortHash(normLine(l)) !== t.placed_line);
-        }
+        if (prov.length) ruleKept(prov);
         inProject = true;
-        placedHere(ctx, call);
+        placedHere(ctx, String(call.text || ''));
       }
       else edited = true;
     }
@@ -1146,6 +1152,11 @@ export function afterTool(ctx, call) {
     if (host.writesKnowledge.test(c) || /\bsutarta\s+remember\b.*--(?:failed\b|kind[= ]+['"]?lesson)/s.test(c)) learned = true;
     if (/\bsutarta\s+(?:remember|end)\b/.test(c) || host.writesKnowledge.test(c)) { recorded = true; inProject = true; if (host.writesKnowledge.test(c)) saves = 1; }
     else { try { if (bashWrites(c, { root: project.root, cwd: ctx.cwd }).some(codeEdit)) edited = true; } catch { /* not parsed */ } } // sed -i fixes count as edits
+    // A script that wrote a rule into an instruction file (python3 - <<EOF): what is in the file now says so, when the
+    // command that wrote it holds that line. One that only came in (git pull && grep '<line>' …) records nothing.
+    const flat = (/** @type {string} */ x) => x.replace(/[\\'"`]/g, ''), at = { root: project.root, cwd: ctx.cwd };
+    const mine = rulesIn.filter((l) => ruleFile(l.file) && writesWith(c, (x) => flat(x).includes(flat(l.text.trim())), relPath(project.root, l.file) || '', at)).map((l) => l.text);
+    if (mine.length) { if (!saves) ruleKept(mine); inProject = true; placedHere(ctx, mine.join('\n')); }
     const output = String(call.output || '');
     masked = !edited && maskedFailure(c, output);
   }
@@ -1158,7 +1169,7 @@ export function afterTool(ctx, call) {
   if (shell || call.file) { try { rs = shell ? shellRoutes(ctx, c) : fileRoutes(ctx, call.file || ''); } catch { rs = []; } }
   if (!rs.length && rules) rs = [{ s: scopeOf(ctx, project.root), cwd: ctx.cwd, command: c, file: call.file }];
   for (const r of rs) {
-    try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, parts: r.parts, others: r.others, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
+    try { blockBookkeeping({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, command: shell ? r.command : null, parts: r.parts, inner: r.inner, others: r.others, file: shell ? null : r.file, store: r.s.store }); } catch { /* next time */ }
   }
   let lesson = '';
   store.updateSession(sid, (cur) => {

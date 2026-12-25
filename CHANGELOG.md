@@ -4,6 +4,16 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- A block on `git clean` whose paths are only submodule folders no longer stops it in the other submodules: with it blocked for `packages/submodule-b`, `cd packages/submodule-a && git clean -fd` runs. A block on a script (`npm run reset`) or any other command for one submodule also stops it in the others, as before.
+- A note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`) is no longer saved without a word: the agent is told once, and corrects it or saves it for later. You aren't asked.
+
+### Fixed
+
+- **A block on a command in a submodule's folder now stops every way to run it there.** Saved in the main repo with `packages/submodule-c` as its path, it let `npm --prefix packages/submodule-c run reset`, `pnpm --filter`, the script's own path and `git submodule foreach` through. Blocks you saved earlier start working as they are.
+- A rule that the agent writes into `CLAUDE.md` or `AGENTS.md` with a script (`python3 - <<EOF`) counts as recorded. Before, the agent was told in a later session that it wasn't, and wrote it again.
+
 ## [0.12.0] - 2026-12-25
 
 ### Changed

@@ -592,6 +592,36 @@ export function bashWrites(command, { root, cwd, alone = false }) {
   }
 }
 
+/**
+ * Does the command that holds this text write this file, from the root? One that only quotes it (git pull && grep '<text>' file)
+ * doesn't: the file has it from somewhere else.
+ * @param {string} line @param {(typed: string) => boolean} holds @param {string} file @param {{ root: string, cwd?: string }} at
+ */
+export function writesWith(line, holds, file, at) {
+  const { text, bodies } = heredocs(line), cs = commands(text);
+  let next = 0;
+  const whole = cs.map((c) => { const n = (c.text.match(/<<-?\s*['"]?[A-Za-z_]/g) || []).length, own = bodies.slice(next, next += n); return { c, own }; });
+  // F=notes.md, set once: a file named so is read as that one.
+  const sets = [...text.matchAll(/(?:^|[;&\n])\s*(?:export\s+)?([A-Za-z_]\w*)=(['"]?)([\w./@-]+)\2(?=\s*(?:[;&\n]|$))/g)], once = sets.filter((s) => sets.filter((o) => o[1] === s[1]).length === 1);
+  const named = (/** @type {string} */ t) => once.reduce((out, [, name, , value]) => out.replace(new RegExp(`\\$(?:${name}\\b|\\{${name}\\})`, 'g'), () => value), t);
+  const typed = (/** @type {typeof whole} */ some) => some.map(({ c, own }, i) => `${i ? (some[i].c.op === '|' ? ' | ' : '\n') : ''}${c.text}${own.map((b) => `\n${b}\n${/<<-?\s*['"]?([A-Za-z_]\w*)/.exec(c.text)?.[1]}`).join('')}`).join('');
+  return whole.some((w, i) => {
+    if (w.c.argv[0] === 'git' || !(holds(w.c.text) || w.own.some(holds))) return false;
+    // With the folder it runs in, what it is piped into, and, for LINE='…', the commands that use it.
+    const name = w.c.argv.length ? null : /^\s*(?:export\s+)?([A-Za-z_]\w*)=/.exec(w.c.text)?.[1];
+    let piped = true, deep = 0;
+    // { …; } >> file: the end of the group it is in says where it goes.
+    const end = whole.findIndex((x, k) => k > i && (/^\s*\{/.test(x.c.text) ? (deep++, false) : /^\s*\}/.test(x.c.text) && deep-- === 0));
+    const with_ = whole.filter((x, k) => {
+      if (k < i) return /^(?:cd|pushd)$/.test(x.c.argv[0] || '');
+      if (k === i || k === end) return true;
+      piped &&= x.c.op === '|';
+      return piped || (!!name && x.c.argv[0] !== 'git' && new RegExp(`\\$\\{?${name}\\b`).test(x.c.text)) || (!!name && x.c.argv[0] === 'cd');
+    });
+    return bashWrites(named(typed(with_)), at).includes(file);
+  });
+}
+
 /** Checkouts of a repo that a line reaches from another folder (a worktree, or another repo), and the line as it was typed. @typedef {{ cwd: string, command: string, roots: string[] }} Checkouts */
 /** What a shell command would change in a repo, in every checkout of it the line reaches: the path, and the root it is in. @param {string} command @param {{ root: string, cwd?: string }} here @param {Checkouts} [others] */
 export function writesIn(command, here, others) {
