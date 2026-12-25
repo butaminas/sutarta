@@ -1,9 +1,8 @@
 // @ts-check
 // pi's session file: one JSON object a line. What the person sent stands there as a message with the role "user"; what
 // an extension added is of another type.
-import { tokens, withoutToolText } from '../../core/text.js';
-import { marksIn } from '../../core/heard.js';
-import { tail } from '../claude-code/transcript.js';
+import { withoutToolText } from '../../core/text.js';
+import { wordsIn, tail } from '../claude-code/transcript.js';
 
 /** @typedef {{ type?: string, message?: { role?: string, content?: string|{ type?: string, text?: string }[] } }} Line */
 
@@ -24,5 +23,5 @@ export function heardWords(file) {
       return typeof message.content === 'string' ? [message.content] : (message.content || []).flatMap((c) => (c.type === 'text' && c.text ? [c.text] : []));
     } catch { return []; }
   });
-  return texts.length ? new Set(texts.map(personPart).flatMap((t) => [...tokens(t), ...marksIn(t)])) : null;
+  return texts.length ? new Set(texts.map(personPart).flatMap((t) => wordsIn(t))) : null;
 }

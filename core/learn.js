@@ -172,13 +172,13 @@ export function maskedFailure(command, output) {
   return PIPED.test(String(command)) && (FAILED.some((re) => re.test(out)) || (CODE_SAID.test(command) && CODE_OUT.test(out)));
 }
 
-// words: host.words (how the agent records something). sure: the same command worked once run
+// sure: the same command worked once run
 // differently; otherwise only a different command worked, and the agent has to look at it harder.
-/** @param {import('./host.js').HostWords} words @param {boolean} [sure] */
-export const lessonLine = (words, sure = true) => (sure
+/** @param {boolean} [sure] */
+export const lessonLine = (sure = true) => (sure
   ? 'A command failed, then worked once run differently: a lesson for the next session?'
   : 'A command failed and a different one worked: a lesson for the next session?')
-  + ` If so, record it before you finish, with the ${words.remember} and the cause you saw as its reason; the fix sitting in the code or a script is no record. If not, or the project's instruction files or sutarta say it already, go on and say nothing about it.`;
+  + ` If so, record it before you finish: sutarta place --kind lesson --failed '<that command>' --text '<the rule>' --why '<the cause you saw>'. The fix sitting in the code or a script is no record. If not, or the project's instruction files or sutarta say it already, go on and say nothing about it.`;
 
 // sutarta's own commands (and a line that runs one) never count as a failure or a fix: their
 // refusals and retries are setup, not how the project works.

@@ -121,6 +121,7 @@
  * @property {Turn} [prev]               the person's turn before this one
  * @property {string[]} [crons]          hashes of the prompts this session has scheduled
  * @property {string[]} [refused]        refuse-once keys
+ * @property {boolean} [leftOut]         told which submodules a rule for all of them doesn't reach
  * @property {string[]} [notes]          ids of notes given
  * @property {string[]} [scoped]         folder-rule files given
  * @property {string[]} [endedTold]

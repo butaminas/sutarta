@@ -4,18 +4,28 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
-### Changed
-
-- A block on `git clean` whose paths are only submodule folders no longer stops it in the other submodules: with it blocked for `packages/submodule-b`, `cd packages/submodule-a && git clean -fd` runs. A block on a script (`npm run reset`) or any other command for one submodule also stops it in the others, as before.
-- **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said (the agent's own instructions, say), the agent is told once that such a thing is no rule of yours; it drops it, or saves it if you did say it in other words. The same when a new rule is about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it. You aren't asked.
-- A note whose `--files` are in none of the repos it is for (`deploy/**`, said for the repo `deploy`, where it should be `charts/**`) is no longer saved without a word: the agent is told once, and corrects it or saves it for later. The same for words that are no path (`--files 'deploy values'`), also in a note for every repo; it is told which files come nearest. You aren't asked.
-
 ### Fixed
 
 - **A block on a command in a submodule's folder now stops every way to run it there.** Saved in the main repo with `packages/submodule-c` as its path, it let `npm --prefix packages/submodule-c run reset`, `pnpm --filter`, the script's own path and `git submodule foreach` through. Blocks you saved earlier start working as they are.
-- A rule that the agent writes into `CLAUDE.md` or `AGENTS.md` with a script (`python3 - <<EOF`) counts as recorded. Before, the agent was told in a later session that it wasn't, and wrote it again.
+- **"Never run the reset script" no longer also stops every change to `package.json`.** Agents are told to name the command or the files, whichever the rule is about.
+- **A rule for a task ("one file a commit") also comes up when a here-document stands before `git commit`** in the same command.
+- When a rule stops a command that holds both an edit and a `git commit`, the agent is told that the edit didn't happen either. It used to go on as if it had.
+- A rule the agent writes into `CLAUDE.md` or `AGENTS.md` with a script (`python3 - <<EOF`) counts as recorded. Before, a later session wrote it again.
+- A rule that is still in your instruction file word for word isn't rewritten when the agent records it once more.
+- A lesson from a failed command is saved as learned from that failure. It could be saved as if you had said it.
+- "All the submodules" for a rule that one of them can't get, since no shared space you can read lists it: the agent is told which one, to tell you.
+- The first reply after the install also says that your rule was kept, not only that sutarta is on.
+- In Claude Code's settings folder, a `find` that runs `rsync --remove-source-files {} {}.bak` moves the settings away, so you are asked first. It passed as a plain copy.
+- In pi, a sutarta command that doesn't exist gets the usage error also when it is run the way sutarta writes it for your terminal. It was refused as "switching off sutarta".
+- An option the agent gives empty (`--written ''`) counts as left out.
 - **"Just for today" ends.** A rule saved until a day in words (`today`, `Friday`, `the end of the week`, `31 December`) and without a last day stayed for good. Now it ends after that day. When the words and the last day the agent gives don't agree, or "until Friday" is said on a Friday, or "Friday 31 December" is a Thursday, the agent is told once and picks. You aren't asked.
 - A command that is one plain search, such as `grep -rn 'SUTARTA_SHARED=' tests`, is no longer refused as if it changed a setting. With a pipe or a second command it still is.
+
+### Changed
+
+- **A note for files that none of its repos has is no longer saved without a word.** Said for the repo `deploy` with `deploy/**`, where it should be `charts/**`, the agent is told once, and corrects it or saves it for later. The same for words that are no path (`--files 'deploy values'`), also in a note for every repo. You aren't asked.
+- **What you never said is no longer kept in your name without a word.** When a rule recorded as yours shares no word with anything you said (the agent's own instructions, say), the agent is told once that such a thing is no rule of yours; it drops it, or saves it if you did say it in other words. The same when a new rule is about a command that one of your blocks stops: "just run it this once" is no rule, and the block stays until you lift it. You aren't asked.
+- A block on `git clean` for submodule folders only no longer stops it in the other submodules: with `packages/submodule-b` blocked, `cd packages/submodule-a && git clean -fd` runs. A block on a script (`npm run reset`) or any other command still stops it in all of them.
 
 ## [0.12.0] - 2026-12-25
 

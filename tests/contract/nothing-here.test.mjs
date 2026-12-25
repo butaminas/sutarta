@@ -182,3 +182,13 @@ contract('a sutarta command that does not exist gets the usage error, by its nam
   assert.ok(refused || asks, 'ending a rule is still the person\'s');
   assert.match(s.sutarta('list').stdout, new RegExp(id));
 });
+
+contract('an option given empty is left out, and says nothing of its own: --written \'\' is no file that already says so', (host) => {
+  const s = shop(host);
+  ok(save(s, 'block', RESET, '--run', 'npm run reset', '--paths', '', '--written', '', '--start', ''));
+  assert.match(s.sutarta('list').stdout, /npm run reset/);
+  assert.match(s.tries(shell('npm run reset')).refused, /once|reminder|again/i); // watched: neither strict nor written was said
+  quiet(s.tries(edit('ui/footer.html')));
+  assert.equal(save(s, 'hold', FOOTER, '--paths', '').status, 2);
+  assert.equal(save(s, 'block', FOOTER, '--run', '', '--paths', ' ').status, 2);
+});

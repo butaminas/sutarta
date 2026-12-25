@@ -95,6 +95,10 @@ export function personTexts(transcriptPath) {
   return out;
 }
 
+// A message's words: as tokens, whole as they stand with = before them (a repo's name), and the marks of a yes and of other letters.
+/** @param {string} text */
+export const wordsIn = (text) => [...tokens(text), ...(text.toLowerCase().match(/[a-z0-9][\w.-]*/g) || []).map((w) => `=${w.replace(/[.-]+$/, '')}`), ...marksIn(text)];
+
 // The words (as text.js tokens) of the person's messages, or null when the transcript can't be read.
 // latest: only their last message.
 /** @param {string|null} transcriptPath @param {{ latest?: boolean }} [opts] @returns {Set<string>|null} */
@@ -104,7 +108,7 @@ export function heardWords(transcriptPath, { latest = false } = {}) {
   /** @type {Set<string>} */
   const out = new Set();
   for (const p of latest ? texts.slice(-1) : texts) {
-    for (const t of [...tokens(p), ...marksIn(p)]) out.add(t);
+    for (const t of wordsIn(p)) out.add(t);
   }
   return out;
 }

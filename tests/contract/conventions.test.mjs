@@ -148,7 +148,7 @@ contract('session start reports instructions that no longer match the code', (ho
   put(root, host.mainFile, get(root, host.mainFile).replace('Start the dev server with `npm run dev`.', 'Start the server with `npm run serve`.'));
   // A CLI without a background check gets one line about that at every start.
   const again = s.starts();
-  quiet({ ...again, context: again.context.replace(/^sutarta: only wordings such as .* a command for your shell\.$/, '') }, 'instructions that are fine: nothing');
+  quiet({ ...again, context: again.context.replace(/^sutarta: only wordings such as .* a command for your shell, even if `which` finds none\.$/, '') }, 'instructions that are fine: nothing');
 });
 
 contract('a rule corrected in place goes through at the first try, by hand or as sutarta place gave it; a near-copy next to it does not', (host) => {

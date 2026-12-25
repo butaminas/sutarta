@@ -20,7 +20,7 @@ import { commands as shellCommands } from './shell.js';
 import { canonical, asScript, tooBroad } from './rules.js';
 import { envFor, noteAgent, togetherStatus } from './together.js';
 import { teamConfig, connect, describe, otherProjects, noteHint, manifest, repoMatch, repoKey, pathsFor, savedPlaces, placeOf, saidLocation, oneLine, quoted, coverPattern, cover, setAbout, ABOUT_MAX, TEXT_MAX } from './team.js';
-import { rooms, roomAccepted, planRooms, repoSpec, nameIn as nameInRooms, appliesLine, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
+import { rooms, roomAccepted, planRooms, repoSpec, nameIn as nameInRooms, appliesLine, notReached, newGroup, roomStore, sendRoom, rebaseGlobs, globsFor, runIn, siblings, nearby } from './route.js';
 import { markRoomAccepted, yesAddress, clearLock, removeDir, removeFile, moveDir, markHere, messageOf } from './store.js';
 import { unsent } from './transports/git.js';
 import { README as FOLDER_README } from './transports/folder.js';
@@ -217,7 +217,7 @@ function usedByPlace(opt) {
     if (k) no(`--from ${opt.decline === undefined ? 'places a rule as it was agreed, with its own text, who, when and why' : 'with --decline places nothing'}, so --${k} would be lost. Leave it out.`);
   }
   if (opt.kind === 'lesson' && opt.failed !== undefined && opt.who !== undefined) no('a lesson is learned from the command that failed (--failed) or from someone (--who), and the line names one of them. Leave the other out.');
-  if (opt.kind === 'lesson' && opt.where !== undefined && opt.where !== 'all') no("a lesson goes where every session reads it, so --where would be lost. Leave it out, or, for a rule about one folder, use --kind convention.");
+  if (opt.kind === 'lesson' && opt.where !== undefined && !/^(?:all|project|everywhere|\.|\/)$/i.test(String(opt.where).trim())) no("a lesson goes where every session reads it, so --where would be lost. Leave it out, or, for a rule about one folder, use --kind convention.");
 }
 // A rule's text as it is kept: on one line, since only the first is ever shown.
 /** @param {string} cmd @param {string} text */
@@ -265,8 +265,18 @@ const longAgo = (when, said) => { const n = /^\s*\d{4}-/.test(String(when ?? '')
 const homeName = (m) => String(m.meta.repo || 'the repo it was said in').split('/').pop();
 // A rule against running a command or changing files, kept as a decision, stops nothing by itself.
 const FORBIDS = /\b(?:never|don'?t|do not|must not|mustn'?t|no one|nobody)\b[^.]{0,40}\b(?:run|runs|running|execute|call|delete|wipe|reset|drop|touch|change|edit|modify|push|deploy)\b/i;
-/** @param {Plan} plan */
-const tellWhere = (plan) => ` Tell the person where it applies${plan.left.length ? ' and what was left out' : ''}.`;
+/** @param {Plan} plan @param {Project} project @param {Store} store */
+const tellWhere = (plan, project, store) => ` Tell the person where it applies${plan.left.length ? ' and what was left out' : ''}.${missedLine(plan, project, store)}`;
+// Said once a session, and not to a person who named the repos: they know which they meant.
+/** @param {Plan} plan @param {Project} project @param {Store} store */
+function missedLine(plan, project, store) {
+  const out = notReached(project, { data: dataRoot, env: host.env, plan }), sid = process.env.SUTARTA_SESSION;
+  if (!out.length) return '';
+  const names = plan.parts.flatMap((p) => p.names), heard = host.heard();
+  if (heard && names.every((n) => heard.has(`=${n.toLowerCase()}`))) return '';
+  if (sid) try { if (store.getSession(sid).leftOut) return ''; store.updateSession(sid, (cur) => { cur.leftOut = true; }); } catch { /* said again */ }
+  return ` Not in ${out.join(', ')}, which no shared space you can read lists: say so if they meant all.`;
+}
 // --repos / --room as given, or null for this repo only (no --repos, or --repos this).
 /** @param {string} cmd @param {Options} opt */
 function scopeSpec(cmd, opt) {
@@ -651,6 +661,7 @@ const commands = {
     if (!spec) {
       const r = place(opt, { root: project.root, host, heard, together: !!store.joined });
       checkSecrets(store, 'sutarta place', placed(opt), false, store.guardValues); // a line in the project's own file
+      if (r.there) { out(r.text); markTurn(store, { recorded: true }); return 0; }
       const asks = r.replaces?.plugin || r.replaces?.sameCommand || opt.from !== undefined ? [] : lineAsks(project, store, opt, heard);
       if (asks.length) throw new Refusal(4, `sutarta place: ${asks.join('\nAlso: ')}`);
       let hint = '';
@@ -696,7 +707,8 @@ const commands = {
     if (here) {
       const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, heard, together: !!store.joined });
       edit = `${r.text}\n`;
-      bumpSaved(store, String(kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) });
+      if (r.there) here = false;
+      else { bumpSaved(store, String(kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) }); }
     }
     if (!parts.length) { out(`${edit}${appliesLine(plan)}`.trim()); markTurn(store, { recorded: !here }); return 0; }
     const me = whoami(project.root);
@@ -707,7 +719,7 @@ const commands = {
     const w = writeRouted(project, store, { ...plan, parts }, meta, text, { pending: true }), sent = w.send();
     const names = parts.flatMap((p) => (p.names.includes('*') ? [`every repo ${p.room.name} lists`] : p.names));
     const stops = FORBIDS.test(text) ? ` A ${kind} stops nothing by itself: if it forbids a command or a change to files, also record a block, which stops every spelling of it there: sutarta remember --kind block --text '…' --who '…' --why '…' --run '<the commands>' and/or --paths '<the files>' --repos ${names.join(',')}.` : '';
-    out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${sent}${tellWhere(plan)}${stops}`);
+    out(`${edit}Kept ${kind} ${w.ids.join(' and ')} for ${names.join(', ')}: each places it in its own instruction files at its next session; until then sutarta gives it to ${host.words.agent} there. ${appliesLine(plan)}${sent}${tellWhere(plan, project, store)}${stops}`);
     if (!here) { bumpSaved(store, String(kind || 'convention')); markTurn(store, { recorded: true }); }
     return 0;
   },
@@ -718,6 +730,8 @@ const commands = {
     const { kind, who, why } = opt;
     if (typeof kind === 'string' && ['decision', 'convention', 'lesson'].includes(kind)) throw new Refusal(2, `sutarta remember: --kind ${kind} lives in the project's files. Use: sutarta place --kind ${kind} …${kind !== 'lesson' ? ' (for other repos too: --repos <names>)' : ''}`);
     if (!isKept(kind)) throw new Refusal(2, 'sutarta remember: --kind must be hold, task, moment, block or note. For a decision, convention or lesson use: sutarta place');
+    // Given empty, an option that can be left out is left out: a model fills in every one it was shown. What says where, for whom or until when a rule applies isn't guessed.
+    for (const k of ['paths', 'run', 'written', 'start', 'trigger', 'files']) if (typeof opt[k] === 'string' && !opt[k].trim()) delete opt[k];
     usedBy(kind, opt);
     const olds = toReplace(project, store, opt), replaced = olds.map((o) => o.m.meta.id);
     const spec = scopeSpec('remember', opt);
@@ -897,7 +911,7 @@ const commands = {
       const ended = takePlace(project, store, olds, r.ids, { drop: r.undo, keep: r.send }), sent = r.send();
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan)}${others}${now}`);
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan, project, store)}${others}${now}`);
       bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
       return 0;
     }
