@@ -113,6 +113,7 @@ test('many copies in one line are read up to a point, and in time', () => {
   assert.equal(held(root, ['src/z.txt'], times((i) => `cp -r big out${i}`)), '');
   assert.equal(held(root, ['src/z.txt'], `${times((i) => `cp big/d1/* out${i}/`)} && cp big/*/* src/`), '');
   assert.equal(held(root, ['src/z.txt'], `cp -r big out && cp -r big out2 && rsync -a lib/ src/`), '');
+  assert.equal(held(root, ['src/z.txt'], times((i) => `rm -rf out${i} && mkdir out${i} && cp big/*/* out${i}/`)), '');
   for (let i = 0; i < 2100; i++) put(root, `huge/src/f${i}.js`, '');
   // The files a pattern stands for are counted apart from those in the folders.
   for (const c of ['cp -r huge out && cp *.txt src/', 'cp -r huge out && mv *.txt src/', 'cp huge/src/* *.txt src/', 'cp huge/src/* out/ && cp *.txt src/']) assert.match(held(root, ['src/z.txt'], c), /on hold/, c);
@@ -135,6 +136,32 @@ test('what the line made before is there for the rest of it', () => table(['src/
   stops: ['cp z.txt out/ && cp out/* src/', 'mkdir out && mv z.txt out/ && mv out/*.txt src/', 'cp z.txt other/ && cp other/* src/', 'cp z.txt other/ && cp -r other/. src/', 'echo x > other/z.txt; rsync -a other/ src/', 'cp -r tree out && cp -r out/. .', 'tar xf x.tar -C other && cp other/* src/', 'unzip x.zip && cp other/*.txt src/', 'unzip x.zip -d other && cp other/sub/* src/'],
   passes: ['cp a.txt other/ && cp other/* src/', 'cp z.txt lib/ && cp other/* src/', 'cp z.txt other/ && cp *.js src/', 'cp a.txt other/ && cp -r other/. src/', 'tar xf x.tar -C lib && cp a*.txt src/', 'cp z.txt other/ && cp other/*.js src/'],
 }));
+
+test('a file that the line removed is not copied on; one that may still be there is', () => {
+  table(['docs/api.md'], {
+    passes: [
+      'rm dist/docs/api.md && rsync -a dist/docs/ docs/', 'mv dist/docs/api.md dist/docs/app.md && rsync -a dist/docs/ docs/', 'rm -rf more && mkdir more && cp a.txt more/ && rsync -a more/ docs/', 'rm -f dist/docs/api.md && cp a.txt dist/docs/ && cp dist/docs/* docs/', 'rm dist/docs/api.md && cp -r dist/docs/. docs/',
+      'cp docs/api.md more/ && rm more/api.md && cp more/* docs/', 'rm -rf more/* && cp a.txt more/ && cp more/* docs/',
+      // It may have failed: as before for what 0.10.0 never saw either.
+      'rm -rf dist/docs; mkdir dist/docs; cp a.txt dist/docs/; rsync -a dist/docs/ docs/', '[ -f dist/docs/api.md ] && rm dist/docs/api.md; rsync -a dist/docs/ docs/', 'rm dist/docs/api.md || true; rsync -a dist/docs/ docs/',
+    ],
+    stops: [
+      // It may not have run, or not have worked.
+      ...['rm dist/docs/api.md ||', 'rm dist/docs/api.md;', 'rm dist/docs/api.md || true;', '[ -f x ] && rm dist/docs/api.md;', '(false && rm dist/docs/api.md);', 'true || (true && rm dist/docs/api.md) &&', '! (false && rm dist/docs/api.md) &&', 'if false; then rm dist/docs/api.md; fi &&', 'for f in; do true && rm dist/docs/api.md; done &&', 'f() { rm dist/docs/api.md; } &&', 'rm dist/docs/api.md &', 'sh -c "false && rm dist/docs/api.md";',
+        'rm -i dist/docs/api.md &&', 'git rm --cached dist/docs/api.md &&', 'git rm -n dist/docs/api.md &&', 'mv -n dist/docs/api.md a.md &&', 'mv -i dist/docs/api.md a.md &&', 'mv -u dist/docs/api.md a.md &&', "rm -f 'dist/docs/*' &&", 'echo dist/docs/api.md | grep x | xargs rm -f &&', 'rm dist/docs/app.md &&',
+        // It is there again.
+        'rm dist/docs/api.md && npm run docs &&', 'rm -rf dist/docs && sh build.sh &&', 'rm dist/docs/api.md && git checkout . &&', 'rm dist/docs/api.md && cp docs/api.md dist/docs/ &&', 'rm dist/docs/api.md && echo x > dist/docs/api.md &&', 'rm dist/docs/api.md && echo x > $D/api.md &&', 'rm dist/docs/api.md && cp -rn docs/. dist/docs/ &&', 'rm dist/docs/api.md && mv more/*.md dist/docs/api.md &&',
+      ].flatMap((x) => [`${x} cp dist/docs/* docs/`, `${x} cp -r dist/docs/. docs/`]),
+      'rm dist/docs/api.md && npm run docs && rsync -a dist/docs/ docs/', 'rm dist/docs/api.md; mv dist/docs new && cp new/* docs/', 'mv dist/docs new && cp new/* docs/',
+    ],
+  });
+  // The shell's * leaves out .env.
+  const root = project();
+  put(root, 'dist/.env', '');
+  for (const c of ['rm -rf dist/* && cp -r dist/. .', 'mv dist/* lib/ && cp -r dist/. .']) assert.match(held(root, ['.env'], c), /on hold/, c);
+  // A folder on hold as a whole.
+  for (const c of ['rm releases/2/app.js; cp -r releases/2 docs/', 'rm releases/2/app.js; cp -r releases/2/. docs/']) assert.match(held(root, ['docs/**'], c), /on hold/, c);
+});
 
 test('a pattern that stands for thousands of files hides none of them', () => {
   const root = project();
