@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-25
+
 ### Changed
 
 - **Claude can no longer switch sutarta off without asking you.** You get Claude Code's approval prompt before Claude disables or uninstalls sutarta, removes its marketplace, turns it or all hooks off in a settings file, or changes the installed copy. Updating, other plugins and other settings go on without a question. In bypass permissions mode Claude Code doesn't ask about file edits, so there such an edit is refused. What isn't seen: [reference](docs/reference.md#switching-sutarta-off).
@@ -393,7 +395,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/butaminas/sutarta/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/butaminas/sutarta/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/butaminas/sutarta/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/butaminas/sutarta/compare/v0.9.2...v0.10.0
