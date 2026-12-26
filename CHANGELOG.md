@@ -4,12 +4,20 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
-## [0.15.0] - 2026-12-26
-
 ### Changed
 
 - **Recording a rule costs less.** What the agent reads for it is at most half as long as before, on all three agents. What only matters sometimes (blocks in detail, corrections, lessons from a failure, other repos, usage stats) it now reads when needed, with `sutarta help <topic>`.
 - The agent is told to judge first whether something you said is meant to last, and to open the skill only then. A remark about the moment ("I'm in that file right now") could load it for nothing.
+
+### Fixed
+
+- **"Until 8 January" includes 8 January.** A hold saved with 7 January as its last day was kept like that without a word, and was gone a day early. The agent is now told once and picks. You aren't asked.
+- **Asked why a rule holds, the agent is told where to look:** who decided it, when and why. For holds, blocks and rules for a task or moment it often wasn't, and `sutarta list` left out the reason.
+
+## [0.15.0] - 2026-12-26
+
+### Changed
+
 - **A rule the agent only read in a file is no longer recorded as yours without a word.** Asked to reset the database, an agent found "never reset it" in the docs and kept that as a firm block in your name. When it records a block as found in a file, and you brought up neither that file nor your docs, it is now asked once: if you forbade it, stated the rule or objected when it was broken, the same command again saves it; if it only read it there, it follows the rule and doesn't record it. You aren't asked. A block recorded without naming the file is saved as before.
 - When a note from another repo comes up, the agent is told to make its change fit the note and to say in one line what it did for it, or why nothing. After saving a note it is told to go on with what your message also calls for.
 - Saving a note for every repo of a shared space no longer says that it applies in this repo only.
@@ -20,8 +28,6 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- **"Until 8 January" includes 8 January.** A hold saved with 7 January as its last day was kept like that without a word, and was gone a day early. The agent is now told once and picks. You aren't asked.
-- **Asked why a rule holds, the agent is told where to look:** who decided it, when and why. For holds, blocks and rules for a task or moment it often wasn't, and `sutarta list` left out the reason.
 - Codex and pi: the command you are given to end a hold of another repo names that repo's folder. It said "in this folder", where sutarta found no such rule.
 - pi: reading a file on hold hands over the whole command that ends it, as the refusal does. It named one the agent isn't allowed to run.
 - A helper agent that meets a hold is told to report it to the agent that started it. It was told to ask you, which it can't.

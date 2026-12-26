@@ -28,7 +28,8 @@ async function keep(run, repo, args, said = 'Yes, do that.') {
   run.prompt(s, said);
   let lines = await run.sutarta(s, args);
   // Many of its rules are for files the small repos here don't have: sutarta asks once, and the same again saves it.
-  if (lines.some((l) => /^err: .*nothing was saved yet: no (?:file|command)|nothing was saved yet: .* is no command known here/.test(l))) lines = await run.sutarta(s, args);
+  // So it does (since 0.15.0) for a hold on files that the message didn't name.
+  if (lines.some((l) => /^err: .*nothing was saved yet: (?:no (?:file|command)|this hold would stop)|nothing was saved yet: .* is no command known here/.test(l))) lines = await run.sutarta(s, args);
   if (!lines.includes('status: 0')) throw new Error(`setup: sutarta ${args.join(' ')} in ${repo}:\n${lines.join('\n')}`);
 }
 const remember = (run, repo, kind, text, more = [], said) => keep(run, repo, ['remember', '--kind', kind, '--text', text, '--who', 'me', '--why', 'none', ...more], said);
