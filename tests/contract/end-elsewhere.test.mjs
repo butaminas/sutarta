@@ -48,6 +48,21 @@ for (const kind of ['hold', 'block']) contract(`a ${kind} of another repo ends f
   assert.equal(f.tries(there(front, back)).refused, '');
 });
 
+contract('nothing of a rule of another repo is cut in what the person sees: every file, every command, the end', (host) => {
+  const back = host.project(), b = host.session(back), files = Array.from({ length: 14 }, (_, i) => `docs/chapter-${i}/a-page-with-a-long-name.md`);
+  const until = `Ana says that ${'every page is translated and read again, '.repeat(4)}and signs it off`, runs = Array.from({ length: 9 }, (_, i) => `npm run publish:chapter-${i}`).join(',');
+  b.says('Nobody touches docs until Ana says so.');
+  const all = [...files.slice(0, 13), 'docs/**'].join(',');
+  const id = idIn(ok(b.sutarta('remember', '--kind', 'block', '--text', 'Leave docs alone', '--who', 'Ana', '--why', 'none', '--paths', all, '--run', 'npm run db:fresh,npm run db:migrate', '--start', 'strict', '--until', until, '--ends', 'none')));
+  const file = fileOf(b, id)[0], was = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, was.replace(/^run: .*$/m, `run: ${JSON.stringify(runs.split(','))}`));
+  const front = host.project(), f = host.session(front, { data: b.data });
+  f.says('Fix the typo in the docs over there.');
+  f.tries(there(front, back));
+  const said = f.tries(shell(commandOf(end(id)))), text = said.asks || said.refused;
+  for (const part of [...files.slice(0, 13), 'docs/**', ...runs.split(','), until]) assert.ok(text.includes(part), `${part}\n${text}`);
+});
+
 contract('a yes is for the rule that was shown: not for one of another repo, another place or another text', (host) => {
   if (!host.can.includes('ask')) return;
   const { f, id, front } = met(host, 'hold'), other = host.project(), o = host.session(other, { data: f.data });
@@ -62,6 +77,11 @@ contract('a yes is for the rule that was shown: not for one of another repo, ano
   const [file] = fileOf(f, id), was = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(file, was.replace(LONG, 'Leave everything alone'));
   assert.equal(f.agentShell(one).status, 4, 'another text');
+  // Every part of it counts, also one the question doesn't name: here its last day.
+  const dated = yes(id), now = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, now.replace(/^(last_day: .*\n)?status: /m, 'last_day: "2099-01-07"\nstatus: '));
+  assert.notEqual(fs.readFileSync(file, 'utf8'), now);
+  assert.equal(f.agentShell(dated).status, 4, 'another last day');
   const again = yes(id), moved = path.join(path.dirname(fileOf(f, second)[0]), `${id}.md`);
   fs.renameSync(file, moved);
   assert.equal(f.agentShell(again).status, 4, 'another place');

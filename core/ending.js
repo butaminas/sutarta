@@ -8,7 +8,7 @@ import { identify } from './project.js';
 import { realish } from './repos.js';
 import { nearby, rooms } from './route.js';
 import { ID_RE, openStore, readIdentity, shortHash } from './store.js';
-import { TEXT_MAX, inReach, oneLine } from './team.js';
+import { inReach, oneLine } from './team.js';
 import { shown } from './replace.js';
 import { parse } from './frontmatter.js';
 import { envFor } from './together.js';
@@ -97,11 +97,9 @@ export function toEnd(id, at) {
 /** Where it is kept, for the person; '' for this repo's own. @param {Ending} e */
 export const keptIn = ({ repo, root, room }) => (repo ? `the repo ${repo} (${root})` : room ? `the shared space ${room.name}` : '');
 /** A rule kept outside this repo, whole, and where: the person sees what they end. '' for this repo's own. @param {Ending} e */
-export const endShown = (e) => (keptIn(e) ? `: ${shown(e.m, TEXT_MAX)}, kept in ${keptIn(e)}` : '');
+export const endShown = (e) => (keptIn(e) ? `: ${shown(e.m, true)}, kept in ${keptIn(e)}` : '');
 
-/** The rule the person is asked about, as they were shown it: their yes ends no other, and not this one once it has changed. @param {Ending|undefined} e */
+/** The rule the person is asked about, as they were shown it: their yes ends no other, and not this one once anything in it has changed. @param {Ending|undefined} e */
 export function mark(e) {
-  if (!e) return '';
-  const { kind, paths, run, before, task, until } = e.m.meta;
-  return shortHash(JSON.stringify([realish(e.file), kind, e.m.body, paths, run, before, task, until]), 32);
+  return !e ? '' : shortHash(JSON.stringify([realish(e.file), e.m.meta, e.m.body]), 32);
 }
