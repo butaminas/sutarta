@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../helpers.mjs';
-import { dayNamed } from '../../core/rules.js';
+import { dayAbout, dayNamed } from '../../core/rules.js';
 
 const WED = '2026-12-23', FRI = '2026-12-25';
 test('the last day, counted from the day it was said', () => {
@@ -18,6 +18,12 @@ test('the day before is another one: until Friday includes Friday', () => {
   for (const [words, day, early] of [['Friday', FRI, '2026-12-24'], ['jan 8', '2027-01-08', '2027-01-07'], ['until 31 December', '2026-12-31', '2026-12-30'], ['before Friday', '2026-12-24', WED]]) {
     assert.deepEqual([day, early].map(dayNamed(words, WED).fits), [true, false], words);
   }
+});
+test('with more said around the day it is only read to compare a given one', () => {
+  for (const w of ['by Friday', 'Friday evening', 'Friday (sales demo)', 'Friday, Ana is away', 'up to Friday', 'Friday - then we ship']) { assert.equal(dayNamed(w, WED), null, w); assert.equal(dayAbout(w, WED)?.day, FRI, w); }
+  for (const w of ['Friday, or when Ana says so', 'Friday, if the audit is done', 'the audit is done', 'Ana says so (she knows)', 'after the demo', '']) assert.equal(dayAbout(w, WED), null, w);
+  assert.equal(dayNamed('Jan. 8', WED).day, '2027-01-08');
+  assert.equal(dayAbout('Jan 3, 2028', WED).day, '2028-01-03');
 });
 test('two days where the words can mean two', () => {
   assert.deepEqual([dayNamed('Friday', FRI).day, dayNamed('Friday', FRI).or], [FRI, '2027-01-01']);

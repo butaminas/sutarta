@@ -96,7 +96,7 @@ const nth = (/** @type {string[]} */ names, /** @type {string} */ w) => (w.lengt
  */
 export function dayNamed(words, said = localDate(new Date())) {
   const from = (/** @type {string} */ day, /** @type {number} */ n) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return localDate(d); };
-  let w = String(words || '').toLowerCase().replace(/['"`‘’“”]/g, '').replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+  let w = String(words || '').toLowerCase().replace(/['"`‘’“”]/g, '').replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').replace(/([a-z]{3})\. (?=\d)/g, '$1 '); // Jan. 8
   w = w.replace(/^(?:just |only )?(?:(?:for|until|till|through) )?/, '');
   const before = /^before /.test(w);
   if (before) w = w.slice(7);
@@ -134,6 +134,16 @@ export function dayNamed(words, said = localDate(new Date())) {
   const day = (/** @type {string|number} */ y) => `${y}-${String(month + 1).padStart(2, '0')}-${d.padStart(2, '0')}`, y = Number(said.slice(0, 4));
   const found = year ? day(year) : day(y) >= said ? day(y) : day(y + 1);
   return validDay(found) ? dated(found) : null;
+}
+// The day that words are about when more is said around it ("by jan 8 (sales demo)", "Friday evening", "Jan 8, sales shows
+// it"): only to ask about a day given beside them, never to end a rule by. null where the rest may change the day ("or ...").
+/** @param {string|undefined} words @param {string} [said] */
+export function dayAbout(words, said) {
+  const exact = dayNamed(words, said);
+  if (exact) return exact;
+  const day = String(words || '').trim().replace(/^(?:up to|until|till|by) (?:and including )?/i, '').replace(/\s*\([^()]*\)$/, '')
+    .replace(/(?:,|;|:| [-–—]) (?!(?:or|and|unless|if|but|when|whichever)\b)[^\d]*$/i, '').replace(/,? (?:inclusive|included|(?:in the )?(?:morning|afternoon|evening)|noon|night)$/i, '');
+  return dayNamed(day, said);
 }
 // What ends a rule: --ends where it is given, else what --until names by itself, a branch or a day. Of two days it may
 // mean, the later. {}: nothing sutarta checks (--ends none); null: neither can be read.

@@ -53,6 +53,10 @@ for (const agent of AGENTS) {
     has(/If they gave none, `--why none`\. Never supply one yourself/);
     has(/stops every change to its files, new code too\. Only something in them \(.+\) is a convention: what is there stays, new work goes on/);
     has(/"hang on with the README, I'm in it"\) you just heed/);
+    has(/A rule you broke, recorded or not, and they object .+ `--start strict` only if they said "never"/);
+    has(/is recorded already and you didn't break it/);
+    has(/When a file held the rule you broke, or they named files and a command: first `sutarta help block`/);
+    has(/`new-header into release`/);
     has(/"just this once" is neither/);
     has(/"until Friday" includes Friday, "before Friday" ends on Thursday/);
     has(/A rule you only read in a file isn't theirs to record/);

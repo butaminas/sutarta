@@ -24,7 +24,7 @@ import { jobFor, start } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, keepRemark, dropRemarks, settleRemarks, takeRemarks, quoted } from './remarks.js';
 import { damageSaid } from './damage.js';
-import { cue, statements, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
+import { cue, statements, tokens, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, writesWith, noteMatches, subjectWords } from './rules.js';
@@ -79,7 +79,7 @@ const P = 'sutarta: ';
 // lock file, cp .env.example .env, a build output): only these rule a failure out as a lesson.
 const SETUP_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|composer\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|\.env(?:\.[\w.-]+)?|\.envrc)$|(?:^|\/)(?:node_modules|vendor|dist|build|\.venv|venv|target|data|tmp|\.cache)(?:\/|$)/;
 const codeEdit = (/** @type {string} */ p) => !/^(?:\.$|:)|(?:^|\/)\*$/.test(p) && !SETUP_FILE.test(p);
-const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). Judge that first. If it only concerns this task or this moment ("I'm in that file right now", "just this once"), or is recorded already, record nothing, don't open the skill, and say nothing about it. Otherwise record it once with the ${w.remember}, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: record it with that end.`;
+const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). Judge that first. If it only concerns this task or this moment ("I'm in that file right now", "just this once"), or repeats a recorded rule you didn't break, record nothing, don't open the skill, and say nothing about it. Otherwise record it once with the ${w.remember}, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: record it with that end.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
 // Drafts (remarks.js), once more. The agent judges; the person sees nothing of it.
 /** @param {import('./remarks.js').Remark[]} list @param {string} sid @param {Host['words']} w */
@@ -762,7 +762,7 @@ export function prompt(ctx, text, { planning = false } = {}) {
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: CERTAIN }).length) lines.push(SECRET_LINE);
   else if (WHY.test(prompt)) {
     if (provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
-    if (!CANT.test(prompt) && keepsRules(ctx)) lines.push(WHY_KEPT);
+    if (!CANT.test(prompt) && asksOfKept(ctx, prompt)) lines.push(WHY_KEPT);
   }
   // Strings the last turn's end found, too late to tell the agent.
   try { const g = guessed(ctx, swept.guesses); if (g) lines.push(g); } catch { /* next time */ }
@@ -773,11 +773,15 @@ export function prompt(ctx, text, { planning = false } = {}) {
   return Object.keys(out).length ? out : null;
 }
 
-// Is a hold, block, task or moment rule in force, here or in a repo the session reaches?
-/** @param {Ctx} ctx */
-function keepsRules(ctx) {
+// Does this question share a word with a hold, block, task or moment rule in force, here or in a repo the session reaches?
+/** @param {Ctx} ctx @param {string} prompt */
+function asksOfKept(ctx, prompt) {
+  const stems = (/** @type {string} */ t) => [...tokens(t)].map((w) => w.slice(0, 4)), asked = new Set(stems(prompt));
   return [ctx.project.root, ...reachable(ctx).map((n) => n.root)].some((root) => {
-    try { const r = scopeOf(ctx, root).rules(); return [r.hold, r.block, r.task, r.moment].some((of) => of.length); } catch { return false; }
+    try {
+      const r = scopeOf(ctx, root).rules();
+      return [r.hold, r.block, r.task, r.moment].flat().some(({ meta: m, body }) => stems([body, m.task, m.before, m.run, m.paths].flat().filter(Boolean).join(' ')).some((w) => asked.has(w)));
+    } catch { return false; }
   });
 }
 

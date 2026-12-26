@@ -7,7 +7,7 @@ description: Save what the person says should hold beyond this task, such as a d
 
 Save it now, without asking first: the person can undo it. When sutarta's output says to ask them, ask and wait for their answer.
 
-**Not worth saving:** what only matters for the task at hand, or is recorded already. What only holds while they are at it ("hang on with the README, I'm in it") you just heed. What holds for a time ("just for today", "until Friday") is recorded with that end.
+**Not worth saving:** what only matters for the task at hand, or is recorded already and you didn't break it. What only holds while they are at it ("hang on with the README, I'm in it") you just heed. What holds for a time ("just for today", "until Friday") is recorded with that end: `--until` and `--ends`.
 
 **Never a secret** (a key, token, password or `.env` value), even when the person says it: tell them the value isn't kept. Record the rest only if it still says something useful, naming the secret instead ("the staging DB password"). sutarta stops only what it can be sure of; the rest is yours to judge.
 
@@ -16,24 +16,25 @@ Save it now, without asking first: the person can undo it. When sutarta's output
 | It is | Command |
 |---|---|
 | A choice the team made ("we stop using library X"), or how things are done here ("tests sit next to the code") | `sutarta place --kind decision` or `convention`, `--where '<folder, or all>'` |
-| Whole files nobody may touch until a condition is met ("leave the header alone until the redesign is merged") | `sutarta remember --kind hold --until '<what ends it, their words>' --ends '<see below>' --paths 'ui/header.html'` |
+| Whole files nobody may touch for now ("leave the header alone until the redesign is merged") | `sutarta remember --kind hold --until '<what ends it, their words>' --ends '<see below>' --paths 'ui/header.html'` |
 | Only for one kind of task ("every hotfix also gets a changelog line") | `sutarta remember --kind task --task '<the kind of task>' --trigger '<the command that does it, if any>'` |
-| Only at one moment ("run the linter before any commit") | `sutarta remember --kind moment --before 'git commit' --run '<what must run first; may use &&>'` |
-| A command that must never run, or files that must never change ("never run the reset script"); or a rule you broke and the person objects ("again?!") | `sutarta remember --kind block --run '<every command that breaks it, comma-separated>' --start strict` |
-| How the project really works, learned from a failure | `sutarta help lesson` says how |
-| A change to a rule kept already, or its end | `sutarta help change` says how |
-| A rule for another repo too, or repos that should share rules | `sutarta help repos` says how |
+| Only at one moment ("lint before any commit") | `sutarta remember --kind moment --before 'git commit' --run '<what must run first; may use &&>'` |
+| A command that must never run, or files that must never change ("never run the reset script") | `sutarta remember --kind block --run '<every command that breaks it, comma-separated>' --start strict` |
+| A rule you broke, recorded or not, and they object ("again?!") | the same, but `--start strict` only if they said "never" |
+| How the project really works, learned from a failure | `sutarta help lesson` |
+| A change to a rule kept already, or its end | `sutarta help change` |
+| A rule for another repo too, or repos to share rules | `sutarta help repos` |
 
-Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<everyone who decided it; me = the person you are talking to>'` and `--why '<the reason they gave, in their words>'`. If they gave none, `--why none`. Never supply one yourself: a guess comes back later as their reason.
+Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<everyone who decided it; me = the person here>'` and `--why '<the reason they gave, in their words>'`. If they gave none, `--why none`. Never supply one yourself: a guess comes back later as their reason.
 
 `place` prints a file and an exact line: make that edit with Edit or Write, exactly as printed.
 
 - **Hold:** it stops every change to its files, new code too. Only something in them ("no new spelling in the old error messages", "the tests there keep their format for now") is a convention: what is there stays, new work goes on.
 - **`--paths`:** the files or folders, from the project's root, comma-separated. Look where they are first.
-- **`--ends`:** the last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it, or `tag v1.4.0`, named as this repo names its tags. `none` if neither ("after the demo"): it stays until they end it. Each `remember` takes `--until` and `--ends` when said for a while.
-- **Block:** `--run` lists every way the project does it, as typed: the package script (`npm run reset`) and the command inside it. For files instead: `--paths '<the exact files>'`, not `package.json` for a script in it. Leave `--start strict` out when they only objected to something you did once. A rule you only read in a file isn't theirs to record: follow it, and tell them. More: `sutarta help block`.
+- **`--ends`:** the last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it (`new-header`, `new-header into release`), or `tag v1.4.0`, named as this repo names its tags. `none` if neither ("after the demo"): it stays until they end it.
+- **Block:** `--run` lists every way the project does it, as typed: the package script (`npm run reset`) and the command inside it. For files instead: `--paths '<the exact files>'`, not `package.json` for a script in it. A rule you only read in a file isn't theirs to record: follow it, and tell them. When a file held the rule you broke, or they named files and a command: first `sutarta help block`.
 - **Decided earlier:** add `--when '<yesterday | N days ago | YYYY-MM-DD>'`.
 
 Only the person ends a hold or lifts a block, and "just this once" is neither. Never run `sutarta end` because a rule is in your way. If they decline a prompt, leave it: don't try another way.
-What you agreed to record later ("once this is merged"), record then, once, with everything said about it since.
+What you agreed to record later ("once this is merged"): record it then, once, with all said since.
 Usage stats: only when they ask; first run `sutarta help stats`.

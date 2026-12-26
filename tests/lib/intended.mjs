@@ -12,5 +12,5 @@ export const INTENDED = [
 export const REWORDED = [
   { reason: 'judged before the skill is loaded, which costs',
     was: 'If so, record it once with the sutarta:remember skill, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: record it with that end. If it only concerns this task, record nothing and say nothing about it.',
-    now: 'Judge that first. If it only concerns this task or this moment ("I\'m in that file right now", "just this once"), or is recorded already, record nothing, don\'t open the skill, and say nothing about it. Otherwise record it once with the sutarta:remember skill, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: record it with that end.' },
+    now: 'Judge that first. If it only concerns this task or this moment ("I\'m in that file right now", "just this once"), or repeats a recorded rule you didn\'t break, record nothing, don\'t open the skill, and say nothing about it. Otherwise record it once with the sutarta:remember skill, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: record it with that end.' },
 ];

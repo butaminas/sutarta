@@ -70,4 +70,10 @@ contract('asked why about a rule sutarta keeps, the agent is told where who, whe
   }
   assert.match(ok(s.agentRuns(['list'])).stdout, /task  you, today \(.+\) for: hotfix\n  Every hotfix also gets a changelog line\n  Why: support reads it\n/);
   quiet(s.says('Show me the changelog.'), 'no such question');
+  quiet(s.says('Why does the login test fail?'), 'about nothing that is kept');
+});
+
+contract('a rule that is broken is not passed over as recorded already', (host) => {
+  const s = host.session(host.project());
+  assert.match(s.says('You ran npm run reset again?! I told you never to do that.').context, /or repeats a recorded rule you didn't break, record nothing/);
 });

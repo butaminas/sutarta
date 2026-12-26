@@ -15,7 +15,7 @@ import { certainAt, maybeSecrets } from './secrets.js';
 import { asked, markOf } from './guess.js';
 import { PROV, rulePart, normLine } from './text.js';
 import { damageSaid } from './damage.js';
-import { dayNamed, endGiven, endsOn, endsInGit, newestTags, conditionMet, noteTopics, over, taskWords } from './rules.js';
+import { dayAbout, dayNamed, endGiven, endsOn, endsInGit, newestTags, conditionMet, noteTopics, over, taskWords } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, asScript, tooBroad } from './rules.js';
 import { envFor, noteAgent, togetherStatus } from './together.js';
@@ -850,7 +850,7 @@ const commands = {
       }
       if (!end && givenEnd !== undefined) throw new Refusal(2, `sutarta remember: --ends '${givenEnd}' is neither a day (YYYY-MM-DD), a branch git knows here, nor 'tag <name>' (a day and one of the others at most; one of each at most). Give one that is, or none: the rule then stays until the person ends it.`);
       Object.assign(meta, end);
-      const named = inWords && !endsInGit(meta) ? dayNamed(until, said) : null;
+      const named = inWords && !endsInGit(meta) ? (meta.last_day && givenEnd !== undefined ? dayAbout(until, said) : dayNamed(until, said)) : null;
       if (named) endAsk = () => dayAsk(store, text, { until, given: givenEnd, day: meta.last_day || undefined, said }, named);
       // A note comes up in every repo of the space, and only this one has the branch or tag.
       if (kind === 'note' && !plan && endsInGit(meta)) meta.ends_in = store.team?.name;
@@ -927,8 +927,8 @@ const commands = {
     const several = !plan && meta.audience === 'team' && severalRepos(store);
     const bare = plan ? null : nothingHere(project.root, { kind, text, paths: meta.paths, runs: [meta.run || []].flat(), several }, store);
     const lost = kind === 'note' ? (() => { try { return filesAsk(project, store, plan, meta.files, text); } catch { return ''; } })() : '';
-    // With --replaces the person may have approved it already, so nothing more is asked.
-    const first = olds.length ? [] : [
+    // With --replaces the person may have approved it already, with both ends before them: then nothing more is asked.
+    const first = olds.length ? [lessens(opt, () => ({ store, project, dataRoot, env: host.env })) ? '' : endAsk()] : [
       writtenIn !== undefined ? writtenAsk(store, text, writtenIn, () => host.heard()) : saidAsk(project, store, { text, who }, [run, given, task, trigger, before, about, opt.files], () => withDrafts(store, host.heard())),
       !plan && (kind === 'task' || kind === 'moment') ? blockAsk(store, project, text, [trigger, before, run]) : '',
       endAsk()];
