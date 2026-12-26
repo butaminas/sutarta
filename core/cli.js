@@ -1264,7 +1264,7 @@ const commands = {
         : meta.kind === 'block' ? ` ${meta.state === 'active' ? 'blocks' : 'watches'}: ${[...(meta.run || []), ...(meta.paths || [])].join(', ')}${until}` : '';
       const who = store.team ? (meta.audience === 'team' ? '  [team]' : '  [just you]') : '';
       const scope = where.has(meta.id) ? `  (in ${where.get(meta.id)})` : Array.isArray(meta.repos) ? `  (applies in ${meta.repos.join(', ')})` : '';
-      out(`${meta.id}  ${meta.kind}${meta.status === 'ended' || past.has(meta.id) ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
+      out(`${meta.id}  ${meta.kind}${meta.status === 'ended' || past.has(meta.id) ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}${meta.why ? `\n  Why: ${oneLine(meta.why, 300)}` : ''}`);
     }
     // An agent that has only the id makes up the rest of a command that it can't run itself.
     if (!host.asks && host.env.SUTARTA_SESSION && items.some(({ meta }) => meta.status !== 'ended' && meta.kind !== 'note')) out(`To end one, the person runs this in their own terminal, ${folder()}, with its id from above:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`);

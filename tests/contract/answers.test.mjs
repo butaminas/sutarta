@@ -59,3 +59,15 @@ contract("the session start gives the agent's shell what the sutarta command nee
   assert.equal(has.SUTARTA_PROJECT_ROOT, fs.realpathSync(root));
   assert.ok(has.SUTARTA_SESSION);
 });
+
+contract('asked why about a rule sutarta keeps, the agent is told where who, when and the reason stand', (host) => {
+  const s = host.session(host.project());
+  quiet(s.says('Why does every hotfix get a changelog line?'), 'nothing is kept yet');
+  s.says('Every hotfix also gets a changelog line, support reads it.');
+  ok(s.agentRuns(['remember', '--kind', 'task', '--text', 'Every hotfix also gets a changelog line', '--who', 'me', '--why', 'support reads it', '--task', 'hotfix']));
+  for (const q of ['Why does every hotfix get a changelog line?', 'Who decided that hotfixes get a changelog line?']) {
+    assert.match(s.says(q).context, /run sutarta list and answer from what it says there: who decided it, when and why/, q);
+  }
+  assert.match(ok(s.agentRuns(['list'])).stdout, /task  you, today \(.+\) for: hotfix\n  Every hotfix also gets a changelog line\n  Why: support reads it\n/);
+  quiet(s.says('Show me the changelog.'), 'no such question');
+});

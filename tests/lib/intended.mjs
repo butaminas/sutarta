@@ -4,6 +4,8 @@
 // An entry: { scenario, step, reason, gone: [lines only the release has], new: [lines only this has] }.
 
 export const INTENDED = [
+  { scenario: 'conventions 0.3.0 left pending', step: 'api: sutarta list', reason: 'the list gives the reason too, for a question why a rule holds',
+    gone: [], new: ['out:   Why: floats drift, as I already said'] },
   { scenario: 'updating in the middle of a session', step: 'shop: session startup', reason: 'both start on the release here, before the update: REWORDED does not apply',
     gone: ['additionalContext: sutarta: rules in force now. Check each request, however worded, for these tasks and holds; if a hold stops part of it, ask if the hold is over:'],
     new: ['additionalContext: sutarta: rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:'] },

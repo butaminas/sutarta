@@ -88,6 +88,8 @@ ${list.map((r) => `- ${quoted(r)}${r.sid === sid ? '' : ' (in another session)'}
 If one should hold beyond its task and isn't recorded yet, record it now with the ${w.remember}, once and complete, with what was said about it since. If it was only for its task, or you are to record it later (after a merge), do nothing about it now. Then do what the person asks. Don't mention this note, or that something isn't saved.`;
 // "Why can't I touch the footer?", "who locked package.json?"
 const CANT = /\b(?:why|who|what)\b[^.?!\n]{0,60}\b(?:can'?t|cannot|can not|not allowed|mustn'?t|may not|won'?t let|block(?:s|ed|ing)?|lock(?:s|ed)|frozen|froze|on hold|off[- ]limits|protected|stop(?:s|ped|ping)? (?:me|us|you))\b|\b(?:which|what|any) rules?\b[^.?!\n]{0,40}\b(?:apply|applies|for|about|on|cover)\b/i;
+// The list at the start names who set a kept rule, but not when or why.
+const WHY_KEPT = `${P}if this asks about a rule sutarta keeps (a hold, a block, or a rule for a task or moment), run sutarta list and answer from what it says there: who decided it, when and why. Without a "Why:", no reason was given: say so.`;
 const WHY_PATH = `${P}for a question about a file or folder (why it can't be changed, which rules it has), run sutarta why <path>: it gives every rule there, with who, when and why. Answer from that.`;
 // The person asks for a check before commits: the one sutarta has is named, since nothing else says so.
 const COMMIT_CHECK = `${P}for a check before commits: sutarta hook install puts sutarta's pre-commit hook in this checkout. It stops a commit whose staged files break a hold or a block, with the rule, who and why; sutarta hook status says whether it is there, sutarta check runs it by hand. Install it only because the person asked.`;
@@ -758,7 +760,10 @@ export function prompt(ctx, text, { planning = false } = {}) {
   if (level !== 'none') lines.push(CUE_LINE(host.words));
   if (level === 'strong' && host.env && teamConfig(host.env, { dataRoot: host.dataRoot })) { const a = reachAbout(ctx); if (a) lines.push(a); }
   if (level !== 'none' && findSecrets(prompt, { envValues: store.envValues, kinds: CERTAIN }).length) lines.push(SECRET_LINE);
-  else if (WHY.test(prompt) && provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
+  else if (WHY.test(prompt)) {
+    if (provenanceLines(project.root, host.files).length) lines.push(WHY_LINE);
+    if (!CANT.test(prompt) && keepsRules(ctx)) lines.push(WHY_KEPT);
+  }
   // Strings the last turn's end found, too late to tell the agent.
   try { const g = guessed(ctx, swept.guesses); if (g) lines.push(g); } catch { /* next time */ }
   /** @type {Result} */
@@ -766,6 +771,14 @@ export function prompt(ctx, text, { planning = false } = {}) {
   const notice = [swept.notice, news?.notice].filter(Boolean).join('\n');
   if (notice) out.notice = notice;
   return Object.keys(out).length ? out : null;
+}
+
+// Is a hold, block, task or moment rule in force, here or in a repo the session reaches?
+/** @param {Ctx} ctx */
+function keepsRules(ctx) {
+  return [ctx.project.root, ...reachable(ctx).map((n) => n.root)].some((root) => {
+    try { const r = scopeOf(ctx, root).rules(); return [r.hold, r.block, r.task, r.moment].some((of) => of.length); } catch { return false; }
+  });
 }
 
 // Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context. The checks run
