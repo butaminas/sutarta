@@ -1,6 +1,6 @@
 {
   "name": "sutarta",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "private": true,
   "description": "Plugin code for Claude Code, Codex and pi. No dependencies: Node built-ins only (the dev ones are for the type check).",
   "type": "module",
