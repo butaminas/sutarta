@@ -99,7 +99,7 @@ contract('…and saved at once when they forbade it, objected when it was broken
     ['', 'You ran db:fresh again?! My local data is gone.'], ['', 'Stop wiping my database with db:fresh, ever.'], ['', 'Never wipe the local database.'], ['', "Don't run db:fresh here."],
     ['', 'db:fresh is not for this machine.'], [RESET, 'What have you done, db:fresh? My local test data is gone!'],
   ]) {
-    const s = host.session(host.project());
+    const s = host.session(host.project(), { writes: true });
     if (before) s.says(before);
     s.says(said);
     assert.match(ok(written(s)).stdout, /in force now/, said);
