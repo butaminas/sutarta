@@ -30,7 +30,7 @@ contract('ending a rule waits for the person, who sees which rule; their yes is 
   const s = host.session(host.project());
   s.says('Ana is done with the docs, end that hold.');
   const id = hold(s);
-  assert.match(told(host, s, end(id)), new RegExp(`ends a rule: hold "Leave docs alone" \\(Ana, today.*${host.can.includes('ask') ? 'runs only if a person approves it here, or runs it in their own terminal' : THEIRS}`));
+  assert.match(told(host, s, end(id)), new RegExp(`ends a rule: hold "Leave docs alone", until [^"]* \\(Ana, today.*${host.can.includes('ask') ? 'runs only if a person approves it here, or runs it in their own terminal' : THEIRS}`));
   const yes = s.approval();
   const refused = (r, why) => { assert.equal(r.status, 4, why); assert.match(r.stderr, /needs the person's approval, and nothing was done/, why); };
   refused(s.agentRuns(end(id)), 'no yes');

@@ -95,7 +95,7 @@ export function toEnd(id, at) {
   return rule ? { rule } : { no: `no memory ${id}. Looked in ${looked.join(', ')}.` };
 }
 /** Where it is kept, for the person; '' for this repo's own. @param {Ending} e */
-export const keptIn = ({ repo, root, room }) => (repo ? `the repo ${repo} (${root})` : room ? `the shared space ${room.name}` : '');
+export const keptIn = ({ repo, root, room }) => (repo ? `the repo ${oneLine(repo, 80)} (${oneLine(root, 300)})` : room ? `the shared space ${oneLine(room.name, 80)}` : '');
 /** A rule kept outside this repo, whole, and where: the person sees what they end. '' for this repo's own. @param {Ending} e */
 export const endShown = (e) => (keptIn(e) ? `: ${shown(e.m, true)}, kept in ${keptIn(e)}` : '');
 

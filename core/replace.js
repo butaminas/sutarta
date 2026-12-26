@@ -340,15 +340,33 @@ function about(of, kind, whole) {
   const what = kind === 'moment' ? `: ${oneLine(of('run'), max(160))} before ${oneLine(of('before'), max(80))}` : kind === 'task' ? ` for ${both('task', 'trigger')}` : kind === 'note' ? ` about ${both('about', 'files')}` : both('run', 'paths');
   return what && /^[ :]/.test(what) ? what : what ? ` on ${what}` : '';
 }
-/** @param {string} kind @param {string} text @param {(k: string) => string} of @param {string} until @param {boolean} [whole] */
-const show = (kind, text, of, until, whole) => `${kind} "${oneLine(text, whole ? TEXT_MAX : kind === 'task' || kind === 'note' ? 600 : 160)}"${about(of, kind, whole)}${until ? `, until ${oneLine(until, whole ? Infinity : 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
+// A branch, tag, day or repo in a shared rule is as a teammate's file has it: on one line, and no more than one name (none has a space).
+const nameOnly = (/** @type {unknown} */ v) => oneLine(v, 250).replace(/ .*/, '…');
+/** When a rule ends, for the person: in their words, and what sutarta checks beside them. A branch or tag is always said, as its name may be a word like any other. '' without an end. @param {string|null|undefined} until @param {(End & { ends_in?: string|null })|null} [end] @param {number} [max] */
+export function endSaid(until, end, max = 80) {
+  const [branch, into, tag, day, repo] = [end?.branch, end?.into, end?.tag, end?.last_day, end?.ends_in].map(nameOnly), words = oneLine(until, max).replace(/^until\s+/i, '');
+  const once = [branch && `${branch} is merged${into ? ` into ${into}` : ''}`, tag && `the tag ${tag} is there`].filter(Boolean).join(' or '), only = words.replace(/^(?:the )?end of /i, '') === day; // the words are the day, no more
+  const parts = [words && `until ${words}`, once && `ends once ${once}${repo ? ` in ${repo}` : ''}`, day && !only && `at the latest ${day}`].filter(Boolean);
+  return parts.length ? `, ${parts.join(', ')}` : '';
+}
+/** @param {string} kind @param {string} text @param {(k: string) => string} of @param {string} until @param {End|null} [end] @param {boolean} [whole] */
+const show = (kind, text, of, until, end, whole) => `${oneLine(kind, 20)} "${oneLine(text, whole ? TEXT_MAX : kind === 'task' || kind === 'note' ? 600 : 160)}"${about(of, kind, whole)}${endSaid(until, end, whole ? TEXT_MAX : 80) || ', with no end'}`;
+// What a field of a kept rule holds, as a teammate's file has it: each item on one line and cut, and of a long list the first ones, with how many more there are.
+/** @param {unknown} v */
+function held(v) {
+  if (!Array.isArray(v)) return typeof v === 'string' ? oneLine(v, TEXT_MAX) : '';
+  const all = v.map((x) => oneLine(x, 250));
+  let n = 0;
+  for (let size = 0; n < all.length && n < 100 && (size += all[n].length + 2) <= 6000;) n++;
+  return `${all.slice(0, n).join(', ')}${n < all.length ? ` and ${all.length - n} more` : ''}`;
+}
 /** A kept rule, with what it covers, its end and who said it. @param {Memory} m @param {boolean} [whole] */
-export const shown = ({ meta, body }, whole) => `${show(meta.kind, body, (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '', whole)} (${attribution(meta)})`;
+export const shown = ({ meta, body }, whole) => `${show(meta.kind, body, (k) => held(/** @type {Record<string, unknown>} */ ({ ...meta })[k]), meta.until || '', meta, whole)} (${attribution(meta)})`;
 // The old and the new, for the person to compare in the prompt.
 /** @param {Options} opt @param {At} at */
 export function oldAndNew(opt, at) {
   const rules = (olds(opt, at) || []).map(({ m }) => shown(m));
   const text = (/** @type {string} */ k) => (typeof opt[k] === 'string' ? String(opt[k]) : '');
-  const ends = text('ends'), until = text('until') || ends;
-  return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, until && ends && ends !== until ? `${until} (${ends})` : until)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';
+  const ends = text('ends'), until = text('until') || ends, neu = drafted(opt, at), end = neu?.end && { ...neu.end, ends_in: neu.parts?.[0]?.home };
+  return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, !end && until && ends && ends !== until ? `${until} (${ends})` : until, end)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';
 }
