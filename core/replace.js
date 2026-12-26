@@ -345,7 +345,7 @@ const nameOnly = (/** @type {unknown} */ v) => oneLine(v, 250).replace(/ .*/, 'â
 /** When a rule ends, for the person: in their words, and what sutarta checks beside them. A branch or tag is always said, as its name may be a word like any other. '' without an end. @param {string|null|undefined} until @param {(End & { ends_in?: string|null })|null} [end] @param {number} [max] */
 export function endSaid(until, end, max = 80) {
   const [branch, into, tag, day, repo] = [end?.branch, end?.into, end?.tag, end?.last_day, end?.ends_in].map(nameOnly), words = oneLine(until, max).replace(/^until\s+/i, '');
-  const once = branch ? `${branch} is merged into ${into}` : tag ? `the tag ${tag} is there` : '', only = words.replace(/^(?:the )?end of /i, '') === day; // the words are the day, no more
+  const once = [branch && `${branch} is merged${into ? ` into ${into}` : ''}`, tag && `the tag ${tag} is there`].filter(Boolean).join(' or '), only = words.replace(/^(?:the )?end of /i, '') === day; // the words are the day, no more
   const parts = [words && `until ${words}`, once && `ends once ${once}${repo ? ` in ${repo}` : ''}`, day && !only && `at the latest ${day}`].filter(Boolean);
   return parts.length ? `, ${parts.join(', ')}` : '';
 }
@@ -357,7 +357,7 @@ function held(v) {
   if (!Array.isArray(v)) return typeof v === 'string' ? oneLine(v, TEXT_MAX) : '';
   const all = v.map((x) => oneLine(x, 250));
   let n = 0;
-  for (let size = 0; n < all.length && n < 100 && (size += all[n].length + 2) <= 2000;) n++;
+  for (let size = 0; n < all.length && n < 100 && (size += all[n].length + 2) <= 6000;) n++;
   return `${all.slice(0, n).join(', ')}${n < all.length ? ` and ${all.length - n} more` : ''}`;
 }
 /** A kept rule, with what it covers, its end and who said it. @param {Memory} m @param {boolean} [whole] */

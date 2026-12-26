@@ -652,13 +652,12 @@ const runOk = (kind, run) => run == null || (kind === 'moment' ? typeof run === 
 // placed: { <repo>: <date> | { by, date, hash } }; it only stops asking again, so a bad one is dropped.
 /** @param {unknown} v */
 const placedOk = (v) => plain(v) && Object.keys(v).length <= 200 && Object.entries(v).every(([k, x]) => NAME.test(k) && (typeof x === 'string' || (plain(x) && Object.values(x).every((y) => typeof y === 'string'))));
-// \p{Cf}: characters nobody sees, those that turn the direction of a text among them.
-const HIDDEN = /<!--[\s\S]*?-->|\p{Cf}/gu;
+const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g; // taken out of what is kept, paths too: no wider, as a file's name may hold others (a soft hyphen)
 // A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
 /** @param {unknown} v */
 export const unhidden = (v) => (typeof v === 'string' ? v.replace(HIDDEN, '') : '');
 /** A stored text on one line, at most n characters: no line break or hidden character in a field gets through. @param {unknown} v @param {number} n */
-export const oneLine = (v, n) => { const s = unhidden(String(v ?? '')).replace(/[\s\p{Cc}]+/gu, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
+export const oneLine = (v, n) => { const s = unhidden(String(v ?? '')).replace(/\p{Cf}/gu, '').replace(/[\s\p{Cc}]+/gu, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
 /** @param {{ meta: Meta, body: string }} m @param {EnvValue[]} [envValues] @returns {Memory|null} */
 export function sanitize(m, envValues = []) {
   const meta = /** @type {Record<string, unknown>} */ ({ ...m.meta }); // nothing here is known to be what Meta says yet
