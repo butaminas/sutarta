@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- **A block on files is listed when a session starts**, as a hold is; one that only holds back a first try is listed as a reminder. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
+
 ## [0.15.0] - 2026-12-26
 
 ### Changed

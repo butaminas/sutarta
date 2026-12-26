@@ -36,6 +36,8 @@ hold counts only what the line and the disk show, since it stands in the way of 
 - **It isn't extended case by case.** Another way around it is expected, and no reason for another rule. A false alarm
   in ordinary work is a bug: fix it by refusing less, with the command in the table in
   tests/adapters/claude-code/onboarding.test.mjs.
+- **Reading a script written and run in the same command was tried for holds and blocks, and taken out again:** it stopped harmless work
+  (a test written and run in one go), and a dozen other forms still got past it. An agent that is told of the rule at the start avoids it.
 - If a yes ever has to be safe from an agent that means to plant one, keep it where the agent can't write. Don't make this
   reading longer.
 - Claude Code's check on its own session's `settings.json` is the same reading with one thing more: next to a line that
