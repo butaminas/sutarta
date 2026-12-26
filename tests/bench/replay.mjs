@@ -5,10 +5,10 @@
 // The data folder is copied first, so a replay never changes the run it measures. Without it, a
 // fresh one is used (nothing kept: every hook sees an empty store).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from '../lib/temp.mjs';
 
 const RUN = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../adapters/claude-code/run.sh');
 const args = process.argv.slice(2);
@@ -16,7 +16,7 @@ const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] :
 const file = args[0];
 if (!file || !fs.existsSync(file)) { console.error('usage: replay.mjs <trace.jsonl> [--data DIR] [--times N] [--json]'); process.exit(2); }
 const times = Number(opt('--times', 1));
-const data = fs.mkdtempSync(path.join(os.tmpdir(), 'sutarta-replay-'));
+const data = tempDir('sutarta-replay-');
 if (opt('--data')) fs.cpSync(opt('--data'), data, { recursive: true });
 
 // A copied folder is "just changed" for two seconds, when every listing re-checks each file: real
