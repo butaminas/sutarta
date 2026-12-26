@@ -49,6 +49,7 @@ for (const agent of AGENTS) {
   test(`${agent}: what protects stands in the main text, not behind a topic`, () => {
     const has = (re) => assert.match(main, re);
     has(/\*\*Never a secret\*\* \(a key, token, password or `\.env` value\), even when the person says it: tell them the value isn't kept/);
+    has(/Record the rest only if it still says something useful/);
     has(/sutarta stops only what it can be sure of; the rest is yours to judge/);
     has(/If they gave none, `--why none`\. Never supply one yourself/);
     has(/stops every change to its files, new code too\. Only something in them \(.+\) is a convention: what is there stays, new work goes on\. Such a rule that waits for something is a task rule with that end/);
@@ -59,7 +60,7 @@ for (const agent of AGENTS) {
     has(/`new-header into release`/);
     has(/or something for a while that isn't whole files .+ `sutarta remember --kind task/);
     has(/A line `place` writes can't end, so what waits for something is never a `decision` or `convention`\. A mere "for now" stays a convention/);
-    has(/`none` if neither .+ with `--until 'they say so'` if they named none \("not yet"\): it stays until they end it/);
+    has(/`none` if neither .+ with `--until 'they say so'` if they named no end \("not yet"\): it stays until they end it/);
     has(/Keep their reach: one button isn't every button/);
     has(/"just this once" is neither/);
     has(/"until Friday" includes Friday, "before Friday" ends on Thursday/);
