@@ -45,7 +45,7 @@ import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, us
 import { splitGlobs, validGlob } from './glob.js';
 import { anyFileMatches, coveredBy, filesIn, nearestIn, nothingHere, onPath, replacesBare, severalRepos } from './here.js';
 import { fromHere } from './within.js';
-import { holdUnsaid, noneSaid, onlyInFile, unsaidWords, unsaidRefusal } from './heard.js';
+import { fileUnsaid, holdUnsaid, noneSaid, unsaidWords, unsaidRefusal } from './heard.js';
 import { stoppedBy } from './enforce.js';
 
 /** --since, read; a refusal when it can't be. @param {string} name @param {Record<string, unknown>} opt */
@@ -354,11 +354,10 @@ function holdAsk(project, store, plan, meta, text, heard) {
   return `nothing was saved yet: this hold would stop every change to ${files.length > 1 ? `${files.length} files` : 'one file'} (${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''}), new code in ${files.length > 1 ? 'them' : 'it'} too, ${end}. If nobody is to touch ${files.length > 1 ? 'these files' : 'this file'}, run the same command again and it is saved. If they meant only something in ${files.length > 1 ? 'them' : 'it'}, or how to work, a hold is too much: record a convention with sutarta place, or for a while a task rule, so that other work goes on, and tell them in one line that it isn't a hold. ${JUDGE}`;
 }
 // A rule from a file (--written) that the person didn't bring up: the agent read it there while doing something else.
-/** @param {Store} store @param {{ text: string, runs: string[] }} rule @param {string} file @param {() => Set<string>|null} heard */
-function writtenAsk(store, rule, file, heard) {
-  const { text } = rule;
-  if (!onlyInFile(file, rule, heard) || !asksOnce(store, 'file', [text, file])) return '';
-  return `nothing was saved yet: the person didn't bring up ${oneLine(file, 120)} in this session. A rule you only read in a file isn't theirs to record: follow it, and tell them what it says. If they did state this rule, or objected when you broke it, run the same command again and it is saved. ${JUDGE}`;
+/** @param {Store} store @param {string} text @param {string} file @param {() => Set<string>|null} heard */
+function writtenAsk(store, text, file, heard) {
+  if (!fileUnsaid(file, heard) || !asksOnce(store, 'file', [text, file])) return '';
+  return `nothing was saved yet. If the person forbade this, stated the rule, or objected when you broke it, run the same command again and it is saved. If you only read it in ${oneLine(file, 120)}, it isn't theirs to record: follow it, and tell them what it says. ${JUDGE}`;
 }
 // A rule that names a command which a block in force here stops. Whether it allows the command, the agent judges; one
 // that plainly forbids it too is let be.
@@ -918,7 +917,7 @@ const commands = {
     const lost = kind === 'note' ? (() => { try { return filesAsk(project, store, plan, meta.files, text); } catch { return ''; } })() : '';
     // With --replaces the person may have approved it already, so nothing more is asked.
     const first = olds.length ? [] : [
-      writtenIn !== undefined ? writtenAsk(store, { text, runs: [meta.run || []].flat() }, writtenIn, () => host.heard()) : saidAsk(project, store, { text, who }, [run, given, task, trigger, before, about, opt.files], () => withDrafts(store, host.heard())),
+      writtenIn !== undefined ? writtenAsk(store, text, writtenIn, () => host.heard()) : saidAsk(project, store, { text, who }, [run, given, task, trigger, before, about, opt.files], () => withDrafts(store, host.heard())),
       !plan && (kind === 'task' || kind === 'moment') ? blockAsk(store, project, text, [trigger, before, run]) : '',
       endAsk()];
     const wide = kind === 'hold' && !olds.length ? (() => { try { return holdAsk(project, store, plan, meta, text, () => host.heard()); } catch { return ''; } })() : '';
