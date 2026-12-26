@@ -30,6 +30,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
+import { endShown, keptIn, mark, toEnd } from './ending.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
 import { already, askWhich, asksOnce, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
@@ -126,6 +127,8 @@ let host;
 let marks = {};
 /** @type {string} */
 let dataRoot;
+/** The rule `sutarta end` ends: looked up once, so that the one approved is the one ended. @type {import('./ending.js').Ending|null} */
+let ending = null;
 /** Folders in the project that only the environment names as a shared space (together.js, envFor). @type {string[]} */
 let leftOut = [];
 const spaces = (/** @type {Project} */ project) => describe(dataRoot, project, host.env) + leftOut.map((x) => `\nnot used: ${x} is inside this project's repo and only the environment names it, so it may have come with the repo; the person can name it themselves (sutarta shared use)`).join('');
@@ -953,24 +956,18 @@ const commands = {
     const project = projectHere();
     const store = open(project, { push: 'none' });
     const id = pos[0], { why } = opt;
-    const active = store.list();
-    const listing = active.map(({ meta, body }) => `${meta.id} ${meta.kind} "${body.split('\n')[0].slice(0, 40)}"`).join('; ') || 'none';
-    if (!id) throw new Refusal(2, `sutarta end: add the id. Active: ${listing}`);
-    // A rule kept for other repos (said here, or in a repo this session reaches): found in any room.
-    const found = ruleOf({ pos: ['end', ...pos], opt }, { store, dataRoot, env: host.env });
-    const cur = found?.m, away = found?.room ? { room: found.room } : null;
-    if (store.unread().includes(`${id}.md`) || (!cur && active.some((m) => m.meta.id === id))) throw new Refusal(2, `sutarta end: the file of ${id} is damaged or closed, so it can't be marked as ended. The person can repair or delete it: ${path.join(store.memDir, `${id}.md`)}`);
-    if (!cur) throw new Refusal(2, `sutarta end: no memory ${id}. Active: ${listing}`);
+    if (!id || !ending) throw new Refusal(2, `sutarta end: add the id. Active: ${store.list().map(({ meta, body }) => `${meta.id} ${meta.kind} "${body.split('\n')[0].slice(0, 40)}"`).join('; ') || 'none'}`);
+    const { m: cur, room, store: its } = ending;
     if (cur.meta.status === 'ended') { out(`Already ended on ${String(cur.meta.ended_at || '').slice(0, 10)}.`); return 0; }
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta end: add --why '<what ended it>'");
-    checkSecrets(store, 'sutarta end', [['--why', why]], !!away || cur.meta.audience === 'team');
+    checkSecrets(store, 'sutarta end', [['--why', why]], !!room || cur.meta.audience === 'team');
     const who = textOf('end', opt, 'who');
     const by = who ? whoSaid('end', who, project.root) : whoami(project.root);
-    const { error, note, also, kept } = endWhole(project, store, found || { m: cur, room: null }, { by, why });
-    if (error !== undefined) throw new Refusal(2, `sutarta end: ${id} is kept in ${away?.room.name}, and ${error}. Ask them; on their yes: sutarta shared accept ${away?.room.name}, then this again.`);
+    const { error, note, also, kept } = endWhole(its.project, its, { m: cur, room }, { by, why });
+    if (error !== undefined) throw new Refusal(2, `sutarta end: ${id} is kept in ${room?.name}, and ${error}. Ask them; on their yes: sutarta shared accept ${room?.name}, then this again.`);
     if (cur.meta.kind === 'block') bump(store, 'blockLifted');
-    try { if ((store.getState('unused', /** @type {{ told?: string[] }} */ ({})).told || []).includes(id)) bump(store, 'retired'); } catch { /* not counted */ }
-    out(`Ended ${id} (${cur.meta.kind}): "${cur.body.split('\n')[0]}". Reason: ${why}.${note}${also.length ? ` Also ended its other part${also.length > 1 ? 's' : ''}: ${also.join(', ')}.` : ''}${kept.length ? ` Still in force in ${kept.join(', ')}: tell the person.` : ''}`);
+    try { if ((its.getState('unused', /** @type {{ told?: string[] }} */ ({})).told || []).includes(id)) bump(store, 'retired'); } catch { /* not counted */ }
+    out(`Ended ${id} (${cur.meta.kind}${ending.root ? `, in ${keptIn(ending)}` : ''}): "${cur.body.split('\n')[0]}". Reason: ${why}.${note}${also.length ? ` Also ended its other part${also.length > 1 ? 's' : ''}: ${also.join(', ')}.` : ''}${kept.length ? ` Still in force in ${kept.join(', ')}: tell the person.` : ''}`);
     markTurn(store, { recorded: true });
     return 0;
   },
@@ -1282,11 +1279,11 @@ function relist() {
 }
 
 // May this command run? One that takes a protection away (approval.js) only when a person runs it
-// themselves, or approved this very run.
-/** @param {string[]} argv */
-function approved(argv) {
+// themselves, or approved this very run. rule: the one it ends (ending.js, mark).
+/** @param {string[]} argv @param {string} [rule] */
+function approved(argv, rule = '') {
   const { SUTARTA_SESSION: sid, SUTARTA_TOKEN: token } = process.env;
-  if (sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token)) return true;
+  if (sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token, rule)) return true;
   return byPerson(argv);
 }
 // Does a person run it themselves? Not with a session's variable or any agent CLI's mark set, whichever host the
@@ -1339,14 +1336,21 @@ export async function main(argv, { host: h, marks: all }) {
   if (dataRoot && name !== 'help') { try { ({ env: h.env, left: leftOut } = envFor(h, projectHere())); } catch { /* as given */ } }
   try {
     const asks = sensitive(argv, { host: h, project: projectHere });
-    const no = asks && !approved(argv);
+    if (name === 'end' && pos[0]) {
+      const { rule, no: none } = toEnd(pos[0], { store: open(projectHere(), { push: 'none' }), host: h, sid: process.env.SUTARTA_SESSION });
+      if (!rule) throw new Refusal(2, `sutarta end: ${none}`);
+      ending = rule;
+    }
+    const no = asks && !approved(argv, mark(ending || undefined));
+    const which = ending ? endShown(ending) : '', there = ending?.root ? `in the folder ${ending.root}` : folder();
     // Before anyone is asked to approve it: does the new rule cover anything?
     const bare = no && !('place' in asks) && name === 'remember' ? replacesBare(opt, replacing(h, projectHere())) : '';
     if (bare) throw new Refusal(4, `sutarta remember: ${bare}`);
     if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nested()}${nameIt(h, asks, argv, folder())}`);
-    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}, so it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\n${h.nested ? `If a person typed this after !: this session was started from inside another agent, so they can't be told from it here. Ask the agent to do it, and you get a prompt.${asks.here ? '' : ` Or run it yourself, ${themselves(h, asks, argv, folder()).replace('their', 'your')}`}` : `If that is what you ran, leave it to them: they can run it themselves, ${themselves(h, asks, argv, folder())}`}` : `They can't be asked here. ${leftToThem(h, argv, folder(), 'place' in asks ? undefined : asks)}`}`);
+    if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}${which}, so it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\n${h.nested ? `If a person typed this after !: this session was started from inside another agent, so they can't be told from it here. Ask the agent to do it, and you get a prompt.${asks.here ? '' : ` Or run it yourself, ${themselves(h, asks, argv, there).replace('their', 'your')}`}` : `If that is what you ran, leave it to them: they can run it themselves, ${themselves(h, asks, argv, there)}`}` : `They can't be asked here. ${leftToThem(h, argv, there, 'place' in asks ? undefined : asks)}`}`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
+    if (code === 0 && ending?.root) syncListing(ending.store, host);
     if (code === 0 && (name === 'shared' || name === 'team')) noteAgent(h, projectHere()); // the person's other agents come to know the space
     return code;
   } catch (e) {

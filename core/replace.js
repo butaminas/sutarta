@@ -12,7 +12,7 @@ import { canonical, endGiven, endsInGit, noteTopics, over, stem } from './rules.
 import { commands, spelled } from './shell.js';
 import { fromHere } from './within.js';
 import { ID_RE, doublesTold, markDoubles, shortHash } from './store.js';
-import { oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
+import { TEXT_MAX, oneLine, repoKey, repoMatch, sanitize, unhidden } from './team.js';
 import { resolveWhen } from './place.js';
 
 /** @import { Spelling } from './disk.js' */
@@ -332,18 +332,22 @@ export function lessens(opt, where) {
 /** @param {unknown} kind @param {string} text @param {Memory[]} replaced */
 export const reworded = (kind, text, replaced) => kind !== 'task' && kind !== 'note' && replaced.some((m) => said(m.body) !== said(text));
 
-// What a rule is about, for the person: its options as they are written.
-/** @param {(k: string) => string} of @param {string} kind */
-function about(of, kind) {
-  const both = (/** @type {string[]} */ ...ks) => oneLine(ks.map(of).filter(Boolean).join(', '), 160);
-  const what = kind === 'moment' ? `: ${oneLine(of('run'), 160)} before ${oneLine(of('before'), 80)}` : kind === 'task' ? ` for ${both('task', 'trigger')}` : kind === 'note' ? ` about ${both('about', 'files')}` : both('run', 'paths');
+// What a rule is about, for the person: its options as they are written. whole: nothing of it is cut.
+/** @param {(k: string) => string} of @param {string} kind @param {boolean} [whole] */
+function about(of, kind, whole) {
+  const max = (/** @type {number} */ n) => (whole ? Infinity : n);
+  const both = (/** @type {string[]} */ ...ks) => oneLine(ks.map(of).filter(Boolean).join(', '), max(160));
+  const what = kind === 'moment' ? `: ${oneLine(of('run'), max(160))} before ${oneLine(of('before'), max(80))}` : kind === 'task' ? ` for ${both('task', 'trigger')}` : kind === 'note' ? ` about ${both('about', 'files')}` : both('run', 'paths');
   return what && /^[ :]/.test(what) ? what : what ? ` on ${what}` : '';
 }
+/** @param {string} kind @param {string} text @param {(k: string) => string} of @param {string} until @param {boolean} [whole] */
+const show = (kind, text, of, until, whole) => `${kind} "${oneLine(text, whole ? TEXT_MAX : kind === 'task' || kind === 'note' ? 600 : 160)}"${about(of, kind, whole)}${until ? `, until ${oneLine(until, whole ? Infinity : 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
+/** A kept rule, with what it covers, its end and who said it. @param {Memory} m @param {boolean} [whole] */
+export const shown = ({ meta, body }, whole) => `${show(meta.kind, body, (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '', whole)} (${attribution(meta)})`;
 // The old and the new, for the person to compare in the prompt.
 /** @param {Options} opt @param {At} at */
 export function oldAndNew(opt, at) {
-  const show = (/** @type {string} */ kind, /** @type {string} */ text, /** @type {(k: string) => string} */ of, /** @type {string} */ until) => `${kind} "${oneLine(text, kind === 'task' || kind === 'note' ? 600 : 160)}"${about(of, kind)}${until ? `, until ${oneLine(until, 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
-  const rules = (olds(opt, at) || []).map(({ m: { meta, body } }) => `${show(meta.kind, body, (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '')} (${attribution(meta)})`);
+  const rules = (olds(opt, at) || []).map(({ m }) => shown(m));
   const text = (/** @type {string} */ k) => (typeof opt[k] === 'string' ? String(opt[k]) : '');
   const ends = text('ends'), until = text('until') || ends;
   return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, until && ends && ends !== until ? `${until} (${ends})` : until)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';

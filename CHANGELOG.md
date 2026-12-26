@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **A hold or a block of another repo can be ended from where you work.** The refusal named `sutarta end <id>`, but that found no such rule, even after your yes. The id is now enough for a repo near this one or one the session ran into, and you see which repo it is and the whole rule before you say yes. An id that is in no repo it can reach, or in more than one, ends nothing: the answer names where it looked.
+
 ### Fixed
 
 - **A block on files is listed when a session starts**, as a hold is; one that only holds back a first try is listed as a reminder. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
