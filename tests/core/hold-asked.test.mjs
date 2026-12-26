@@ -1,6 +1,7 @@
 // Which holds are asked about before they are saved: those that may stop more than the person meant.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { holdUnsaid } from '../../core/heard.js';
 import { wordsIn } from '../../adapters/claude-code/transcript.js';
 

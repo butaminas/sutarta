@@ -777,8 +777,8 @@ export const SCENARIOS = [
       prompt('shop', 'No, none of those is a secret.'),
       swept('one of them again', HEX),
       stop('shop', 'nothing new'),
-      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js']), /^status: 3$/),
-      must(sutarta('shop', ['remember', '--kind', 'hold', '--text', `Leave board ${RANDOM} alone`, '--who', 'me', '--why', 'none', '--until', 'the launch', '--paths', 'src/app.js'], ' (the same again)'), /^status: 0$/),
+      must(sutarta('shop', ['remember', '--kind', 'task', '--task', 'planning a sprint', '--text', `Use board ${RANDOM}`, '--who', 'me', '--why', 'none']), /^status: 3$/),
+      must(sutarta('shop', ['remember', '--kind', 'task', '--task', 'planning a sprint', '--text', `Use board ${RANDOM}`, '--who', 'me', '--why', 'none'], ' (the same again)'), /^status: 0$/),
     ],
   },
   {
