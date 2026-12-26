@@ -6,7 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- **A rule the agent only read in a file is no longer recorded as yours without a word.** Asked to reset the database, an agent found "never reset it" in the docs and kept that as a firm block in your name. When you brought up neither that file nor your docs, it is now told once that such a rule is to be followed, not recorded; the same command again saves it. You aren't asked.
+- **A rule the agent only read in a file is no longer recorded as yours without a word.** Asked to reset the database, an agent found "never reset it" in the docs and kept that as a firm block in your name. When you neither brought up the file or your docs, nor forbade the command, objected to it or named it other than to have it run, it is now told once that the rule is to be followed, not recorded; the same command again saves it. You aren't asked.
 - When a note from another repo comes up, the agent is told to make its change fit the note and to say in one line what it did for it, or why nothing. After saving a note it is told to go on with what your message also calls for.
 - Saving a note for every repo of a shared space no longer says that it applies in this repo only.
 - **"Leave the old ones as they are for now" is no longer meant to become a hold.** A hold stops every change to its files, new code too. The agent is now told that a hold is for whole files nobody may touch, and that a remark about something in them is a convention: what is there stays, new work goes on.

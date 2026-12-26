@@ -25,15 +25,20 @@ export function unsaidWords(why, heardFn) {
 }
 
 // What the readers of a conversation add to its words (no word has a "!"): the person agreed to something, so a rule may be
-// in the agent's words; they wrote letters English doesn't have, so it may be a translation; they said that something stands in the project's docs.
-export const YES_MARK = 'yes!', OTHER_MARK = 'other!', DOCS_MARK = 'docs!';
+// in the agent's words; they wrote letters English doesn't have, so it may be a translation; they said that something stands in the project's docs;
+// they forbade something or objected to it; and, with the word after it, what they asked the agent to run.
+export const YES_MARK = 'yes!', OTHER_MARK = 'other!', DOCS_MARK = 'docs!', AGAINST_MARK = 'against!', RUN_MARK = 'run!';
 export const AGREE = /^\s*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|sounds good)\b/i;
 const DOCS = '(?:docs?|documentation|readme|contributing|guidelines?|handbook|wiki)';
 const IN_DOCS = new RegExp(`\\b${DOCS}\\b[^.,;\\n]{0,20}\\b(?:says?|said|states?|forbids?|tells?|warns?)\\b`
   + `|\\b(?:it['’]?s|(?:that|this)(?:['’]s| is)|it is|is|stands?|written|noted|says? so|see|as|per|according to)\\s+(?:(?:already|also|right there|in|to|the|our|my|your|project) *){0,4}\\b${DOCS}\\b`
   + "|\\b(?:is|it['’]?s|already)\\s+(?:already\\s+)?(?:documented|written down)\\b", 'i');
+const AGAINST = /\b(?:never|ever|stop|gone|lost|you(?:['’]ve)? (?:just |already )?(?:ran|did|broke|wiped|deleted|reset))\b/i;
+const RUN_IT = /(?:^|[.!?;,:\n]\s*|\b(?:just|please|then|and|ok(?:ay)?|now|(?:can|could|would) you) )(?:re-?)?run\s+((?:\S+\s*){1,4})/gi;
+const wordsOf = (/** @type {string} */ s) => s.toLowerCase().split(/\s+/).map((w) => w.replace(/^\W+|\W+$/g, '')).filter(Boolean);
 /** @param {string} text */
-export const marksIn = (text) => [...(AGREE.test(text) ? [YES_MARK] : []), ...(/(?![\x00-\x7f])\p{L}/u.test(text) ? [OTHER_MARK] : []), ...(IN_DOCS.test(text) ? [DOCS_MARK] : [])];
+export const marksIn = (text) => [...(AGREE.test(text) ? [YES_MARK] : []), ...(/(?![\x00-\x7f])\p{L}/u.test(text) ? [OTHER_MARK] : []), ...(IN_DOCS.test(text) ? [DOCS_MARK] : []),
+  ...(AGAINST.test(text) ? [AGAINST_MARK] : []), ...[...text.matchAll(RUN_IT)].flatMap((m) => wordsOf(m[1]).map((w) => RUN_MARK + w))];
 /** Did the person say not one word of this rule? No, too, where that can't be told. @param {(string|undefined)[]} rule @param {(() => Set<string>|null)|null} [heardFn] */
 export function noneSaid(rule, heardFn) {
   const heard = heardFn ? heardFn() : null, words = [...tokens(rule.filter(Boolean).join(' '))];
@@ -42,10 +47,21 @@ export function noneSaid(rule, heardFn) {
   return stems.size > 0 && !words.some((w) => stems.has(w.slice(0, 4)));
 }
 
-/** Did the person not bring up this file, nor say that it is in the docs? No, too, where nothing is known of what they said. @param {string} file @param {(() => Set<string>|null)|null} [heardFn] */
-export function fileUnsaid(file, heardFn) {
+const STARTS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'run', 'exec', 'make', 'composer', 'sh', 'bash', 'node', 'python', 'python3']);
+/**
+ * A rule from a file: did the person say nothing that makes it theirs? They did when they brought up the file or the docs,
+ * forbade something or objected, named the command, or said two words of the rule; asking for the command to be run is none
+ * of these. No, too, in doubt: a rule that is missing does more harm than one too many.
+ * @param {string} file @param {{ text: string, runs: string[] }} rule @param {(() => Set<string>|null)|null} [heardFn]
+ */
+export function onlyInFile(file, { text, runs }, heardFn) {
   const heard = heardFn ? heardFn() : null;
-  return !!heard && heard.size > 0 && !heard.has(DOCS_MARK) && !heard.has(`=${path.basename(file).toLowerCase()}`);
+  if (!heard || !heard.size || [DOCS_MARK, AGAINST_MARK, OTHER_MARK, `=${path.basename(file).toLowerCase()}`].some((m) => heard.has(m))) return false;
+  const commands = runs.map((r) => wordsOf(r).filter((w) => !STARTS.has(w))).filter((c) => c.length);
+  if (commands.flat().some((w) => heard.has(RUN_MARK + w))) return true;
+  if (commands.some((c) => c.flatMap((w) => w.split(/[^\w.-]+/)).every((w) => !w || heard.has(`=${w}`)))) return false;
+  const stems = new Set([...heard].map((w) => w.slice(0, 4)));
+  return [...tokens(text)].filter((w) => stems.has(w.slice(0, 4))).length < 2;
 }
 
 // What a rule that nobody touches some files says of them, whatever the files.
