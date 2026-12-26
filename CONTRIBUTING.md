@@ -70,7 +70,7 @@ tests/manual/show.sh myapp                       # what sutarta kept, and what c
 | `core/` | What sutarta does, whatever the agent. It names no agent, and a test checks that. |
 | `adapters/<name>/` | One agent CLI: its events in, core's answers out. `claude-code/`, `codex/` and `pi/`. |
 | `adapters/index.js` | The list of adapters. |
-| `adapters/<name>/skills/remember/SKILL.md` | What the agent is told about recording a rule. |
+| `adapters/<name>/skills/remember/` | What the agent is told about recording a rule: `SKILL.md` at every save, the other files when it runs `sutarta help <topic>`. |
 | `scripts/sutarta` | The command on the agent's `PATH`. |
 | `.claude-plugin/`, `.codex-plugin/` | The plugin manifests, with the options. |
 
@@ -178,7 +178,7 @@ First see whether a field on a kind that exists would do. A new kind touches man
 2. `core/cli.js`: `KEPT` says what `sutarta remember` requires; the `remember` command fills the fields.
 3. `core/enforce.js` and `core/session.js`: when it comes up, and what is said.
 4. `core/listing.js`, `core/why.js`: how it is shown. `core/team.js`: `KINDS` and the checks on fields that come from a shared space.
-5. Both `SKILL.md` files, the [command table](docs/reference.md#the-sutarta-command), and contract tests.
+5. The skill of each agent (`SKILL.md`, or the topic file it belongs in), the [command table](docs/reference.md#the-sutarta-command), and contract tests.
 
 **Stored data.** People have rules on disk from every earlier version, and teammates with different versions read one shared space.
 

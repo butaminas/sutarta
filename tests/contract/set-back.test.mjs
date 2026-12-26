@@ -12,7 +12,7 @@ import { parse } from '../../core/frontmatter.js';
 import { project } from './drivers.mjs';
 
 const OLD = ['v0.5.0', 'v0.6.0', 'v0.7.0', 'v0.8.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
-const SHARES = ['v0.9.0', 'v0.9.1', 'v0.9.2', 'v0.10.0', 'v0.10.1', 'v0.11.0', 'v0.12.0', 'v0.13.0', 'v0.14.0', 'v0.14.1'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
+const SHARES = ['v0.9.0', 'v0.9.1', 'v0.9.2', 'v0.10.0', 'v0.10.1', 'v0.11.0', 'v0.12.0', 'v0.13.0', 'v0.14.0', 'v0.14.1', 'v0.15.0'].map((tag) => ({ tag, ...unpackBaseline(tag) }));
 test.after(() => { for (const o of [...OLD, ...SHARES]) o.remove(); });
 
 /** A session of one CLI, with the sutarta in this folder. */

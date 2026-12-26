@@ -127,7 +127,7 @@ contract('a weekday said on that weekday can mean two days: asked once, and the 
   for (const ends of [TODAY, plus(7)]) ok(save(repos(host, false).here(), 'hold', '--until', weekday(0), '--ends', ends));
 });
 contract('nothing is asked of an end that fits its words, or of words that name no day', (host) => {
-  for (const [until, ends] of [['today', TODAY], [weekday(3), plus(3)], [weekday(3), plus(2)], ['this week', TODAY], ['the freeze is over', plus(5)], ['Ana says so', 'none'], ['after the demo']]) {
+  for (const [until, ends] of [['today', TODAY], [weekday(3), plus(3)], ['this week', TODAY], ['the freeze is over', plus(5)], ['Ana says so', 'none'], ['after the demo']]) {
     ok(save(repos(host, false).here(), 'hold', '--until', until, ...(ends ? ['--ends', ends] : [])));
   }
 });
@@ -310,4 +310,24 @@ contract('a rule saved without an end by an earlier version stays as it is', (ho
   at.here(); at.there();
   for (const kind of ['block', 'note']) assert.match(EVERY[kind].inForce(at), new RegExp(TEXT));
   for (const { text } of at.files()) assert.doesNotMatch(text, /until|last_day|ended/);
+});
+
+contract('an end one day before the one the words name is asked about once; the same command again keeps it', (host) => {
+  const s = host.session(host.project());
+  s.says('Nothing new in server/ until jan 8 2099, sales shows it.');
+  const hold = (ends) => s.agentRuns(['remember', '--kind', 'hold', '--text', 'Nothing new in server/', '--who', 'me', '--why', 'sales shows it', '--until', 'jan 8 2099', '--ends', ends, '--paths', 'server/**']);
+  const early = hold('2099-01-07');
+  assert.equal(early.status, 4, early.stdout);
+  assert.match(early.stderr, /nothing was saved yet: --until 'jan 8 2099', said on .+, is --ends 2099-01-08, but --ends 2099-01-07 is another day/);
+  assert.match(ok(hold('2099-01-07')).stdout, /after Wednesday 2099-01-07/);
+});
+
+contract('an end one day early is asked about in a correction too, where nobody has to approve it', (host) => {
+  const s = host.session(host.project());
+  s.says('Nothing new in server/ until jan 8 2099, sales shows it.');
+  const hold = (until, ends, ...more) => s.agentRuns(['remember', '--kind', 'hold', '--text', 'Nothing new in server/', '--who', 'me', '--why', 'sales shows it', '--until', until, '--ends', ends, '--paths', 'server/**', ...more]);
+  const first = ok(hold('jan 5 2099', '2099-01-05')), id = idIn(first);
+  assert.match(first.stdout, /after Monday 2099-01-05, that day included\./);
+  assert.match(hold('jan 8 2099', '2099-01-07', '--replaces', id).stderr, /is --ends 2099-01-08, but --ends 2099-01-07 is another day/);
+  ok(hold('jan 8 2099', '2099-01-07', '--replaces', id));
 });

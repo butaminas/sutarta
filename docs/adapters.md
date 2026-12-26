@@ -24,7 +24,8 @@ Which CLIs were looked at for a next adapter, and what each lacks: [roadmap](roa
 | `adapters/<name>/hook.js` | `main([event])`: reads the CLI's event, calls core, prints the answer. The CLI runs it as `node core/entry.cjs hook <name> <event>` |
 | `adapters/index.js` | one line in `HOSTS`: **this registers the adapter.** `mark` is the variable the CLI gives every command of its agent; without it the agent would count as the person. `SUTARTA_HOST=<name>` and `--for <name>` work from then on |
 | `adapters/<name>/folders.js` | where the CLI keeps sutarta's data, with its line in `FOLDERS` in `adapters/others.js`: the agents beside it leave that alone, also before the CLI was ever started |
-| `adapters/<name>/skills/remember/SKILL.md` | what the agent is told about recording a rule. Start from Codex's |
+| `adapters/<name>/skills/remember/SKILL.md` | what the agent is told about recording a rule. Start from Codex's. It is read whole at every save, so only what matters every time stands there |
+| `adapters/<name>/skills/remember/<topic>.md` | what only matters sometimes: `sutarta help <topic>` prints it (`block`, `change`, `lesson`, `repos`) |
 | the CLI's manifest | what the CLI reads to find the hooks and the skill, such as `.codex-plugin/plugin.json`, or the `pi` key in `package.json`. `scripts/release.mjs` lists the files with a version, and those whose change needs a changelog line |
 | `tests/adapters/<name>/driver.mjs` | plays the CLI for the contract tests; the header of `tests/contract/drivers.mjs` says what it gives |
 
