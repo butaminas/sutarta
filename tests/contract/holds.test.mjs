@@ -356,7 +356,7 @@ contract('the command that ends a hold of another repo works in the folder it na
   for (const call of [edit(at), shell(`echo x >> '${path.join(back, 'docs/api.md')}'`)]) {
     const { refused } = f.tries(call);
     assert.match(refused, /is on hold/);
-    if (host.can.includes('ask')) continue; // from here the agent's own command finds only this repo's rules and those of shared spaces
+    if (host.can.includes('ask')) continue; // the agent's own command, from here: end-elsewhere.test.mjs
     const [, folder, line] = /for their own terminal in the folder (.+):\n(.+)$/.exec(refused) || assert.fail(refused);
     assert.equal(fs.realpathSync(folder), fs.realpathSync(back));
     if (host.name === 'fake') continue; // no real CLI: its command doesn't run in a terminal

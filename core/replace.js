@@ -339,11 +339,14 @@ function about(of, kind) {
   const what = kind === 'moment' ? `: ${oneLine(of('run'), 160)} before ${oneLine(of('before'), 80)}` : kind === 'task' ? ` for ${both('task', 'trigger')}` : kind === 'note' ? ` about ${both('about', 'files')}` : both('run', 'paths');
   return what && /^[ :]/.test(what) ? what : what ? ` on ${what}` : '';
 }
+/** @param {string} kind @param {string} text @param {(k: string) => string} of @param {string} until @param {number} [max] */
+const show = (kind, text, of, until, max = kind === 'task' || kind === 'note' ? 600 : 160) => `${kind} "${oneLine(text, max)}"${about(of, kind)}${until ? `, until ${oneLine(until, 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
+/** A kept rule, with what it covers, its end and who said it. @param {Memory} m @param {number} [max] of its text */
+export const shown = ({ meta, body }, max) => `${show(meta.kind, body, (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '', max)} (${attribution(meta)})`;
 // The old and the new, for the person to compare in the prompt.
 /** @param {Options} opt @param {At} at */
 export function oldAndNew(opt, at) {
-  const show = (/** @type {string} */ kind, /** @type {string} */ text, /** @type {(k: string) => string} */ of, /** @type {string} */ until) => `${kind} "${oneLine(text, kind === 'task' || kind === 'note' ? 600 : 160)}"${about(of, kind)}${until ? `, until ${oneLine(until, 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
-  const rules = (olds(opt, at) || []).map(({ m: { meta, body } }) => `${show(meta.kind, body, (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '')} (${attribution(meta)})`);
+  const rules = (olds(opt, at) || []).map(({ m }) => shown(m));
   const text = (/** @type {string} */ k) => (typeof opt[k] === 'string' ? String(opt[k]) : '');
   const ends = text('ends'), until = text('until') || ends;
   return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, until && ends && ends !== until ? `${until} (${ends})` : until)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';
