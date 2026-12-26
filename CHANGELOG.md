@@ -7,6 +7,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - **A block on files is listed when a session starts**, as a hold is. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
+- **A script that is written and run in one command is read like one fed to the interpreter.** `cat > /tmp/edit.py <<'EOF' … EOF` and then `python3 /tmp/edit.py` changed a file on hold or under a block; `python3 - <<'EOF'` was stopped. A script that was there before, or is run in a later command, still isn't read.
 
 ## [0.14.1] - 2026-12-26
 

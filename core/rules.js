@@ -504,6 +504,12 @@ export function bashWrites(command, { root, cwd, alone = false }) {
   }
   const { text, bodies } = heredocs(line);
   const cs = commands(text), certain = !BRANCHES.test(text);
+  // Scripts this line writes from a heredoc (cat > x.py <<E), by path: run later in the line, they are read as one fed to the
+  // interpreter is. Only when it is sure which text belongs to which command.
+  const docsOf = (/** @type {Command} */ c) => (c.text.match(/(?<!<)<<(?!<)/g) || []).length;
+  /** @type {Map<string, string>} */
+  const scripts = new Map();
+  let docs = cs.reduce((n, c) => n + docsOf(c), 0) === bodies.length ? 0 : NaN;
   cs.forEach((c, ci) => {
     // for VAR in <words>; do … "$VAR" …: the loop variable stands for its words.
     if (c.argv[0] === 'for' && c.argv[2] === 'in') { vars[c.argv[1]] = c.argv.slice(3); return; }
@@ -527,10 +533,16 @@ export function bashWrites(command, { root, cwd, alone = false }) {
     if ((cmd === 'cd' || cmd === 'pushd') && a[1] && a[1] !== '-') { here = path.resolve(here, a[1].replace(/^~(?=\/|$)/, process.env.HOME || '~')); return; }
     // Redirections, read from the text with quoted parts taken out (grep '>' is not a redirect).
     for (const t of redirects(c.text)) add(t);
-    const args = a.slice(1);
+    const args = a.slice(1), doc = docsOf(c) === 1 ? bodies[docs] : undefined;
+    docs += docsOf(c);
+    if (doc !== undefined && (cmd === 'cat' || cmd === 'tee')) for (const t of [...redirects(c.text), ...(cmd === 'tee' ? args.filter((x) => !/^[-<>]/.test(x)) : [])]) scripts.set(full(t), `${/>>|\s-a\b/.test(c.text) ? `${scripts.get(full(t)) || ''}\n` : ''}${doc}`);
     // Plain arguments: no options, no redirections and their targets (< in, > out, 2>&1).
     const given = args.filter((x, i) => x && !/^\d?[<>]|^&>/.test(x) && !/^\d?[<>]{1,2}[|&]?$|^&>>?$/.test(args[i - 1] || '')), files = given.filter((x) => !x.startsWith('-'));
     // Inline scripts and heredocs fed to an interpreter: the paths they name, when they write.
+    const shell = /^(?:(?:ba|z|da|k)?sh|source|\.)$/.test(cmd), itself = scripts.get(full(a[0] || ''));
+    const script = itself ?? (shell || INTERPRETERS.has(cmd) ? files.map((x) => scripts.get(full(x))).find((x) => x !== undefined) : undefined);
+    if (script !== undefined && (shell || (itself !== undefined && !/^#!.*\b(?:node|python[\d.]*|ruby|php|perl|deno|bun|tsx)\b/.test(script)))) { for (const w of bashWrites(script, { root, cwd: here, alone })) out.add(w); return; }
+    if (script !== undefined && WRITES_CODE.test(script)) literals(script).forEach((x) => add(x));
     if (INTERPRETERS.has(cmd) || /^(?:ba|z|da|k)?sh$/.test(cmd)) {
       const code = [optValue(args, ['-e', '-c', '--eval', '-p', '--print', '-E', '-pe', '-ne', '-r']), ...(/<</.test(c.text) ? bodies : [])].filter(Boolean).join('\n');
       const inPlace = (cmd === 'perl' || cmd === 'ruby') && args.some((x) => /^-\w*i/.test(x));

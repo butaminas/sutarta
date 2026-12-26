@@ -183,3 +183,19 @@ test('moving thousands of files and writing there again is read in time', () => 
   const plain = time(`cp ${all} out/ && cp ${all} out/`), moved = time(`mv ${all} out/ && cp ${all} out/`);
   assert.ok(moved < 8 * plain, `${Math.round(moved)} ms, and ${Math.round(plain)} ms when nothing is moved`);
 });
+
+test('a script written from a heredoc and run in the same line is read; one that only reads, isn\'t run or is there already is not', () => {
+  const root = tmpdir(), PY = "p='src/a.txt'\ns=open(p).read()\nopen(p,'w').write(s)", JS = "import fs from 'node:fs';\nfs.writeFileSync('src/a.txt', 'x');";
+  put(root, 'src/a.txt', 'a\n');
+  const writes = (line) => bashWrites(line, { root, cwd: root });
+  for (const line of [
+    `cat > /tmp/x.py <<'E'\n${PY}\nE\npython3 /tmp/x.py`, `cat > /tmp/x.py <<'E'\n${PY}\nE\npython3 -I /tmp/x.py && rm /tmp/x.py`, `cat <<'E' > /tmp/x.mjs\n${JS}\nE\nnode /tmp/x.mjs`,
+    `tee /tmp/x.mjs <<'E' >/dev/null\n${JS}\nE\nnode /tmp/x.mjs`, `cat > /tmp/x.sh <<'E'\necho x > src/a.txt\nE\nbash /tmp/x.sh`, `cat > /tmp/x.sh <<'E'\n#!/bin/sh\nrm src/a.txt\nE\nchmod +x /tmp/x.sh && /tmp/x.sh`,
+    `cat > /tmp/notes <<'N'\nhello\nN\ncat > /tmp/x.py <<'E'\n${PY}\nE\npython3 /tmp/x.py`,
+  ]) assert.ok(writes(line).includes('src/a.txt'), line);
+  for (const line of [
+    `cat > /tmp/x.py <<'E'\n${PY}\nE`, `cat > /tmp/x.py <<'E'\nprint(open('src/a.txt').read())\nE\npython3 /tmp/x.py`, `cat > /tmp/x.py <<'E'\n${PY}\nE\npython3 /tmp/y.py`,
+    `cat > /tmp/x.md <<'E'\n${PY}\nE\ngrep open /tmp/x.md`, 'python3 /tmp/x.py',
+    `cat > /tmp/notes <<'N'\n${PY}\nN\ncat > /tmp/x.py <<'E'\nprint(1)\nE\npython3 /tmp/x.py`,
+  ]) assert.ok(!writes(line).includes('src/a.txt'), line);
+});
