@@ -1,5 +1,6 @@
 // @ts-check
 // How a memory is shown: who said it and when, in words, always with the absolute date.
+import { oneLine } from './team.js';
 
 export function localDate(d = new Date()) {
   const p = (/** @type {number} */ n) => String(n).padStart(2, '0');
@@ -27,16 +28,17 @@ export function relativeDay(ymd, now = new Date()) {
 }
 
 // "Ana, yesterday (2026-12-04)" / "you, today (2026-12-05)" / "Ana and Ben, 2026-11-20"
+// Names and dates may come from a teammate's file: each on one line and cut, and no more than ten names.
 /** @param {Partial<import('./types.js').Meta>} meta @param {{ now?: Date, me?: string|null }} [opts] */
 export function attribution(meta, { now = new Date(), me = null } = {}) {
-  const names = (meta.decided_by && meta.decided_by.length ? meta.decided_by : [meta.recorded_by || 'someone'])
-    .map((n) => (me && n === me ? 'you' : n));
+  const said = /** @type {string[]} */ ([]).concat(meta.decided_by || []), name = (/** @type {string} */ n) => (me && n === me ? 'you' : oneLine(n, 80));
+  const all = (said.length ? said : [meta.recorded_by || 'someone']).map(name), names = all.length > 10 ? [...all.slice(0, 10), `${all.length - 10} more`] : all;
   const who = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
-  const when = meta.said_at || (meta.recorded_at || '').slice(0, 10);
+  const when = oneLine(meta.said_at || String(meta.recorded_at || '').slice(0, 10), 20);
   const rel = relativeDay(when, now);
   let out = rel ? `${who}, ${rel} (${when})` : `${who}, ${when}`;
-  if (meta.recorded_by && meta.decided_by && meta.decided_by.length && !meta.decided_by.includes(meta.recorded_by)) {
-    out += `, recorded by ${me && meta.recorded_by === me ? 'you' : meta.recorded_by}`;
+  if (meta.recorded_by && said.length && !said.includes(meta.recorded_by)) {
+    out += `, recorded by ${name(meta.recorded_by)}`;
   }
   return out;
 }
