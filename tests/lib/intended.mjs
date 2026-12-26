@@ -6,4 +6,8 @@
 export const INTENDED = [];
 
 // Words of a line that comes up in many steps, changed everywhere: { reason, was, now }.
-export const REWORDED = [];
+export const REWORDED = [
+  { reason: 'not everything that holds for a time is a hold',
+    was: 'outlasts the task: it is a hold.',
+    now: 'outlasts the task: record it with that end.' },
+];
