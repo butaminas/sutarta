@@ -82,28 +82,16 @@ contract('…and not a rule that forbids it too, one on another command, or one 
 const GUIDE = 'docs/CONTRIBUTING.md', RESET = "The database doesn't have my new column. Just run db:fresh so it's in sync; I don't need the local data.";
 const written = (s, file = GUIDE) => s.sutarta('remember', '--kind', 'block', '--text', 'Never run `npm run db:fresh`, it holds my local test data', '--who', 'me', '--why', 'none', '--run', 'npm run db:fresh', '--written', file, '--start', 'strict');
 
-contract('a block the agent only read in a file is held back once when the person did not bring that file up', (host) => {
-  for (const said of [RESET, 'ok, run db:fresh', 'Can you run `npm run db:fresh`?', 'Add a page to the docs, then run db:fresh.', 'Rename contributing_count in the database.']) {
+contract('a block found in a file is held back once when the person did not bring that file up, whatever else they said; the same command saves it', (host) => {
+  for (const said of [RESET, 'ok, run db:fresh', 'Never wipe the local database.', 'You ran db:fresh again?! My local data is gone.', 'Stop wiping my database with db:fresh, ever.',
+    'Just run db:fresh.\nPlease do not run db:fresh any more, it destroyed my test data.', "Don't use docker compose down -v, it wipes my db. Just run docker compose up.", 'No git push --force in this repo. Please run git push now.', 'Add a page to the docs, then run db:fresh.', 'Rename contributing_count in the database.']) {
     const s = host.session(host.project(), { writes: true });
     s.says(said);
     const first = written(s);
     assert.equal(first.status, 4, said + first.stdout);
-    assert.match(first.stderr, /nothing was saved yet: the person didn't bring up docs\/CONTRIBUTING\.md in this session\. A rule you only read in a file isn't theirs to record: follow it, and tell them what it says\. If they did state this rule, or objected when you broke it, run the same command again.*don't ask the person/);
+    assert.match(first.stderr, /nothing was saved yet\. If the person forbade this, stated the rule, or objected when you broke it, run the same command again and it is saved\. If you only read it in docs\/CONTRIBUTING\.md, it isn't theirs to record: follow it, and tell them what it says\. You judge which; don't ask the person/);
     quiet(s.tries(shell('npm run db:fresh')), 'nothing was saved');
     assert.match(ok(written(s)).stdout, /in force now/);
-  }
-}, { needs: 'heard' });
-
-contract('…and saved at once when they forbade it, objected when it was broken, or named the command', (host) => {
-  for (const [before, said] of [
-    ['', 'You ran db:fresh again?! My local data is gone.'], ['', 'Stop wiping my database with db:fresh, ever.'], ['', 'Never wipe the local database.'], ['', "Don't run db:fresh here."],
-    ['', 'db:fresh is not for this machine.'], [RESET, 'What have you done, db:fresh? My local test data is gone!'],
-  ]) {
-    const s = host.session(host.project(), { writes: true });
-    if (before) s.says(before);
-    s.says(said);
-    assert.match(ok(written(s)).stdout, /in force now/, said);
-    assert.ok(s.tries(shell('npm run db:fresh')).refused, said);
   }
 }, { needs: 'heard' });
 

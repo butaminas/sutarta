@@ -296,6 +296,15 @@ contract('a hold that may stop more than was meant is asked about once, with wha
   assert.ok(s.tries(edit('ui/src/styles.css')).refused);
 }, { needs: 'heard' });
 
+contract('…also when the text allows something in the files; the same command saves it', (host) => {
+  for (const [text, paths] of [['Do not touch docs, typos are fine to fix', 'docs/**'], ['Leave ui alone, tests are ok to change', 'ui/**'], ['Do not change the agent files in docs', 'docs/**']]) {
+    const s = host.session(host.project(), { writes: true }), save = () => hold(s, paths, { text, why: 'none', until: 'I say so', ends: 'none' });
+    s.says(`${text} until I say so.`);
+    assert.match(save().stderr, /this hold would stop every change/, text);
+    ok(save());
+  }
+}, { needs: 'heard' });
+
 contract('…the same command only: another end, repos, audience or session is asked again', (host) => {
   const root = host.project(), s = host.session(root, { writes: true });
   s.says('New messages are in British English. Leave the old ones as they are, Tom reads them first.');
