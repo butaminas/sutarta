@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { localDate } from '../../core/render.js';
+import { workspace } from '../lib/workspace.mjs';
 import { contract, shell, edit, write, read, quiet, ok, idIn, put, add, kept, git } from './drivers.mjs';
 
 const FOOTER = 'ui/src/components/footer/StatusFooter.js';
@@ -282,3 +283,119 @@ contract("the line for a commit hook of the person's own checks this CLI's rules
   git(root, 'restore', '--staged', '--worktree', '.'); add(root, 'ui/src/styles.css', '\n'); git(root, 'add', '-A');
   assert.equal(commit().status, 0);
 });
+
+const wide = (s, ...more) => s.sutarta('remember', '--kind', 'hold', '--text', 'Do not reword the old messages', '--who', 'me', '--why', 'none', '--until', 'Tom has read them', '--ends', 'none', '--paths', 'ui/src/**', ...more);
+contract('a hold that may stop more than was meant is asked about once, with what it stops; the same command saves it', (host) => {
+  const s = host.session(host.project(), { writes: true });
+  s.says('New messages are in British English. Leave the old ones as they are, Tom reads them first.');
+  const first = wide(s);
+  assert.equal(first.status, 4, first.stdout);
+  assert.match(first.stderr, /nothing was saved yet: this hold would stop every change to \d+ files \(ui\/src\/.*, …\), new code in them too, until the person ends it\. .*run the same command again.*only something in them.*a convention with sutarta place.*tell them in one line that it isn't a hold\. You judge which; don't ask the person/);
+  quiet(s.tries(edit('ui/src/styles.css')), 'nothing was saved');
+  ok(wide(s));
+  assert.ok(s.tries(edit('ui/src/styles.css')).refused);
+}, { needs: 'heard' });
+
+contract('…also when the text allows something in the files; the same command saves it', (host) => {
+  for (const [text, paths] of [['Do not touch docs, typos are fine to fix', 'docs/**'], ['Leave ui alone, tests are ok to change', 'ui/**'], ['Do not change the agent files in docs', 'docs/**']]) {
+    const s = host.session(host.project(), { writes: true }), save = () => hold(s, paths, { text, why: 'none', until: 'I say so', ends: 'none' });
+    s.says(`${text} until I say so.`);
+    assert.match(save().stderr, /this hold would stop every change/, text);
+    ok(save());
+  }
+}, { needs: 'heard' });
+
+contract('…the same command only: another end, repos, audience or session is asked again', (host) => {
+  const root = host.project(), s = host.session(root, { writes: true });
+  s.says('New messages are in British English. Leave the old ones as they are, Tom reads them first.');
+  const args = (until, ...more) => ['remember', '--kind', 'hold', '--text', 'Do not reword the old messages', '--who', 'me', '--why', 'none', '--until', until, '--ends', 'none', '--paths', 'ui/src/**', ...more];
+  const asked = (r, what) => { assert.equal(r.status, 4, what + r.stdout); assert.match(r.stderr, /this hold would stop/, what); };
+  asked(s.sutarta(...args('Tom has read them')), 'first');
+  asked(s.sutarta(...args('Ana has read them')), 'another end');
+  const other = host.session(root, { data: s.data, writes: true });
+  other.says('Leave the old messages as they are, Tom reads them first.');
+  asked(other.sutarta(...args('Tom has read them')), 'another session');
+  ok(other.sutarta(...args('Tom has read them')));
+  const w = workspace(), env = { SUTARTA_SHARED: w.shared }, a = host.session(w.a, { env, writes: true });
+  a.says('Invoices are in cents. Leave the old billing amounts as they are, Tom reads them first.');
+  const old = (...more) => a.sutarta('remember', '--kind', 'hold', '--text', 'Do not convert the old amounts', '--who', 'me', '--why', 'none', '--until', 'Tom has read them', '--ends', 'none', '--paths', 'src/billing/**', ...more);
+  asked(old(), 'for this repo');
+  asked(old('--audience', 'me'), 'another audience');
+  asked(old('--repos', 'submodule-b'), 'another repo');
+  ok(old('--repos', 'submodule-b'));
+}, { needs: 'heard' });
+
+contract('…and saved at once when they named the files and nothing in them, or in place of another', (host) => {
+  const s = host.session(host.project(), { writes: true });
+  s.says('Nobody touches package.json until Ben says so.');
+  const id = idIn(ok(hold(s, 'package.json', { why: 'none', until: 'Ben says so', ends: 'none' })));
+  s.says('The same goes for the rest of the UI.');
+  assert.doesNotMatch(wide(s, '--replaces', id).stderr, /this hold would stop/);
+}, { needs: 'heard' });
+
+contract('a refusal, and the list at session start, say to ask whether the hold is over when they ask for that change', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('Hands off docs until Ben says so.');
+  const id = idIn(ok(hold(s, 'docs/**', { until: 'Ben says so', ends: 'none' })));
+  const later = host.session(root, { data: s.data });
+  assert.match(later.first.context, /for these tasks and holds; if a hold stops part of it, ask if the hold is over:\n- on hold, docs/);
+  later.says('Fix the typo in docs/CONTRIBUTING.md.');
+  for (const call of [edit('docs/CONTRIBUTING.md'), shell("sed -i '' 's/a/b/' docs/CONTRIBUTING.md")]) {
+    const { refused } = later.tries(call);
+    assert.match(refused, /tell the person why\. If their message asks for this very change, don't just leave it out: ask whether the hold is over/);
+    if (host.can.includes('ask')) assert.ok(refused.includes(`Once they say so, run: sutarta end ${id} --why '<what they said>'.`), refused);
+    else assert.match(refused, new RegExp(`for their own terminal in this folder:\\n.*SUTARTA_DATA=.* sh .*scripts/sutarta end ${id} --why '<what ended it>'$`), refused);
+  }
+});
+
+contract('the command that ends a hold of another repo works in the folder it names', (host) => {
+  const back = host.project(), front = host.project(), b = host.session(back);
+  b.says('Nobody touches docs until Ben says so.');
+  ok(hold(b, 'docs/**', { until: 'Ben says so', ends: 'none' }));
+  const f = host.session(front, { data: b.data }), at = path.relative(front, path.join(back, 'docs/api.md'));
+  for (const call of [edit(at), shell(`echo x >> '${path.join(back, 'docs/api.md')}'`)]) {
+    const { refused } = f.tries(call);
+    assert.match(refused, /is on hold/);
+    if (host.can.includes('ask')) continue; // from here the agent's own command finds only this repo's rules and those of shared spaces
+    const [, folder, line] = /for their own terminal in the folder (.+):\n(.+)$/.exec(refused) || assert.fail(refused);
+    assert.equal(fs.realpathSync(folder), fs.realpathSync(back));
+    if (host.name === 'fake') continue; // no real CLI: its command doesn't run in a terminal
+    const run = (cwd) => spawnSync('sh', ['-c', line], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+    assert.match(run(front).stderr, /no memory/, 'the folder matters');
+    if (call.shell === undefined) continue;
+    ok(run(folder));
+    assert.ok(!f.tries(edit(at)).refused, 'the hold is over');
+  }
+});
+
+contract('the list at session start says where to end the rule of another repo', (host) => {
+  const w = workspace(), env = { SUTARTA_SHARED: w.shared }, a = host.session(w.a, { env });
+  a.says('Nobody touches src/billing until Ben says so.');
+  ok(a.sutarta('remember', '--kind', 'hold', '--text', 'Leave src/billing alone', '--who', 'me', '--why', 'none', '--until', 'Ben says so', '--ends', 'none', '--paths', 'src/billing/**', '--audience', 'me'));
+  const { context } = host.session(w.main, { env, data: a.data }).first;
+  assert.match(context, /- in submodule-a, on hold, src\/billing/);
+  const where = /in this folder \(for a rule listed as in another repo: in that repo's folder\)\./;
+  if (host.can.includes('ask')) assert.doesNotMatch(context, where); else assert.match(context, where);
+  if (!host.can.includes('ask')) assert.doesNotMatch(host.session(w.a, { env, data: a.data }).first.context, where, 'its own');
+});
+
+contract('a helper agent, which can ask nobody, is told to report a hold in its way, not to ask', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('Nobody touches docs until Ben says so.');
+  ok(hold(s, 'docs/**', { until: 'Ben says so', ends: 'none' }));
+  for (const call of [edit('docs/api.md'), shell('echo x >> docs/api.md')]) {
+    const { refused } = s.tries(call, 'helper-1');
+    assert.match(refused, /Leave it unchanged and tell the agent that started you why\. If your task asks for this very change, don't just leave it out: say so in your report to the agent that started you/);
+    assert.doesNotMatch(refused, /ask whether|sutarta end/);
+  }
+}, { needs: 'helpers' });
+
+contract('reading a file on hold tells how it ends as the refusal does', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('Nobody touches docs until Ben says so.');
+  const id = idIn(ok(hold(s, 'docs/**', { until: 'Ben says so', ends: 'none' })));
+  const { context } = s.tries(read('docs/api.md'));
+  assert.match(context, /is on hold/);
+  if (host.can.includes('ask')) assert.ok(context.includes(`run: sutarta end ${id} --why`), context);
+  else { assert.doesNotMatch(context, /run: sutarta end/); assert.match(context, new RegExp(`for their own terminal in this folder:\\n.* sh .*scripts/sutarta end ${id} `)); }
+}, { needs: 'read' });

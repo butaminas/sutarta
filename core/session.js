@@ -79,7 +79,7 @@ const P = 'sutarta: ';
 // lock file, cp .env.example .env, a build output): only these rule a failure out as a lesson.
 const SETUP_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|composer\.lock|poetry\.lock|uv\.lock|Cargo\.lock|go\.sum|\.env(?:\.[\w.-]+)?|\.envrc)$|(?:^|\/)(?:node_modules|vendor|dist|build|\.venv|venv|target|data|tmp|\.cache)(?:\/|$)/;
 const codeEdit = (/** @type {string} */ p) => !/^(?:\.$|:)|(?:^|\/)\*$/.test(p) && !SETUP_FILE.test(p);
-const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing and say nothing about it.`;
+const CUE_LINE = (/** @type {Host['words']} */ w) => `${P}part of this message may be meant to outlast the current task (a decision, convention, hold, deadline or correction). If so, record it once with the ${w.remember}, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: record it with that end. If it only concerns this task, record nothing and say nothing about it.`;
 const WHY_LINE = `${P}recorded rules in this project carry who decided them, the date and the reason. If the answer rests on one, give all three: they decided it on that date (not "recorded it"). A line ending "learned when \`…\` failed" was learned from that failure on that date: say so, and name no one.`;
 // Drafts (remarks.js), once more. The agent judges; the person sees nothing of it.
 /** @param {import('./remarks.js').Remark[]} list @param {string} sid @param {Host['words']} w */
@@ -817,7 +817,7 @@ function checkCall(ctx, call) {
   if (call.kind === 'read') {
     const rs = routesOr(ctx, () => fileRoutes(ctx, file), { cwd: ctx.cwd, file });
     for (const r of rs) {
-      try { const h = checkHoldRead({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo }); if (h) return h; } catch { /* the next repo */ }
+      try { const h = checkHoldRead({ rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo, host, helper: !!ctx.helper }); if (h) return h; } catch { /* the next repo */ }
     }
     const texts = rs.map((r) => dueNotes(r.s.store, r.s.root, sid, r.s.own ? relSubject(root, ctx.cwd, call.file) : subjectIn(r), { ...opts, file: r.file })).filter(Boolean);
     return texts.length ? contextOut(texts.join('\n')) : null;
@@ -847,7 +847,7 @@ function checkCall(ctx, call) {
       const more = commands(command).filter((c) => !/^(?:cd|pushd|popd)$/.test(c.argv[0])).length > 1;
       return bl.out && bl.out.deny && more ? { ...bl.out, deny: `${bl.out.deny} Nothing in this command ran; run its other parts on their own.` } : bl.out;
     }
-    const held = each((a) => checkHoldBash(a));
+    const held = each((a) => checkHoldBash({ ...a, host, helper: !!ctx.helper }));
     if (held) return held;
     const rule = each((a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
     if (rule) { remember(rule.keys); return rule.out; }
@@ -882,7 +882,7 @@ function checkCall(ctx, call) {
       const a = { rules: r.s.rules(), root: r.s.root, cwd: r.cwd, file: r.file, repo: r.s.repo };
       const bl = checkBlock({ ...a, session, turnKey, asks: !!host.asks });
       if (bl) { remember(bl.keys); bump(store, bl.keys && bl.keys.length ? 'heldBack' : 'blocked'); return bl.out; }
-      const held = checkHoldWrite(a);
+      const held = checkHoldWrite({ ...a, host, helper: !!ctx.helper });
       if (held) return held;
     } catch { /* the write checks still run */ }
   }
@@ -1254,8 +1254,8 @@ const CARRIED = 20, LIST_MAX = 7000, START_MAX = 9500, NAMES_KEPT = 2500;
 // and are never left out: past the limits by their task's name, and past those the list says how many are missing.
 // The others come up at their command or edit, so they may be left out, which the list says too. loads: the agent
 // gets the project's instruction files by itself; else the lines recorded there come too. beside: what else is said.
-/** @param {Ctx} ctx @param {{ loads?: boolean, kinds?: ('task'|'hold'|'block'|'moment')[], beside?: number }} [opts] */
-function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'moment'], beside = 0 } = {}) {
+/** @param {Ctx} ctx @param {{ loads?: boolean, kinds?: ('task'|'hold'|'block'|'moment')[], beside?: number, helper?: boolean }} [opts] */
+function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'moment'], beside = 0, helper = false } = {}) {
   const { project, host } = ctx, me = whoami(project.root);
   const scopes = [project.root, ...reachable(ctx).map((n) => n.root).filter((r) => r !== project.root)].map((r) => scopeOf(ctx, r));
   const what = (/** @type {Memory} */ { meta }) => {
@@ -1272,14 +1272,14 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   const seen = new Set(); // one for several repos is listed once
   const all = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
     const at = s.repo ? `in ${oneLine(s.repo, 40)}, ` : '', until = m.meta.until ? `until ${oneLine(m.meta.until, 80).replace(/^until\s+/i, '')}; ` : '';
-    return { only: k === 'task' && !m.meta.trigger, long: m.body.split('\n')[0].length > 200, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
+    return { away: !!s.repo, only: k === 'task' && !m.meta.trigger, long: m.body.split('\n')[0].length > 200, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
   })));
   const only = all.filter((r) => r.only), others = all.filter((r) => !r.only);
   const files = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${oneLine(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
   if (!all.length && !files.length) return '';
   // Where the person can't be asked, an agent that isn't told how a rule ends may just say that it has; and one that
   // has to look the command up may answer without doing so. So the whole command is here, and each rule's id.
-  const ending = host.asks ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder. When they want one ended, put this command in your answer, whole, with the id of that rule in it; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
+  const ending = host.asks || helper ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder${all.some((r) => r.away) ? ' (for a rule listed as in another repo: in that repo\'s folder)' : ''}. When they want one ended, or you ask whether it is over, put this command in your answer, whole, with its id; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
   let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700 - ending.length; // 700: the fixed sentences
   /** @type {string[]} */
   const out = [], names = [];
@@ -1300,10 +1300,11 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   if (all.some((r) => r.long && out.includes(r.line))) out.push('(a rule above that is cut with … goes on: read it whole with sutarta list before a request it is about)');
   if (cutRules) out.push(`(${cutRules} more, which come up at their command or edit: sutarta list)`);
   if (cutFiles) out.push(`(${cutFiles} more lines are recorded in the project's instruction files)`);
-  return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:\n${out.join('\n')}${ending}`;
+  // What to do about a hold in the way is said here too: an agent may never try the edit, so never read the refusal.
+  return `${P}rules in force now. Check each request, however worded, for these tasks and holds; if a hold stops part of it, ${helper ? 'say so in your report' : 'ask if the hold is over'}:\n${out.join('\n')}${ending}`;
 }
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {
-  const text = inForceLines(ctx, opts);
+  const text = inForceLines(ctx, { ...opts, helper: true });
   return text ? contextOut(text) : null;
 }

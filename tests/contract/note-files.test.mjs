@@ -20,11 +20,11 @@ contract('a note for files of another repo comes up on them, opened there or in 
   const { work, env } = repos();
   const s = host.session(path.join(work, 'backend'), { env });
   s.says('The backend needs CACHE_URL from now on.');
-  ok(note(s, 'charts/**/values*.yaml'));
+  assert.match(ok(note(s, 'charts/**/values*.yaml')).stdout, / This only saved it: if their message calls for a change too, make it now\.\n$/);
   for (const [root, file] of [[path.join(work, 'deploy'), 'charts/backend/values.yaml'], [work, 'deploy/charts/backend/values.yaml']]) {
     const there = host.session(root, { data: s.data, env });
     there.says('Set the tag to 1.4.0.');
-    assert.match(there.tries(edit(file, '1.3.0', '1.4.0')).context, /CACHE_URL/, root);
+    assert.match(there.tries(edit(file, '1.3.0', '1.4.0')).context, /CACHE_URL[^]*Make what you change here fit it too, and tell the person in one line what you did for it, or why nothing\./, root);
   }
 });
 
@@ -69,4 +69,14 @@ contract('words given for --files are no path: asked about once, with what comes
     assert.match(first.stderr, /matches --files 'deploy values'.*--files takes paths.*'charts\/backend\/values\.yaml' \(deploy\).*or without --files/);
     ok(save());
   }
+});
+
+contract('a note without --repos says that it comes up in every repo of the space, and not that it is for this one only', (host) => {
+  const { work, env } = repos(), s = host.session(path.join(work, 'backend'), { env });
+  s.says('The backend needs CACHE_URL from now on.');
+  const save = (kind, ...more) => ok(s.sutarta('remember', '--kind', kind, '--text', 'The backend needs CACHE_URL from now on', '--who', 'me', '--why', 'none', ...more)).stdout;
+  const said = save('note', '--about', 'cache url');
+  assert.match(said, /in every repo the shared space lists/);
+  assert.doesNotMatch(said, /this repo only/);
+  assert.match(save('task', '--task', 'deploys'), /Applies in: this repo only/);
 });
