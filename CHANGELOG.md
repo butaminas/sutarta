@@ -4,6 +4,14 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- The agent is told to keep the reach you gave a rule. In pi, "that button's text in English" could be recorded as a rule for every text of the interface.
+
+### Fixed
+
+- **"Not yet" without an end stays until you say so.** For "that one can go at some point, but not yet" the agent could record an end you never named, or none. It is now told to write that it lasts until you say so.
+
 ## [0.16.0] - 2026-12-26
 
 ### Changed
