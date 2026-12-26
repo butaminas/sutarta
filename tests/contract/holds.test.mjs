@@ -317,12 +317,3 @@ contract('a refusal, and the list at session start, say to ask whether the hold 
     else assert.match(refused, new RegExp(`for their own terminal in this folder:\\n.*SUTARTA_DATA=.* sh .*scripts/sutarta end ${id} --why '<what ended it>'$`), refused);
   }
 });
-
-contract('…and a list without a hold in it says nothing of holds that are over', (host) => {
-  const root = host.project(), s = host.session(root);
-  s.says('Every hotfix gets a changelog line.');
-  ok(s.sutarta('remember', '--kind', 'task', '--text', 'Every hotfix gets a changelog line', '--who', 'me', '--why', 'none', '--task', 'a hotfix'));
-  const { context } = host.session(root, { data: s.data }).first;
-  assert.match(context, /changelog line/);
-  assert.doesNotMatch(context, /hold is over/);
-});

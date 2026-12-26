@@ -43,7 +43,7 @@ contract('…and not what they said in the session before, recorded in this one'
   before.ends();
   const s = host.session(root, { data, writes: true });
   s.says('Add an npm script called lint.');
-  ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Do not touch package.json', '--who', 'me', '--why', 'none', '--until', 'today', '--paths', 'package.json'));
+  ok(task(s, 'Do not touch package.json', '--task', 'a dependency upgrade'));
 }, { needs: 'heard' });
 
 const blocked = (host) => {
