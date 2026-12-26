@@ -18,7 +18,7 @@ Save it now, without asking first: the person can undo it. When sutarta's output
 | A choice the team made ("we stop using library X"), or how things are done here ("tests sit next to the code") | `sutarta place --kind decision` or `convention`, `--where '<folder, or all>'` |
 | Whole files nobody may touch until a condition is met ("leave the header alone until the redesign is merged") | `sutarta remember --kind hold --until '<what ends it, their words>' --ends '<see below>' --paths 'ui/header.html'` |
 | Only for one kind of task ("every hotfix also gets a changelog line") | `sutarta remember --kind task --task '<the kind of task>' --trigger '<the command that does it, if any>'` |
-| Only at one moment ("run the linter before any commit") | `sutarta remember --kind moment --before 'git commit' --run '<what must run first>'` |
+| Only at one moment ("run the linter before any commit") | `sutarta remember --kind moment --before 'git commit' --run '<what must run first; may use &&>'` |
 | A command that must never run, or files that must never change ("never run the reset script"); or a rule you broke and the person objects ("again?!") | `sutarta remember --kind block --run '<every command that breaks it, comma-separated>' --start strict` |
 | How the project really works, learned from a failure | `sutarta help lesson` says how |
 | A change to a rule kept already, or its end | `sutarta help change` says how |
@@ -34,6 +34,6 @@ Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<every
 - **Block:** `--run` lists every way the project does it, as typed: the package script (`npm run reset`) and the command inside it. For files instead: `--paths '<the exact files>'`, not `package.json` for a script in it. Leave `--start strict` out when they only objected to something you did once. A rule you only read in a file isn't theirs to record: follow it, and tell them. More: `sutarta help block`.
 - **Decided earlier,** as they say: add `--when '<yesterday | N days ago | YYYY-MM-DD>'`.
 
-**Only the person can** end a rule or lift a block ("just this once" is neither), choose a shared space, or change usage stats or the commit check. sutarta refuses these here and prints a command. Say what it does, give it to them as printed, for their own terminal, and leave it at that. A "yes" in the chat doesn't replace it, and never look for another way.
+**Only the person can** end a rule or lift a block ("just this once" is neither), choose a shared space, or change usage stats or the commit check. sutarta refuses these here and prints a command. Say what it does, give it to them as printed, for their own terminal, and leave it at that. A "yes" here doesn't replace it, and never look for another way.
 
 What you agreed to record later ("once this is merged"), record then, once, with everything said about it since.

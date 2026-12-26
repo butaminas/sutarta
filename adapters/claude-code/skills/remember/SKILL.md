@@ -18,7 +18,7 @@ Save it now, without asking first: the person can undo it. When sutarta's output
 | A choice the team made ("we stop using library X"), or how things are done here ("tests sit next to the code") | `sutarta place --kind decision` or `convention`, `--where '<folder, or all>'` |
 | Whole files nobody may touch until a condition is met ("leave the header alone until the redesign is merged") | `sutarta remember --kind hold --until '<what ends it, their words>' --ends '<see below>' --paths 'ui/header.html'` |
 | Only for one kind of task ("every hotfix also gets a changelog line") | `sutarta remember --kind task --task '<the kind of task>' --trigger '<the command that does it, if any>'` |
-| Only at one moment ("run the linter before any commit") | `sutarta remember --kind moment --before 'git commit' --run '<what must run first>'` |
+| Only at one moment ("run the linter before any commit") | `sutarta remember --kind moment --before 'git commit' --run '<what must run first; may use &&>'` |
 | A command that must never run, or files that must never change ("never run the reset script"); or a rule you broke and the person objects ("again?!") | `sutarta remember --kind block --run '<every command that breaks it, comma-separated>' --start strict` |
 | How the project really works, learned from a failure | `sutarta help lesson` says how |
 | A change to a rule kept already, or its end | `sutarta help change` says how |
