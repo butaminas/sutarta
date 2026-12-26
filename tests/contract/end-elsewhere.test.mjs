@@ -124,3 +124,22 @@ contract('a repo near this one is looked in before any call reached it; a rule i
   if (asks) ok(f.agentShell(f.approval())); else ok(f.personRuns(...end(id)));
   assert.match(fs.readFileSync(file, 'utf8'), /^status: "?ended/m);
 });
+
+contract("a rule's file that is damaged, in another repo or a shared space, is not ended: nobody is asked, and the file is named", (host) => {
+  const refusedAt = (s, id, file) => {
+    const was = fs.readFileSync(file, 'utf8'), hurt = was.replace(/^kind: .*\n/m, '');
+    assert.notEqual(hurt, was);
+    fs.writeFileSync(file, hurt);
+    const said = s.tries(shell(commandOf(end(id))));
+    assert.equal(said.asks, '');
+    for (const text of [said.refused, nobody(s.agentRuns(end(id)))]) assert.ok(text.includes(`the file of ${id} is damaged or closed`) && text.includes(real(file)), text);
+    assert.equal(fs.readFileSync(file, 'utf8'), hurt);
+  };
+  const { f, id } = met(host, 'hold');
+  refusedAt(f, id, fileOf(f, id)[0]);
+
+  const w = workspace(), env = { SUTARTA_SHARED: w.shared }, s = host.session(w.a, { env });
+  s.says('Nobody touches src/user until Ana says so.');
+  const there = idIn(ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave src/user alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--ends', 'none', '--paths', 'src/user/**')));
+  refusedAt(host.session(w.main, { env, data: s.data }), there, path.join(w.shared, 'memories', `${there}.md`));
+});

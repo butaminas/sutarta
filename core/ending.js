@@ -46,14 +46,24 @@ function others(store, host, sid) {
   return out;
 }
 
-/** Every rule with this id that can be reached, one per place it is kept in, and the names of the places looked in. @param {string} id @param {{ store: Store, host: Host, sid?: string|null }} at @returns {{ all: Ending[], looked: string[] }} */
+// It is there and holds no rule that can be read, by the measure of the store's list (parseFile).
+const damaged = (/** @type {string} */ file) => {
+  if (!fs.existsSync(file)) return false;
+  try { const { meta } = parse(fs.readFileSync(file, 'utf8')); return typeof meta.kind !== 'string' || typeof meta.status !== 'string'; } catch { return true; }
+};
+
+/** Every rule with this id that can be reached, one per place it is kept in; bad: its files that can't be read; and the names of the places looked in. @param {string} id @param {{ store: Store, host: Host, sid?: string|null }} at @returns {{ all: Ending[], bad: string[], looked: string[] }} */
 export function endings(id, { store, host, sid = null }) {
   const data = host.dataRoot || '', looked = [nameOf(store)];
   /** @type {Map<string, Ending>} */
   const found = new Map();
-  if (!ID_RE.test(id)) return { all: [], looked };
+  /** @type {Set<string>} */
+  const bad = new Set();
+  if (!ID_RE.test(id)) return { all: [], bad: [], looked };
   const add = (/** @type {string} */ file, /** @type {Omit<Ending, 'file'>} */ e) => { const at = realish(file); if (!found.has(at)) found.set(at, { ...e, file }); };
+  const broken = (/** @type {string} */ file) => damaged(file) && !!bad.add(realish(file));
   const look = (/** @type {Store} */ s, /** @type {{ repo: string|null, root: string|null }} */ whose) => {
+    if (broken(s.memoryFile(id))) return;
     const m = s.read(id), dir = m && !s.hasOwn(id) ? s.roomOf(id)?.dir : null;
     if (m) add(dir ? path.join(dir, 'memories', `${id}.md`) : s.memoryFile(id), { m, store: s, room: null, ...whose });
   };
@@ -61,24 +71,27 @@ export function endings(id, { store, host, sid = null }) {
   for (const room of rooms(data, host.env)) {
     looked.push(`the shared space ${room.name}`);
     const file = path.join(room.dir, 'memories', `${id}.md`);
+    if (broken(file)) continue;
     try { const m = parse(fs.readFileSync(file, 'utf8')); if (inReach(m.meta, host.name)) add(file, { m, store, room, repo: null, root: null }); } catch { /* not in this one */ }
   }
   for (const s of others(store, host, sid)) {
     looked.push(nameOf(s));
     look(s, { repo: nameOf(s), root: s.project.root });
   }
-  return { all: [...found.values()], looked };
+  return { all: [...found.values()], bad: [...bad], looked };
 }
 
 /** The one rule this id ends, or why there is none: nothing is ended by a guess. @param {string} id @param {Parameters<typeof endings>[1]} at @returns {{ rule: Ending, no?: undefined } | { rule?: undefined, no: string }} */
 export function toEnd(id, at) {
   if (!ID_RE.test(id)) return { no: `"${oneLine(id, 40)}" is no rule's id (sutarta list shows them).` };
-  const { all, looked } = endings(id, at), active = all.filter(({ m }) => m.meta.status === 'active');
+  const { all, bad, looked } = endings(id, at), active = all.filter(({ m }) => m.meta.status === 'active');
+  const cant = (/** @type {string} */ files) => ({ no: `the file of ${id} is damaged or closed, so it can't be marked as ended. The person can repair or delete it: ${files}.` });
+  if (bad.length) return cant(bad.join(', ')); // also when another place has a sound one: which is meant isn't clear
   if (active.length > 1) {
     return { no: `${id} is in ${active.length} places, so it isn't clear which one is meant, and nothing was ended: ${active.map((e) => `${keptIn(e) || 'this repo'} (${e.file})`).join('; ')}. Tell the person: they can delete the file of the one that is over.` };
   }
   const rule = active[0] || all[0], { store } = at, listed = !rule && store.list().some((m) => m.meta.id === id);
-  if (listed || (!rule && store.unread().includes(`${id}.md`))) return { no: `the file of ${id} is damaged or closed, so it can't be marked as ended. The person can repair or delete it: ${path.join(store.memDir, `${id}.md`)}.` };
+  if (listed || (!rule && store.unread().includes(`${id}.md`))) return cant(path.join(store.memDir, `${id}.md`)); // its folder is closed
   return rule ? { rule } : { no: `no memory ${id}. Looked in ${looked.join(', ')}.` };
 }
 /** Where it is kept, for the person; '' for this repo's own. @param {Ending} e */
