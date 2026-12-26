@@ -19,6 +19,25 @@ export const INTENDED = [
   { scenario: 'updating in the middle of a session', step: 'shop: session compact', reason: 'after a summary a block on a command is listed too, and named as one',
     gone: ['additionalContext: sutarta: rules in force now. Check each request, however worded, for these tasks and holds; if a hold stops part of it, ask if the hold is over:', 'additionalContext: - No force push (set by the person)'],
     new: ['additionalContext: sutarta: rules in force now. Check each request, however worded, for these tasks, holds and blocks; if a hold stops part of it, ask if the hold is over; if a block does, leave that part, say so and offer what the rule allows:', 'additionalContext: - blocked: No force push (set by the person)'] },
+  { scenario: 'one repo, its kept rules', step: 'shop: session startup', reason: 'a block on files is listed at a session start',
+    gone: [
+      'additionalContext: sutarta: rules in force now. Check each request, however worded, for these tasks and holds; if a hold stops part of it, ask if the hold is over:',
+    ],
+    new: [
+      'additionalContext: sutarta: rules in force now. Check each request, however worded, for these tasks, holds and blocks; if a hold stops part of it, ask if the hold is over; if a block does, leave that part, say so and offer what the rule allows:',
+      'additionalContext: - blocked, postgres/**: Never reset the local postgres data (set by the person)',
+    ] },
+  { scenario: 'one repo, its kept rules', step: 'shop: session compact', reason: 'after a summary blocks are listed too, and named as such',
+    gone: [
+      'additionalContext: sutarta: rules in force now. Check each request, however worded, for these tasks and holds; if a hold stops part of it, ask if the hold is over:',
+      'additionalContext: - Do not force push to main as root or [removed] (set by the person)',
+      'additionalContext: - postgres/**: Never reset the local postgres data (set by the person)',
+    ],
+    new: [
+      'additionalContext: sutarta: rules in force now. Check each request, however worded, for these tasks, holds and blocks; if a hold stops part of it, ask if the hold is over; if a block does, leave that part, say so and offer what the rule allows:',
+      'additionalContext: - blocked: Do not force push to main as root or [removed] (set by the person)',
+      'additionalContext: - blocked, postgres/**: Never reset the local postgres data (set by the person)',
+    ] },
 ];
 
 // Words of a line that comes up in many steps, changed everywhere: { reason, was, now }.
