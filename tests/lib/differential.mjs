@@ -108,9 +108,9 @@ export class World {
     if (!only || more.length) throw new Error(`ownStore: ${more.length + 1} project stores`);
     return path.relative(this.dir, path.join(root, only));
   }
-  snapshot() { const to = `${this.dir}.snap`; fs.cpSync(this.dir, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true }); return to; }
+  snapshot() { const to = tmpdir('sutarta-diff-'); fs.cpSync(this.dir, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true }); return to; }
   restore(snap) { fs.rmSync(this.dir, { recursive: true, force: true }); fs.cpSync(snap, this.dir, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true }); }
-  remove() { for (const d of [this.dir, `${this.dir}.snap`]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 20 }); }
+  remove() { fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 20 }); }
 }
 
 // The files whose content is something the person or a teammate will read: memory files (own and

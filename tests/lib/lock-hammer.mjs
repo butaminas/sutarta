@@ -5,9 +5,9 @@
 // With more than one store.js the processes take turns: how do two versions get on side by side?
 import { fork, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './temp.mjs';
 
 const ME = fileURLToPath(import.meta.url), OURS = fileURLToPath(new URL('../../core/store.js', import.meta.url));
 const at = (dir, f) => path.join(dir, f), lockOf = (dir) => at(dir, 'p/.lock');
@@ -48,7 +48,7 @@ async function worker(mode, dir, store, staleMs) {
 
 /** @param {'kills'|'dead'} mode @param {{ rounds: number, stores?: string[], workers?: number, staleMs?: number, ms?: number, aged?: boolean }} o ms: stop that long after all are up, but not before an update went through; aged: the dead locks are old */
 export async function hammer(mode, { rounds, stores = [OURS], workers = mode === 'kills' ? 12 : 8, staleMs = 10000, ms = Infinity, aged = false }) {
-  const dir = fs.mkdtempSync(at(os.tmpdir(), 'sutarta-hammer-')), lock = lockOf(dir);
+  const dir = tempDir('sutarta-hammer-'), lock = lockOf(dir);
   let stop = Infinity, n = 0, empty = 0, stopped = false;
   const start = (i) => fork(ME, ['worker', mode, dir, stores[i % stores.length], String(staleMs)], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const said = (w) => new Promise((r) => { w.once('message', r); });
