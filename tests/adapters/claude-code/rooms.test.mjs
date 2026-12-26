@@ -389,7 +389,8 @@ test('the question names what the command will act on, when two things share an 
   fs.mkdirSync(path.dirname(local), { recursive: true });
   fs.writeFileSync(local, roomFiles(w.restricted).find((f) => f.file === `${own}.md`).text.replaceAll(own, kept));
   assert.match(asks('place', '--from', kept, '--decline', "'wrong here'"), /convention "Use the term member/);
-  assert.match(asks('end', kept), /hold "Leave docs alone"/);
+  // Which of the two is over can't be told from the id: nobody is asked, and both are named.
+  assert.match(asks('end', kept), /is in 2 places.*nothing was ended: this repo \(.*; the shared space restricted \(/);
   fs.rmSync(local);
   // In a shared space only: `end` finds it, `move` looks among this project's own.
   assert.match(asks('end', kept), /Use the term member/);
@@ -405,7 +406,8 @@ test('a note and a pending convention go along with the question, and are not co
   const m = session(w.main, data, w.env);
   m.prompt('x');
   ok(m.sutarta('place', '--kind', 'convention', '--text', 'Use the term member', '--who', 'Ana', '--why', 'none', '--repos', 'submodule-c'));
-  const end = "sutarta end 20261201-aaaaaaaa --why packages/submodule-c/src/invoice.js";
+  const id = ok(m.sutarta('remember', '--kind', 'task', '--text', 'A changelog line', '--who', 'Ana', '--why', 'none', '--task', 'cut a release')).match(/\d{8}-[0-9a-f]{8}/)[0];
+  const end = `sutarta end ${id} --why packages/submodule-c/src/invoice.js`;
   for (const c of [end, end, 'wc -l packages/submodule-c/src/invoice.js']) {
     const text = ctxOf(m.pre('Bash', { command: c }));
     assert.match(text, /Invoices are in cents/, c);

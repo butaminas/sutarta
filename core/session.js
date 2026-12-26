@@ -43,6 +43,7 @@ import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, themselves, HERE, THERE, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { replacesBare } from './here.js';
 import { doubleIds, doublesLine, idsIn, oldAndNew } from './replace.js';
+import { endings, endShown, mark, toEnd } from './ending.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -239,13 +240,23 @@ export function shellRoutes(ctx, command) {
   }
   return out;
 }
+// The other repos with rules that a call reaches, for `sutarta end` (ending.js): the refusal gives only the rule's id.
+/** @param {Ctx} ctx @param {Route[]} rs */
+function noteReached({ store, sessionId: sid }, rs) {
+  if (!sid || store.readOnly) return;
+  try {
+    const had = store.getSession(sid).reached || [];
+    const more = rs.filter(({ s }) => !s.own && !had.includes(s.root) && Object.values(s.rules()).some((l) => l.length)).map(({ s }) => s.root);
+    if (more.length) store.updateSession(sid, (cur) => { cur.reached = [...new Set([...(cur.reached || []), ...more])].slice(-50); });
+  } catch { /* the rules there still count; only an end from here doesn't find them */ }
+}
 // The routes, or the session's own repo as before when they can't be worked out.
 /**
  * @template {Route} T
  * @param {Ctx} ctx @param {() => T[]} fn @param {Omit<T, 's'>} fallback @returns {(T | Omit<T, 's'> & { s: Scope })[]}
  */
 function routesOr(ctx, fn, fallback) {
-  try { const r = fn(); if (r.length) return r; } catch { /* below */ }
+  try { const r = fn(); noteReached(ctx, r); if (r.length) return r; } catch { /* below */ }
   return [{ s: scopeOf(ctx, ctx.project.root), ...fallback }];
 }
 // What a note is matched on in a repo: its name there and the path.
@@ -996,6 +1007,8 @@ function actsOn({ store, host, project, cwd }, args) {
 }
 /** Where such a command would run. In a nested session the command can't take the person's words as theirs, so they are asked. @param {Ctx} ctx */
 const runsAt = (ctx) => ({ host: ctx.host.nested ? { ...ctx.host, texts: undefined } : ctx.host, project: () => ctx.project, store: () => ctx.store });
+/** Where the rule an end names is looked for. @param {Ctx} ctx */
+const endAt = ({ store, host, sessionId: sid }) => ({ store, host, sid });
 // A sutarta command that takes a protection away (approval.js): the person is asked, and what runs then
 // carries a token for that one command.
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
@@ -1010,18 +1023,21 @@ function askPerson(ctx, command) {
     if (bare) return { deny: `sutarta: ${bare}` };
   }
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
-  let which = '';
+  const id = known && found[0] === 'end' ? parseArgs(found).pos[1] : '', ends = id ? toEnd(id, endAt(ctx)) : null;
+  if (ends?.no) return { deny: `sutarta: ${ends.no} Nothing in this call ran.` };
+  const elsewhere = ends?.rule ? endShown(ends.rule) : '', there = ends?.rule?.root ? `in the folder ${ends.rule.root}` : alone ? HERE : THERE;
+  let which = elsewhere;
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(at.host, s, found, alone ? HERE : THERE)}` };
-  try { if (known && !('place' in s) && (alone || found[0] !== 'hook')) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
+  try { if (!which && known && !('place' in s) && (alone || found[0] !== 'hook')) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   const long = which.startsWith('.'); // the old rule and the new one, in lines of their own
-  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null, alone ? HERE : THERE)}` };
+  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(ctx.host, known ? found : null, there)}` };
   if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
 1. What stands before it, if anything, in its own call.
 2. Only if the line would then go on to it (after && that means it worked), and in the same folder: ${nextStep(known ? found : null)}
 3. What comes after it, on the same terms.` };
   }
-  const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found);
+  const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found, mark(ends?.rule));
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${themselves(ctx.host, s, found)}` };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
@@ -1038,19 +1054,24 @@ function liftsBlock(ctx, command) {
   if (plain(command) && found.length && (asks || !found.some((a) => sensitive(a, runsAt(ctx))))) return null; // askPerson asks, or it lifts nothing (move --to shared)
   if (onlyWritesText(command)) return null;
   const find = (/** @type {string} */ id) => {
+    if (!swaps) { // in any place an end would look: a block there counts first
+      const { all } = endings(id, endAt(ctx)), e = all.find(({ m }) => m.meta.kind === 'block' && m.meta.status === 'active') || all[0];
+      return { m: e?.m || null, file: e?.file || null, e };
+    }
     let m = null, file = null;
     try { m = ctx.store.read(id); if (m) file = ctx.store.memoryFile(id); } catch { /* not here */ }
     if (!m) { try { const a = findInRooms(ctx.host.dataRoot, ctx.host.env, id, ctx.host.name); if (a) { m = a.m; file = path.join(a.room.dir, 'memories', `${id}.md`); } } catch { /* none */ } }
     return { m, file };
   };
   for (const id of command.match(/\b\d{8}-[0-9a-f]{8}\b/g) || []) {
-    const { m, file } = find(id);
+    const { m, file, e } = find(id);
     if (m && m.meta.kind === 'block' && m.meta.status === 'active') {
       const swap = found.find((a) => a[0] === 'remember' && idsIn(parseArgs(a).opt.replaces).includes(id));
       if (swap && !asks && plain(command)) return { deny: `sutarta: ${id} is a block, and this ${sensitive(swap, runsAt(ctx))?.does || 'takes its place'}. Only the person can do that, and they can't be asked here${actsOn(ctx, parseArgs(swap))}. Nothing in this call ran. ${leftToThem(ctx.host, swap)}` };
       if (swap) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. A rule takes its place only when the command can be read whole: run it as a call of its own, on one line, with the id and each text written out in single quotes. Whether the person has to approve it is settled then, so don't ask them first.` };
-      if (asks) return { deny: `sutarta: ${id} is a block, and nothing in this call ran. Only the person can lift it, and running something just this once is not lifting it. If they asked for it to be lifted, ${nextStep(['end', id, '--why', '<their words>'])}` };
-      return { deny: `sutarta: ${id} is a block; only the person can lift it, and they can't be asked here. Tell them what it stops and why. They can delete ${file}, or run this in their own terminal, ${plain(command) ? HERE : THERE}:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}` };
+      const which = e ? endShown(e) : '';
+      if (asks) return { deny: `sutarta: ${id} is a block${which}, and nothing in this call ran. Only the person can lift it, and running something just this once is not lifting it. If they asked for it to be lifted, ${nextStep(['end', id, '--why', '<their words>'])}` };
+      return { deny: `sutarta: ${id} is a block${which}; only the person can lift it, and they can't be asked here. Tell them what it stops and why. They can delete ${file}, or run this in their own terminal, ${e?.root ? `in the folder ${e.root}` : plain(command) ? HERE : THERE}:\n${inTerminal(ctx.host, ['end', id, '--why', '…'])}` };
     }
   }
   // The shell works something out in this line, or it names the session's variable. That may be unrelated;

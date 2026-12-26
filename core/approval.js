@@ -226,19 +226,19 @@ function unprinted(command) {
 
 // What is kept of a token: a hash tied to the command and the folder it was given for, in short groups
 // that the store's secret filter lets through.
-/** @param {string} token @param {string} cwd @param {string[]} argv */
-const mark = (token, cwd, argv) => shortHash(JSON.stringify([token, realish(cwd), argv]), 32).replace(/(.{8})(?=.)/g, '$1.');
+/** @param {string} token @param {string} cwd @param {string[]} argv @param {string} rule */
+const mark = (token, cwd, argv, rule) => shortHash(JSON.stringify([token, realish(cwd), argv, rule]), 32).replace(/(.{8})(?=.)/g, '$1.');
 
 /** The command with its token, as it runs. @param {string} token @param {string} command */
 export const withToken = (token, command) => `SUTARTA_TOKEN=${token} ${command.trim()}`;
 /** The command as it was asked about. @param {string} command */
 export const withoutToken = (command) => command.replace(/^SUTARTA_TOKEN=[0-9a-f]{32} (?=\s*sutarta\s)/, '');
 
-/** A token for one run of this command, or null. @param {Store} store @param {string|null} sid @param {string} cwd @param {string[]} argv */
-export function issue(store, sid, cwd, argv) {
+/** A token for one run of this command, or null. rule: the one it ends, as the person is shown it (ending.js, mark). @param {Store} store @param {string|null} sid @param {string} cwd @param {string[]} argv @param {string} [rule] */
+export function issue(store, sid, cwd, argv, rule = '') {
   if (!sid || store.readOnly) return null;
   const token = crypto.randomBytes(16).toString('hex');
-  store.updateSession(sid, (cur) => { cur.approvals = [...(cur.approvals || []), mark(token, cwd, argv)].slice(-20); });
+  store.updateSession(sid, (cur) => { cur.approvals = [...(cur.approvals || []), mark(token, cwd, argv, rule)].slice(-20); });
   return token;
 }
 
@@ -247,9 +247,9 @@ export function dropUnused(store, sid) {
   if (!store.readOnly && store.getSession(sid).approvals?.length) store.updateSession(sid, (cur) => { cur.approvals = []; });
 }
 
-/** Was this run approved? Its token is used up. @param {Store} store @param {string} sid @param {string} cwd @param {string[]} argv @param {string} token */
-export function spend(store, sid, cwd, argv, token) {
-  const want = mark(token, cwd, argv);
+/** Was this run approved? Its token is used up. @param {Store} store @param {string} sid @param {string} cwd @param {string[]} argv @param {string} token @param {string} [rule] */
+export function spend(store, sid, cwd, argv, token, rule = '') {
+  const want = mark(token, cwd, argv, rule);
   if (!(store.getSession(sid).approvals || []).includes(want)) return false;
   let ok = false;
   store.updateSession(sid, (cur) => { // under the store's lock: two runs at once can't both have it

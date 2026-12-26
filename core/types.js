@@ -131,6 +131,7 @@
  * @property {Record<string, string[]|true>} [moments]   the steps of a moment rule's command that ran
  * @property {string} [after_cleared]
  * @property {Record<string, string[]>} [lines]  hashes of the lines written this turn, by file (reverted.js)
+ * @property {string[]} [reached]      folders of other repos with rules that a call of this session reached
  * @property {boolean} [counted]       this session was counted (unused.js)
  * @property {string[]} [approvals]    marks of the approvals not used yet (approval.js)
  * @property {string[]} [guesses]      strings that only look random, found when a turn ended: marks (guess.js)
