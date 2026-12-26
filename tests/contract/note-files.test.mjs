@@ -38,6 +38,7 @@ contract('a rule for another repo is known there from the start of a session, a 
     const there = host.session(path.join(work, 'deploy'), { data: s.data, env });
     assert.equal(there.first.context.includes(text), atStart, args[2]);
     there.says('Set the tag to 1.4.0.');
+    if (!atStart) assert.ok(!there.tries({ shell: 'cat charts/backend/values.yaml' }).context.includes(text), 'a shell command on the file');
     if (!atStart) assert.ok(there.tries(edit('charts/backend/values.yaml', '1.3.0', '1.4.0')).context.includes(text), args[2]);
     // Opened in the folder the repos are in: a task rule at the start, a convention with the first command there.
     const above = host.session(work, { data: s.data, env });

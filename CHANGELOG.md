@@ -6,7 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- **What you say other repos must do is meant to be kept as a rule there, not as a note.** "Whatever is new in the app has to call the new API" could be saved as a note, which comes up only once the work touches its topic, sometimes after the code is written. The agent is now told that a rule is known there from the start of a session, and that a note is for facts.
+- **What you say other repos must do from now on is meant to be kept as a rule there, not as a note.** "Whatever is new in the app has to call the new API" could be saved as a note, which comes up only once the work touches its topic, sometimes after the code is written. The agent is now told that a session in that repo knows a rule from its start, and that a note is for facts.
 
 ## [0.16.1] - 2026-12-26
 
