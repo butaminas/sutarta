@@ -4,6 +4,12 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- **A block on files is listed when a session starts**, as a hold is; one that only holds back a first try is listed as a reminder. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
+
+## [0.15.0] - 2026-12-26
+
 ### Changed
 
 - **A rule the agent only read in a file is no longer recorded as yours without a word.** Asked to reset the database, an agent found "never reset it" in the docs and kept that as a firm block in your name. When it records a block as found in a file, and you brought up neither that file nor your docs, it is now asked once: if you forbade it, stated the rule or objected when it was broken, the same command again saves it; if it only read it there, it follows the rule and doesn't record it. You aren't asked. A block recorded without naming the file is saved as before.
@@ -16,7 +22,6 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- **A block on files is listed when a session starts**, as a hold is; one that only holds back a first try is listed as a reminder. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
 - Codex and pi: the command you are given to end a hold of another repo names that repo's folder. It said "in this folder", where sutarta found no such rule.
 - **A hold or a block of another repo can be ended from where you work.** The refusal named `sutarta end <id>`, but that found no such rule, even after your yes. The id is now enough for a repo near this one or one the session ran into, and you see which repo it is and the whole rule before you say yes. An id that is in no repo it can reach, or in more than one, ends nothing: the answer names where it looked.
 - pi: reading a file on hold hands over the whole command that ends it, as the refusal does. It named one the agent isn't allowed to run.
@@ -461,7 +466,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/butaminas/sutarta/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/butaminas/sutarta/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/butaminas/sutarta/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/butaminas/sutarta/compare/v0.12.0...v0.13.0
