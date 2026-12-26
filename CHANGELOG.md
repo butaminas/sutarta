@@ -4,10 +4,23 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **A rule the agent only read in a file is no longer recorded as yours without a word.** Asked to reset the database, an agent found "never reset it" in the docs and kept that as a firm block in your name. When it records a block as found in a file, and you brought up neither that file nor your docs, it is now asked once: if you forbade it, stated the rule or objected when it was broken, the same command again saves it; if it only read it there, it follows the rule and doesn't record it. You aren't asked. A block recorded without naming the file is saved as before.
+- When a note from another repo comes up, the agent is told to make its change fit the note and to say in one line what it did for it, or why nothing. After saving a note it is told to go on with what your message also calls for.
+- Saving a note for every repo of a shared space no longer says that it applies in this repo only.
+- **"Leave the old ones as they are for now" is no longer meant to become a hold.** A hold stops every change to its files, new code too. The agent is now told that a hold is for whole files nobody may touch, and that a remark about something in them is a convention: what is there stays, new work goes on.
+- **Before a hold is saved, the agent is told what it would stop,** once: how many files, that new code in them is stopped too, and until when. Said of only part of them ("the old messages"), it is to become a convention instead, and you are told in one line that it isn't a hold. When you named the files and said nothing narrower, it is saved at once, as before. You aren't asked.
+- "Not right now, I have it open" is heeded in that session and no longer meant to become a hold that nothing ends.
+- **When you ask for just what a hold of yours stops, the agent is to ask whether the hold is over,** and to give you the way to end it. Before, it could leave that part out with no more than a word.
+
 ### Fixed
 
 - **A block on files is listed when a session starts**, as a hold is. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
 - **A script that is written and run in one command is read like one fed to the interpreter.** `cat > /tmp/edit.py <<'EOF' … EOF` and then `python3 /tmp/edit.py` changed a file on hold or under a block; `python3 - <<'EOF'` was stopped. A script that was there before, or is run in a later command, still isn't read.
+- Codex and pi: the command you are given to end a hold of another repo names that repo's folder. It said "in this folder", where sutarta found no such rule.
+- pi: reading a file on hold hands over the whole command that ends it, as the refusal does. It named one the agent isn't allowed to run.
+- A helper agent that meets a hold is told to report it to the agent that started it. It was told to ask you, which it can't.
 
 ## [0.14.1] - 2026-12-26
 

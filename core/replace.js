@@ -143,7 +143,7 @@ export function pendingAlready(drafts, text, { store, project, dataRoot }) {
 /** @param {Memory} m */
 const line = ({ meta, body }) => `- ${meta.kind} ${meta.id} (${attribution(meta)}${meta.repo ? `, said in ${oneLine(meta.repo, 40)}` : ''}${meta.until ? `, until ${oneLine(meta.until, 80).replace(/^until\s+/i, '')}` : ''}): "${oneLine(body.split('\n')[0], 600)}"`;
 const SHOWN = 5;
-/** Is this the first time a question of this sort is put about these? It then counts as put. @param {Store} store @param {string} sort @param {string[]} about */
+/** Is this the first time a question of this sort is put about these? It then counts as put. @param {Store} store @param {string} sort a short word: a longer one makes the kept key look like a secret @param {string[]} about */
 export function asksOnce(store, sort, about) {
   if (store.readOnly) return false;
   const key = `${sort}-${shortHash(about.map(said).join('\n'))}`;

@@ -43,9 +43,9 @@ import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, us
 /** @import { Args, KeptKind } from './args.js' */
 
 import { splitGlobs, validGlob } from './glob.js';
-import { anyFileMatches, filesIn, nearestIn, nothingHere, onPath, replacesBare, severalRepos } from './here.js';
+import { anyFileMatches, coveredBy, filesIn, nearestIn, nothingHere, onPath, replacesBare, severalRepos } from './here.js';
 import { fromHere } from './within.js';
-import { noneSaid, unsaidWords, unsaidRefusal } from './heard.js';
+import { fileUnsaid, holdUnsaid, noneSaid, unsaidWords, unsaidRefusal } from './heard.js';
 import { stoppedBy } from './enforce.js';
 
 /** --since, read; a refusal when it can't be. @param {string} name @param {Record<string, unknown>} opt */
@@ -339,6 +339,25 @@ function saidAsk(project, store, { text, who }, more, heard) {
   const names = (resolveWho(who, project.root) || '').split(/, | and /);
   if (!names.includes(whoami(project.root)) || !noneSaid([text, ...more.filter((x) => typeof x === 'string')], heard) || !asksOnce(store, 'said', [text])) return '';
   return `nothing was saved yet: this rule shares no word with what the person said in this session. If they said it in other words, or in another language, run the same command again: it is saved as theirs. Only if it comes from your own instructions, a file or a tool is it no rule of theirs: then record nothing. ${JUDGE}`;
+}
+// A hold can only be ended with the person's yes, so what it stops is said before it is kept, unless they named the files
+// and its text says no more than to leave them alone.
+/** @param {Project} project @param {Store} store @param {Plan|null} plan @param {Partial<Meta>} meta @param {string} text @param {() => Set<string>|null} heard */
+function holdAsk(project, store, plan, meta, text, heard) {
+  const globs = meta.paths || [];
+  if (!holdUnsaid(globs, text, [meta.until ?? undefined, meta.why ?? undefined, ...(meta.decided_by || []), ...(plan ? scopeOf(plan) : [])], heard)) return '';
+  const files = plan ? nearbyNamed(project).filter((r) => plan.parts.some((p) => p.names.includes('*') || p.names.includes(r.name))).flatMap((r) => coveredBy(r.root, pathsFor(globs, [r.name])).map((f) => `${r.name}/${f}`)) : coveredBy(project.root, globs);
+  // Asked again when anything about it differs, and in another session, whose agent hasn't seen the question.
+  const same = [process.env.SUTARTA_SESSION, text, ...globs, '--', meta.until, meta.last_day, meta.branch, meta.into, meta.tag, meta.audience, ...(plan ? scopeOf(plan) : ['here'])].map((x) => String(x ?? ''));
+  if (!files.length || !asksOnce(store, 'hold', same)) return '';
+  const end = meta.last_day ? `until the end of ${meta.last_day}` : meta.branch ? `until ${meta.branch} is merged` : meta.tag ? `until the tag ${meta.tag} is there` : 'until the person ends it';
+  return `nothing was saved yet: this hold would stop every change to ${files.length > 1 ? `${files.length} files` : 'one file'} (${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''}), new code in ${files.length > 1 ? 'them' : 'it'} too, ${end}. If nobody is to touch ${files.length > 1 ? 'these files' : 'this file'}, run the same command again and it is saved. If they meant only something in ${files.length > 1 ? 'them' : 'it'}, or how to work, a hold is too much: record a convention with sutarta place, or for a while a task rule, so that other work goes on, and tell them in one line that it isn't a hold. ${JUDGE}`;
+}
+// A rule from a file (--written) that the person didn't bring up: the agent read it there while doing something else.
+/** @param {Store} store @param {string} text @param {string} file @param {() => Set<string>|null} heard */
+function writtenAsk(store, text, file, heard) {
+  if (!fileUnsaid(file, heard) || !asksOnce(store, 'file', [text, file])) return '';
+  return `nothing was saved yet. If the person forbade this, stated the rule, or objected when you broke it, run the same command again and it is saved. If you only read it in ${oneLine(file, 120)}, it isn't theirs to record: follow it, and tell them what it says. ${JUDGE}`;
 }
 // A rule that names a command which a block in force here stops. Whether it allows the command, the agent judges; one
 // that plainly forbids it too is let be.
@@ -898,22 +917,24 @@ const commands = {
     const lost = kind === 'note' ? (() => { try { return filesAsk(project, store, plan, meta.files, text); } catch { return ''; } })() : '';
     // With --replaces the person may have approved it already, so nothing more is asked.
     const first = olds.length ? [] : [
-      writtenIn === undefined ? saidAsk(project, store, { text, who }, [run, given, task, trigger, before, about, opt.files], () => withDrafts(store, host.heard())) : '',
+      writtenIn !== undefined ? writtenAsk(store, text, writtenIn, () => host.heard()) : saidAsk(project, store, { text, who }, [run, given, task, trigger, before, about, opt.files], () => withDrafts(store, host.heard())),
       !plan && (kind === 'task' || kind === 'moment') ? blockAsk(store, project, text, [trigger, before, run]) : '',
       endAsk()];
-    const asks = [...first, near.length && !olds.length ? askWhich(near, text, store) : '', bare?.ask() || lost].filter(Boolean);
+    const wide = kind === 'hold' && !olds.length ? (() => { try { return holdAsk(project, store, plan, meta, text, () => host.heard()); } catch { return ''; } })() : '';
+    const asks = [...first, wide, near.length && !olds.length ? askWhich(near, text, store) : '', bare?.ask() || lost].filter(Boolean);
     if (asks.length) throw new Refusal(4, `sutarta remember: ${asks.join('\nAlso: ')}`);
     if (bare?.note) ends = bare.note + ends.replace(' It is in force now: what it covers is stopped before it runs.', ' From then on it is stopped before it runs.').replace(' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.', ' From then on it is held back once as a reminder; if it is broken again it is blocked.');
     if (from?.moved.length) ends = ` Read from ${plan ? "each repo's" : "this project's"} root: --paths ${from.moved.map((g) => `'${oneLine(g, 120)}'`).join(', ')}.${ends}`;
     const day = long ? ` It is kept as said on ${said}, ${long} days ago. If it was said now, that day is wrong: run this again without --when, with --replaces <new>.` : '';
     if (near.length) meta.beside = near.slice(-50).map(({ m }) => m.meta.id); // the agent has seen them: nobody is told of these again
     const others = near.length && olds.length ? ` Also about the same thing: ${near.slice(-5).map(({ m }) => `${m.meta.id} ("${oneLine(m.body.split('\n')[0], 120)}")`).join(', ')}. If one of them says what this one does, run this again with --replaces <its id>.` : '';
+    const undone = kind === 'note' ? ' This only saved it: if their message calls for a change too, make it now.' : '';
     if (plan) {
       const r = writeRouted(project, store, plan, meta, text);
       const ended = takePlace(project, store, olds, r.ids, { drop: r.undo, keep: r.send }), sent = r.send();
       if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
       const echo = kind === 'hold' || kind === 'block' ? (() => { try { return matchEcho(project, plan, meta.paths); } catch { return ''; } })() : '';
-      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan, project, store)}${others}${now}`);
+      out(`Recorded ${kind} ${r.ids.join(' and ')} (${attribution(r.meta, { me })}). ${appliesLine(plan)}${echo}${ended}${ends.replace('<id>', r.ids[0])}${day.replace('<new>', r.ids[0])}${sent} It is kept by the plugin and comes up by itself there; don't also write it to ${host.words.keptElsewhere}.${tellWhere(plan, project, store)}${others}${now}${undone}`);
       bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
       return 0;
     }
@@ -922,8 +943,8 @@ const commands = {
     const ended = takePlace(project, store, olds, [saved.id], { send: !saved_.team, keep: () => { if (saved_.team) shareNote(store); }, drop: () => (saved_.team && store.team ? store.team.store : store).remove(saved.id) });
     if (kind === 'hold') { try { store.setHot(true); } catch { /* optional */ } }
     const shared = saved_.team ? shareNote(store) : store.team && !store.team.accepted ? ` Kept on this machine: ${store.team.url} needs the person's yes on this machine first (sutarta shared accept ${roomLabel(store.team)}).` : store.team ? ' Kept for you only, not in the shared space.' : '';
-    const only = store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
-    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${day.replace('<new>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}${now}`);
+    const only = kind === 'note' && saved_.team ? '' : store.team || nearbyNamed(project).length > 1 ? ' Applies in: this repo only (for other repos: --repos <names>).' : '';
+    out(`Recorded ${kind} ${saved.id} (${attribution(saved, { me })}).${ended}${ends.replace('<id>', saved.id)}${day.replace('<new>', saved.id)}${shared}${only} It is kept by the plugin and comes up by itself; don't also write it to ${host.words.keptElsewhere}.${others}${now}${undone}`);
     bumpSaved(store, String(kind)); markTurn(store, { recorded: true });
     return 0;
   },

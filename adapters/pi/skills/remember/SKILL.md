@@ -13,7 +13,7 @@ Record it now, in this turn, without asking first: the person sees it and can un
 
 Never record a secret (a key, token, password or `.env` value), even when the person says it. Tell them the value isn't kept; record the rest only if it still says something useful, naming the secret instead ("the staging DB password"). If sutarta says part of a text may be a secret, run the same command again when you know it is harmless (an id, a hash, a link); otherwise leave the value out. If it says so about a file, say nothing about a harmless value; take out a real one, or ask the person, naming the file and line, never the value.
 
-If it only matters for the task at hand, or is recorded already, record nothing. A remark that holds for a time ("just for today", "until Friday") is a hold with that end.
+If it only matters for the task at hand, or is recorded already, record nothing. What only holds while they are at it ("hang on with the README, I'm in it") you just heed. What holds for a time ("just for today", "until Friday") is recorded with that end.
 
 `--why` is the reason the person gave, in their words; if they gave none, `--why none`. Never supply one yourself. A lesson is the exception: its reason is the cause the failure showed.
 
@@ -24,7 +24,7 @@ If it only matters for the task at hand, or is recorded already, record nothing.
 | A choice the team made | `decision` | "we agreed to stop using library X" |
 | How things are done here | `convention` | "tests sit next to the code" |
 | How the project really works, learned from a failure | `lesson` | "build before running the tests" |
-| Hands off something until a condition is met | `hold` | "leave the header alone until the redesign is merged" |
+| Whole files nobody may touch until a condition is met | `hold` | "leave the header alone until the redesign is merged" |
 | Only for one kind of task | `task` | "every hotfix also gets a changelog line" |
 | Only at one moment | `moment` | "run the linter before any commit" |
 | A command that must never run, or files that must never change; or a rule you broke and the person objects | `block` | "never run the reset script: it wipes the data" |
@@ -50,8 +50,9 @@ sutarta remember --kind task --text '…' --who '…' --why '…' --task '<the k
 sutarta remember --kind moment --text '…' --who '…' --why '…' --before '<command, e.g. git commit>' --run '<command that must run first>' [--until '…' --ends '…']
 ```
 
-- `--ends`: its last day ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it, as git names it, or the tag that ends it once git has it ("until 1.4 is tagged": `tag v1.4.0`, named exactly as this repo names its tags; `git tag` shows how). `none` when it is neither ("after the demo"): it stays until the person ends it. Every kind kept here, a block and a note too, takes `--until` and `--ends` when it was said for a while ("for six months"); a line in `AGENTS.md` can't end, so a convention for a while is mostly a task rule.
-- `--text`: at most 600 characters. sutarta refuses what it can't keep whole and says why: fix that and run it again, or tell the person what isn't saved.
+- `--ends`: its last day ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it, as git names it, or the tag that ends it once git has it ("until 1.4 is tagged": `tag v1.4.0`, named exactly as this repo names its tags; `git tag` shows how). `none` when it is neither ("after the demo"): it stays until they end it. Every kind kept here takes `--until` and `--ends` when said for a while ("for six months"); a line in `AGENTS.md` can't end, so a convention for a while is mostly a task rule.
+- `--text`: at most 600 characters. When sutarta refuses one, fix what it says and run it again, or tell the person what isn't saved.
+- A hold stops every change to its files, new code too. Only something in them ("no new spelling in the old error messages", "the tests there keep their format for now") is a convention: what is there stays, new work goes on.
 - `--paths`: the files or folders it covers (globs, comma-separated), from the project's root: look where they are first (`ui/footer.html`, not `footer*`).
 - `--trigger`, `--before`: the command itself, not a description. `--run` may chain steps with `&&`; all of them must run.
 
@@ -65,16 +66,16 @@ sutarta remember --kind block --text '<the rule, their words>' --who '…' --why
 
 - `--run`: every way the project does it, as typed: look up the package script (`npm run reset`) and the command inside it, not "the reset script".
 - For files: `--paths '<the exact files, not whole folders>'`; both when the person said both. Reading them stays allowed. Not `package.json` for a script in it: that stops every change to it.
-- `--start strict`: the person said it outright (or `--written '<file>'`: it says so already). Inferred from an objection, leave it out: the next attempt is held back once, a second one blocks.
+- `--start strict`: the person said it outright (add `--written '<file>'` if a file says so too). A rule you only read in a file isn't theirs to record: follow it, and tell them. Inferred from an objection, leave `--start` out: the next attempt is held back once, a second one blocks.
 - Never ask for a block to be lifted because it is in your way; "just this once" is not lifting it.
 
 ## 5. Replace, never add
 
 A line on the same topic exists: change that line. A rule is reversed: the old line goes. A rule is repeated: change nothing.
 
-A correction to a rule sutarta keeps (a hold, task, moment, block or note): the same `sutarta remember …` with `--replaces <id>` and, in `--text`, the whole rule as it holds now. The old one ends in the same step; `--replaces <id>,<id>` makes one of several. If the new rule would do less than the old one, of any kind (cover less, end sooner, be another kind, reach fewer), or a task rule or note says something else, sutarta refuses and prints the command for the person. If only the wording of a hold, block or moment rule changed, tell them in one short sentence what the rule says now.
+A correction to a rule sutarta keeps (a hold, task, moment, block or note): the same `sutarta remember …` with `--replaces <id>` and, in `--text`, the whole rule as it holds now. The old one ends in the same step; `--replaces <id>,<id>` makes one of several. If the new rule would do less than the old one (cover less, end sooner), or a task rule or note says something else, sutarta refuses and prints the command for the person. If only the wording of a hold, block or moment rule changed, tell them in one short sentence what the rule says now.
 
-sutarta holds a save back once when a rule about the same topic, path, command or task is kept already, and names it. You judge: the same rule → run it again with `--replaces`; another rule → the same command again. Don't ask the person, and don't mention it. It does the same when `--paths` (or a note's `--files`) match no file or `--run` no command, and names what comes nearest: run it again with what is meant, or the same command again when the rule is for something still to come.
+sutarta may hold a save back once and say why: a rule like it is kept already, nothing here matches, it would stop a lot. You judge: run it again with what is meant (`--replaces` for the same rule), or the same command again, which saves it. Don't ask the person, and don't mention it unless told to.
 
 Don't copy a rule to a second place. When asked why something is done a certain way, answer from the recorded line: who decided it, when and why.
 
