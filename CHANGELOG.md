@@ -6,6 +6,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
+- **Recording a rule costs less.** What the agent reads for it is at most half as long as before, on all three agents. What only matters sometimes (blocks in detail, corrections, lessons from a failure, other repos, usage stats) it now reads when needed, with `sutarta help <topic>`.
+- The agent is told to judge first whether something you said is meant to last, and to open the skill only then. A remark about the moment ("I'm in that file right now") could load it for nothing.
 - **A rule the agent only read in a file is no longer recorded as yours without a word.** Asked to reset the database, an agent found "never reset it" in the docs and kept that as a firm block in your name. When it records such a block as coming from that file, and you neither brought up the file or your docs, nor forbade the command, objected to it or named it other than to have it run, it is now told once that the rule is to be followed, not recorded; the same command again saves it. You aren't asked. A block recorded without naming the file is saved as before.
 - When a note from another repo comes up, the agent is told to make its change fit the note and to say in one line what it did for it, or why nothing. After saving a note it is told to go on with what your message also calls for.
 - Saving a note for every repo of a shared space no longer says that it applies in this repo only.

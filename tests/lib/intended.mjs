@@ -17,7 +17,7 @@ export const REWORDED = [
   { reason: 'the same at a session start, for an agent that never tries the edit',
     was: 'rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold:',
     now: 'rules in force now. Check each request, however worded, for these tasks and holds; if a hold stops part of it, ask if the hold is over:' },
-  { reason: 'not everything that holds for a time is a hold',
-    was: 'outlasts the task: it is a hold.',
-    now: 'outlasts the task: record it with that end.' },
+  { reason: 'judged before the skill is loaded, which costs; and not everything that holds for a time is a hold',
+    was: 'If so, record it once with the sutarta:remember skill, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: it is a hold. If it only concerns this task, record nothing and say nothing about it.',
+    now: 'Judge that first. If it only concerns this task or this moment ("I\'m in that file right now", "just this once"), or is recorded already, record nothing, don\'t open the skill, and say nothing about it. Otherwise record it once with the sutarta:remember skill, with who said it and the reason. A remark that holds for a time ("just for today", "until Friday") outlasts the task: record it with that end.' },
 ];

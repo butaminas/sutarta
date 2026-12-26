@@ -87,6 +87,7 @@ const HELP = (/** @type {string} */ title) => `${title}
   sutarta check                      does what is staged break a hold or a block? Exit code 5 if it does
   sutarta hook install|remove|status   the git hook that runs the check before each commit (the person approves installing and removing it)
   sutarta status                     where this project's memories are kept
+  sutarta help block|change|lesson|repos   more on one of them, for the agent
   sutarta place … --repos <names>|all   a convention or decision for other repos: each places it at its next session
   sutarta place --from <id> [--decline '<their words>']   place (or, on the person's no, decline) one kept for this repo
   with a shared space:
@@ -633,7 +634,18 @@ function warned(store) { const hurt = hurtIn(store); if (hurt) err(hurt); return
 
 /** The commands: each returns the exit code. @type {Record<string, (args: Args) => number>} */
 const commands = {
-  help() { out(HELP(host.words.title)); return 0; },
+  help({ pos: [topic] }) {
+    if (topic === undefined) { out(HELP(host.words.title)); return 0; }
+    // The parts of the remember skill that only matter sometimes lie next to it. Printed by the command, since an agent
+    // that reads a file outside the project may have to ask the person first.
+    const dir = path.join(host.pluginDir || '', 'adapters', host.name, 'skills/remember');
+    /** @type {string[]} */
+    let topics = [];
+    try { topics = fs.readdirSync(dir).filter((f) => /^[a-z]+\.md$/.test(f)).map((f) => f.slice(0, -3)).sort(); } catch { /* a host without a skill */ }
+    if (!topics.includes(topic)) throw new Refusal(2, `sutarta help: there is nothing on "${oneLine(topic, 40)}".${topics.length ? ` There is: ${topics.join(', ')}.` : ''} sutarta help alone lists every command.`);
+    out(fs.readFileSync(path.join(dir, `${topic}.md`), 'utf8').trimEnd());
+    return 0;
+  },
 
   status() {
     const project = projectHere();
