@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-26
+
 ### Changed
 
 - **Recording a rule costs less.** What the agent reads for it is at most half as long as before, on all three agents. What only matters sometimes (blocks in detail, corrections, lessons from a failure, other repos, usage stats) it now reads when needed, with `sutarta help <topic>`.
@@ -463,7 +465,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/butaminas/sutarta/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/butaminas/sutarta/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/butaminas/sutarta/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/butaminas/sutarta/compare/v0.12.0...v0.13.0
