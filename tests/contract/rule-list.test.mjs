@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from '../helpers.mjs';
-import { contract, git, idIn, kept, ok, shell } from './drivers.mjs';
+import { contract, edit, git, idIn, kept, ok, put, shell } from './drivers.mjs';
 
 const task = (s, text, name, ...more) => ok(s.sutarta('remember', '--kind', 'task', '--text', text, '--who', 'me', '--why', 'none', '--task', name, ...more));
 const hold = (s, text, glob) => ok(s.sutarta('remember', '--kind', 'hold', '--text', text, '--who', 'me', '--why', 'none', '--until', 'Ana says so', '--paths', glob));
@@ -98,4 +98,17 @@ contract('where the agent has to do more by itself, the session start says so; e
   const r = host.name === 'fake' ? s.personRuns('end', id, '--why', 'x') : spawnSync('sh', ['-c', `${given} ${id} --why x`], { cwd: root, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(host.session(root, { data: s.data }).first.context, /on hold, docs/);
+});
+
+contract('a block on files is in the list at a session start; one on a command comes up at the command', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('Never edit anything in server/vendor. Never run db:fresh.');
+  const block = (text, ...more) => ok(s.sutarta('remember', '--kind', 'block', '--text', text, '--who', 'me', '--why', 'none', '--start', 'strict', ...more));
+  put(root, 'server/vendor/axios.js', '// theirs\n');
+  block('Never edit anything in server/vendor', '--paths', 'server/vendor/**');
+  block('Never run db:fresh', '--run', 'npm run db:fresh');
+  const later = host.session(root, { data: s.data }), list = listOf(later.first);
+  assert.match(list, /\n- blocked, server\/vendor\/\*\*: Never edit anything in server\/vendor \(set by the person/);
+  assert.doesNotMatch(list, /db:fresh/);
+  assert.ok(later.tries(edit('server/vendor/axios.js')).refused, 'and still stopped');
 });

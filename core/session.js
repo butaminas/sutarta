@@ -649,8 +649,9 @@ export function sessionStart(ctx, { source = null } = {}) {
     try { const mine = takeRemarks(store, (r) => r.sid === sessionId, { again: true }); if (mine.length) lines.push(draftLines(mine, sessionId, host.words)); } catch { /* listed */ }
   }
   try { lines.push(doublesLine(store)); } catch { /* next session */ }
-  // Blocks and moment rules speak up at their command, so a start leaves them out; a summary may have lost why.
-  try { lines.push(inForceLines(ctx, { kinds: source === 'compact' ? undefined : ['task', 'hold'], beside: lines.filter(Boolean).join('\n').length })); } catch { /* each still comes up where it applies */ }
+  // Blocks on commands and moment rules speak up at their command, so a start leaves them out; a summary may have lost why.
+  // A block on files is listed as a hold is: an agent that knows of it plans around it, and no reader sees every way to change a file.
+  try { lines.push(inForceLines(ctx, { atCommand: source === 'compact', beside: lines.filter(Boolean).join('\n').length })); } catch { /* each still comes up where it applies */ }
   const text = lines.filter(Boolean).join('\n');
   if (text) out.context = text;
   return Object.keys(out).length ? out : null;
@@ -1247,22 +1248,26 @@ export function turnEnd(ctx, { scheduled = [] } = {}) {
 // --- rules for an agent that wasn't there --------------------------------------------------------------
 // At most this many rules in full, and this many characters for the whole list: with what else a start says it
 // has to stay under 10,000, where a host may cut it. 300 rules come to about 7,000 characters.
+const KINDS = /** @type {const} */ (['task', 'hold', 'block', 'moment']);
+/** A block on files, whatever changes them, and not on a command. @param {Partial<import('./types.js').Meta>} meta */
+const onFiles = (meta) => meta.kind === 'block' && !!meta.paths?.length && ![meta.run || []].flat().length;
 const CARRIED = 20, LIST_MAX = 7000, START_MAX = 9500, NAMES_KEPT = 2500;
 // The rules in force, of the project and the repos the session reaches: at a session start (the agent judges which
 // task or file a message is about), after the conversation was summarised, and for a helper agent (it starts with an
 // empty context). One line each, whatever its fields hold. Task rules without a command to bring them up come first
 // and are never left out: past the limits by their task's name, and past those the list says how many are missing.
 // The others come up at their command or edit, so they may be left out, which the list says too. loads: the agent
-// gets the project's instruction files by itself; else the lines recorded there come too. beside: what else is said.
-/** @param {Ctx} ctx @param {{ loads?: boolean, kinds?: ('task'|'hold'|'block'|'moment')[], beside?: number }} [opts] */
-function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'moment'], beside = 0 } = {}) {
+// gets the project's instruction files by itself; else the lines recorded there come too. atCommand: also the rules on a
+// command, which come up there. beside: what else is said.
+/** @param {Ctx} ctx @param {{ loads?: boolean, atCommand?: boolean, beside?: number }} [opts] */
+function inForceLines(ctx, { loads = true, atCommand = true, beside = 0 } = {}) {
   const { project, host } = ctx, me = whoami(project.root);
   const scopes = [project.root, ...reachable(ctx).map((n) => n.root).filter((r) => r !== project.root)].map((r) => scopeOf(ctx, r));
   const what = (/** @type {Memory} */ { meta }) => {
     if (meta.kind === 'task') return `for ${oneLine(meta.task, 80)}: `;
     if (meta.kind === 'moment') return `before \`${oneLine(meta.before, 80)}\`: `;
     const at = oneLine((meta.paths || []).join(', '), 160);
-    return `${meta.kind === 'hold' ? 'on hold, ' : ''}${at ? `${at}: ` : ''}`;
+    return `${meta.kind === 'hold' ? 'on hold, ' : onFiles(meta) ? 'blocked, ' : ''}${at ? `${at}: ` : ''}`;
   };
   const setBy = (/** @type {Memory} */ { meta }) => {
     const names = meta.decided_by?.length ? meta.decided_by : [meta.recorded_by || 'someone'], by = meta.recorded_by;
@@ -1270,7 +1275,7 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   };
   /** @type {Set<string>} */
   const seen = new Set(); // one for several repos is listed once
-  const all = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
+  const all = KINDS.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => (atCommand || k === 'task' || k === 'hold' || onFiles(m.meta)) && !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
     const at = s.repo ? `in ${oneLine(s.repo, 40)}, ` : '', until = m.meta.until ? `until ${oneLine(m.meta.until, 80).replace(/^until\s+/i, '')}; ` : '';
     return { only: k === 'task' && !m.meta.trigger, long: m.body.split('\n')[0].length > 200, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
   })));
