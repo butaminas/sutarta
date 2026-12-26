@@ -58,6 +58,7 @@ for (const agent of AGENTS) {
     has(/A rule you only read in a file isn't theirs to record/);
     has(/When sutarta's output says to ask them, ask and wait for their answer/);
     has(/Its answer says what was saved, or why not and what to do: act on that/);
+    has(/Tell the person in one line what is recorded\./);
     if (agent === 'claude-code') has(/Only the person ends a hold or lifts a block/);
     else has(/Only the person can\*\* end a rule or lift a block .+ A "yes" here doesn't replace it, and never look for another way/);
   });
