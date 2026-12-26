@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { localDate } from '../../core/render.js';
+import { workspace } from '../lib/workspace.mjs';
 import { contract, shell, edit, write, read, quiet, ok, idIn, put, add, kept, git } from './drivers.mjs';
 
 const FOOTER = 'ui/src/components/footer/StatusFooter.js';
@@ -316,4 +317,35 @@ contract('a refusal, and the list at session start, say to ask whether the hold 
     if (host.can.includes('ask')) assert.ok(refused.includes(`Once they say so, run: sutarta end ${id} --why '<what they said>'.`), refused);
     else assert.match(refused, new RegExp(`for their own terminal in this folder:\\n.*SUTARTA_DATA=.* sh .*scripts/sutarta end ${id} --why '<what ended it>'$`), refused);
   }
+});
+
+contract('the command that ends a hold of another repo works in the folder it names', (host) => {
+  const back = host.project(), front = host.project(), b = host.session(back);
+  b.says('Nobody touches docs until Ben says so.');
+  ok(hold(b, 'docs/**', { until: 'Ben says so', ends: 'none' }));
+  const f = host.session(front, { data: b.data }), at = path.relative(front, path.join(back, 'docs/api.md'));
+  for (const call of [edit(at), shell(`echo x >> '${path.join(back, 'docs/api.md')}'`)]) {
+    const { refused } = f.tries(call);
+    assert.match(refused, /is on hold/);
+    if (host.can.includes('ask')) continue; // from here the agent's own command finds only this repo's rules and those of shared spaces
+    const [, folder, line] = /for their own terminal in the folder (.+):\n(.+)$/.exec(refused) || assert.fail(refused);
+    assert.equal(fs.realpathSync(folder), fs.realpathSync(back));
+    if (host.name === 'fake') continue; // no real CLI: its command doesn't run in a terminal
+    const run = (cwd) => spawnSync('sh', ['-c', line], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+    assert.match(run(front).stderr, /no memory/, 'the folder matters');
+    if (call.shell === undefined) continue;
+    ok(run(folder));
+    assert.ok(!f.tries(edit(at)).refused, 'the hold is over');
+  }
+});
+
+contract('the list at session start says where to end the rule of another repo', (host) => {
+  const w = workspace(), env = { SUTARTA_SHARED: w.shared }, a = host.session(w.a, { env });
+  a.says('Nobody touches src/billing until Ben says so.');
+  ok(a.sutarta('remember', '--kind', 'hold', '--text', 'Leave src/billing alone', '--who', 'me', '--why', 'none', '--until', 'Ben says so', '--ends', 'none', '--paths', 'src/billing/**', '--audience', 'me'));
+  const { context } = host.session(w.main, { env, data: a.data }).first;
+  assert.match(context, /- in submodule-a, on hold, src\/billing/);
+  const where = /in this folder \(for a rule listed as in another repo: in that repo's folder\)\./;
+  if (host.can.includes('ask')) assert.doesNotMatch(context, where); else assert.match(context, where);
+  if (!host.can.includes('ask')) assert.doesNotMatch(host.session(w.a, { env, data: a.data }).first.context, where, 'its own');
 });

@@ -1272,14 +1272,14 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   const seen = new Set(); // one for several repos is listed once
   const all = kinds.flatMap((k) => scopes.flatMap((s) => s.rules()[k].filter((m) => !seen.has(m.meta.id) && seen.add(m.meta.id)).map((m) => {
     const at = s.repo ? `in ${oneLine(s.repo, 40)}, ` : '', until = m.meta.until ? `until ${oneLine(m.meta.until, 80).replace(/^until\s+/i, '')}; ` : '';
-    return { only: k === 'task' && !m.meta.trigger, long: m.body.split('\n')[0].length > 200, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
+    return { away: !!s.repo, only: k === 'task' && !m.meta.trigger, long: m.body.split('\n')[0].length > 200, name: at + oneLine(m.meta.task, 60), line: `- ${at}${what(m)}${oneLine(m.body.split('\n')[0], 200)} (${until}set by ${setBy(m)}${host.asks ? '' : `; id ${m.meta.id}`})` };
   })));
   const only = all.filter((r) => r.only), others = all.filter((r) => !r.only);
   const files = loads ? [] : provenanceLines(project.root, host.files, { alwaysOnly: true }).map((l) => `- ${oneLine(l.text.replace(/^\s*[-*]\s+/, ''), 200)}`);
   if (!all.length && !files.length) return '';
   // Where the person can't be asked, an agent that isn't told how a rule ends may just say that it has; and one that
   // has to look the command up may answer without doing so. So the whole command is here, and each rule's id.
-  const ending = host.asks ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder. When they want one ended, or you ask whether it is over, put this command in your answer, whole, with its id; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
+  const ending = host.asks ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder${all.some((r) => r.away) ? ' (for a rule listed as in another repo: in that repo\'s folder)' : ''}. When they want one ended, or you ask whether it is over, put this command in your answer, whole, with its id; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
   let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700 - ending.length; // 700: the fixed sentences
   /** @type {string[]} */
   const out = [], names = [];

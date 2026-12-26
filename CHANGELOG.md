@@ -14,6 +14,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - "Not right now, I have it open" is heeded in that session and no longer meant to become a hold that nothing ends.
 - **When you ask for just what a hold of yours stops, the agent is to ask whether the hold is over,** and to give you the way to end it. Before, it could leave that part out with no more than a word.
 
+### Fixed
+
+- Codex and pi: the command you are given to end a hold of another repo names that repo's folder. It said "in this folder", where sutarta found no such rule.
+
 ## [0.14.1] - 2026-12-26
 
 ### Fixed

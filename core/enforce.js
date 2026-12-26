@@ -106,7 +106,7 @@ function said(m, root, { asked = false } = {}) {
 const inRepo = (repo) => (repo ? ` (in ${repo})` : '');
 // host: given when a change is refused. Where the person can't be asked, the whole command that ends the hold is then there.
 /** @param {Memory} m @param {string} root @param {string} where @param {string|null} [repo] @param {import('./host.js').Host} [host] */
-const holdNote = (m, root, where, repo = null, host = undefined) => `${P}${where}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell the person why. If their message asks for this very change, don't just leave it out: ask whether the hold is over${host && !host.asks ? `, and give them this command, whole, which ends it, for their own terminal in this folder:\n${inTerminal(host, ['end', String(m.meta.id)])} --why '<what ended it>'` : `. Once they say so, run: sutarta end ${m.meta.id} --why '<what they said>'.`}`;
+const holdNote = (m, root, where, repo = null, host = undefined) => `${P}${where}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell the person why. If their message asks for this very change, don't just leave it out: ask whether the hold is over${host && !host.asks ? `, and give them this command, whole, which ends it, for their own terminal ${repo ? `in the folder ${root}` : 'in this folder'}:\n${inTerminal(host, ['end', String(m.meta.id)])} --why '<what ended it>'` : `. Once they say so, run: sutarta end ${m.meta.id} --why '<what they said>'.`}`;
 
 // Results in core's own terms (see host.js); the adapter turns them into what its host reads.
 /** @param {string} reason @returns {Result} */
