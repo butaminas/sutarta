@@ -54,6 +54,7 @@ for (const agent of AGENTS) {
     has(/stops every change to its files, new code too\. Only something in them \(.+\) is a convention: what is there stays, new work goes on/);
     has(/"hang on with the README, I'm in it"\) you just heed/);
     has(/"just this once" is neither/);
+    has(/"until Friday" includes Friday, "before Friday" ends on Thursday/);
     has(/A rule you only read in a file isn't theirs to record/);
     has(/When sutarta's output says to ask them, ask and wait for their answer/);
     has(/Its answer says what was saved, or why not and what to do: act on that/);

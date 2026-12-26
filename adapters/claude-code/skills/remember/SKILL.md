@@ -30,9 +30,9 @@ Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<every
 
 - **Hold:** it stops every change to its files, new code too. Only something in them ("no new spelling in the old error messages", "the tests there keep their format for now") is a convention: what is there stays, new work goes on.
 - **`--paths`:** the files or folders, from the project's root, comma-separated. Look where they are first.
-- **`--ends`:** the last day as a date ("before Friday" ends on Thursday), the branch whose merge ends it, or `tag v1.4.0`, named as this repo names its tags. `none` when it is neither ("after the demo"): it stays until they end it. All that `remember` keeps takes `--until` and `--ends` when said for a while.
+- **`--ends`:** the last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it, or `tag v1.4.0`, named as this repo names its tags. `none` if neither ("after the demo"): it stays until they end it. Each `remember` takes `--until` and `--ends` when said for a while.
 - **Block:** `--run` lists every way the project does it, as typed: the package script (`npm run reset`) and the command inside it. For files instead: `--paths '<the exact files>'`, not `package.json` for a script in it. Leave `--start strict` out when they only objected to something you did once. A rule you only read in a file isn't theirs to record: follow it, and tell them. More: `sutarta help block`.
-- **Decided earlier,** as they say: add `--when '<yesterday | N days ago | YYYY-MM-DD>'`.
+- **Decided earlier:** add `--when '<yesterday | N days ago | YYYY-MM-DD>'`.
 
 Only the person ends a hold or lifts a block, and "just this once" is neither. Never run `sutarta end` because a rule is in your way. If they decline a prompt, leave it: don't try another way.
 What you agreed to record later ("once this is merged"), record then, once, with everything said about it since.

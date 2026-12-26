@@ -18,6 +18,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
+- **"Until 8 January" includes 8 January.** A hold saved with 7 January as its last day was kept like that without a word, and was gone a day early. The agent is now told once and picks. You aren't asked.
 - **Asked why a rule holds, the agent is told where to look:** who decided it, when and why. For holds, blocks and rules for a task or moment it often wasn't, and `sutarta list` left out the reason.
 - Codex and pi: the command you are given to end a hold of another repo names that repo's folder. It said "in this folder", where sutarta found no such rule.
 - pi: reading a file on hold hands over the whole command that ends it, as the refusal does. It named one the agent isn't allowed to run.

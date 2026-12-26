@@ -14,6 +14,11 @@ test('the last day, counted from the day it was said', () => {
     ['2027-02-01', '2027-02-01'], ['until 2027-02-01', '2027-02-01'], ['Friday 2027-01-01', '2027-01-01'], ['31 December', '2026-12-31'], ['December 31st', '2026-12-31'], ['the 3rd of January', '2027-01-03'], ['Jan 3, 2028', '2028-01-03'], ['before 1 January', '2026-12-31'],
   ]) { const d = dayNamed(words, said); assert.equal(d?.day, day, words); assert.equal(d.or, undefined, words); }
 });
+test('the day before is another one: until Friday includes Friday', () => {
+  for (const [words, day, early] of [['Friday', FRI, '2026-12-24'], ['jan 8', '2027-01-08', '2027-01-07'], ['until 31 December', '2026-12-31', '2026-12-30'], ['before Friday', '2026-12-24', WED]]) {
+    assert.deepEqual([day, early].map(dayNamed(words, WED).fits), [true, false], words);
+  }
+});
 test('two days where the words can mean two', () => {
   assert.deepEqual([dayNamed('Friday', FRI).day, dayNamed('Friday', FRI).or], [FRI, '2027-01-01']);
   assert.deepEqual([dayNamed('next Friday', WED).day, dayNamed('next Friday', WED).or], [FRI, '2027-01-01']);
