@@ -17,6 +17,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - Codex and pi: the command you are given to end a hold of another repo names that repo's folder. It said "in this folder", where sutarta found no such rule.
+- pi: reading a file on hold hands over the whole command that ends it, as the refusal does. It named one the agent isn't allowed to run.
+- A helper agent that meets a hold is told to report it to the agent that started it. It was told to ask you, which it can't.
 
 ## [0.14.1] - 2026-12-26
 

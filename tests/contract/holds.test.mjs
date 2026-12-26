@@ -369,3 +369,24 @@ contract('the list at session start says where to end the rule of another repo',
   if (host.can.includes('ask')) assert.doesNotMatch(context, where); else assert.match(context, where);
   if (!host.can.includes('ask')) assert.doesNotMatch(host.session(w.a, { env, data: a.data }).first.context, where, 'its own');
 });
+
+contract('a helper agent, which can ask nobody, is told to report a hold in its way, not to ask', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('Nobody touches docs until Ben says so.');
+  ok(hold(s, 'docs/**', { until: 'Ben says so', ends: 'none' }));
+  for (const call of [edit('docs/api.md'), shell('echo x >> docs/api.md')]) {
+    const { refused } = s.tries(call, 'helper-1');
+    assert.match(refused, /Leave it unchanged and tell the agent that started you why\. If your task asks for this very change, don't just leave it out: say so in your report to the agent that started you/);
+    assert.doesNotMatch(refused, /ask whether|sutarta end/);
+  }
+}, { needs: 'helpers' });
+
+contract('reading a file on hold tells how it ends as the refusal does', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('Nobody touches docs until Ben says so.');
+  const id = idIn(ok(hold(s, 'docs/**', { until: 'Ben says so', ends: 'none' })));
+  const { context } = s.tries(read('docs/api.md'));
+  assert.match(context, /is on hold/);
+  if (host.can.includes('ask')) assert.ok(context.includes(`run: sutarta end ${id} --why`), context);
+  else { assert.doesNotMatch(context, /run: sutarta end/); assert.match(context, new RegExp(`for their own terminal in this folder:\\n.* sh .*scripts/sutarta end ${id} `)); }
+}, { needs: 'read' });

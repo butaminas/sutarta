@@ -19,10 +19,11 @@ import { inTerminal } from './approval.js';
 
 /** @import { Memory, Meta, Rules, SessionState } from './types.js' */
 /** @import { Store } from './store.js' */
+/** @import { Host } from './host.js' */
 /** @import { Part } from './route.js' */
 /** What a moment in a session gives back (session.js); null: nothing to say. ask: the host asks the person, and on their yes runs `command` instead (unasked: the refusal, where the CLI doesn't ask about such a call). @typedef {{ deny?: string, allow?: string, ask?: string, unasked?: string, command?: string, context?: string, notice?: string }} Result */
 /** A refusal, and the refuse-once keys to keep. @typedef {{ out: Result, keys?: string[] }} Refused */
-/** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. others: other checkouts of it that a shell command reaches. inner: the parts of the command that run in a repo inside it. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null, inner?: Part[], others?: import('./rules.js').Checkouts, host?: import('./host.js').Host }} Where */
+/** Where a check looks: one repo's rules, and the folder the call runs in. repo: its name, when it isn't the session's. others: other checkouts of it that a shell command reaches. inner: the parts of the command that run in a repo inside it. @typedef {{ rules: Rules, root: string, cwd?: string, repo?: string|null, inner?: Part[], others?: import('./rules.js').Checkouts, host?: Host, helper?: boolean }} Where */
 
 const P = 'sutarta: ';
 const KEPT = ['hold', 'moment', 'task', 'block'];
@@ -104,9 +105,17 @@ function said(m, root, { asked = false } = {}) {
 // repo: the repo the path is in, when it isn't the session's (its rules apply there).
 /** @param {string|null|undefined} repo */
 const inRepo = (repo) => (repo ? ` (in ${repo})` : '');
-// host: given when a change is refused. Where the person can't be asked, the whole command that ends the hold is then there.
-/** @param {Memory} m @param {string} root @param {string} where @param {string|null} [repo] @param {import('./host.js').Host} [host] */
-const holdNote = (m, root, where, repo = null, host = undefined) => `${P}${where}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell the person why. If their message asks for this very change, don't just leave it out: ask whether the hold is over${host && !host.asks ? `, and give them this command, whole, which ends it, for their own terminal ${repo ? `in the folder ${root}` : 'in this folder'}:\n${inTerminal(host, ['end', String(m.meta.id)])} --why '<what ended it>'` : `. Once they say so, run: sutarta end ${m.meta.id} --why '<what they said>'.`}`;
+// What the agent does when the person asks for just what the hold stops. Where they can't be asked, they get the whole
+// command that ends it; a helper agent, which can't ask anyone, reports to the agent that started it.
+/** @param {Memory} m @param {string} root @param {string|null} repo @param {Host|undefined} host @param {boolean} helper */
+function overYet({ meta: { id } }, root, repo, host, helper) {
+  if (helper) return "If your task asks for this very change, don't just leave it out: say so in your report to the agent that started you, with this hold.";
+  const ask = "If their message asks for this very change, don't just leave it out: ask whether the hold is over";
+  if (!host || host.asks) return `${ask}. Once they say so, run: sutarta end ${id} --why '<what they said>'.`;
+  return `${ask}, and give them this command, whole, which ends it, for their own terminal ${repo ? `in the folder ${root}` : 'in this folder'}:\n${inTerminal(host, ['end', String(id)])} --why '<what ended it>'`;
+}
+/** @param {Memory} m @param {string} root @param {string} where @param {{ repo?: string|null, host?: Host, helper?: boolean }} [at] */
+const holdNote = (m, root, where, { repo = null, host, helper = false } = {}) => `${P}${where}${inRepo(repo)} is on hold: ${said(m, root)}. It ends when: ${m.meta.until}. Leave it unchanged and tell ${helper ? 'the agent that started you' : 'the person'} why. ${overYet(m, root, repo, host, helper)}`;
 
 // Results in core's own terms (see host.js); the adapter turns them into what its host reads.
 /** @param {string} reason @returns {Result} */
@@ -117,11 +126,11 @@ export function contextOut(text) { return { context: text }; }
 // --- before a tool call -----------------------------------------------------------------------------
 
 /** @param {Where & { file?: string }} input */
-export function checkHoldWrite({ rules, root, cwd, file, repo = null, host }) {
+export function checkHoldWrite({ rules, root, cwd, file, repo = null, host, helper }) {
   if (!rules.hold.length || !file) return null;
   const r = relPath(root, path.resolve(cwd || root, file));
   const h = holdFor(rules.hold, r, root);
-  return h && r ? denyOut(holdNote(h, root, r, repo, host)) : null;
+  return h && r ? denyOut(holdNote(h, root, r, { repo, host, helper })) : null;
 }
 
 // A write under a hold that ended in the last week: said once per session, so the agent can tell the
@@ -166,20 +175,20 @@ export function noteLines({ notes, root, subject, told = [], also = null }) {
 }
 
 /** @param {Where & { file?: string }} input */
-export function checkHoldRead({ rules, root, cwd, file, repo = null }) {
+export function checkHoldRead({ rules, root, cwd, file, repo = null, host, helper }) {
   if (!rules.hold.length || !file) return null;
   const r = relPath(root, path.resolve(cwd || root, file));
   const h = holdFor(rules.hold, r, root);
-  return h && r ? contextOut(holdNote(h, root, r, repo)) : null;
+  return h && r ? contextOut(holdNote(h, root, r, { repo, host, helper })) : null;
 }
 
 /** @param {Where & { command: string }} input */
-export function checkHoldBash({ rules, root, cwd, command, others, repo = null, host }) {
+export function checkHoldBash({ rules, root, cwd, command, others, repo = null, host, helper }) {
   if (!rules.hold.length) return null;
   for (const { p, at } of writesIn(command, { root, cwd }, others)) {
     for (const h of rules.hold) {
       const g = hitsPath(p, h.meta.paths, at);
-      if (g) return denyOut(holdNote(h, root, p.startsWith(':') || p === '.' ? `${g} (this command would change it)` : p, repo, host));
+      if (g) return denyOut(holdNote(h, root, p.startsWith(':') || p === '.' ? `${g} (this command would change it)` : p, { repo, host, helper }));
     }
   }
   return null;

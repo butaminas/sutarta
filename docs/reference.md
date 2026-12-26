@@ -226,11 +226,13 @@ You are asked whenever less would hold than before, for every kind of rule: see 
 
 ### A rule that may be none
 
-Three more things are held back once. Claude is told what sutarta sees and runs the same command again if it is right; you aren't asked.
+Five more things are held back once. Claude is told what sutarta sees and runs the same command again if it is right; you aren't asked.
 
 - **A rule kept as yours of which you said no word** in this session, nor in a remark sutarta kept from an earlier one: often a line of Claude's own instructions. Not asked after a plain "yes" or "ok" from you, when you wrote letters English doesn't have (it may be a translation), for lessons, or when what you said can't be read.
 - **A rule about a command that a block in force here stops.** Claude is told of the block, and that only you can lift it. Not asked when the rule forbids the command too, or for a block that only reminds.
 - **An end that doesn't fit the words**: `--until 'today'` with a later `--ends`, "until Friday" said on a Friday, which can mean today or a week from now, or a weekday and a date that disagree ("Friday 31 December"). For the last two the same command again takes the later day.
+- **A block that Claude found in a file** (`--written`) while doing something else. It is told to follow the rule, not to record it as yours. Not asked when you brought up that file or your docs, forbade something or objected ("never", "stop", "my data is gone"), or named the command or two words of the rule. Asking to have the command run doesn't count. When what you said can't be read, or is in letters English doesn't have, it is saved.
+- **A hold that may stop more than you meant.** Claude is told how many files it would stop, that new code in them is stopped too, and until when. Not asked when you named the files or their folder and the hold's text only says to leave them alone, or when it takes the place of another. If you meant something in the files, or how to work, it is to become a convention or a task rule, and Claude tells you in one line that it isn't a hold. The same command means the same text, files, end, repos and audience, in the same session.
 
 ### A rule that covers nothing
 
