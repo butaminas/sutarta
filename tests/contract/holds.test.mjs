@@ -308,7 +308,7 @@ contract('a refusal, and the list at session start, say to ask whether the hold 
   s.says('Hands off docs until Ben says so.');
   const id = idIn(ok(hold(s, 'docs/**', { until: 'Ben says so', ends: 'none' })));
   const later = host.session(root, { data: s.data });
-  assert.match(later.first.context, /touches a hold; if it asks for just what a hold stops, don't leave that out in silence: ask whether the hold is over:\n- on hold, docs/);
+  assert.match(later.first.context, /for these tasks and holds; if a hold stops part of it, ask if the hold is over:\n- on hold, docs/);
   later.says('Fix the typo in docs/CONTRIBUTING.md.');
   for (const call of [edit('docs/CONTRIBUTING.md'), shell("sed -i '' 's/a/b/' docs/CONTRIBUTING.md")]) {
     const { refused } = later.tries(call);

@@ -1300,7 +1300,8 @@ function inForceLines(ctx, { loads = true, kinds = ['task', 'hold', 'block', 'mo
   if (all.some((r) => r.long && out.includes(r.line))) out.push('(a rule above that is cut with … goes on: read it whole with sutarta list before a request it is about)');
   if (cutRules) out.push(`(${cutRules} more, which come up at their command or edit: sutarta list)`);
   if (cutFiles) out.push(`(${cutFiles} more lines are recorded in the project's instruction files)`);
-  return `${P}rules in force now, with who set each. Before each request, however worded, check whether it is one of these tasks or touches a hold${out.some((l) => l.startsWith('- on hold, ')) ? "; if it asks for just what a hold stops, don't leave that out in silence: ask whether the hold is over" : ''}:\n${out.join('\n')}${ending}`;
+  // What to do about a hold in the way is said here too: an agent may never try the edit, so never read the refusal.
+  return `${P}rules in force now. Check each request, however worded, for these tasks and holds; if a hold stops part of it, ask if the hold is over:\n${out.join('\n')}${ending}`;
 }
 /** A helper agent starts. @param {Ctx} ctx @param {{ loads?: boolean }} [opts] @returns {Result|null} */
 export function helperStart(ctx, opts) {
