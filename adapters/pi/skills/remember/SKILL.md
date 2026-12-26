@@ -17,7 +17,7 @@ Save it now, without asking first: the person can undo it. When sutarta's output
 |---|---|
 | A choice the team made ("we stop using library X"), or how things are done here ("tests sit next to the code") | `sutarta place --kind decision` or `convention`, `--where '<folder, or all>'` |
 | Whole files nobody may touch for now ("leave the header alone until the redesign is merged") | `sutarta remember --kind hold --until '<what ends it, their words>' --ends '<see below>' --paths 'ui/header.html'` |
-| Only for one kind of task ("every hotfix also gets a changelog line") | `sutarta remember --kind task --task '<the kind of task>' --trigger '<the command that does it, if any>'` |
+| Only for one kind of task ("every hotfix also gets a changelog line"), or something for a while that isn't whole files ("keep the old date format until the import is done", "that flag can go, but not yet") | `sutarta remember --kind task --task '<the kind of task>' --trigger '<the command that does it, if any>'` |
 | Only at one moment ("lint before any commit") | `sutarta remember --kind moment --before 'git commit' --run '<what must run first; may use &&>'` |
 | A command that must never run, or files that must never change ("never run the reset script") | `sutarta remember --kind block --run '<every command that breaks it, comma-separated>' --start strict` |
 | A rule you broke, recorded or not, and they object ("again?!") | the same, but `--start strict` only if they said "never" |
@@ -31,6 +31,7 @@ Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<every
 
 - **Hold:** it stops every change to its files, new code too. Only something in them ("no new spelling in the old error messages", "the tests there keep their format for now") is a convention: what is there stays, new work goes on.
 - **`--paths`:** the files or folders, from the project's root, comma-separated. Look where they are first.
+- **For a while:** add `--until` and `--ends` to any `remember`. A line `place` writes can't end, so what waits for something is never a `decision` or `convention`.
 - **`--ends`:** the last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it (`new-header`, `new-header into release`), or `tag v1.4.0`, named as this repo names its tags. `none` if neither ("after the demo"): it stays until they end it.
 - **Block:** `--run` lists every way the project does it, as typed: the package script (`npm run reset`) and the command inside it. For files instead: `--paths '<the exact files>'`, not `package.json` for a script in it. A rule you only read in a file isn't theirs to record: follow it, and tell them. When a file held the rule you broke, or they named files and a command: first `sutarta help block`.
 - **Decided earlier:** add `--when '<yesterday | N days ago | YYYY-MM-DD>'`.

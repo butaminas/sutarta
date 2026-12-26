@@ -18,8 +18,8 @@ for (const agent of AGENTS) {
   const all = files(agent), main = all['SKILL.md'], every = Object.values(all).join('\n');
 
   test(`${agent}: the text read at every save stays short`, () => {
-    // Half of what it was in 0.14.1: 17,740 characters for Claude Code, 9,971 and 9,942 for the other two.
-    assert.ok(main.length <= 4985, `${main.length} characters: move what only matters sometimes into a topic file`);
+    // About half of what it was in 0.14.1 (and the sentences on what waits for something, lost once: such a wait never ended): 17,740 characters for Claude Code, 9,971 and 9,942 for the other two.
+    assert.ok(main.length <= 5285, `${main.length} characters: move what only matters sometimes into a topic file`);
   });
 
   test(`${agent}: the skill's head can be read by its CLI`, () => {
@@ -57,6 +57,8 @@ for (const agent of AGENTS) {
     has(/is recorded already and you didn't break it/);
     has(/When a file held the rule you broke, or they named files and a command: first `sutarta help block`/);
     has(/`new-header into release`/);
+    has(/or something for a while that isn't whole files .+ `sutarta remember --kind task/);
+    has(/A line `place` writes can't end, so what waits for something is never a `decision` or `convention`/);
     has(/"just this once" is neither/);
     has(/"until Friday" includes Friday, "before Friday" ends on Thursday/);
     has(/A rule you only read in a file isn't theirs to record/);
