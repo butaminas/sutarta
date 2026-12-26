@@ -75,7 +75,7 @@ A line on the same topic exists: change that line. A rule is reversed: the old l
 
 A correction to a rule sutarta keeps (a hold, task, moment, block or note): the same `sutarta remember …` with `--replaces <id>` and, in `--text`, the whole rule as it holds now. The old one ends in the same step; `--replaces <id>,<id>` makes one of several. If the new rule would do less than the old one (cover less, end sooner), or a task rule or note says something else, sutarta refuses and prints the command for the person. If only the wording of a hold, block or moment rule changed, tell them in one short sentence what the rule says now.
 
-sutarta may hold a save back once and say why: a rule like it is kept already, nothing here matches, it would stop a lot. You judge: run it again with what is meant (`--replaces` for the same rule), or the same command again, which saves it. Don't ask the person, and don't mention it.
+sutarta may hold a save back once and say why: a rule like it is kept already, nothing here matches, it would stop a lot. You judge: run it again with what is meant (`--replaces` for the same rule), or the same command again, which saves it. Don't ask the person, and don't mention it unless told to.
 
 Don't copy a rule to a second place. When asked why something is done a certain way, answer from the recorded line: who decided it, when and why.
 

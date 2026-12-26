@@ -290,7 +290,7 @@ contract('a hold that may stop more than was meant is asked about once, with wha
   s.says('New messages are in British English. Leave the old ones as they are, Tom reads them first.');
   const first = wide(s);
   assert.equal(first.status, 4, first.stdout);
-  assert.match(first.stderr, /nothing was saved yet: this hold would stop every change to \d+ files \(ui\/src\/.*, …\), new code in them too, until the person ends it\. .*run the same command again.*only something in them.*a convention with sutarta place.*don't ask the person/);
+  assert.match(first.stderr, /nothing was saved yet: this hold would stop every change to \d+ files \(ui\/src\/.*, …\), new code in them too, until the person ends it\. .*run the same command again.*only something in them.*a convention with sutarta place.*tell them in one line that it isn't a hold\. You judge which; don't ask the person/);
   quiet(s.tries(edit('ui/src/styles.css')), 'nothing was saved');
   ok(wide(s));
   assert.ok(s.tries(edit('ui/src/styles.css')).refused);

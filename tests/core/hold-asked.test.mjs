@@ -14,6 +14,9 @@ test('files the person named, and nothing narrower: saved without a question', (
     ['Nobody touches the billing code until the audit is done.', 'src/billing/**', 'Nobody touches the billing code in src/billing until the audit is done.', 'the audit is done'],
     ['nothing under server/api changes until we tagged v0.4.0, QA is on it', 'server/api/**', 'Nothing under server/api changes until v0.4.0 is tagged.', 'we have tagged v0.4.0'],
     ['typings/index.d.ts is frozen until January 20', 'typings/index.d.ts', 'typings/index.d.ts is frozen until January 20.', 'January 20'],
+    ['No edits in docs/ by anyone, humans or agents, until Friday.', 'docs/**', 'No edits in docs/ by anyone, humans or agents', 'Friday'],
+    ['Leave docs alone, legal is reviewing them', 'docs/**', 'Leave docs alone, legal is reviewing them', 'legal is done'],
+    ["don't touch the login page", 'src/login/**', 'Do not touch the login page', 'I say so'],
     ['hands off the readme for now, Ana is in it', 'README.md', 'Leave the README alone', 'Ana is done'],
   ]) assert.equal(asked(c), false, c[2]);
   assert.equal(holdUnsaid(['src/**'], 'Leave the texts', [], () => null), false, 'nothing is known of what was said');
@@ -25,6 +28,8 @@ test('files they did not name, or something in them: asked', () => {
     ["from now on ids are uuids. don't convert the ones there yet", 'server/ids.js', 'Do not convert existing ids.'],
     ['Do not change the API calls in ui/src/stores until the new API ships.', 'ui/src/stores/**', 'Do not change API calls in ui/src/stores', 'the new API ships'],
     ['Just for today I keep my commits to one file each.', '**', 'I keep my commits to one file each.', 'today'],
+    ['leave docs alone, the old pages at least, legal is reviewing them', 'docs/**', 'Leave the old docs alone, legal is reviewing them'],
+    ["don't touch the header of the login page", 'src/login/**', 'Do not touch the header of the login page'],
     ['senų klaidų tekstų dabar neliesk', 'src/**', 'Senų klaidų tekstų nekeisti.'],
   ]) assert.equal(asked(c), true, c[2]);
 });
