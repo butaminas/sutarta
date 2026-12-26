@@ -91,12 +91,12 @@ const nth = (/** @type {string[]} */ names, /** @type {string} */ w) => (w.lengt
 /**
  * The last day that words name exactly ("just for today", "until Friday", "the end of the week", "31 December"), counted
  * from the day they were said; null: they name none. or: the later day they may mean as well ("until Friday", said on a
- * Friday). fits: may this day be meant by them? ("until Friday" may leave Friday out.)
+ * Friday). fits: may this day be meant by them? ("until Friday" includes Friday: a rule that ends a day early is gone unseen.)
  * @param {string|undefined} words @param {string} [said] @returns {{ day: string, or?: string, fits: (day: string) => boolean }|null}
  */
 export function dayNamed(words, said = localDate(new Date())) {
   const from = (/** @type {string} */ day, /** @type {number} */ n) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return localDate(d); };
-  let w = String(words || '').toLowerCase().replace(/['"`‘’“”]/g, '').replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+  let w = String(words || '').toLowerCase().replace(/['"`‘’“”]/g, '').replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').replace(/([a-z]{3})\. (?=\d)/g, '$1 '); // Jan. 8
   w = w.replace(/^(?:just |only )?(?:(?:for|until|till|through) )?/, '');
   const before = /^before /.test(w);
   if (before) w = w.slice(7);
@@ -106,7 +106,7 @@ export function dayNamed(words, said = localDate(new Date())) {
   /** @param {string} day @param {string} [or] */
   const on = (day, or) => {
     const days = [day, ...(or ? [or] : [])].map((d) => (before ? from(d, -1) : d));
-    return { day: days[0], ...(or ? { or: days[1] } : {}), fits: (/** @type {string} */ d) => days.some((x) => d === x || (!before && x > said && d === from(x, -1))) };
+    return { day: days[0], ...(or ? { or: days[1] } : {}), fits: (/** @type {string} */ d) => days.includes(d) };
   };
   if (/^(?:today|tonight)$/.test(w) || (whole && w === 'day')) return before ? null : on(said);
   if (w === 'tomorrow') return on(from(said, 1));

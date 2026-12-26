@@ -11,8 +11,13 @@ test('the last day, counted from the day it was said', () => {
     ['tomorrow', '2026-12-24'], ['until end of tomorrow', '2026-12-24'], ['before tomorrow', WED],
     ['Friday', FRI], ['till fri', FRI], ['this Friday', FRI], ['until Friday is over', FRI], ['before Friday', '2026-12-24'], ['before Friday', '2026-12-31', FRI], ['Monday', '2026-12-28'], ['next Friday', '2027-01-01', FRI],
     ['the end of the week', '2026-12-27'], ['for this week', '2026-12-27'], ['end of this week', '2026-12-27'], ['the end of the week', '2026-12-27', '2026-12-27'],
-    ['2027-02-01', '2027-02-01'], ['until 2027-02-01', '2027-02-01'], ['Friday 2027-01-01', '2027-01-01'], ['31 December', '2026-12-31'], ['December 31st', '2026-12-31'], ['the 3rd of January', '2027-01-03'], ['Jan 3, 2028', '2028-01-03'], ['before 1 January', '2026-12-31'],
+    ['2027-02-01', '2027-02-01'], ['until 2027-02-01', '2027-02-01'], ['Friday 2027-01-01', '2027-01-01'], ['31 December', '2026-12-31'], ['December 31st', '2026-12-31'], ['Jan. 8', '2027-01-08'], ['the 3rd of January', '2027-01-03'], ['Jan 3, 2028', '2028-01-03'], ['before 1 January', '2026-12-31'],
   ]) { const d = dayNamed(words, said); assert.equal(d?.day, day, words); assert.equal(d.or, undefined, words); }
+});
+test('the day before is another one: until Friday includes Friday', () => {
+  for (const [words, day, early] of [['Friday', FRI, '2026-12-24'], ['jan 8', '2027-01-08', '2027-01-07'], ['until 31 December', '2026-12-31', '2026-12-30'], ['before Friday', '2026-12-24', WED]]) {
+    assert.deepEqual([day, early].map(dayNamed(words, WED).fits), [true, false], words);
+  }
 });
 test('two days where the words can mean two', () => {
   assert.deepEqual([dayNamed('Friday', FRI).day, dayNamed('Friday', FRI).or], [FRI, '2027-01-01']);

@@ -88,6 +88,7 @@ const HELP = (/** @type {string} */ title) => `${title}
   sutarta check                      does what is staged break a hold or a block? Exit code 5 if it does
   sutarta hook install|remove|status   the git hook that runs the check before each commit (the person approves installing and removing it)
   sutarta status                     where this project's memories are kept
+  sutarta help block|change|lesson|repos   more on one of them, for the agent
   sutarta place … --repos <names>|all   a convention or decision for other repos: each places it at its next session
   sutarta place --from <id> [--decline '<their words>']   place (or, on the person's no, decline) one kept for this repo
   with a shared space:
@@ -635,7 +636,18 @@ function warned(store) { const hurt = hurtIn(store); if (hurt) err(hurt); return
 
 /** The commands: each returns the exit code. @type {Record<string, (args: Args) => number>} */
 const commands = {
-  help() { out(HELP(host.words.title)); return 0; },
+  help({ pos: [topic] }) {
+    if (topic === undefined) { out(HELP(host.words.title)); return 0; }
+    // The parts of the remember skill that only matter sometimes lie next to it. Printed by the command, since an agent
+    // that reads a file outside the project may have to ask the person first.
+    const dir = path.join(host.pluginDir || '', 'adapters', host.name, 'skills/remember');
+    /** @type {string[]} */
+    let topics = [];
+    try { topics = fs.readdirSync(dir).filter((f) => /^[a-z]+\.md$/.test(f)).map((f) => f.slice(0, -3)).sort(); } catch { /* a host without a skill */ }
+    if (!topics.includes(topic)) throw new Refusal(2, `sutarta help: there is nothing on "${oneLine(topic, 40)}".${topics.length ? ` There is: ${topics.join(', ')}.` : ''} sutarta help alone lists every command.`);
+    out(fs.readFileSync(path.join(dir, `${topic}.md`), 'utf8').trimEnd());
+    return 0;
+  },
 
   status() {
     const project = projectHere();
@@ -848,7 +860,7 @@ const commands = {
       const orDay = meta.last_day ? ` or after ${meta.last_day}` : '', tags = meta.tag ? newestTags(endRoot) || [] : [];
       ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${orDay}.`
         : meta.tag ? ` It ends by itself once git here has the tag ${meta.tag} (${tags.length ? `its newest: ${tags.join(', ')}` : 'it has none yet'})${orDay}. Only that exact name counts.`
-        : meta.last_day ? ` It ends by itself after ${new Date(meta.last_day + 'T12:00:00').toLocaleDateString('en', { weekday: 'long' })} ${meta.last_day}.`
+        : meta.last_day ? ` It ends by itself after ${new Date(meta.last_day + 'T12:00:00').toLocaleDateString('en', { weekday: 'long' })} ${meta.last_day}, that day included.`
         : ` No day, branch or tag ends it by itself, so it stays until: sutarta end <id> --why '…'.`;
       // The branch or tag is in this repo, but no repo in scope is this one: nothing there can see it.
       if (plan && endsInGit(meta) && !endsIn && !plan.parts.some((p) => p.home !== null && (p.names.includes('*') ? Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home)))) {
@@ -918,8 +930,8 @@ const commands = {
     const several = !plan && meta.audience === 'team' && severalRepos(store);
     const bare = plan ? null : nothingHere(project.root, { kind, text, paths: meta.paths, runs: [meta.run || []].flat(), several }, store);
     const lost = kind === 'note' ? (() => { try { return filesAsk(project, store, plan, meta.files, text); } catch { return ''; } })() : '';
-    // With --replaces the person may have approved it already, so nothing more is asked.
-    const first = olds.length ? [] : [
+    // With --replaces the person may have approved it already, with both ends before them: then nothing more is asked.
+    const first = olds.length ? [lessens(opt, () => ({ store, project, dataRoot, env: host.env })) ? '' : endAsk()] : [
       writtenIn !== undefined ? writtenAsk(store, text, writtenIn, () => host.heard()) : saidAsk(project, store, { text, who }, [run, given, task, trigger, before, about, opt.files], () => withDrafts(store, host.heard())),
       !plan && (kind === 'task' || kind === 'moment') ? blockAsk(store, project, text, [trigger, before, run]) : '',
       endAsk()];
@@ -1248,7 +1260,7 @@ const commands = {
         : meta.kind === 'block' ? ` ${meta.state === 'active' ? 'blocks' : 'watches'}: ${[...(meta.run || []), ...(meta.paths || [])].join(', ')}${until}` : '';
       const who = store.team ? (meta.audience === 'team' ? '  [team]' : '  [just you]') : '';
       const scope = where.has(meta.id) ? `  (in ${where.get(meta.id)})` : Array.isArray(meta.repos) ? `  (applies in ${meta.repos.join(', ')})` : '';
-      out(`${meta.id}  ${meta.kind}${meta.status === 'ended' || past.has(meta.id) ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}`);
+      out(`${meta.id}  ${meta.kind}${meta.status === 'ended' || past.has(meta.id) ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}${meta.why ? `\n  Why: ${oneLine(meta.why, 300)}` : ''}`);
     }
     // An agent that has only the id makes up the rest of a command that it can't run itself.
     if (!host.asks && host.env.SUTARTA_SESSION && items.some(({ meta }) => meta.status !== 'ended' && meta.kind !== 'note')) out(`To end one, the person runs this in their own terminal, ${folder()}, with its id from above:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`);

@@ -7,11 +7,20 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - **Before you end or replace a rule, you see when it would end by itself:** your words, and the day, branch or tag recorded beside them ("until the audit is done, at the latest 2027-03-08"). The question for a rule of this repo named no end at all.
+
+## [0.16.0] - 2026-12-26
+
+### Changed
+
+- **Recording a rule costs less.** What the agent reads for it is about half as long as before in Codex and pi, and 70% shorter in Claude Code. What only matters sometimes (blocks in detail, corrections, lessons from a failure, other repos, usage stats) it now reads when needed, with `sutarta help <topic>`.
 - **A hold or a block of another repo can be ended from where you work.** The refusal named `sutarta end <id>`, but that found no such rule, even after your yes. The id is now enough for a repo near this one or one the session ran into, and you see which repo it is and the whole rule before you say yes. An id that is in no repo it can reach, or in more than one, ends nothing: the answer names where it looked.
+- The agent is told to judge first whether something you said is meant to last, and to open the skill only then. A remark about the moment ("I'm in that file right now") could load it for nothing.
 
 ### Fixed
 
+- **"Until 8 January" includes 8 January.** A hold saved with 7 January as its last day was kept like that without a word, and was gone a day early. The agent is now told once and picks. You aren't asked.
 - **A block on files is listed when a session starts**, as a hold is; one that only holds back a first try is listed as a reminder. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
+- **Asked why a rule holds, the agent is told where to look:** who decided it, when and why. For holds, blocks and rules for a task or moment it often wasn't, and `sutarta list` left out the reason.
 
 ## [0.15.0] - 2026-12-26
 
@@ -470,7 +479,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/butaminas/sutarta/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/butaminas/sutarta/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/butaminas/sutarta/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/butaminas/sutarta/compare/v0.13.0...v0.14.0
