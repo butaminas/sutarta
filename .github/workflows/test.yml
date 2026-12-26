@@ -59,7 +59,7 @@ jobs:
     name: older git (Ubuntu ${{ matrix.ubuntu }})
     runs-on: ubuntu-latest
     container: ubuntu:${{ matrix.ubuntu }}
-    timeout-minutes: 10
+    timeout-minutes: 15 # they take 6 to 9.5 on a shared runner
     strategy:
       fail-fast: false
       matrix:

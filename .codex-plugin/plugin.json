@@ -1,6 +1,6 @@
 {
   "name": "sutarta",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "Project memory for Codex (experimental): what you decided is kept, comes back when it matters, and stops what you said to leave alone.",
   "author": {
     "name": "Mindaugas Kristutis"
