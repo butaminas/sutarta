@@ -13,7 +13,7 @@ const read = (f) => fs.readFileSync(fileURLToPath(new URL(`../../../adapters/cla
 const skill = read('SKILL.md'), lesson = read('lesson.md');
 
 test('a rule from the person: the reason is theirs, none when they gave none, never invented', () => {
-  assert.match(skill, /`--why '<the reason they gave, in their words>'`\. If they gave none, `--why none`\. Never supply one yourself: a guess comes back later as their reason\./);
+  assert.match(skill, /`--why '<their reason, their words>'`\. If they gave none, `--why none`\. Never supply one yourself: a guess comes back as their reason\./);
   // The rule for a person's reason is not weakened by the lesson case, which stands with the lessons.
   assert.doesNotMatch(skill, /cause the failure showed/);
 });
