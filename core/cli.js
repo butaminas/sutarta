@@ -15,7 +15,7 @@ import { certainAt, maybeSecrets } from './secrets.js';
 import { asked, markOf } from './guess.js';
 import { PROV, rulePart, normLine } from './text.js';
 import { damageSaid } from './damage.js';
-import { dayAbout, dayNamed, endGiven, endsOn, endsInGit, newestTags, conditionMet, noteTopics, over, taskWords } from './rules.js';
+import { dayNamed, endGiven, endsOn, endsInGit, newestTags, conditionMet, noteTopics, over, taskWords } from './rules.js';
 import { commands as shellCommands } from './shell.js';
 import { canonical, asScript, tooBroad } from './rules.js';
 import { envFor, noteAgent, togetherStatus } from './together.js';
@@ -850,14 +850,14 @@ const commands = {
       }
       if (!end && givenEnd !== undefined) throw new Refusal(2, `sutarta remember: --ends '${givenEnd}' is neither a day (YYYY-MM-DD), a branch git knows here, nor 'tag <name>' (a day and one of the others at most; one of each at most). Give one that is, or none: the rule then stays until the person ends it.`);
       Object.assign(meta, end);
-      const named = inWords && !endsInGit(meta) ? (meta.last_day && givenEnd !== undefined ? dayAbout(until, said) : dayNamed(until, said)) : null;
+      const named = inWords && !endsInGit(meta) ? dayNamed(until, said) : null;
       if (named) endAsk = () => dayAsk(store, text, { until, given: givenEnd, day: meta.last_day || undefined, said }, named);
       // A note comes up in every repo of the space, and only this one has the branch or tag.
       if (kind === 'note' && !plan && endsInGit(meta)) meta.ends_in = store.team?.name;
       const orDay = meta.last_day ? ` or after ${meta.last_day}` : '', tags = meta.tag ? newestTags(endRoot) || [] : [];
       ends = meta.branch ? ` It ends by itself once ${meta.branch} is merged into ${meta.into}${endsIn ? ` in ${endsIn}` : ''}${orDay}.`
         : meta.tag ? ` It ends by itself once git here has the tag ${meta.tag} (${tags.length ? `its newest: ${tags.join(', ')}` : 'it has none yet'})${orDay}. Only that exact name counts.`
-        : meta.last_day ? ` It ends by itself after ${new Date(meta.last_day + 'T12:00:00').toLocaleDateString('en', { weekday: 'long' })} ${meta.last_day}.`
+        : meta.last_day ? ` It ends by itself after ${new Date(meta.last_day + 'T12:00:00').toLocaleDateString('en', { weekday: 'long' })} ${meta.last_day}, that day included.`
         : ` No day, branch or tag ends it by itself, so it stays until: sutarta end <id> --why '…'.`;
       // The branch or tag is in this repo, but no repo in scope is this one: nothing there can see it.
       if (plan && endsInGit(meta) && !endsIn && !plan.parts.some((p) => p.home !== null && (p.names.includes('*') ? Object.hasOwn(p.room.repos, p.home) : p.names.includes(p.home)))) {

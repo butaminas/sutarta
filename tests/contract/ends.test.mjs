@@ -322,18 +322,12 @@ contract('an end one day before the one the words name is asked about once; the 
   assert.match(ok(hold('2099-01-07')).stdout, /after Wednesday 2099-01-07/);
 });
 
-contract('an end one day early is seen behind more words too, and when it corrects a rule', (host) => {
+contract('an end one day early is asked about in a correction too, where nobody has to approve it', (host) => {
   const s = host.session(host.project());
   s.says('Nothing new in server/ until jan 8 2099, sales shows it.');
   const hold = (until, ends, ...more) => s.agentRuns(['remember', '--kind', 'hold', '--text', 'Nothing new in server/', '--who', 'me', '--why', 'sales shows it', '--until', until, '--ends', ends, '--paths', 'server/**', ...more]);
-  for (const until of ['by jan 8 2099', 'Jan. 8 2099', 'jan 8 2099 (sales demo)', 'jan 8 2099, sales shows it', 'up to jan 8 2099', 'jan 8 2099 inclusive']) {
-    const r = hold(until, '2099-01-07');
-    assert.equal(r.status, 4, until);
-    assert.match(r.stderr, /is --ends 2099-01-08, but --ends 2099-01-07 is another day/, until);
-  }
-  // A right end, and one whose words may mean another day: not asked about.
-  const id = idIn(ok(hold('jan 5 2099, sales shows it', '2099-01-05')));
-  // Corrected to a later end, which nobody has to approve: asked. The same command again keeps it.
+  const first = ok(hold('jan 5 2099', '2099-01-05')), id = idIn(first);
+  assert.match(first.stdout, /after Monday 2099-01-05, that day included\./);
   assert.match(hold('jan 8 2099', '2099-01-07', '--replaces', id).stderr, /is --ends 2099-01-08, but --ends 2099-01-07 is another day/);
   ok(hold('jan 8 2099', '2099-01-07', '--replaces', id));
 });
