@@ -53,13 +53,18 @@ test('a message Claude Code wrote down as not typed by the person is kept no lon
 
 test('the hook returns at once: the judge runs after it, and the end of the turn does not wait for it', () => {
   const root = project();
-  const s = session(root, undefined, { SUTARTA_JUDGE: 'sleep 60; echo LESSON' });
+  const by = path.join(tmpdir(), 'pid'), s = session(root, undefined, { SUTARTA_JUDGE: `echo $PPID > '${by}'; sleep 60; echo LESSON` });
   const t0 = Date.now();
   s.prompt('The export has to stay under two seconds.');
   assert.ok(Date.now() - t0 < 20000, `${Date.now() - t0} ms`);
   const t1 = Date.now();
   s.stop();
   assert.ok(Date.now() - t1 < 30000, `${Date.now() - t1} ms`);
+  // It would write its answer after this file has ended, into a folder that is gone by then: ended here, with its sleep.
+  const pid = () => (fs.existsSync(by) ? Number(fs.readFileSync(by, 'utf8')) : 0);
+  for (let i = 0; i < 300 && !pid(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  assert.ok(pid() > 1, 'the judge runs');
+  process.kill(-pid(), 'SIGKILL');
 });
 
 test('the rules in force reach a helper agent, and come back after the conversation is summarised', () => {
