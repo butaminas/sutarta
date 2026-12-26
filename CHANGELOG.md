@@ -6,7 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
-- **Recording a rule costs less.** What the agent reads for it is at most half as long as before, on all three agents. What only matters sometimes (blocks in detail, corrections, lessons from a failure, other repos, usage stats) it now reads when needed, with `sutarta help <topic>`.
+- **Recording a rule costs less.** What the agent reads for it is about half as long as before in Codex and pi, and 70% shorter in Claude Code. What only matters sometimes (blocks in detail, corrections, lessons from a failure, other repos, usage stats) it now reads when needed, with `sutarta help <topic>`.
 - The agent is told to judge first whether something you said is meant to last, and to open the skill only then. A remark about the moment ("I'm in that file right now") could load it for nothing.
 
 ### Fixed

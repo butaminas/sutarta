@@ -7,7 +7,7 @@ description: Save what the person says should hold beyond this task, such as a d
 
 Save it now, without asking first: the person can undo it. When sutarta's output says to ask them, ask and wait for their answer.
 
-**Not worth saving:** what only matters for the task at hand, or is recorded already and you didn't break it. What only holds while they are at it ("hang on with the README, I'm in it") you just heed. What holds for a time ("just for today", "until Friday") is recorded with that end: `--until` and `--ends`.
+**Not worth saving:** what only matters for the task at hand, or is recorded already and you didn't break it. What only holds while they are at it ("hang on with the README, I'm in it") you just heed. What holds for a time ("just for today", "until Friday") is recorded with that end.
 
 **Never a secret** (a key, token, password or `.env` value), even when the person says it: tell them the value isn't kept. Record the rest only if it still says something useful, naming the secret instead ("the staging DB password"). sutarta stops only what it can be sure of; the rest is yours to judge.
 
@@ -29,9 +29,9 @@ Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<every
 
 `place` prints a file and an exact line: make that edit with Edit or Write, exactly as printed.
 
-- **Hold:** it stops every change to its files, new code too. Only something in them ("no new spelling in the old error messages", "the tests there keep their format for now") is a convention: what is there stays, new work goes on.
+- **Hold:** it stops every change to its files, new code too. Only something in them ("no new spelling in the old error messages", "the tests there keep their format for now") is a convention: what is there stays, new work goes on. When it waits for something, it is a task rule with that end.
 - **`--paths`:** the files or folders, from the project's root, comma-separated. Look where they are first.
-- **For a while:** add `--until` and `--ends` to any `remember`. A line `place` writes can't end, so what waits for something is never a `decision` or `convention`.
+- **For a while:** add `--until` and `--ends` to any `remember`. A line `place` writes can't end, so what waits for something is never a `decision` or `convention`. "For now" with nothing that ends it stays a convention.
 - **`--ends`:** the last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it (`new-header`, `new-header into release`), or `tag v1.4.0`, named as this repo names its tags. `none` if neither ("after the demo"): it stays until they end it.
 - **Block:** `--run` lists every way the project does it, as typed: the package script (`npm run reset`) and the command inside it. For files instead: `--paths '<the exact files>'`, not `package.json` for a script in it. A rule you only read in a file isn't theirs to record: follow it, and tell them. When a file held the rule you broke, or they named files and a command: first `sutarta help block`.
 - **Decided earlier:** add `--when '<yesterday | N days ago | YYYY-MM-DD>'`.
