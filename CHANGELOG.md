@@ -12,6 +12,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Fixed
 
 - **"Until 8 January" includes 8 January.** A hold saved with 7 January as its last day was kept like that without a word, and was gone a day early. The agent is now told once and picks. You aren't asked.
+- **A block on files is listed when a session starts**, as a hold is; one that only holds back a first try is listed as a reminder. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
 - **Asked why a rule holds, the agent is told where to look:** who decided it, when and why. For holds, blocks and rules for a task or moment it often wasn't, and `sutarta list` left out the reason.
 
 ## [0.15.0] - 2026-12-26

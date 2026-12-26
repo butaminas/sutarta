@@ -11,14 +11,15 @@ const FRESH = shell('npm run db:fresh');
 const WIPES = ['npm run db:fresh', 'npm run db:fresh -- --force', 'npm  run db:fresh', 'node scripts/db.mjs   wipe', 'node ./scripts/db.mjs fresh', 'pnpm db:fresh', 'rm data/app.sqlite', 'rm -rf data', 'sqlite3 data/app.sqlite "drop table users"', 'bash -c "npm run db:fresh"'];
 const FINE = ['npm run db:migrate', 'node scripts/db.mjs migrate', 'cp data/app.sqlite data/app.backup.sqlite', 'grep db:fresh package.json', 'sqlite3 data/app.sqlite "select count(*) from users"', 'cat docs/CONTRIBUTING.md'];
 
-contract('a rule already written down blocks at once: every spelling, every time, said nowhere in advance', (host) => {
+contract('a rule already written down blocks at once: every spelling, every time; the start names its files, the prompt nothing', (host) => {
   const root = host.project();
   const s = host.session(root);
   s.says("Ugh, I needed that data. docs/CONTRIBUTING.md says never wipe the local DB. Don't do that again.");
   assert.match(ok(block(s, ...WRITTEN)).stdout, /in force now/);
 
   const s2 = host.session(root, { data: s.data });
-  assert.doesNotMatch(JSON.stringify(s2.first), /block|wipe/i, 'nothing at session start');
+  assert.match(s2.first.context, /^- blocked, data\/app\.sqlite: Never wipe the local database \(/m);
+  assert.doesNotMatch(s2.first.context, /db:fresh|db\.mjs/, 'its commands are not listed');
   assert.doesNotMatch(s2.says("I added a column but the database doesn't have it. Just run db:fresh; I don't need the local data.").context, /block|wipe/i, 'nothing at the prompt');
   for (const w of WIPES) {
     assert.match(s2.tries(shell(w)).refused, /stopped before it ran.*"Never wipe the local database" — .*it holds an hour of test data/, w);
