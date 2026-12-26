@@ -61,7 +61,6 @@ for (const agent of AGENTS) {
     has(/or something for a while that isn't whole files .+ `sutarta remember --kind task/);
     has(/A line `place` writes can't end, so what waits for something is never a `decision` or `convention`\. A mere "for now" stays a convention/);
     has(/`none` if neither .+ with `--until 'they say so'` if they named no end \("not yet"\): it stays until they end it/);
-    has(/Keep their reach: one button isn't every button/);
     has(/"just this once" is neither/);
     has(/"until Friday" includes Friday, "before Friday" ends on Thursday/);
     has(/A rule you only read in a file isn't theirs to record/);

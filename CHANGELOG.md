@@ -7,7 +7,6 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - **Before you end or replace a rule, you see when it would end by itself:** your words, and the day, branch or tag recorded beside them ("until the audit is done, at the latest 2027-03-08"). The question for a rule of this repo named no end at all.
-- The agent is told to keep the reach you gave a rule. In pi, "that button's text in English" could be recorded as a rule for every text of the interface.
 
 ### Fixed
 
