@@ -6,6 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
+- **Before you end or replace a rule, you see when it would end by itself:** your words, and the day, branch or tag recorded beside them ("until the audit is done, at the latest 2027-03-08"). The question for a rule of this repo named no end at all.
 - **A hold or a block of another repo can be ended from where you work.** The refusal named `sutarta end <id>`, but that found no such rule, even after your yes. The id is now enough for a repo near this one or one the session ran into, and you see which repo it is and the whole rule before you say yes. An id that is in no repo it can reach, or in more than one, ends nothing: the answer names where it looked.
 
 ### Fixed

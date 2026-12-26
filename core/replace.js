@@ -340,15 +340,22 @@ function about(of, kind, whole) {
   const what = kind === 'moment' ? `: ${oneLine(of('run'), max(160))} before ${oneLine(of('before'), max(80))}` : kind === 'task' ? ` for ${both('task', 'trigger')}` : kind === 'note' ? ` about ${both('about', 'files')}` : both('run', 'paths');
   return what && /^[ :]/.test(what) ? what : what ? ` on ${what}` : '';
 }
-/** @param {string} kind @param {string} text @param {(k: string) => string} of @param {string} until @param {boolean} [whole] */
-const show = (kind, text, of, until, whole) => `${kind} "${oneLine(text, whole ? TEXT_MAX : kind === 'task' || kind === 'note' ? 600 : 160)}"${about(of, kind, whole)}${until ? `, until ${oneLine(until, whole ? Infinity : 80).replace(/^until\s+/i, '')}` : ', with no end'}`;
+/** When a rule ends, for the person: in their words, and what sutarta checks beside them. '' without an end. @param {string|null|undefined} until @param {End|null} [end] @param {number} [max] */
+export function endSaid(until, end, max = 80) {
+  const { branch, into, tag, last_day: day } = end || {}, words = oneLine(until, max).replace(/^until\s+/i, '') || day || branch || tag;
+  if (!words) return '';
+  const named = new Set(words.split(/[^\w./@+-]+/).map((w) => w.replace(/\.+$/, ''))), beside = (/** @type {string|null|undefined} */ x) => x && !named.has(x);
+  return `, until ${words}${beside(branch) ? `, or once ${branch} is merged into ${into}` : ''}${beside(tag) ? `, or once the tag ${tag} is there` : ''}${beside(day) ? `, at the latest ${day}` : ''}`;
+}
+/** @param {string} kind @param {string} text @param {(k: string) => string} of @param {string} until @param {End|null} [end] @param {boolean} [whole] */
+const show = (kind, text, of, until, end, whole) => `${kind} "${oneLine(text, whole ? TEXT_MAX : kind === 'task' || kind === 'note' ? 600 : 160)}"${about(of, kind, whole)}${endSaid(until, end, whole ? Infinity : 80) || ', with no end'}`;
 /** A kept rule, with what it covers, its end and who said it. @param {Memory} m @param {boolean} [whole] */
-export const shown = ({ meta, body }, whole) => `${show(meta.kind, body, (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '', whole)} (${attribution(meta)})`;
+export const shown = ({ meta, body }, whole) => `${show(meta.kind, body, (k) => { const v = /** @type {Record<string, unknown>} */ ({ ...meta })[k]; return Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : ''; }, meta.until || '', meta, whole)} (${attribution(meta)})`;
 // The old and the new, for the person to compare in the prompt.
 /** @param {Options} opt @param {At} at */
 export function oldAndNew(opt, at) {
   const rules = (olds(opt, at) || []).map(({ m }) => shown(m));
   const text = (/** @type {string} */ k) => (typeof opt[k] === 'string' ? String(opt[k]) : '');
-  const ends = text('ends'), until = text('until') || ends;
-  return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, until && ends && ends !== until ? `${until} (${ends})` : until)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';
+  const ends = text('ends'), until = text('until') || ends, end = drafted(opt, at)?.end;
+  return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, !end && until && ends && ends !== until ? `${until} (${ends})` : until, end)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';
 }

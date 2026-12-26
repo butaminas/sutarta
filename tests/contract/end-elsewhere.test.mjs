@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { workspace } from '../lib/workspace.mjs';
-import { contract as onAll, withAsking, commandOf, shell, edit, ok, idIn, kept } from './drivers.mjs';
+import { contract as onAll, withAsking, commandOf, shell, edit, ok, idIn, kept, git } from './drivers.mjs';
 
 const contract = (title, fn) => onAll(title, fn, { on: withAsking });
 const LONG = `Leave docs alone: ${'the translators work on every page of it and lose their place when a line moves, '.repeat(3)}so wait for them`;
@@ -162,4 +162,24 @@ contract("a rule's file that is damaged, in another repo or a shared space, is n
   s.says('Nobody touches src/user until Ana says so.');
   const there = idIn(ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave src/user alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--ends', 'none', '--paths', 'src/user/**')));
   refusedAt(host.session(w.main, { env, data: s.data }), there, path.join(w.shared, 'memories', `${there}.md`));
+});
+
+contract('a day, a branch or a tag beside the words of a rule\'s end is shown before a yes: ended here or from another repo, or replaced', (host) => {
+  const back = host.project(), b = host.session(back), front = host.project();
+  b.says('Nobody touches docs until the audit is done.');
+  const hold = (until, ends, ...more) => ['remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'Ana', '--why', 'none', '--until', until, '--ends', ends, '--paths', 'docs/**', ...more];
+  const seen = (s, args) => { const said = s.tries(shell(commandOf(args))); return said.asks || said.refused; };
+  git(back, 'branch', 'audit-report');
+  const id = idIn(ok(b.sutarta(...hold('the audit is done', 'audit-report,2099-03-08'))));
+  const END = ', until the audit is done, or once audit-report is merged into main, at the latest 2099-03-08 (';
+  assert.ok(seen(b, end(id)).includes(END), seen(b, end(id)));
+  const f = host.session(front, { data: b.data });
+  f.says('Fix the typo in the docs over there.');
+  f.tries(there(front, back));
+  assert.ok(seen(f, end(id)).includes(END), seen(f, end(id)));
+  // The old one and the new one. A day that the words name isn't said twice.
+  const swap = seen(b, hold('the audit is signed', '2099-02-01', '--replaces', id));
+  assert.ok(swap.includes(END) && /Then: .*, until the audit is signed, at the latest 2099-02-01/.test(swap), swap);
+  assert.match(seen(b, hold('the relaunch', 'tag v2.0.0', '--replaces', id)), /Then: .*, until the relaunch, or once the tag v2\.0\.0 is there/);
+  assert.match(seen(b, hold('the end of 2099-02-01', '2099-02-01', '--replaces', id)), /Then: .*, until the end of 2099-02-01(?!.*at the latest)/);
 });
