@@ -100,15 +100,31 @@ contract('where the agent has to do more by itself, the session start says so; e
   assert.doesNotMatch(host.session(root, { data: s.data }).first.context, /on hold, docs/);
 });
 
-contract('a block on files is in the list at a session start; one on a command comes up at the command', (host) => {
+contract('a block on files is in the list at a session start, also one on a command too; one on a command alone comes up there', (host) => {
   const root = host.project(), s = host.session(root);
   s.says('Never edit anything in server/vendor. Never run db:fresh.');
   const block = (text, ...more) => ok(s.sutarta('remember', '--kind', 'block', '--text', text, '--who', 'me', '--why', 'none', '--start', 'strict', ...more));
   put(root, 'server/vendor/axios.js', '// theirs\n');
   block('Never edit anything in server/vendor', '--paths', 'server/vendor/**');
   block('Never run db:fresh', '--run', 'npm run db:fresh');
+  block('Never touch the menu by hand or by script', '--paths', 'web/menu.js', '--run', 'npm run zebra');
   const later = host.session(root, { data: s.data }), list = listOf(later.first);
   assert.match(list, /\n- blocked, server\/vendor\/\*\*: Never edit anything in server\/vendor \(set by the person/);
+  assert.match(list, /\n- blocked, web\/menu\.js: Never touch the menu by hand or by script \(set by the person/);
   assert.doesNotMatch(list, /db:fresh/);
   assert.ok(later.tries(edit('server/vendor/axios.js')).refused, 'and still stopped');
+  // Only a hold is asked about; lifting a block is for the person to bring up.
+  const text = later.first.context;
+  assert.match(text, /these tasks, holds and blocks; if a hold stops part of it, ask if the hold is over; if a block does, leave that part, say so and offer what the rule allows:/);
+  if (!host.can.includes('ask')) assert.match(text, /When they want one ended, or you ask whether a hold is over, put this command/);
+});
+
+contract('a block that holds back only a first try is listed as a reminder, and is not called a block', (host) => {
+  const root = host.project(), s = host.session(root);
+  s.says('You edited the menu again, please keep that generated.');
+  ok(s.sutarta('remember', '--kind', 'block', '--text', 'The menu is generated', '--who', 'me', '--why', 'none', '--paths', 'web/menu.js'));
+  const { context } = host.session(root, { data: s.data }).first;
+  assert.match(context, /\n- reminder, web\/menu\.js: The menu is generated \(set by the person/);
+  assert.match(context, /for these tasks and holds; if a hold stops part of it/);
+  assert.doesNotMatch(context, /blocked|if a block does/);
 });

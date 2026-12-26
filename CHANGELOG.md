@@ -16,7 +16,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- **A block on files is listed when a session starts**, as a hold is. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
+- **A block on files is listed when a session starts**, as a hold is; one that only holds back a first try is listed as a reminder. The agent heard of it only when it was stopped, so one that changed such a file in a way sutarta doesn't see never heard of it at all.
 - Codex and pi: the command you are given to end a hold of another repo names that repo's folder. It said "in this folder", where sutarta found no such rule.
 - pi: reading a file on hold hands over the whole command that ends it, as the refusal does. It named one the agent isn't allowed to run.
 - A helper agent that meets a hold is told to report it to the agent that started it. It was told to ask you, which it can't.
