@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-26
+
 ### Changed
 
 - **Before you end or replace a rule, you see when it would end by itself:** your words, and the day, branch or tag recorded beside them ("until the audit is done, at the latest 2027-03-08"). The question for a rule of this repo named no end at all.
@@ -485,7 +487,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/butaminas/sutarta/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/butaminas/sutarta/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/butaminas/sutarta/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/butaminas/sutarta/compare/v0.14.0...v0.14.1
