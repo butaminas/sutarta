@@ -780,7 +780,7 @@ function asksOfKept(ctx, prompt) {
   return [ctx.project.root, ...reachable(ctx).map((n) => n.root)].some((root) => {
     try {
       const r = scopeOf(ctx, root).rules();
-      return [r.hold, r.block, r.task, r.moment].flat().some(({ meta: m, body }) => stems([body, m.task, m.before, m.run, m.paths].flat().filter(Boolean).join(' ')).some((w) => asked.has(w)));
+      return [r.hold, r.block, r.task, r.moment].flat().some(({ meta: m, body }) => stems(['rule', m.kind === 'hold' || m.kind === 'block' ? m.kind : '', body, m.task, m.before, m.run, m.paths].flat().filter(Boolean).join(' ')).some((w) => asked.has(w)));
     } catch { return false; }
   });
 }

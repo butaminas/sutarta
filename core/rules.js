@@ -135,15 +135,22 @@ export function dayNamed(words, said = localDate(new Date())) {
   const found = year ? day(year) : day(y) >= said ? day(y) : day(y + 1);
   return validDay(found) ? dated(found) : null;
 }
-// The day that words are about when more is said around it ("by jan 8 (sales demo)", "Friday evening", "Jan 8, sales shows
-// it"): only to ask about a day given beside them, never to end a rule by. null where the rest may change the day ("or ...").
+// Words beside a day that may change it: a number, a weekday or month, a span, "or ...".
+const CHANGES = new RegExp(`\\d|^(?:or|and|unless|if|but|when|whichever)\\b|\\b(?:${[...DAYS, ...MONTHS].map((n) => `${n}|${n.slice(0, 3)}`).join('|')}|sept|weeks?|days?|months?|today|tomorrow|later|earlier)\\b`, 'i');
+// The day that words are about when a remark stands around it ("by jan 8 (sales demo)", "Friday evening", "Jan 8, sales
+// shows it"): only to ask about a day given beside them, never to end a rule by. null where the rest may change the day.
 /** @param {string|undefined} words @param {string} [said] */
 export function dayAbout(words, said) {
-  const exact = dayNamed(words, said);
-  if (exact) return exact;
-  const day = String(words || '').trim().replace(/^(?:up to|until|till|by) (?:and including )?/i, '').replace(/\s*\([^()]*\)$/, '')
-    .replace(/(?:,|;|:| [-–—]) (?!(?:or|and|unless|if|but|when|whichever)\b)[^\d]*$/i, '').replace(/,? (?:inclusive|included|(?:in the )?(?:morning|afternoon|evening)|noon|night)$/i, '');
-  return dayNamed(day, said);
+  let w = String(words || '').trim().replace(/^(?:up to|until|till|by) (?:and including )?/i, ''), day = dayNamed(words, said) || dayNamed(w, said);
+  for (const cut of [/^(.*?)\s*\(([^()]*)\)$/, /^(.*?)(?:,|;|:| [-–—]) (.+)$/]) {
+    const m = day ? null : cut.exec(w);
+    if (!m) continue;
+    if (CHANGES.test(m[2])) return null;
+    w = m[1];
+    day = dayNamed(w, said);
+  }
+  // "before Friday evening" is Friday, "before Friday" isn't.
+  return day || (/^before /i.test(w) ? null : dayNamed(w.replace(/,? (?:inclusive|included|(?:in the )?(?:morning|afternoon|evening)|noon|night)$/i, ''), said));
 }
 // What ends a rule: --ends where it is given, else what --until names by itself, a branch or a day. Of two days it may
 // mean, the later. {}: nothing sutarta checks (--ends none); null: neither can be read.

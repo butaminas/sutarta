@@ -22,6 +22,10 @@ test('the day before is another one: until Friday includes Friday', () => {
 test('with more said around the day it is only read to compare a given one', () => {
   for (const w of ['by Friday', 'Friday evening', 'Friday (sales demo)', 'Friday, Ana is away', 'up to Friday', 'Friday - then we ship']) { assert.equal(dayNamed(w, WED), null, w); assert.equal(dayAbout(w, WED)?.day, FRI, w); }
   for (const w of ['Friday, or when Ana says so', 'Friday, if the audit is done', 'the audit is done', 'Ana says so (she knows)', 'after the demo', '']) assert.equal(dayAbout(w, WED), null, w);
+  // What stands around the day may change it: then it isn't read, as a wrong day would be offered instead of the right one.
+  for (const w of ['before Friday evening', 'before Friday noon', 'before jan 8 in the evening', 'Friday (Jan 8)', 'Friday (2027-01-08)', 'Friday (next week)', 'Friday, next week', 'Friday, a week later', 'Monday (4 January)',
+    'the end of the week (Friday)', 'Friday (or Monday)', 'Friday (or when Ana says so)', 'Friday, but not in the evening', 'Friday (two days more)']) assert.equal(dayAbout(w, '2026-12-26'), null, w);
+  for (const [w, day] of [['Friday, Jan 8 (sales demo)', '2027-01-08'], ['next Friday, sales shows it', '2027-01-01'], ['jan 8: sales', '2027-01-08'], ['the end of Friday', '2027-01-01'], ['before Friday (sales demo)', '2026-12-31'], ['Jan 3, 2028 (demo)', '2028-01-03']]) assert.ok(dayAbout(w, '2026-12-26')?.fits(day), w);
   assert.equal(dayNamed('Jan. 8', WED).day, '2027-01-08');
   assert.equal(dayAbout('Jan 3, 2028', WED).day, '2028-01-03');
 });
