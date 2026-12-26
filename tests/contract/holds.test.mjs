@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { localDate } from '../../core/render.js';
 import { workspace } from '../lib/workspace.mjs';
+import { tmpdir } from '../helpers.mjs';
 import { contract, shell, edit, write, read, quiet, ok, idIn, put, add, kept, git } from './drivers.mjs';
 
 const FOOTER = 'ui/src/components/footer/StatusFooter.js';
@@ -227,7 +228,7 @@ contract('a branch hold ends when the branch lands in its target, however it lan
 
 contract('a colleague\'s branch that exists only on the remote, "merged into main"', (host) => {
   const root = host.project();
-  const bare = path.join(path.dirname(root), path.basename(root) + '-origin.git');
+  const bare = path.join(tmpdir(), 'origin.git');
   git(root, 'init', '-q', '--bare', bare);
   git(root, 'remote', 'add', 'origin', bare);
   git(root, 'checkout', '-qb', 'new-footer');

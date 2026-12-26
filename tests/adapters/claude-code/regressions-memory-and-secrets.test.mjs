@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { project, session, denied, reasonOf } from './flow.mjs';
+import { tmpdir } from '../../helpers.mjs';
 import { cue } from '../../../core/text.js';
 import { classify } from '../../../adapters/claude-code/files.js';
 
@@ -100,7 +101,7 @@ test('paths that used to skip the check: a parent CLAUDE.md, the config folder, 
   const targets = [path.join(root, '..', 'CLAUDE.md'), path.join(cfg, 'agents', 'a.md'), path.join(cfg, 'commands', 'c.md')];
   if (process.platform === 'darwin' || process.platform === 'win32') targets.push(path.join(root, 'claude.md'));
   for (const t of targets) assert.match(reasonOf(s.pre('Write', { file_path: t, content: `key: ${KEY}\n` })), /it would put a secret in it \(line 1, the value of APP_KEY from \.env\)/, t);
-  const link = path.join(path.dirname(root), path.basename(root) + '-link');
+  const link = path.join(tmpdir(), 'link');
   fs.symlinkSync(root, link);
   assert.ok(denied(s.pre('Edit', { file_path: path.join(link, 'CLAUDE.md'), old_string: '# Pulse', new_string: `# Pulse\n- key ${KEY}` })));
   // A transcript is not knowledge.

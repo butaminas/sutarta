@@ -14,6 +14,8 @@ Unit tests and end-to-end hook tests. They drive the hooks and the `sutarta` com
 
 **A sutarta you have installed is ignored**, here and in the scenarios, so you get the same result as CI. Its session start puts a `sutarta` on `PATH` and exports `SUTARTA_*` (your session, its transcript, your data folder); `helpers.mjs` and, for the shell scripts (the manual ones too), `lib/clean-env.sh` take both out, and the name of your own `claude`. If another `sutarta` can still be found on `PATH` (a link in a folder with other programs), the run stops and names it. `core/isolation.test.mjs` checks this next to a planted install.
 
+**Temp folders go when a test file ends,** also after a failure, a timeout or Ctrl-C (`lib/temp.mjs`; not after `kill -9`). To look into one, set `TEST_KEEP=1`: they stay, and each file says where. In a new test, take every folder from `tmpdir()` and make nothing beside it, or that stays.
+
 `core/tracked-files.test.mjs` fails when git tracks a symlink that leaves the repo, anything under `node_modules`, or the path of a real home folder (in examples, use a made-up name from its list).
 
 `tests/node-matrix.sh` runs the same tests in Docker on Node 22.0, 22, 23, 24, 25 and 26.
