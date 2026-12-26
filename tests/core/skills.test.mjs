@@ -46,6 +46,11 @@ for (const agent of AGENTS) {
     }
   });
 
+  test(`${agent}: for another repo, how things are done there is a rule, and a fact is a note`, () => {
+    assert.match(all['repos.md'], /A fact other repos must account for \("sessions are short now"\) is a note/);
+    assert.match(all['repos.md'], /How things are done there from now on \(.+\) is a rule, not a note: `sutarta place`, or a task rule .+, with `--repos`\. A session there knows it from the start; a note comes up only once the work touches its topic or files\./);
+  });
+
   test(`${agent}: what protects stands in the main text, not behind a topic`, () => {
     const has = (re) => assert.match(main, re);
     has(/\*\*Never a secret\*\* \(a key, token, password or `\.env` value\), even when the person says it: tell them the value isn't kept/);
