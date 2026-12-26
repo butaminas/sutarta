@@ -303,6 +303,16 @@ contract('…and saved at once when they named the files and nothing in them, or
   assert.doesNotMatch(wide(s, '--replaces', id).stderr, /this hold would stop/);
 }, { needs: 'heard' });
 
+contract('…and when its text only repeats its own end; with another end in the text it is asked about', (host) => {
+  const s = host.session(host.project(), { writes: true });
+  s.says("Hands off ui/src/components/footer/ until I tell you Jonas has merged.");
+  const footer = (end) => hold(s, 'ui/src/components/footer/**', { text: `Hands off ui/src/components/footer/ until ${end}`, why: 'none', until: 'I tell you Jonas has merged', ends: 'none' });
+  const other = footer('Friday');
+  assert.equal(other.status, 4, other.stdout);
+  assert.match(other.stderr, /this hold would stop every change/);
+  ok(footer('the user says Jonas has merged'));
+}, { needs: 'heard' });
+
 contract('a refusal, and the list at session start, say to ask whether the hold is over when they ask for that change', (host) => {
   const root = host.project(), s = host.session(root);
   s.says('Hands off docs until Ben says so.');

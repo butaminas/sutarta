@@ -345,7 +345,7 @@ function saidAsk(project, store, { text, who }, more, heard) {
 /** @param {Project} project @param {Store} store @param {Plan|null} plan @param {Partial<Meta>} meta @param {string} text @param {() => Set<string>|null} heard */
 function holdAsk(project, store, plan, meta, text, heard) {
   const globs = meta.paths || [];
-  if (!holdUnsaid(globs, text, [meta.until ?? undefined, meta.why ?? undefined, ...(meta.decided_by || []), ...(plan ? scopeOf(plan) : [])], heard)) return '';
+  if (!holdUnsaid(globs, text, [meta.why ?? undefined, ...(meta.decided_by || []), ...(plan ? scopeOf(plan) : [])], heard, { ...meta, said: meta.said_at })) return '';
   const files = plan ? nearbyNamed(project).filter((r) => plan.parts.some((p) => p.names.includes('*') || p.names.includes(r.name))).flatMap((r) => coveredBy(r.root, pathsFor(globs, [r.name])).map((f) => `${r.name}/${f}`)) : coveredBy(project.root, globs);
   if (!files.length || !asksOnce(store, 'hold', [text, ...globs])) return '';
   const end = meta.last_day ? `until the end of ${meta.last_day}` : meta.branch ? `until ${meta.branch} is merged` : meta.tag ? `until the tag ${meta.tag} is there` : 'until the person ends it';

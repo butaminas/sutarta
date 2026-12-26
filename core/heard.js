@@ -4,7 +4,8 @@
 // the host (host.heard: the person's messages this session, as text.js tokens), read in memory;
 // nothing is kept.
 import path from 'node:path';
-import { tokens } from './text.js';
+import { dayNamed } from './rules.js';
+import { STOP, tokens } from './text.js';
 
 // Words that add no claim of their own to a reason ("not merged yet").
 const FILLER = new Set('yet still anymore already again really actually because since though otherwise first later soon'.split(' ').map((w) => (w.length > 5 ? w.slice(0, 5) : w)));
@@ -51,17 +52,48 @@ export function fileUnsaid(file, heardFn) {
 // What a rule that nobody touches some files says of them, whatever the files.
 const HANDS_OFF = tokens(`touch touched untouched edit edits edited editing change changes changed changing modify modified leave left alone hands
   nobody none nothing anything everything anyone never frozen freeze hold keep stay stays stop wait until till before after while still today file files folder folders directory code whole`);
+// An end in a hold's text, up to the end of its clause ("January 8, 2027" is one), and what only says that somebody will say so.
+const UNTIL = /\b(?:until|till)\s+(.+?)(?=[;:(\n]|[.!?](?:\s|$)|,(?!\s*\d{4}\b)|\s[—–-]\s|$)/gi;
+const TELLING = new Set('until till once when after user person say says said tell tells told confirm confirms confirmed'.split(' '));
+/** @returns {string[]} */
+const numbersIn = (/** @type {string} */ s) => s.match(/\d+(?:\.\d+)*/g) || [];
+/** @returns {Set<string>} */
+const endWords = (/** @type {string} */ s) => new Set(s.toLowerCase().replace(/['’](?:s|ve|ll|re|d|m)\b/g, '').split(/[^\p{L}\d]+/u)
+  .filter((w) => w.length > 1 && !/\d/.test(w) && !STOP.has(w) && !TELLING.has(w)).map((w) => (w.length > 5 ? w.slice(0, 5) : w.replace(/s$/, ''))));
+/** What a hold ends with, as recorded. said: the day it was said. @typedef {{ until?: string|null, last_day?: string|null, branch?: string|null, tag?: string|null, said?: string }} HoldEnd */
+/**
+ * Does this end, from a hold's text, only repeat the recorded one? A day must be that day. Else each word and number is in
+ * the recorded end; where that says "he" or "it", or is there as a whole, the reason may say more of who or what is meant.
+ * In doubt no.
+ * @param {string} words @param {HoldEnd} end @param {string} beside
+ */
+function sameEnd(words, end, beside) {
+  const day = dayNamed(words, end.said), until = end.until || '';
+  if (day) { const kept = dayNamed(until, end.said); return kept ? kept.day === day.day : !!end.last_day && day.fits(end.last_day); }
+  const recorded = [until, end.branch, end.tag].filter(Boolean).join(' '), numbers = numbersIn(words), given = endWords(words), kept = endWords(recorded);
+  if (!numbers.every((n) => numbersIn(recorded).includes(n))) return false;
+  const meant = /\b(?:i|we|he|she|they|it|that|this)\b/i.test(until) || (kept.size && [...kept].every((w) => given.has(w))) ? endWords(beside) : null;
+  if (![...given].every((w) => kept.has(w) || meant?.has(w))) return false;
+  return !kept.size || numbers.length > 0 || [...given].some((w) => kept.has(w));
+}
 /**
  * May a hold stop more than was meant? Yes, when the person named none of its files or folders, or its text speaks of more
- * than leaving them alone (something in them, perhaps). In doubt yes: it is asked once. No, where nothing is known of what they said.
- * @param {string[]} paths @param {string} text @param {(string|undefined)[]} beside its other fields: what they say is no more @param {(() => Set<string>|null)|null} [heardFn]
+ * than leaving them alone (something in them, perhaps) or of another end than the recorded one. In doubt yes: it is asked
+ * once. No, where nothing is known of what they said.
+ * @param {string[]} paths @param {string} text @param {(string|undefined)[]} beside its other fields: what they say is no more @param {(() => Set<string>|null)|null} [heardFn] @param {HoldEnd} [end]
  */
-export function holdUnsaid(paths, text, beside, heardFn) {
+export function holdUnsaid(paths, text, beside, heardFn, end = {}) {
   const heard = heardFn ? heardFn() : null;
   if (!heard || !heard.size) return false;
   const named = paths.every((p) => p.split('/').some((s) => s.length > 1 && !/[*?[{]/.test(s) && [s, s.replace(/(.)\.\w+$/, '$1')].some((w) => heard.has(`=${w.toLowerCase()}`))));
-  const known = tokens([...paths, ...beside.filter(Boolean)].join(' '));
-  return !named || [...tokens(text)].some((w) => !known.has(w) && !HANDS_OFF.has(w));
+  if (!named) return true;
+  const others = beside.filter(Boolean).join(' '), known = tokens([...paths, others, end.until || ''].join(' '));
+  let rest = text;
+  if (end.until || end.last_day || end.branch || end.tag) {
+    if ([...text.matchAll(UNTIL)].some((m) => !sameEnd(m[1], end, [...paths, others].join(' ')))) return true;
+    rest = text.replace(UNTIL, ' ');
+  }
+  return [...tokens(rest)].some((w) => !known.has(w) && !HANDS_OFF.has(w));
 }
 
 /** @param {string} cmd @param {string} why */
