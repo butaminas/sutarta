@@ -28,6 +28,24 @@ contract('a note for files of another repo comes up on them, opened there or in 
   }
 });
 
+contract('a rule for another repo is known there from the start of a session, a note only once its files are touched', (host) => {
+  const text = 'Values carry a comment with their unit';
+  for (const [args, atStart] of [[['remember', '--kind', 'task', '--task', 'new values'], true], [['place', '--kind', 'convention', '--where', 'all'], true], [['remember', '--kind', 'note', '--about', 'units', '--files', 'charts/**'], false]]) {
+    const { work, env } = repos();
+    const s = host.session(path.join(work, 'backend'), { env });
+    s.says('From now on values in deploy carry a comment with their unit.');
+    ok(s.sutarta(...args, '--text', text, '--who', 'me', '--why', 'none', '--repos', 'deploy'));
+    const there = host.session(path.join(work, 'deploy'), { data: s.data, env });
+    assert.equal(there.first.context.includes(text), atStart, args[2]);
+    there.says('Set the tag to 1.4.0.');
+    if (!atStart) assert.ok(there.tries(edit('charts/backend/values.yaml', '1.3.0', '1.4.0')).context.includes(text), args[2]);
+    // Opened in the folder the repos are in: a task rule at the start, a convention with the first command there.
+    const above = host.session(work, { data: s.data, env });
+    assert.equal(above.first.context.includes(text), args[2] === 'task', args[2]);
+    if (args[2] === 'convention') assert.ok(above.tries({ shell: 'cat deploy/charts/backend/values.yaml' }).context.includes(text));
+  }
+});
+
 contract('a note whose files are in none of the repos it is for is asked about once, before it is saved', (host) => {
   const { work, env } = repos();
   const s = host.session(path.join(work, 'backend'), { env });
