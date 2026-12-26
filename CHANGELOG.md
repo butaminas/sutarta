@@ -8,6 +8,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **Before you end or replace a rule, you see when it would end by itself:** your words, and the day, branch or tag recorded beside them ("until the audit is done, at the latest 2027-03-08"). The question for a rule of this repo named no end at all.
 
+### Fixed
+
+- **A teammate's rule can't dress up the question that protects it.** Names, dates, files, commands and the text of a rule in a shared space could put line breaks, hidden characters or pages of text into the question before you end, move or replace it, a made-up sentence on a line of its own too. Each is now on one line, cut to a length, and a long list says how many are left out.
+- **A shared rule whose file names one person as plain text, not as a list, can be ended:** the question didn't come.
+
 ## [0.16.0] - 2026-12-26
 
 ### Changed

@@ -652,7 +652,8 @@ const runOk = (kind, run) => run == null || (kind === 'moment' ? typeof run === 
 // placed: { <repo>: <date> | { by, date, hash } }; it only stops asking again, so a bad one is dropped.
 /** @param {unknown} v */
 const placedOk = (v) => plain(v) && Object.keys(v).length <= 200 && Object.entries(v).every(([k, x]) => NAME.test(k) && (typeof x === 'string' || (plain(x) && Object.values(x).every((y) => typeof y === 'string'))));
-const HIDDEN = /<!--[\s\S]*?-->|[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
+// \p{Cf}: characters nobody sees, those that turn the direction of a text among them.
+const HIDDEN = /<!--[\s\S]*?-->|\p{Cf}/gu;
 // A teammate's text with hidden characters taken out, for a cheap test before it is cleaned in full.
 /** @param {unknown} v */
 export const unhidden = (v) => (typeof v === 'string' ? v.replace(HIDDEN, '') : '');

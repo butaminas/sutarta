@@ -13,7 +13,7 @@ import { commands } from './shell.js';
 import { sutartaSafe } from './guards.js';
 import { lessens } from './replace.js';
 import { ID_RE, openStore, roomYes, shortHash } from './store.js';
-import { connectsTo, coverPattern, ownerSaid, pickTeam, placeOf, repoKey, saidLocation, savedPlaces, teamConfig, unhidden } from './team.js';
+import { connectsTo, coverPattern, oneLine, ownerSaid, pickTeam, placeOf, repoKey, saidLocation, savedPlaces, teamConfig } from './team.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env, Host } from './host.js' */
@@ -61,6 +61,8 @@ export function replacing(host, project, store = () => openStore(project, { data
 // there. null: nothing to ask, or the command itself refuses it, with the same reading of the setting.
 /** What comes after `shared` and does that. */
 export const PLACES = ['use', 'cover', 'connect', 'accept'];
+// An address or a name in it can be anyone's text: on one line.
+const plainly = (/** @type {string} */ t) => oneLine(t, 2000);
 /** @param {Args} args @param {At} at @returns {Unnamed|null} */
 function unnamed({ pos: [name, sub, what], opt }, { host, project }) {
   if (!/^(?:shared|team)$/.test(name) || !PLACES.includes(sub)) return null;
@@ -70,7 +72,7 @@ function unnamed({ pos: [name, sub, what], opt }, { host, project }) {
   if (sub === 'use') {
     const loc = placeOf(what, { dataRoot });
     return loc.no !== undefined || saidLocation(texts, what, { dataRoot }) ? null
-      : { place: what, does: unhidden(`shares this project's rules in ${loc.url}${host.texts ? ", a place not named in the person's own messages" : `, and ${unread}`} (${readers(loc.kind === 'folder')})`) };
+      : { place: what, does: plainly(`shares this project's rules in ${loc.url}${host.texts ? ", a place not named in the person's own messages" : `, and ${unread}`} (${readers(loc.kind === 'folder')})`) };
   }
   const cfg = teamConfig(host.env, { dataRoot });
   if (!cfg || cfg.error !== undefined) return null;
@@ -84,17 +86,17 @@ function unnamed({ pos: [name, sub, what], opt }, { host, project }) {
     const named = ownerSaid(texts, c.owner), known = theirs(team);
     if (named && known) return null;
     const why = [...(known ? [] : [`that is ${from}`]), ...(named ? [] : [host.texts ? `"${c.owner}" isn't named in the person's own messages` : unread])];
-    return { place: known ? null : team.url, ...(named ? {} : { owner: c.owner }), does: unhidden(`shares the rules of every repo in ${c.pattern}, their own holds and blocks too, in ${team.url} (${readers(team.kind === 'folder')}), and ${why.join(', and ')}`) };
+    return { place: known ? null : team.url, ...(named ? {} : { owner: c.owner }), does: plainly(`shares the rules of every repo in ${c.pattern}, their own holds and blocks too, in ${team.url} (${readers(team.kind === 'folder')}), and ${why.join(', and ')}`) };
   }
   if (sub === 'accept') {
     const room = roomOf(rooms(dataRoot, host.env), what);
     if (!room || !room.transport.leavesMachine || theirs(room)) return null; // a folder needs no yes: it does nothing
-    return { place: room.url, does: unhidden(`shares the rules of every project ${room.url} lists, now or later, not only this one, with that space, ${from} (${readers(false)})`) };
+    return { place: room.url, does: plainly(`shares the rules of every project ${room.url} lists, now or later, not only this one, with that space, ${from} (${readers(false)})`) };
   }
   const key = repoKey(project()), team = key ? connectsTo(dataRoot, cfg, key, want).team : null;
   if (!team || theirs(team)) return null;
   const folder = team.kind === 'folder';
-  return { place: team.url, does: unhidden(`shares this project's rules${folder ? '' : ', and those of every other project it lists,'} in ${team.url}, ${from} (${readers(folder)})`) };
+  return { place: team.url, does: plainly(`shares this project's rules${folder ? '' : ', and those of every other project it lists,'} in ${team.url}, ${from} (${readers(folder)})`) };
 }
 
 // The rule `end`, `move` or `place --from` acts on, and the shared space it was found in (null: this

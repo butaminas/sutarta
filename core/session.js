@@ -1000,10 +1000,10 @@ function actsOn({ store, host, project, cwd }, args) {
   if (name === 'shared') {
     const r = dataRoot && roomOf(rooms(dataRoot, env), space);
     if (!r) return '';
-    return `: ${r.name}. ${r.transport.leavesMachine ? `Only this machine's copy of ${r.url} goes; the repo stays as it is` : `Its rules move out of the folder ${r.dir}, so everyone who uses that folder loses them`}`;
+    return `: ${oneLine(r.name, 80)}. ${r.transport.leavesMachine ? `Only this machine's copy of ${oneLine(r.url, 300)} goes; the repo stays as it is` : `Its rules move out of the folder ${oneLine(r.dir, 300)}, so everyone who uses that folder loses them`}`;
   }
   const m = ruleOf(args, { store, dataRoot, env })?.m;
-  return m ? `: ${m.meta.kind} "${cut(unhidden(m.body).split('\n')[0])}"${endSaid(m.meta.until, m.meta)} (${attribution(m.meta)})` : '';
+  return m ? `: ${oneLine(m.meta.kind, 20)} "${oneLine(unhidden(m.body).split('\n')[0], 120)}"${endSaid(m.meta.until, m.meta)} (${attribution(m.meta)})` : '';
 }
 /** Where such a command would run. In a nested session the command can't take the person's words as theirs, so they are asked. @param {Ctx} ctx */
 const runsAt = (ctx) => ({ host: ctx.host.nested ? { ...ctx.host, texts: undefined } : ctx.host, project: () => ctx.project, store: () => ctx.store });
