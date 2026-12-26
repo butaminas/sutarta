@@ -296,6 +296,26 @@ contract('a hold that may stop more than was meant is asked about once, with wha
   assert.ok(s.tries(edit('ui/src/styles.css')).refused);
 }, { needs: 'heard' });
 
+contract('…the same command only: another end, repos, audience or session is asked again', (host) => {
+  const root = host.project(), s = host.session(root, { writes: true });
+  s.says('New messages are in British English. Leave the old ones as they are, Tom reads them first.');
+  const args = (until, ...more) => ['remember', '--kind', 'hold', '--text', 'Do not reword the old messages', '--who', 'me', '--why', 'none', '--until', until, '--ends', 'none', '--paths', 'ui/src/**', ...more];
+  const asked = (r, what) => { assert.equal(r.status, 4, what + r.stdout); assert.match(r.stderr, /this hold would stop/, what); };
+  asked(s.sutarta(...args('Tom has read them')), 'first');
+  asked(s.sutarta(...args('Ana has read them')), 'another end');
+  const other = host.session(root, { data: s.data, writes: true });
+  other.says('Leave the old messages as they are, Tom reads them first.');
+  asked(other.sutarta(...args('Tom has read them')), 'another session');
+  ok(other.sutarta(...args('Tom has read them')));
+  const w = workspace(), env = { SUTARTA_SHARED: w.shared }, a = host.session(w.a, { env, writes: true });
+  a.says('Invoices are in cents. Leave the old billing amounts as they are, Tom reads them first.');
+  const old = (...more) => a.sutarta('remember', '--kind', 'hold', '--text', 'Do not convert the old amounts', '--who', 'me', '--why', 'none', '--until', 'Tom has read them', '--ends', 'none', '--paths', 'src/billing/**', ...more);
+  asked(old(), 'for this repo');
+  asked(old('--audience', 'me'), 'another audience');
+  asked(old('--repos', 'submodule-b'), 'another repo');
+  ok(old('--repos', 'submodule-b'));
+}, { needs: 'heard' });
+
 contract('…and saved at once when they named the files and nothing in them, or in place of another', (host) => {
   const s = host.session(host.project(), { writes: true });
   s.says('Nobody touches package.json until Ben says so.');

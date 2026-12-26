@@ -347,7 +347,9 @@ function holdAsk(project, store, plan, meta, text, heard) {
   const globs = meta.paths || [];
   if (!holdUnsaid(globs, text, [meta.until ?? undefined, meta.why ?? undefined, ...(meta.decided_by || []), ...(plan ? scopeOf(plan) : [])], heard)) return '';
   const files = plan ? nearbyNamed(project).filter((r) => plan.parts.some((p) => p.names.includes('*') || p.names.includes(r.name))).flatMap((r) => coveredBy(r.root, pathsFor(globs, [r.name])).map((f) => `${r.name}/${f}`)) : coveredBy(project.root, globs);
-  if (!files.length || !asksOnce(store, 'hold', [text, ...globs])) return '';
+  // Asked again when anything about it differs, and in another session, whose agent hasn't seen the question.
+  const same = [process.env.SUTARTA_SESSION, text, ...globs, '--', meta.until, meta.last_day, meta.branch, meta.into, meta.tag, meta.audience, ...(plan ? scopeOf(plan) : ['here'])].map((x) => String(x ?? ''));
+  if (!files.length || !asksOnce(store, 'hold', same)) return '';
   const end = meta.last_day ? `until the end of ${meta.last_day}` : meta.branch ? `until ${meta.branch} is merged` : meta.tag ? `until the tag ${meta.tag} is there` : 'until the person ends it';
   return `nothing was saved yet: this hold would stop every change to ${files.length > 1 ? `${files.length} files` : 'one file'} (${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''}), new code in ${files.length > 1 ? 'them' : 'it'} too, ${end}. If nobody is to touch ${files.length > 1 ? 'these files' : 'this file'}, run the same command again and it is saved. If they meant only something in ${files.length > 1 ? 'them' : 'it'}, or how to work, a hold is too much: record a convention with sutarta place, or for a while a task rule, so that other work goes on. ${JUDGE}`;
 }
