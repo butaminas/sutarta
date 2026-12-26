@@ -50,10 +50,7 @@ export function fileUnsaid(file, heardFn) {
 
 // What a rule that nobody touches some files says of them, whatever the files.
 const HANDS_OFF = tokens(`touch touched untouched edit edits edited editing change changes changed changing modify modified leave left alone hands
-  nobody none nothing anything everything anyone never frozen freeze hold keep stay stays stop wait until till before after while still today file files folder folders directory code whole
-  people human humans agent agents page pages`);
-// Why, in passing: "…, legal is reviewing them". It says nothing of what is left alone.
-const WHY = /[,;]\s+[\p{L}-]+ (?:is|are) [^.,;]*/giu;
+  nobody none nothing anything everything anyone never frozen freeze hold keep stay stays stop wait until till before after while still today file files folder folders directory code whole`);
 /**
  * May a hold stop more than was meant? Yes, when the person named none of its files or folders, or its text speaks of more
  * than leaving them alone (something in them, perhaps). In doubt yes: it is asked once. No, where nothing is known of what they said.
@@ -64,7 +61,7 @@ export function holdUnsaid(paths, text, beside, heardFn) {
   if (!heard || !heard.size) return false;
   const named = paths.every((p) => p.split('/').some((s) => s.length > 1 && !/[*?[{]/.test(s) && [s, s.replace(/(.)\.\w+$/, '$1')].some((w) => heard.has(`=${w.toLowerCase()}`))));
   const known = tokens([...paths, ...beside.filter(Boolean)].join(' '));
-  return !named || [...tokens(text.replace(WHY, ' '))].some((w) => !known.has(w) && !HANDS_OFF.has(w));
+  return !named || [...tokens(text)].some((w) => !known.has(w) && !HANDS_OFF.has(w));
 }
 
 /** @param {string} cmd @param {string} why */
