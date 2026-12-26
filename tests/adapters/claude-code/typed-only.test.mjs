@@ -61,10 +61,11 @@ test('the hook returns at once: the judge runs after it, and the end of the turn
   s.stop();
   assert.ok(Date.now() - t1 < 30000, `${Date.now() - t1} ms`);
   // It would write its answer after this file has ended, into a folder that is gone by then: ended here, with its sleep.
-  const pid = () => (fs.existsSync(by) ? Number(fs.readFileSync(by, 'utf8')) : 0);
-  for (let i = 0; i < 300 && !pid(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-  assert.ok(pid() > 1, 'the judge runs');
-  process.kill(-pid(), 'SIGKILL');
+  const read = () => (fs.existsSync(by) ? Number(fs.readFileSync(by, 'utf8')) : 0);
+  let pid = read();
+  for (let i = 0; i < 300 && !pid; i++) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); pid = read(); }
+  assert.ok(Number.isInteger(pid) && pid > 1, `the judge runs: ${pid}`); // -0 and -1 would end far more than it
+  process.kill(-pid, 'SIGKILL');
 });
 
 test('the rules in force reach a helper agent, and come back after the conversation is summarised', () => {

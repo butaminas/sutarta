@@ -32,5 +32,5 @@ process.on('exit', () => {
   if (process.env.TEST_KEEP) { if (made.size) process.stderr.write(`kept: ${[...made].join(' ')}\n`); return; }
   for (const dir of made) try { removeDir(dir); } catch (e) { process.stderr.write(`not removed: ${dir} (${/** @type {Error} */ (e).message})\n`); }
 });
-// Without a listener, a signal ends the process with no 'exit'.
+// Without a listener, a signal ends the process with no 'exit'. With one, a process stuck in a loop never gets to it: kill -9.
 for (const [signal, code] of /** @type {const} */ ([['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]])) process.once(signal, () => process.exit(code));
