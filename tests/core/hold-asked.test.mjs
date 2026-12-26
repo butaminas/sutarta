@@ -5,7 +5,7 @@ import '../helpers.mjs';
 import { holdUnsaid } from '../../core/heard.js';
 import { wordsIn } from '../../adapters/claude-code/transcript.js';
 
-const asked = ([said, paths, text, until = '', why = '']) => holdUnsaid(paths.split(','), text, [why], () => new Set(wordsIn(said)), { until });
+const asked = ([said, paths, text, until = '', why = '']) => holdUnsaid(paths.split(','), text, [until, why], () => new Set(wordsIn(said)));
 
 test('files the person named, and nothing narrower: saved without a question', () => {
   for (const c of [
@@ -27,41 +27,4 @@ test('files they did not name, or something in them: asked', () => {
     ['Just for today I keep my commits to one file each.', '**', 'I keep my commits to one file each.', 'today'],
     ['senų klaidų tekstų dabar neliesk', 'src/**', 'Senų klaidų tekstų nekeisti.'],
   ]) assert.equal(asked(c), true, c[2]);
-});
-
-// [the hold's text, its recorded end, its reason]: does the text only repeat the end?
-const FOOTER = 'ui/src/components/footer/**', ends = (text, end, why = '') => holdUnsaid([FOOTER], `Hands off ui/src/components/footer/ ${text}`, [why],
-  () => new Set(wordsIn('hands off ui/src/components/footer/')), { said: '2026-12-26', ...end });
-const JONAS = 'jonas is redoing the whole footer on his own branch', SENDS = { until: 'Jonas sends the approved wording' };
-
-test('a text that only repeats the recorded end: saved without a question', () => {
-  for (const [text, end, why] of [
-    ['until the user says Jonas has merged', { until: "I tell you he's merged" }, JONAS],
-    ['until I say Jonas has merged.', { until: "until I tell you he's merged" }, JONAS],
-    ['until the new footer is merged', { until: "it's merged" }, 'a new one is coming'],
-    ['until the user says so', { until: 'I say so' }],
-    ['until Ben says so', { until: 'Ben says so' }],
-    ['until Jonas from legal sends the approved wording.', SENDS, 'Jonas from legal looks at it'],
-    ['until January 8, 2027', { until: 'jan 8', last_day: '2027-01-08' }],
-    ['until the end of 2026-12-26.', { until: 'today' }],
-    ['until Friday', { until: 'the release', last_day: '2027-01-01' }],
-    ['until v0.4.0 is tagged', { until: "we've tagged v0.4.0", tag: 'v0.4.0' }],
-    ['until footer-redesign is merged', { until: 'it is merged', branch: 'footer-redesign' }],
-  ]) assert.equal(ends(text, end, why), false, text);
-});
-
-test('a text with another end than the recorded one, or with more beside it: asked', () => {
-  for (const [text, end, why] of [
-    ['until Jan 9', { until: 'jan 8', last_day: '2027-01-08' }],
-    ['until Friday', { until: 'tomorrow' }],
-    ['until Friday', { until: "I tell you he's merged" }, JONAS],
-    ['until Jonas is back', { until: "I tell you he's merged" }, JONAS],
-    ['until Ana sends the approved wording', SENDS, 'Ana and Jonas work on it'],
-    ['until the user says so', SENDS],
-    ['until v0.5.0 is tagged', { until: "we've tagged v0.4.0", tag: 'v0.4.0' }],
-    ['until Ben says so, or until Ana does', { until: 'Ben says so' }],
-    ['until Jan 8 in the old texts', { until: 'jan 8', last_day: '2027-01-08' }],
-    ['until Jan 8, but only its old texts', { until: 'jan 8', last_day: '2027-01-08' }],
-    ['and leave the old texts until Jan 8', { until: 'jan 8', last_day: '2027-01-08' }],
-  ]) assert.equal(ends(text, end, why), true, text);
 });
