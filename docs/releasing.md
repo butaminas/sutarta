@@ -19,7 +19,7 @@ It writes the version into `.claude-plugin/plugin.json`, `.claude-plugin/marketp
 
 **CI guards** (`.github/workflows/release-checks.yml`, no model calls): the version is the same in every file; a runtime change has an Unreleased line (or is a new version with its CHANGELOG section); a pushed tag matches the manifests.
 
-**After a release,** point `BASELINE` in `tests/lib/differential.mjs` at the new tag and empty the list in `tests/lib/intended.mjs`: those differences are released now.
+**After a release,** point `BASELINE` in `tests/lib/differential.mjs` at the new tag and empty the list in `tests/lib/intended.mjs`: those differences are released now. Add the tag to `SHARES` in `tests/contract/set-back.test.mjs`, which checks that an install still on that release shares its rules with a newer one.
 
 **Contributions** come as pull requests (main requires them; admins bypass): [what one needs](../CONTRIBUTING.md#a-pull-request). The maintainer releases.
 
