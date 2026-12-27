@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-27
+
 ### Fixed
 
 - **What you say other repos must do from now on is meant to be kept as a rule there, not as a note.** "Whatever is new in the app has to call the new API" could be saved as a note, which comes up only once the work touches its topic, sometimes after the code is written. The agent is now told that a session in that repo knows a rule from its start, and that a note is for facts.
@@ -491,7 +493,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.16.2...HEAD
+[0.16.2]: https://github.com/butaminas/sutarta/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/butaminas/sutarta/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/butaminas/sutarta/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/butaminas/sutarta/compare/v0.14.1...v0.15.0
