@@ -15,7 +15,8 @@ The session start lists the repos you reach.
 - `--repos <names>|all` on `remember` and `place`. Without it, the rule applies in this repo only, also when you work in a submodule or linked repo from here. Map the person's words ("all the submodules", "the backend too") to the listed names; if they could mean different repos, ask. Never drop a repo to get past a refusal. Name every repo they meant, also one no shared space lists: sutarta then says it was left out, and you tell the person.
 - `--paths` as you see them from here (`../submodule-b/src/**`), or from each target repo's root (`src/billing/**`).
 - A decision or convention: `sutarta place … --repos <names>`. Each repo places it in its own files at its next session.
-- A fact other repos must account for ("sessions are short now; the UI should warn before logging out") is a note: `sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics, as someone working there would name them>' --files '<the files there it concerns: **/values*.yaml>'`. Record it instead of a `CLAUDE.md` line, not as well.
+- A fact other repos must account for ("sessions are short now") is a note: `sutarta remember --kind note --text '…' --who '…' --why '…' --about '<topics, as someone working there would name them>' --files '<the files there it concerns: **/values*.yaml>'`. Record it instead of a `CLAUDE.md` line, not as well.
+- How things are done there from now on ("new forms there get a hint") is a rule, not a note: `sutarta place`, or a task rule if it ends or is for one kind of task, with `--repos`. A session there knows it from the start; a note comes up only once the work touches its topic or files.
 - Tell the person the `Applies in:` line sutarta prints, so a wrong reading of their words is caught.
 - `--audience me`: only for the person. `--for claude-code`: only for Claude ("Codex can ignore this").
 

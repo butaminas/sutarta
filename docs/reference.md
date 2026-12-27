@@ -93,7 +93,21 @@ In a pattern, `*` is one whole path part and a final `**` any number; a pattern 
 
 **Conventions and decisions for other repos.** A line can't be written into another repo's `CLAUDE.md` from here: you wouldn't see the edit, and that repo may not be on this machine. `sutarta place … --repos <names>` keeps it pending; each repo's next session asks Claude to place it in that repo's own files (or, on your no, to decline it), and until then it applies there through the plugin.
 
-**Notes.** When something said in one repo is a fact the others must account for, Claude records a note with the topics (`--about 'login, logout, session'`) and, when it knows them, the files in the other repos it concerns (`--files '**/values*.yaml'`). In the other repos it goes into Claude's context, with the repo it came from, who said it, when and why, when your prompt names a topic or Claude reads, edits or runs something that does, or touches one of its files. At most the 3 newest matching notes, once per session.
+**Notes.** When something said in one repo is a fact the others must account for, Claude records a note with the topics (`--about 'login, logout, session'`) and, when it knows them, the files in the other repos it concerns (`--files '**/values*.yaml'`). In the other repos it goes into Claude's context, with the repo it came from, who said it, when and why, when your prompt names a topic or Claude reads, edits or runs something that does, or opens or edits one of its files with its own tools (a shell command on the file counts only by its words). At most the 3 newest matching notes, once per session.
+
+**When a rule for another repo reaches the agent there:**
+
+| Kind | Session in that repo | Session in the folder above it |
+|---|---|---|
+| Convention, decision | At the start; once placed, it stands in the repo's own file | With the first command or edit in that repo |
+| Task rule | At the start | At the start |
+| Hold, block on files | At the start; a change to its files is stopped | The same |
+| Block on a command | When that command is about to run: it is stopped (without `--start strict` held back once, as a reminder, until it becomes firm) | The same |
+| Moment rule | When that command is about to run: it is stopped until the check has run, at most twice per message | The same |
+| Note with `--files` | With the first read or edit of such a file with the agent's own tool (Codex: edit), not by a shell command; and by its topics, as in the row below | The same, but not from a message |
+| Note with topics only | With the first message, command or edit that has every word of one topic | The same, but not from a message |
+
+What comes with an edit doesn't stop it: the agent reads it when the edit is already made. So what must be done there from now on is a rule, and a note is for a fact.
 
 **Spelling of a path.** Where the disk takes `SRC/Footer.js` and `src/footer.js` for one file (macOS and Windows by default), a rule on one holds for both; where it keeps two files (Linux by default), it doesn't. sutarta asks the disk, not the system's name. The same goes for é written as one character or two.
 
