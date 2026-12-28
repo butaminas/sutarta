@@ -6,6 +6,8 @@ For a developer who hasn't seen this repo and wants to fix a bug or add an agent
 
 **The principle: code guarantees, the agent judges.** Whether a remark is a rule, what it covers and whether a string is a secret are questions of meaning, and the agent answers them. What must hold every time is code: a held file isn't edited, a block isn't lifted without the person, a known key isn't written. Don't add a word list where the agent could judge, and don't rely on the agent for a promise. The reasons are in [ADR 1](docs/adr/0001-claude-judges-hooks-guarantee.md); the other decisions are [next to it](docs/adr/README.md).
 
+**Before a bigger change, open an issue.** What doesn't fit the [direction](docs/direction.md) may be declined, even if it's well made.
+
 ## Set up
 
 You need git 2.34 or newer and Node.js 22 or newer. The plugin has no dependencies and no build step. pnpm is only for the type check.
