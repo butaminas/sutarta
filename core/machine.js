@@ -68,9 +68,17 @@ export function lookAt(key) {
 }
 /** @param {string} key */
 export const readPlace = (key) => lookAt(key).at || null;
+/** @type {{ of: string|null, list: string[] }|null} */
+let folders = null; // one hook asks several times, and each project has a file of its own to read
 /** The data folders of the person's agents, as every project here lists them: no agent changes another's. @returns {string[]} */
 export function dataFolders() {
-  try { return [...new Set(fs.readdirSync(path.join(base() || '', 'projects')).flatMap((k) => readPlace(k)?.file.tools.map((t) => t.data) || []))]; } catch { return []; }
+  const of = base();
+  if (folders?.of !== of) folders = { of, list: listed(of) };
+  return folders.list;
+}
+/** @param {string|null} of @returns {string[]} */
+function listed(of) {
+  try { return [...new Set(fs.readdirSync(path.join(of || '', 'projects')).flatMap((k) => readPlace(k)?.file.tools.map((t) => t.data) || []))]; } catch { return []; }
 }
 /** The shared rules of this project, when the agent with this data folder is one of those that share them. @param {string} data @param {string} key @returns {Joined|null} */
 export function joinedAt(data, key) {

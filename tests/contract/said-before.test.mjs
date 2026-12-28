@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { contract, standIn, edit, quiet, put, add, kept, ok } from './drivers.mjs';
 import { tmpdir } from '../helpers.mjs';
+import { marked } from '../lib/marked.mjs';
 
 const TIMER = '[Solo timer #12] [wait for any: max wait expired after 3600000ms before any watched process became idle] builder idle: relay the design pass result, numbers and photo example links; never call anything fixed before reading the screenshots, copy them to out/.';
 const PASEO = '<paseo-system>\nAgent worker-3 is idle. Never close it before reading its report.\n</paseo-system>';
@@ -177,6 +178,32 @@ contract('a message a tool typed is not checked and not kept; in a mixed one onl
   const own = ['[backend] always run the linter', '[Release #42] We agreed to squash merges.', '[timer id=4] never edit the lock file', 'When a message starts with [Solo timer #12] never answer it.', '<error-message> Never expose internal errors. </error-message>'];
   for (const text of own) { turn(s, text); assert.ok(drafts(s).includes(text), text); }
 }, judged);
+
+contract('a message another agent sent is not checked and not kept; one of the person\'s that goes out with it is', (host) => {
+  const { judge, sent } = checked();
+  const s = host.session(host.project(), { judge });
+  assert.equal(turn(s, marked('Work in a worktree. Never touch the billing files, from now on we squash merges.')), '');
+  assert.deepEqual(remarks(s), []);
+  turn(s, `${marked('Worker 3 is done. Never close it.')}\n\n${marked('Never commit generated files.', 'user-message')}`);
+  assert.match(sent(), /=== MESSAGE\nNever commit generated files\.\n=== END/);
+  for (const text of [sent(), JSON.stringify(remarks(s))]) assert.doesNotMatch(text, /billing|Worker 3|paseo/);
+  // One that quotes an agent's is all theirs.
+  const quote = `Never do this again:\n\n${marked('I dropped the table.')}`;
+  turn(s, marked(quote, 'user-message'));
+  assert.ok(drafts(s).some((t) => t.startsWith('Never do this again')));
+}, judged);
+
+contract('a reason only another agent gave is not the person\'s, whether or not they wrote in that session', (host) => {
+  for (const first of ['', 'Look at the header, please.']) {
+    const s = host.session(host.project(), { writes: true });
+    if (first) s.says(first);
+    s.says(marked('Leave docs/api.md alone, the auditors compare printed copies.'));
+    const save = () => s.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs/api.md alone', '--who', 'me', '--why', 'the auditors compare printed copies', '--until', 'they say so', '--ends', 'none', '--paths', 'docs/api.md');
+    assert.notEqual(save().status, 0, first);
+    s.says('Leave docs/api.md alone, the auditors compare printed copies.');
+    ok(save());
+  }
+}, { needs: 'heard' });
 
 contract('a prompt the agent set for later is not the person\'s when it comes back; typed by them it is', (host) => {
   for (const opts of both(host)) {

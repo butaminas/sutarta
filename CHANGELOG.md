@@ -4,6 +4,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **A work order for one task is less often taken for a lasting rule.** The background check is now told that such a message is about its task, however many musts and nevers it has, unless a part of it is meant for later work too.
+
+### Fixed
+
+- **What another agent sends into a session through Paseo no longer counts as your words.** Its work orders were checked for lasting rules and brought up again as something you said, and a reason only that agent gave could be saved as yours. This needs a Paseo version that marks such messages. What you write yourself counts as before, also when you quote one of them.
+- With many projects on one computer, each shell command and edit took longer: sutarta read a small file per project several times over. It reads them once now.
+
 ## [0.16.2] - 2026-12-27
 
 ### Fixed
