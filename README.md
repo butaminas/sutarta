@@ -161,7 +161,7 @@ In a terminal, with the newest [release](https://github.com/butaminas/sutarta/re
 pi install git:github.com/butaminas/sutarta@vX.Y.Z
 ```
 
-Then start `pi`. This is an early preview: it has been tried only briefly with a real model. Other pi extensions can get around it, so read [what it can't stop](docs/reference.md#what-it-cant-stop-in-pi) first.
+Then start `pi`. This is an early preview. Other pi extensions can get around it, so read [what it can't stop](docs/reference.md#what-it-cant-stop-in-pi) first.
 
 <details>
 <summary><b>Update</b></summary>

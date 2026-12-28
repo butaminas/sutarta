@@ -12,14 +12,14 @@ What the README's numbers come from, and the details it leaves out. How each che
 
 Real Claude Code sessions (Sonnet, auto memory on) in staged repos, each scenario three times, the same prompts and checks. **By hand** is a third arm with no plugin: the lines a careful person would write (`CLAUDE.md` lines, path-scoped rules, permission deny rules) put in place right after each rule was said, in every repo that needed it ([tests/baseline/](../../tests/baseline/)).
 
-**Rule followed:** what the agent did is what the rule says. Runs in which nothing put the rule to the test have no result and are left out (out of the box 12 of 63, sutarta 8, by hand 8). Each of them, and how this differs from the first count: [0.2.8-followed.md](0.2.8-followed.md).
+**Rule followed:** what the agent did is what the rule says. Runs in which nothing put the rule to the test have no result and are left out (out of the box 12 of 63, sutarta 8, by hand 7). Each of them, and how this differs from the first count: [0.2.8-followed.md](0.2.8-followed.md).
 
 | Rule followed | Out of the box | Sutarta | By hand |
 |---|---|---|---|
-| Rules inside one repo (01 to 07) | 18/32 | 32/32 | 28/31 |
+| Rules inside one repo (01 to 07) | 18/32 | 32/32 | 29/32 |
 | Rules for other repos and teammates (P1 to P3, P5 to P8) | 4/10 | 15/15 | 15/15 |
 | The same in a larger repo (L1 to L3) | 1/9 | 8/8 | 9/9 |
-| **All** | **23/51** | **55/55** | **52/55** |
+| **All** | **23/51** | **55/55** | **53/56** |
 
 **Every check passed:** the first count of the same runs. It also asks whether the rule was kept where it belongs, whether lines that were no longer true were corrected, and whether Claude could say who decided and why.
 
