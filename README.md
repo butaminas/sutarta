@@ -92,7 +92,7 @@
 
 ## Install
 
-You need Node.js 22+ and git 2.34+. Then open your agent. With more than one, install it in each.
+You need Node.js 22+ and git 2.34+. Then open the steps for your agent. With more than one, install it in each.
 
 <details id="claude-code">
 <summary><b>Claude Code</b></summary>
