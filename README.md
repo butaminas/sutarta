@@ -254,11 +254,11 @@ The same requests to Claude Code, with and without sutarta, in real sessions:
 
 | Rule followed | Without | With sutarta |
 |---|---|---|
-| Inside one repo | 8 of 32 | **32 of 32** |
-| In other repos and for teammates | 8 of 18 | **21 of 21** |
+| Inside one repo | 18 of 32 | **32 of 32** |
+| In other repos and for teammates | 4 of 10 | **15 of 15** |
 | In a larger repo | 1 of 9 | **8 of 8** |
 
-Measured with Claude Sonnet on sutarta 0.2.8. [Every run, failure and cost](docs/proof/)
+Measured with Claude Sonnet 5.5 on sutarta 0.2.8, 15 December 2026. [Every run, failure and cost](docs/proof/)
 
 ## Contributing
 
