@@ -94,7 +94,8 @@
 
 You need Node.js 22+ and git 2.34+. Then pick your agent: [Claude Code](#claude-code), [Codex](#codex) or [pi](#pi). With more than one, install it in each.
 
-### Claude Code
+<details>
+<summary><h3>Claude Code</h3></summary>
 
 In a session:
 
@@ -130,7 +131,10 @@ None are needed. In `/config`, search "sutarta" for the shared space, reminders,
 
 </details>
 
-### Codex
+</details>
+
+<details>
+<summary><h3>Codex</h3></summary>
 
 In a terminal:
 
@@ -153,7 +157,10 @@ Then start `codex` and approve the hooks again. Codex asks after every change to
 
 </details>
 
-### pi
+</details>
+
+<details>
+<summary><h3>pi</h3></summary>
 
 In a terminal, with the newest [release](https://github.com/butaminas/sutarta/releases) in place of `vX.Y.Z`:
 
@@ -168,6 +175,8 @@ Then start `pi`. This is an early preview. Other pi extensions can get around it
 <br>
 
 Run the same line with the newer release. It replaces the old one.
+
+</details>
 
 </details>
 
