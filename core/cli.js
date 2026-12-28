@@ -780,7 +780,7 @@ const commands = {
     const now = reworded(kind, text, olds.map((o) => o.m)) ? ' Its wording is new: tell the person in one short sentence what the rule says now.' : '';
     noComments('sutarta remember', Object.entries(opt).map(([k, v]) => [`--${k}`, v]));
     if (!who || typeof who !== 'string') throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
-    if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
+    if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<why the rule exists, as they gave it; not how they felt about it>', or --why none if they gave none");
     const inWords = opt.until !== undefined; // else the end given is all there is
     if (!inWords && opt.ends !== undefined) opt.until = opt.ends;
     if (KEPT[kind].need.some((k) => !opt[k] || opt[k] === true)) throw new Refusal(2, KEPT[kind].msg);

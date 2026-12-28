@@ -348,7 +348,7 @@ function replacesBare(opt, at) {
  * @param {Store} store @param {unknown} why @param {() => Set<string>|null} heard @param {string|null} [sid] @returns {string} */
 export function reasonAsk(store, why, heard, sid) {
   if (typeof why !== 'string' || !reasonUnsaid(why, heard) || !asksOnce(store, 'why', [sid || '', why])) return '';
-  return `nothing was saved yet: is this the person's reason, perhaps in other words or another language: "${oneLine(why, 200)}"? Then run the same command again and it is saved. If they gave none, use --why none. Don't guess one: it would come back as theirs. You judge which; don't ask the person.`;
+  return `nothing was saved yet: is this why the rule exists, as the person gave it (perhaps in other words or another language), and not how they felt about it: "${oneLine(why, 200)}"? Then run the same command again and it is saved. If they gave none, use --why none. Don't guess one: it would come back as theirs. You judge which; don't ask the person.`;
 }
 /** Everything the agent is asked about a rule with --replaces before the person is asked to approve it, as one text, or ''. @param {import('./place.js').Options} opt @param {import('./replace.js').At} at @param {() => Set<string>|null} heard @param {string|null} [sid] @returns {string} */
 export const beforeApproval = (opt, at, heard, sid) => (drafted(opt, at) ? [reasonAsk(at.store, opt.why, () => withDrafts(at.store, heard()), sid), replacesBare(opt, at)].filter(Boolean).join('\nAlso: ') : '');

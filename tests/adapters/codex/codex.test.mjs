@@ -97,7 +97,7 @@ test('a session of codex exec has nobody in it; the words of the messages are re
   assert.equal(heardWords(f), null);
   const s = start({ writes: true });
   s.says('Never touch the lockfile: the mirror is frozen.');
-  assert.match(s.sutarta('place', '--kind', 'convention', '--text', 'Pin versions', '--who', 'Ana', '--why', 'auditors demanded it', '--where', 'all').stderr, /is this the person's reason/);
+  assert.match(s.sutarta('place', '--kind', 'convention', '--text', 'Pin versions', '--who', 'Ana', '--why', 'auditors demanded it', '--where', 'all').stderr, /is this why the rule exists, as the person gave it/);
   ok(s.sutarta('place', '--kind', 'convention', '--text', 'Pin versions', '--who', 'Ana', '--why', 'the mirror is frozen', '--where', 'all'));
 });
 

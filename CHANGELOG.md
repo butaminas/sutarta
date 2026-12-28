@@ -7,6 +7,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - **Your reason is kept when the agent puts it in other words.** You said "we keep losing them", the agent wrote "they were lost", and sutarta refused it as a reason you never gave; a translated reason too. The agent is now asked once whether it is yours, and the same command again saves it. If you gave no reason, the rule is saved without one, as before. You aren't asked.
+- **A reason is why the rule exists, not how you felt about it.** "Very good start, but the headings are a mess again" could be kept word for word as the reason for a rule about headings. The agent is now told to leave praise and annoyance out, and to save the rule without a reason when you gave none.
 
 ## [0.16.2] - 2026-12-27
 

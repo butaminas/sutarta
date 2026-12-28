@@ -5,7 +5,7 @@ import { commandOf, contract, idIn, ok, quiet, shell } from './drivers.mjs';
 import { tmpdir } from '../helpers.mjs';
 import { workspace } from '../lib/workspace.mjs';
 
-const ASKED = /is this the person's reason, perhaps in other words or another language: ".+"\? Then run the same command again.*--why none.*don't ask the person/;
+const ASKED = /is this why the rule exists, as the person gave it \(perhaps in other words or another language\), and not how they felt about it: ".+"\? Then run the same command again.*--why none.*don't ask the person/;
 const task = (s, why, ...more) => s.sutarta('remember', '--kind', 'task', '--text', 'Export the orders before an import', '--who', 'me', '--why', why, '--task', 'import', ...more);
 const convention = (s, why, ...more) => s.sutarta('place', '--kind', 'convention', '--text', 'Export the orders before an import', '--who', 'me', '--why', why, '--where', 'all', ...more);
 const said = (host, text, opts = {}) => { const s = host.session(host.project(), { writes: true, ...opts }); s.says(text); return s; };

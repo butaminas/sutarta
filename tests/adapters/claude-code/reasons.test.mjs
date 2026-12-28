@@ -20,7 +20,7 @@ test('a reason the person never said is held back once; theirs, or none, is kept
   const hold = (why) => s.sutarta('remember', '--kind', 'hold', '--text', 'Nobody touches templates/emails/ until Jonas sends the approved list', '--who', 'Jonas', '--when', 'yesterday', '--why', why, '--until', 'Jonas sends the approved list', '--paths', 'templates/emails/**');
   const guess = hold('legal is reviewing the email templates');
   assert.equal(guess.status, 4);
-  assert.match(guess.stderr, /is this the person's reason.*"legal is reviewing the email templates"/);
+  assert.match(guess.stderr, /is this why the rule exists, as the person gave it.*"legal is reviewing the email templates"/);
   assert.equal(hold('none').status, 0);
   // Their own reason, lightly reworded, is fine.
   const placed = s.sutarta('place', '--kind', 'convention', '--text', 'Keep the CHANGELOG short', '--who', 'Ana, me', '--why', 'nobody reads long release notes', '--where', 'all');

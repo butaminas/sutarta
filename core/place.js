@@ -299,7 +299,7 @@ export function place(opt, { root, host, now = new Date(), together = false }) {
   const failed = kind === 'lesson' && opt.failed !== undefined ? failedCommand(typeof opt.failed === 'string' ? opt.failed : '') : null;
   if (opt.failed !== undefined && !failed) throw new Refusal(2, "sutarta place: --failed takes the command that failed, e.g. --failed 'npm test'");
   if (!failed && (!opt.who || opt.who === true)) throw new Refusal(2, `sutarta place: add --who '<who decided or said it>' (me = the person you are talking to; several: 'Ana, me')${kind === 'lesson' ? ", or --failed '<the command that failed>' for a lesson learned from a failure" : ''}`);
-  if (typeof why !== 'string' || !why) throw new Refusal(2, "sutarta place: add --why '<the reason they gave>', or --why none if they gave none");
+  if (typeof why !== 'string' || !why) throw new Refusal(2, "sutarta place: add --why '<why the rule exists, as they gave it; not how they felt about it>', or --why none if they gave none");
   const there = opt.from === undefined ? standing(opt, root, host, together) : null; // a kept rule is marked as placed by its edit
   if (there) return { text: `Already recorded in ${there.file}, line ${there.line}: nothing to do.\n`, target: there.file, line: there.text, there: true };
   const date = resolveWhen(opt.when ?? 'today', now);
