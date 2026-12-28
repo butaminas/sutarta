@@ -44,9 +44,9 @@ import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, us
 /** @import { Args, KeptKind } from './args.js' */
 
 import { splitGlobs, validGlob } from './glob.js';
-import { anyFileMatches, coveredBy, filesIn, nearestIn, nothingHere, onPath, replacesBare, severalRepos } from './here.js';
+import { anyFileMatches, coveredBy, filesIn, nearestIn, nothingHere, onPath, beforeApproval, reasonAsk, severalRepos } from './here.js';
 import { fromHere } from './within.js';
-import { fileUnsaid, holdUnsaid, noneSaid, unsaidWords, unsaidRefusal } from './heard.js';
+import { fileUnsaid, holdUnsaid, noneSaid, unsaidWords } from './heard.js';
 import { stoppedBy } from './enforce.js';
 
 /** --since, read; a refusal when it can't be. @param {string} name @param {Record<string, unknown>} opt */
@@ -379,6 +379,9 @@ function blockAsk(store, project, text, cmds) {
   if (!b || !asksOnce(store, 'block', [text, String(b.meta.id)])) return '';
   return `nothing was saved yet: it is about a command that a block here stops: ${b.meta.id} (${attribution(b.meta)}): "${oneLine(b.body.split('\n')[0], 300)}". This rule would not lift it: only the person can, ${host.asks ? 'by approving that' : 'in their own terminal'}. If they asked for the command this once, that is no rule: record nothing. If it is a rule that holds beside the block, run the same command again and it is saved. ${JUDGE}`;
 }
+// A reason in words the person didn't use. A lesson's comes from the failure and the code, not from them.
+/** @param {Store} store @param {Options} opt @param {() => Set<string>|null} heard */
+const whyAsk = (store, opt, heard) => (opt.kind === 'lesson' ? '' : reasonAsk(store, opt.why, heard, process.env.SUTARTA_SESSION));
 /** Those for a line in the project's own files. @param {Project} project @param {Store} store @param {Options} opt @param {() => Set<string>|null} heard @param {boolean} [here] is it for this repo? */
 function lineAsks(project, store, opt, heard, here = true) {
   if (opt.kind === 'lesson' || typeof opt.text !== 'string') return [];
@@ -695,10 +698,10 @@ const commands = {
     const spec = scopeSpec('place', opt);
     if (spec && opt.kind === 'lesson') throw new Refusal(2, 'sutarta place: a lesson belongs to a command in one repo; --repos is for a convention or decision.');
     if (!spec) {
-      const r = place(opt, { root: project.root, host, heard, together: !!store.joined });
+      const r = place(opt, { root: project.root, host, together: !!store.joined });
       checkSecrets(store, 'sutarta place', placed(opt), false, store.guardValues); // a line in the project's own file
       if (r.there) { out(r.text); markTurn(store, { recorded: true }); return 0; }
-      const asks = r.replaces?.plugin || r.replaces?.sameCommand || opt.from !== undefined ? [] : lineAsks(project, store, opt, heard);
+      const asks = [whyAsk(store, opt, heard), ...(r.replaces?.plugin || r.replaces?.sameCommand || opt.from !== undefined ? [] : lineAsks(project, store, opt, heard))].filter(Boolean);
       if (asks.length) throw new Refusal(4, `sutarta place: ${asks.join('\nAlso: ')}`);
       let hint = '';
       if (store.team && opt.from === undefined) {
@@ -718,13 +721,10 @@ const commands = {
     if (kind !== 'convention' && kind !== 'decision') throw new Refusal(2, 'sutarta place: --kind must be decision or convention for other repos.');
     const need = (/** @type {string} */ k) => { const v = opt[k]; if (typeof v === 'string' && v) return v; throw new Refusal(2, `sutarta place: add --${k} '…'`); };
     const text = keptText('sutarta place', need('text')), who = need('who'), why = need('why');
-    if (unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
     const decided = whoSaid('place', who, project.root).split(/, | and /);
     const when = resolveWhen(opt.when ?? 'today');
     if (!when) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
     checkSecrets(store, 'sutarta place', placed(opt), true);
-    const long = longAgo(opt.when, when);
-    if (long && asksOnce(store, 'day', [text, when])) throw new Refusal(4, `sutarta place: nothing was saved yet: --when '${when}' is ${long} days ago. If it was said now, run this again without --when; if it was said on that day, run the same command again.`);
     const plan = planFor('place', project, store, spec, opt);
     const myName = (/** @type {PlanPart} */ p) => namesHere(project, p.room);
     let here = false;
@@ -737,11 +737,13 @@ const commands = {
       if (rest.length) parts.push({ ...p, names: rest });
     }
     if (!here && opt.where !== undefined && opt.where !== 'all') throw new Refusal(2, 'sutarta place: --where is a folder of this repo, and this rule is not for this repo: each repo it is for chooses its own place. Nothing was saved. Leave it out.');
-    const asks = opt.from === undefined ? lineAsks(project, store, opt, heard, here) : [];
+    const long = longAgo(opt.when, when);
+    const day = long && asksOnce(store, 'day', [text, when]) ? `nothing was saved yet: --when '${when}' is ${long} days ago. If it was said now, run this again without --when; if it was said on that day, run the same command again.` : '';
+    const asks = [whyAsk(store, opt, heard), ...lineAsks(project, store, opt, heard, here), day].filter(Boolean);
     if (asks.length) throw new Refusal(4, `sutarta place: ${asks.join('\nAlso: ')}`);
     let edit = '';
     if (here) {
-      const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, heard, together: !!store.joined });
+      const r = place({ ...opt, repos: undefined, room: undefined }, { root: project.root, host, together: !!store.joined });
       edit = `${r.text}\n`;
       if (r.there) here = false;
       else { bumpSaved(store, String(kind || 'convention')); markTurn(store, { placed: r.target, placed_line: shortHash(normLine(r.line)) }); }
@@ -779,7 +781,6 @@ const commands = {
     noComments('sutarta remember', Object.entries(opt).map(([k, v]) => [`--${k}`, v]));
     if (!who || typeof who !== 'string') throw new Refusal(2, "sutarta remember: add --who '<who said it>' (me = the person you are talking to)");
     if (!why || typeof why !== 'string') throw new Refusal(2, "sutarta remember: add --why '<the reason they gave>', or --why none if they gave none");
-    if (unsaidWords(why, () => withDrafts(store, host.heard())).length) throw new Refusal(2, unsaidRefusal('sutarta remember', why));
     const inWords = opt.until !== undefined; // else the end given is all there is
     if (!inWords && opt.ends !== undefined) opt.until = opt.ends;
     if (KEPT[kind].need.some((k) => !opt[k] || opt[k] === true)) throw new Refusal(2, KEPT[kind].msg);
@@ -936,7 +937,7 @@ const commands = {
       !plan && (kind === 'task' || kind === 'moment') ? blockAsk(store, project, text, [trigger, before, run]) : '',
       endAsk()];
     const wide = kind === 'hold' && !olds.length ? (() => { try { return holdAsk(project, store, plan, meta, text, () => host.heard()); } catch { return ''; } })() : '';
-    const asks = [...first, wide, near.length && !olds.length ? askWhich(near, text, store) : '', bare?.ask() || lost].filter(Boolean);
+    const asks = [whyAsk(store, opt, () => withDrafts(store, host.heard())), ...first, wide, near.length && !olds.length ? askWhich(near, text, store) : '', bare?.ask() || lost].filter(Boolean);
     if (asks.length) throw new Refusal(4, `sutarta remember: ${asks.join('\nAlso: ')}`);
     if (bare?.note) ends = bare.note + ends.replace(' It is in force now: what it covers is stopped before it runs.', ' From then on it is stopped before it runs.').replace(' Next time, what it covers is held back once as a reminder; if it is broken again it is blocked.', ' From then on it is held back once as a reminder; if it is broken again it is blocked.');
     if (from?.moved.length) ends = ` Read from ${plan ? "each repo's" : "this project's"} root: --paths ${from.moved.map((g) => `'${oneLine(g, 120)}'`).join(', ')}.${ends}`;
@@ -1355,8 +1356,8 @@ export async function main(argv, { host: h, marks: all }) {
     }
     const no = asks && !approved(argv, mark(ending || undefined));
     const which = ending ? endShown(ending) : '', there = ending?.root ? `in the folder ${ending.root}` : folder();
-    // Before anyone is asked to approve it: does the new rule cover anything?
-    const bare = no && !('place' in asks) && name === 'remember' ? replacesBare(opt, replacing(h, projectHere())) : '';
+    // Before anyone is asked to approve it: does the new rule cover anything, and is its reason theirs?
+    const bare = no && !('place' in asks) && name === 'remember' ? beforeApproval(opt, replacing(h, projectHere()), () => h.heard(), process.env.SUTARTA_SESSION) : '';
     if (bare) throw new Refusal(4, `sutarta remember: ${bare}`);
     if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nested()}${nameIt(h, asks, argv, folder())}`);
     if (no) throw new Refusal(4, `sutarta ${name}: this ${asks.does}${which}, so it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\n${h.nested ? `If a person typed this after !: this session was started from inside another agent, so they can't be told from it here. Ask the agent to do it, and you get a prompt.${asks.here ? '' : ` Or run it yourself, ${themselves(h, asks, argv, there).replace('their', 'your')}`}` : `If that is what you ran, leave it to them: they can run it themselves, ${themselves(h, asks, argv, there)}`}` : `They can't be asked here. ${leftToThem(h, argv, there, 'place' in asks ? undefined : asks)}`}`);

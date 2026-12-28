@@ -41,7 +41,7 @@ import { noteWritten, settleWritten, takenOut, takenOutLine } from './reverted.j
 import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, themselves, HERE, THERE, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
-import { replacesBare } from './here.js';
+import { beforeApproval } from './here.js';
 import { doubleIds, doublesLine, endSaid, idsIn, oldAndNew } from './replace.js';
 import { endings, endShown, mark, toEnd } from './ending.js';
 import { parseArgs } from './args.js';
@@ -1017,9 +1017,9 @@ function askPerson(ctx, command) {
   const s = found && sensitive(found, at);
   if (!found || !s) return null;
   const { does } = s, self = where(ctx.host, s);
-  // The agent first makes sure that the rule covers something: the person is asked once, about the rule that will be saved.
+  // The agent first makes sure that the rule covers something and that its reason is theirs: the person is asked once, about the rule that will be saved.
   if (!('place' in s) && plain(command)) {
-    const args = parseArgs(found), bare = args.pos[0] === 'remember' ? replacesBare(args.opt, replacing(ctx.host, ctx.project, () => ctx.store)) : '';
+    const args = parseArgs(found), bare = args.pos[0] === 'remember' ? beforeApproval(args.opt, replacing(ctx.host, ctx.project, () => ctx.store), () => ctx.host.heard(), ctx.sessionId) : '';
     if (bare) return { deny: `sutarta: ${bare}` };
   }
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here

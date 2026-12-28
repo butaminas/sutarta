@@ -7,6 +7,7 @@
 import { shortHash } from './store.js';
 import { redact, findSecrets } from './secrets.js';
 import { onlyToolElements, tokens } from './text.js';
+import { OTHER_MARK, marksIn } from './heard.js';
 
 /** @import { Store } from './store.js' */
 /** asked: the agent got it again. skipped (with why): one the agent decided against, kept by 0.4.0 and before. @typedef {{ id: string, text: string, at: string, s: 'draft'|'skipped', asked?: boolean, why?: string, sid?: string }} Remark */
@@ -78,7 +79,7 @@ export function takeRemarks(store, which, { again = false } = {}) {
 
 /** The person's words this session and in the drafts: a draft recorded in a later session keeps the reason said with it.
  * @param {Store} store @param {Set<string>|null} heard @returns {Set<string>|null} */
-export const withDrafts = (store, heard) => heard && new Set([...heard, ...known(store).flatMap((r) => [...tokens(r.text)])]);
+export const withDrafts = (store, heard) => heard && new Set([...heard, ...known(store).flatMap((r) => [...tokens(r.text), ...marksIn(r.text).filter((m) => m === OTHER_MARK)])]);
 
 /** @param {Remark} r */
 export const quoted = (r) => `${r.at.slice(0, 10)}: "${r.text}"`;

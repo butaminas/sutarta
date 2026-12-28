@@ -241,9 +241,10 @@ You are asked whenever less would hold than before, for every kind of rule: see 
 
 ### A rule that may be none
 
-Five more things are held back once. Claude is told what sutarta sees and runs the same command again if it is right; you aren't asked.
+Six more things are held back once. Claude is told what sutarta sees and runs the same command again if it is right; you aren't asked.
 
 - **A rule kept as yours of which you said no word** in this session, nor in a remark sutarta kept from an earlier one: often a line of Claude's own instructions. Not asked after a plain "yes" or "ok" from you, when you wrote letters English doesn't have (it may be a translation), for lessons, or when what you said can't be read.
+- **A reason in words you didn't use**, for any rule but a lesson. "Lost" where you said "losing", or a translation, can be your reason all the same: the same command again saves it. If you gave none, Claude saves the rule without one (`--why none`), so that a later "why?" doesn't get its guess back as your reason. Asked once for each reason in a session. Not asked when you wrote letters English doesn't have, or when what you said can't be read.
 - **A rule about a command that a block in force here stops.** Claude is told of the block, and that only you can lift it. Not asked when the rule forbids the command too, or for a block that only reminds.
 - **An end that doesn't fit the words**: `--until 'today'` with a later `--ends`, "until Friday" with Thursday as its last day, "until Friday" said on a Friday, which can mean today or a week from now, or a weekday and a date that disagree ("Friday 31 December"). For the last two the same command again takes the later day.
 - **A block that Claude found in a file** (`--written`). If you forbade it, stated the rule or objected when it was broken, the same command again saves it; if Claude only read it there, it follows the rule and doesn't record it. Not asked when you brought up that file or your docs, or when what you said can't be read.
