@@ -1,5 +1,6 @@
 // What a person wrote of a message, when Paseo sends the messages of agents into a session too: it puts a marker with
 // the length of the text behind each.
+import '../helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { personWrote } from '../../core/text.js';
