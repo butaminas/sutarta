@@ -33,6 +33,9 @@ Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<every
 - **`--paths`:** files or folders from the project's root, comma-separated. Look where they are first.
 - **For a while:** add `--until` and `--ends` to any `remember`. A line `place` writes can't end, so what waits for something is never a `decision` or `convention`. A mere "for now" stays a convention.
 - **`--ends`:** the last day as a date ("until Friday" includes Friday, "before Friday" ends on Thursday), the branch whose merge ends it (`new-header`, `new-header into release`), or `tag v1.4.0`, as this repo names its tags. `none` if neither ("after the demo"), with `--until 'they say so'` if they named no end ("not yet"): it stays until they end it.
+- **`--where`:** the folder that covers all the rule is about; if unsure, `all`.
+- **Only for them** ("remind me …"): `remember` with `--audience me`, or a shared space gives it to all.
+- **A trial** ("two weeks, then we look"): a task rule with that end, the day to look in its text.
 - **Block:** `--run` lists every way the project does it, as typed: the package script (`npm run reset`) and the command inside it. For files instead: `--paths '<the exact files>'`, not `package.json` for a script in it. A rule you only read in a file isn't theirs to record: follow it, and tell them. When a file held the rule you broke, or they named files and a command: first `sutarta help block`.
 - **Decided earlier:** add `--when '<yesterday | N days ago | YYYY-MM-DD>'`.
 

@@ -35,16 +35,16 @@
       "description": "On: when something you said may be a rule, or a failed command was got round by another one, Claude gets a quiet note, and once more with your next message (or in the next session) if it wasn't saved. You are never asked. Off: no notes, and your messages aren't checked in the background."
     },
     "judge": {
-      "type": "string",
-      "title": "Who checks your messages for rules (haiku or off)",
-      "default": "haiku",
-      "description": "haiku: each message you type is read in the background by Claude Haiku, through your own Claude login, to see if it holds a rule. Passwords and keys are taken out first. off: only a few clear wordings count (\"from now on\", \"we agreed\")."
+      "type": "boolean",
+      "title": "Check my messages for rules in the background",
+      "default": true,
+      "description": "On: Claude Haiku reads each message you type, through your own Claude login, to see if it holds a rule. Passwords and keys are taken out first. Off: no message is read this way; only a few clear wordings count (\"from now on\", \"we agreed\")."
     },
     "unused_after": {
       "type": "number",
       "title": "Mention a rule that never comes up after this many sessions",
       "default": 20,
-      "description": "When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. 0: never."
+      "description": "When a rule hasn't come up in this many sessions, Claude mentions it once and asks whether to keep it. Nothing is retired without you. Empty: 20. 0: never."
     },
     "usage_stats": {
       "type": "boolean",

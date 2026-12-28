@@ -4,6 +4,18 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- **Several rules about one command stop it once.** With two rules before opening a pull request, the command was refused twice, one rule at a time. Now all that aren't met are named together, with everything that has to run first.
+- **The background check is a switch now,** "Check my messages for rules in the background", on by default. It was a text field for "haiku" or "off", and left empty it looked as if the check were off.
+- The option for rules that never come up says what an empty field means: 20 sessions.
+- The agent is told how to keep three things it had no word for: a rule only for you in a project with a shared space, a trial that you want to look at again on a day, and a rule for files in several folders.
+
+### Fixed
+
+- In Claude Code, a rule for a folder was given again right after Claude had read a file there, and several times when commands started together. Now it comes once.
+- `sutarta stats` and `sutarta report` left out the holds that ended in a shared space. They count now, each once.
+
 ## [0.16.2] - 2026-12-27
 
 ### Fixed
