@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- **In pi, notes and rules that come up when the agent opens or changes a file reach it as a message of their own, before its next step.** They stood at the end of the file's content, and the agent could take them for part of the file and pass over them.
+
 ## [0.16.2] - 2026-12-27
 
 ### Fixed

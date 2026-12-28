@@ -74,8 +74,10 @@ export function connect(pi, run = runHook) {
   let turn = randomUUID(), told = false;
   /** Text for the agent that came with a message, until its turn begins. @type {string[]} */
   let waiting = [];
-  /** Text for the agent that came before a call, until its result. @type {Map<string, string>} */
-  const kept = new Map();
+  /** Text for the agent that came with its calls, until they have all run. @type {string[]} */
+  let due = [];
+  // Calls that run at the same time can bring the same text.
+  const add = (/** @type {string|undefined} */ text) => { if (text && !due.includes(text)) due.push(text); };
 
   /** @param {string} event @param {Partial<HookInput>} more @param {PiContext} ctx */
   const ask = async (event, more, ctx) => {
@@ -105,7 +107,7 @@ export function connect(pi, run = runHook) {
     send(context);
   };
   on('session_start', async ({ reason }, ctx) => {
-    waiting = []; kept.clear();
+    waiting = []; due = [];
     // `pi --session <file>` and `pi -c` say startup too.
     const goesOn = reason === 'startup' ? ctx.sessionManager.getEntries().some((e) => e.type === 'message') : reason !== 'new';
     await start(goesOn ? 'resume' : 'startup', ctx);
@@ -119,40 +121,34 @@ export function connect(pi, run = runHook) {
     else if (context) waiting.push(context);
   });
   on('before_agent_start', async () => {
-    const content = joined(waiting);
-    waiting = [];
+    const content = joined([...due, ...waiting]); // due: only when the calls' turn didn't end
+    waiting = []; due = [];
     return content ? { message: { customType: 'sutarta', content, display: false } } : undefined;
   });
 
-  pi.on('tool_call', async ({ toolName: tool, input, toolCallId }, ctx) => {
+  pi.on('tool_call', async ({ toolName: tool, input }, ctx) => {
     try {
       const { refused, context } = await ask('PreToolUse', { tool, input }, ctx);
       if (refused) return { block: true, reason: refused };
-      if (context) kept.set(toolCallId, context);
+      add(context);
     } catch (e) {
       return { block: true, reason: `sutarta: this call could not be checked (${messageOf(e)}), so it didn't run. Tell the person: sutarta needs Node.js 22 or newer, and they can turn it off with "pi config" in their own terminal.` };
     }
   });
-  on('tool_result', async ({ toolName: tool, input, toolCallId, parentToolCallId, content, structuredContent, isError }, ctx) => {
-    const texts = [kept.get(toolCallId)];
-    kept.delete(toolCallId);
-    /** @type {unknown} */
-    let failed = null;
-    if (TOOLS.includes(tool)) {
-      const printed = content.flatMap((/** @type {{ type: string, text?: string }} */ c) => (c.type === 'text' ? [c.text] : [])).join('\n');
-      try { texts.push((await ask('PostToolUse', { tool, input, printed, isError, code: structuredContent?.exit_code }, ctx)).context); } catch (e) { failed = e; }
-    }
-    const text = joined(texts);
-    // A script's own calls: what is added to their results reaches only the script.
-    if (text && parentToolCallId) send(text, { deliverAs: 'steer' });
-    if (failed && !text) throw failed;
-    // pi drops the structured result when only the text is given back.
-    return text && !parentToolCallId ? { content: [...content, { type: 'text', text }], structuredContent } : undefined;
+  on('tool_result', async ({ toolName: tool, input, content, structuredContent, isError }, ctx) => {
+    if (!TOOLS.includes(tool)) return;
+    const printed = content.flatMap((/** @type {{ type: string, text?: string }} */ c) => (c.type === 'text' ? [c.text] : [])).join('\n');
+    add((await ask('PostToolUse', { tool, input, printed, isError, code: structuredContent?.exit_code }, ctx)).context);
   });
-  on('agent_settled', async (e, ctx) => {
-    kept.clear();
-    await ask('Stop', {}, ctx);
+  // A message of its own after the calls' results, in the next request: inside a result the agent takes it for what the
+  // file says. Not a "steer" message: pi hands those over one a request, and starts a request for each.
+  on('turn_end', async ({ entries }) => {
+    if (!due.length) return;
+    const content = joined(due);
+    due = [];
+    return { entries: [...entries, { type: 'custom_message', customType: 'sutarta', content, display: false }] };
   });
+  on('agent_settled', async (e, ctx) => { await ask('Stop', {}, ctx); });
 }
 
 /** @param {PiApi} pi */
