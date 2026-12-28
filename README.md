@@ -92,9 +92,11 @@
 
 ## Install
 
-You need Node.js 22+ and git 2.34+. Then pick your agent: [Claude Code](#claude-code), [Codex](#codex) or [pi](#pi). With more than one, install it in each.
+You need Node.js 22+ and git 2.34+. Then open the steps for your agent. With more than one, install it in each.
 
-### Claude Code
+<details id="claude-code">
+<summary><b>Claude Code</b></summary>
+<br>
 
 In a session:
 
@@ -105,13 +107,9 @@ In a session:
 
 That's it. Say your first rule.
 
-<details>
-<summary><b>Update</b></summary>
-<br>
+**Update by itself:** in `/plugin` → **Marketplaces** → **sutarta**, turn on auto-update. New versions then load the next time you start Claude Code.
 
-**By itself:** in `/plugin` → **Marketplaces** → **sutarta**, turn on auto-update. New versions then load the next time you start Claude Code.
-
-**By hand,** in a terminal, then restart Claude Code:
+**Update by hand,** in a terminal, then restart Claude Code:
 
 ```
 claude plugin marketplace update sutarta
@@ -120,17 +118,13 @@ claude plugin update sutarta@sutarta
 
 Don't uninstall to update: that deletes your holds, blocks and notes.
 
+**Options:** none are needed. In `/config`, search "sutarta" for the shared space, reminders, the background check and usage stats. [All options](docs/reference.md#options)
+
 </details>
 
-<details>
-<summary><b>Options</b></summary>
+<details id="codex">
+<summary><b>Codex</b></summary>
 <br>
-
-None are needed. In `/config`, search "sutarta" for the shared space, reminders, the background check and usage stats. [All options](docs/reference.md#options)
-
-</details>
-
-### Codex
 
 In a terminal:
 
@@ -141,9 +135,7 @@ codex plugin add sutarta@sutarta
 
 Then start `codex` and approve the hooks when it asks. **Until you do, sutarta does nothing.**
 
-<details>
-<summary><b>Update</b></summary>
-<br>
+**Update:**
 
 ```
 codex plugin marketplace upgrade sutarta
@@ -153,7 +145,9 @@ Then start `codex` and approve the hooks again. Codex asks after every change to
 
 </details>
 
-### pi
+<details id="pi">
+<summary><b>pi</b></summary>
+<br>
 
 In a terminal, with the newest [release](https://github.com/butaminas/sutarta/releases) in place of `vX.Y.Z`:
 
@@ -163,11 +157,7 @@ pi install git:github.com/butaminas/sutarta@vX.Y.Z
 
 Then start `pi`. This is an early preview. Other pi extensions can get around it, so read [what it can't stop](docs/reference.md#what-it-cant-stop-in-pi) first.
 
-<details>
-<summary><b>Update</b></summary>
-<br>
-
-Run the same line with the newer release. It replaces the old one.
+**Update:** run the same line with the newer release. It replaces the old one.
 
 </details>
 

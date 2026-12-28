@@ -6,7 +6,7 @@
 
 ## The README
 
-- **It is the public face of the plugin, not a log:** short, structured, clear from the first lines. Keep the structure it has: what it does, what you can say, install with one section per agent, then what is the same for all agents (several agents, shared spaces, your data), proof. — Mindaugas, 2026-12-25
+- **It is the public face of the plugin, not a log:** short, structured, clear from the first lines. Keep the structure it has: what it does, what you can say, install with one section per agent, collapsed until clicked, then what is the same for all agents (several agents, shared spaces, your data), proof. — Mindaugas, 2026-12-25
 - **Change a line before you add one.** Something new goes into the table, picture or section it belongs to. Options and rare cases go into an expandable part or the reference.
 - **No test notes, no "not tried" lists, nothing that reads like a message to Mindaugas.** Those go into docs/design and docs/proof. A limit someone would run into stays, in one sentence.
 - **Pictures before paragraphs**, in the style of `assets/readme/shared-space-light.svg`, light and dark. Example names that work internationally. Every badge fully true.
