@@ -28,6 +28,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - With many projects on one computer, each shell command and edit took longer: sutarta read a small file per project several times over. It reads them once now.
 - `sutarta stats` and `sutarta report` left out the holds that ended in a shared space. They count now, each once.
 - **In pi, notes and rules that come up when the agent opens or changes a file reach it as a message of their own, before its next step.** They stood at the end of the file's content, and the agent could take them for part of the file and pass over them.
+- A command that only reads a shared space's folder is no longer refused because it throws messages away (`2>/dev/null`, `&>/dev/null`) or joins them (`2>&1`). Writing into that folder stays refused.
 
 ## [0.16.2] - 2026-12-27
 

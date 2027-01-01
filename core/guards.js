@@ -139,6 +139,9 @@ export function checkWrite({ host, call, cwd, root, data, spaces = [], envValues
 }
 
 const STORE_WRITE = /(?:>>?|\btee\b|\brm\b|\bmv\b|\bcp\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\btouch\b|\bmkdir\b|\bln\b|\bchmod\b|\btruncate\b|\bdd\b|\binstall\b|\brsync\b|\bunlink\b|\bgit\s+(?:-C\s+\S+\s+)?(?:rm|mv|checkout|restore|reset|clean|commit|push)\b)/;
+// A redirect that writes to no file: 2>/dev/null, &>/dev/null, 2>&1, >&2. Only with nothing behind it that could make it
+// another name (/dev/null/../x, >&2x), and a digit that ends a word (a1>/dev/null) is the word's.
+const NO_FILE = /(?<!\\)(?:(?<![^\s;|&()])\d+|&)?>(?:[>|&]?[ \t]*\/dev\/null|&[ \t]*(?:\d+|-))(?=[\s;|&)]|$)/g;
 // Does the command name one of these folders: as written, from the home folder (~, $HOME), or through
 // the variable the session exports for it?
 /** @param {string} c @param {(string|null|undefined)[]} dirs */
@@ -317,7 +320,8 @@ function copiesOut(c, cwd, data, dirs) {
 /** @param {{ host: Host, command: string, cwd?: string, envValues: EnvEntry[], data: string|null, spaces?: string[], rooms?: string[] }} input rooms: shared folders, maybe inside the project */
 export function checkBash({ host, command, cwd, envValues, data, spaces = [], rooms = [] }) {
   const c = String(command || '');
-  const into = !(data || spaces.length || rooms.length) ? null : STORE_WRITE.test(c) && storeNamed(c, [data, ...spaces, ...rooms]) && !copiesOut(c, cwd, data, [...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(c) || BRINGS.test(c) ? writesInto(withData(c, data), cwd, [data, ...spaces], rooms) : null;
+  const line = c.replace(NO_FILE, ' ');
+  const into = !(data || spaces.length || rooms.length) ? null : STORE_WRITE.test(line) && storeNamed(line, [data, ...spaces, ...rooms]) && !copiesOut(line, cwd, data, [...spaces, ...rooms]) ? 'in' : STORE_WRITE.test(c) || BRINGS.test(c) ? writesInto(withData(line, data), cwd, [data, ...spaces], rooms) : null;
   if (into) {
     return deny(into === 'over' ? OVER : P + 'this folder is the plugin\'s own store or a shared space it keeps rules in. Use sutarta (sutarta help) instead of changing it.');
   }
