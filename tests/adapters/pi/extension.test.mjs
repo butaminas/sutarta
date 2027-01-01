@@ -67,7 +67,7 @@ test('the hook of a real process: an answer, and each way to give none', async (
   await assert.rejects(runHook('PreToolUse', input, { signal: AbortSignal.abort() }), /stopped/);
 });
 
-test('text for the agent: at the start, with a message, while it works, and with the result of the call it came before', async () => {
+test('text for the agent: at the start, with a message, and while it works', async () => {
   const s = inPi({ SessionStart: ({ source }) => ({ context: `start ${source}`, notice: 'hello' }), UserPromptSubmit: { context: 'rules' }, PreToolUse: { context: 'before' }, PostToolUse: { context: 'after' } });
   await s.fire('session_start', { reason: 'new' });
   await s.fire('session_compact', { reason: 'threshold' });
@@ -79,20 +79,41 @@ test('text for the agent: at the start, with a message, while it works, and with
   assert.equal(await s.fire('before_agent_start'), undefined, 'given once');
   await s.fire('input', { text: 'wait', source: 'interactive', streamingBehavior: 'followUp' });
   assert.deepEqual(s.sent.splice(0), [{ text: 'rules', shown: false, deliverAs: 'followUp' }]);
+});
 
-  assert.equal(await s.fire('tool_call', call()), undefined);
-  assert.deepEqual(await s.fire('tool_result', result()), { content: [{ type: 'text', text: 'out' }, { type: 'text', text: 'before\nafter' }], structuredContent: { exit_code: 0 } });
-  assert.deepEqual((await s.fire('tool_result', result())).content[1].text, 'after', 'given once');
-  // A call made by a script: its result goes to the script.
-  await s.fire('tool_call', call({ toolCallId: 'c2/1' }));
-  assert.equal(await s.fire('tool_result', result({ toolCallId: 'c2/1', parentToolCallId: 'c2' })), undefined);
-  assert.deepEqual(s.sent, [{ text: 'before\nafter', shown: false, deliverAs: 'steer' }]);
+const own = (content) => ({ type: 'custom_message', customType: 'sutarta', content, display: false });
+
+test('text that comes with a call is one message of its own after the results, once, and starts nothing', async () => {
+  const s = inPi({ PreToolUse: ({ input }) => ({ context: `before ${input.path}` }), PostToolUse: { context: 'after' } });
+  assert.equal(await s.fire('turn_end', { entries: [] }), undefined, 'nothing to say');
+  // Two calls at the same time, and one made by a script, whose result goes only to the script.
+  const calls = [{ toolCallId: 'c1', input: { path: 'a' } }, { toolCallId: 'c2', input: { path: 'b' } }, { toolCallId: 'c3/1', parentToolCallId: 'c3', input: { path: 'c' } }];
+  for (const c of calls) assert.equal(await s.fire('tool_call', call({ toolName: 'read', ...c })), undefined);
+  for (const c of calls) assert.equal(await s.fire('tool_result', result({ toolName: 'read', ...c })), undefined, 'the result stays as it is');
+  // Another extension's entry stays; no `continue`, which would ask for a request.
+  const theirs = { type: 'custom', customType: 'x' };
+  assert.deepEqual(await s.fire('turn_end', { entries: [theirs] }), { entries: [theirs, own('before a\nbefore b\nbefore c\nafter')] });
+  assert.equal(await s.fire('turn_end', { entries: [] }), undefined, 'given once');
+  assert.deepEqual(s.sent, []);
+});
+
+test('text of calls whose turn never ended goes with the next message, and not into another session', async () => {
+  const s = inPi({ PreToolUse: { context: 'before' }, UserPromptSubmit: { context: 'rules' } });
+  await s.fire('tool_call', call());
+  await s.fire('input', { text: 'hi', source: 'interactive' });
+  assert.equal((await s.fire('before_agent_start')).message.content, 'before\nrules');
+  assert.equal(await s.fire('turn_end', { entries: [] }), undefined);
+  await s.fire('tool_call', call());
+  await s.fire('session_start', { reason: 'new' });
+  assert.equal(await s.fire('turn_end', { entries: [] }), undefined);
 });
 
 test('what came before a call is not lost when the check after it fails; another tool\'s result starts no process', async () => {
   const s = inPi({ PreToolUse: { context: 'before' }, PostToolUse: down });
   await s.fire('tool_call', call());
-  assert.equal((await s.fire('tool_result', result())).content[1].text, 'before');
+  assert.equal(await s.fire('tool_result', result()), undefined);
+  assert.equal(s.told.length, 1);
+  assert.deepEqual(await s.fire('turn_end', { entries: [] }), { entries: [own('before')] });
   const n = s.asked.length;
   assert.equal(await s.fire('tool_result', result({ toolName: 'mcp__x__y', toolCallId: 'c9' })), undefined);
   assert.equal(s.asked.length, n);
@@ -141,7 +162,7 @@ test("the package's pi key names this extension and its skill, and nothing made 
   assert.deepEqual(pi, { extensions: ['./adapters/pi/extension.js'], skills: ['./adapters/pi/skills'] });
   const events = [];
   sutarta({ on: (e) => { events.push(e); }, sendMessage() {} });
-  assert.deepEqual(events.sort(), ['agent_settled', 'before_agent_start', 'input', 'session_compact', 'session_start', 'tool_call', 'tool_result']);
+  assert.deepEqual(events.sort(), ['agent_settled', 'before_agent_start', 'input', 'session_compact', 'session_start', 'tool_call', 'tool_result', 'turn_end']);
   const skill = fs.readFileSync(path.join(PLUGIN, 'adapters/pi/skills/remember/SKILL.md'), 'utf8');
   assert.match(skill, /^---\nname: remember\n/);
   assert.doesNotMatch(skill, /codex|apply_patch|sandbox/i);
