@@ -33,26 +33,28 @@ contract('…and with --why none it is saved at once, without a reason', (host) 
   }
 }, { needs: 'heard' });
 
-contract('…not about their own reason, one in a language with other letters, or where nothing is known of what they said', (host) => {
-  for (const text of [`${RULE}, orders were lost last week.`, 'Prieš importą visada išsaugok užsakymus, nes juos prarandame.', 'Exporta los pedidos antes de importar, porque así no los perdemos.']) for (const save of [task, convention]) ok(save(said(host, text), 'orders were lost'));
+contract('…not about their own reason, or where nothing is known of what they said', (host) => {
+  for (const save of [task, convention]) ok(save(said(host, `${RULE}, orders were lost last week.`), 'orders were lost'));
   ok(task(host.session(host.project(), { writes: true }), 'orders were lost'));
 }, { needs: 'heard' });
 
-contract('…once about one in a language written in plain letters', (host) => {
-  for (const text of ['Exporta los pedidos antes de importar, porque los perdemos.', 'Pries importa visada issaugok uzsakymus, nes juos prarandame.']) {
+contract('…once about one in another language', (host) => {
+  for (const text of ['Exporta los pedidos antes de importar, porque los perdemos.', 'Prieš importą visada išsaugok užsakymus, nes juos prarandame.', 'Pries importa visada issaugok uzsakymus, nes juos prarandame.']) {
     const s = said(host, text), save = () => task(s, 'they keep vanishing');
     asked(save());
     ok(save());
   }
 }, { needs: 'heard' });
 
-contract('…not when they wrote that language in the session before', (host) => {
+contract('a name with a letter of another language, now or in a remark kept from before, lets no invented reason through', (host) => {
+  const why = 'auditors demanded backups', s = said(host, `Zoë wrote the readme. ${RULE}.`);
+  asked(task(s, why));
   const root = host.project(), data = tmpdir(), before = host.session(root, { data, writes: true });
-  before.says('Just for today: don\'t touch package.json, Šarūnas atnaujina priklausomybes.');
+  before.says('From now on ask Šarūnas before a release.');
   before.ends();
-  const s = host.session(root, { data, writes: true });
-  s.says('Add an npm script called lint.');
-  ok(s.sutarta('remember', '--kind', 'task', '--text', 'Do not touch package.json', '--who', 'me', '--why', 'dependencies are being upgraded', '--task', 'upgrade'));
+  const next = host.session(root, { data, writes: true });
+  next.says(`${RULE}.`);
+  asked(task(next, why));
 }, { needs: 'heard' });
 
 contract('two questions come as one, and one answer is for both', (host) => {
@@ -91,6 +93,24 @@ contract('before the person is asked to approve a weaker rule, the agent is aske
   if (!host.can.includes('ask')) return assert.match(then.refused, /needs the person's approval/);
   assert.match(then.asks, /replaces a rule/);
   ok(s.agentRuns(weaker, true));
+}, { needs: 'heard' });
+
+contract('…also when that command stands behind another one in the line', (host) => {
+  const s = said(host, 'Nobody touches ui and docs until Ben says so.');
+  const hold = (paths, ...more) => ['remember', '--kind', 'hold', '--text', 'Nobody touches ui and docs', '--who', 'me', '--until', 'Ben says so', '--ends', 'none', '--paths', paths, ...more];
+  const id = idIn(ok(s.sutarta(...hold('ui/**,docs/**', '--why', 'none'))));
+  const first = s.tries(shell(`cd . && ${commandOf(hold('docs/**', '--why', 'auditors demanded backups', '--replaces', id))}`));
+  assert.match(first.refused, ASKED);
+  assert.equal(first.asks, '');
+}, { needs: 'heard' });
+
+contract('the question gives back no secret that stands in the reason', (host) => {
+  const s = said(host, 'Nobody touches ui and docs until Ben says so.'), key = ['ghp', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'].join('_');
+  const hold = (paths, ...more) => ['remember', '--kind', 'hold', '--text', 'Nobody touches ui and docs', '--who', 'me', '--until', 'Ben says so', '--ends', 'none', '--paths', paths, ...more];
+  const id = idIn(ok(s.sutarta(...hold('ui/**,docs/**', '--why', 'none'))));
+  const { refused } = s.tries(shell(commandOf(hold('docs/**', '--why', `auditors demanded ${key}`, '--replaces', id))));
+  assert.ok(refused);
+  assert.ok(!refused.includes(key), refused);
 }, { needs: 'heard' });
 
 contract('a helper agent, which can ask nobody, gets the same question once, and the person none', (host) => {

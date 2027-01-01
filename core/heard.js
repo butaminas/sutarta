@@ -35,7 +35,7 @@ const IN_DOCS = new RegExp(`\\b${DOCS}\\b[^.,;\\n]{0,20}\\b(?:says?|said|states?
 /** @param {string} text */
 export const marksIn = (text) => [...(AGREE.test(text) ? [YES_MARK] : []), ...(/(?![\x00-\x7f])\p{L}/u.test(text) ? [OTHER_MARK] : []), ...(IN_DOCS.test(text) ? [DOCS_MARK] : [])];
 /** May this reason be the agent's own? No, too, where that can't be told. @param {string|null|undefined} why @param {(() => Set<string>|null)|null} [heardFn] */
-export const reasonUnsaid = (why, heardFn) => unsaidWords(why, heardFn).length > 0 && !heardFn?.()?.has(OTHER_MARK);
+export const reasonUnsaid = (why, heardFn) => unsaidWords(why, heardFn).length > 0;
 /** Did the person say not one word of this rule? No, too, where that can't be told. @param {(string|undefined)[]} rule @param {(() => Set<string>|null)|null} [heardFn] */
 export function noneSaid(rule, heardFn) {
   const heard = heardFn ? heardFn() : null, words = [...tokens(rule.filter(Boolean).join(' '))];

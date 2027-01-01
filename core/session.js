@@ -1018,11 +1018,11 @@ function askPerson(ctx, command) {
   if (!found || !s) return null;
   const { does } = s, self = where(ctx.host, s);
   // The agent first makes sure that the rule covers something and that its reason is theirs: the person is asked once, about the rule that will be saved.
-  if (!('place' in s) && plain(command)) {
+  const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
+  if (!('place' in s) && known) {
     const args = parseArgs(found), bare = args.pos[0] === 'remember' ? beforeApproval(args.opt, replacing(ctx.host, ctx.project, () => ctx.store), () => ctx.host.heard(), ctx.sessionId) : '';
     if (bare) return { deny: `sutarta: ${bare}` };
   }
-  const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
   const id = known && found[0] === 'end' ? parseArgs(found).pos[1] : '', ends = id ? toEnd(id, endAt(ctx)) : null;
   if (ends?.no) return { deny: `sutarta: ${ends.no} Nothing in this call ran.` };
   const elsewhere = ends?.rule ? endShown(ends.rule) : '', there = ends?.rule?.root ? `in the folder ${ends.rule.root}` : alone ? HERE : THERE;
