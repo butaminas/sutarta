@@ -4,6 +4,8 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
 ### Changed
 
 - **Your reason is kept when the agent puts it in other words.** You said "we keep losing them", the agent wrote "they were lost", and sutarta refused it as a reason you never gave; a translated reason too. The agent is now asked once whether it is yours, and the same command again saves it. If you gave no reason, the rule is saved without one, as before. You aren't asked.
@@ -512,7 +514,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.16.2...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/butaminas/sutarta/compare/v0.16.2...v0.17.0
 [0.16.2]: https://github.com/butaminas/sutarta/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/butaminas/sutarta/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/butaminas/sutarta/compare/v0.15.0...v0.16.0
