@@ -3,8 +3,8 @@
 // session start): their messages only, read in memory, nothing kept. host.heard for Claude Code.
 import fs from 'node:fs';
 import path from 'node:path';
-import { marksIn } from '../../core/heard.js';
-import { tokens, withoutToolText } from '../../core/text.js';
+import { marksIn, WORDLESS } from '../../core/heard.js';
+import { personWrote, tokens, withoutToolText } from '../../core/text.js';
 
 /** A line of the transcript (the fields read here). @typedef {{ type?: string, timestamp?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
 
@@ -99,33 +99,41 @@ function lines(transcriptPath) {
 // The person's messages in this session, in order, or null when the transcript can't be read. Not what
 // Claude Code puts in a user turn itself: tool results, command output, reminders, agents' reports.
 /** @param {string|null} transcriptPath @returns {string[]|null} */
-export function personTexts(transcriptPath) {
+export const personTexts = (transcriptPath) => readTexts(transcriptPath)?.texts || null;
+/** The same; others: agents wrote to this session too; last: the last message, '' when it is an agent's. @param {string|null} transcriptPath @returns {{ texts: string[], others: boolean, last: string }|null} */
+function readTexts(transcriptPath) {
   const all = lines(transcriptPath);
   if (!all) return null;
+  let others = false, last = '';
   /** @type {string[]} */
   const out = [];
   for (const e of all) {
     if (e.type !== 'user' || !byPerson(e) || e.isSidechain || e.isCompactSummary || e.message?.role !== 'user') continue;
     const c = e.message.content;
     const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.flatMap((p) => (p && p.type === 'text' && p.text ? [p.text] : [])) : [];
-    for (const p of parts) if (isTyped(p) && !/^\s*<command-/.test(p)) out.push(String(p));
+    for (const p of parts) {
+      const own = personWrote(p);
+      if (!own && p) { others = true; last = ''; }
+      else if (isTyped(own) && !/^\s*<command-/.test(own)) { out.push(own); last = own; }
+    }
   }
-  return out;
+  return { texts: out, others, last };
 }
 
 // A message's words: as tokens, whole as they stand with = before them (a repo's name), and the marks of a yes and of other letters.
 /** @param {string} text */
-export const wordsIn = (text) => [...tokens(text), ...(text.toLowerCase().match(/[a-z0-9][\w.-]*/g) || []).map((w) => `=${w.replace(/[.-]+$/, '')}`), ...marksIn(text)];
+export const wordsIn = (text) => [...tokens(text), ...(text.toLowerCase().match(/[a-z0-9][\w.-]*/g) || []).map((w) => `=${w.replace(/[.-]+$/, '')}`), ...marksIn(text), ...(/\S/.test(text) && !/[\p{L}\p{N}]/u.test(text) ? [WORDLESS] : [])];
 
 // The words (as text.js tokens) of the person's messages, or null when the transcript can't be read.
+// None of them where only agents wrote: what those say is no reason of the person's.
 // latest: only their last message.
 /** @param {string|null} transcriptPath @param {{ latest?: boolean }} [opts] @returns {Set<string>|null} */
 export function heardWords(transcriptPath, { latest = false } = {}) {
-  const texts = personTexts(transcriptPath);
-  if (!texts || !texts.length) return null;
+  const { texts = [], others = false, last = '' } = readTexts(transcriptPath) || {};
+  if (!texts.length && !others) return null;
   /** @type {Set<string>} */
   const out = new Set();
-  for (const p of latest ? texts.slice(-1) : texts) {
+  for (const p of latest ? [last] : texts) {
     for (const t of wordsIn(p)) out.add(t);
   }
   return out;

@@ -38,17 +38,23 @@ export const marksIn = (text) => [...(AGREE.test(text) ? [YES_MARK] : []), ...(/
 export const reasonUnsaid = (why, heardFn) => unsaidWords(why, heardFn).length > 0;
 /** Did the person say not one word of this rule? No, too, where that can't be told. @param {(string|undefined)[]} rule @param {(() => Set<string>|null)|null} [heardFn] */
 export function noneSaid(rule, heardFn) {
-  const heard = heardFn ? heardFn() : null, words = [...tokens(rule.filter(Boolean).join(' '))];
+  const heard = known(heardFn), words = [...tokens(rule.filter(Boolean).join(' '))];
   if (!heard || !words.length || heard.has(YES_MARK) || heard.has(OTHER_MARK)) return false;
   const stems = new Set([...heard].map((w) => w.slice(0, 4)));
-  return stems.size > 0 && !words.some((w) => stems.has(w.slice(0, 4)));
+  return !words.some((w) => stems.has(w.slice(0, 4)));
 }
 
 /** Did the person not bring up this file, nor say that it is in the docs? No, too, where nothing is known of what they said. @param {string} file @param {(() => Set<string>|null)|null} [heardFn] */
 export function fileUnsaid(file, heardFn) {
-  const heard = heardFn ? heardFn() : null;
-  return !!heard && heard.size > 0 && !heard.has(DOCS_MARK) && !heard.has(`=${path.basename(file).toLowerCase()}`);
+  const heard = known(heardFn);
+  return !!heard && !heard.has(DOCS_MARK) && !heard.has(`=${path.basename(file).toLowerCase()}`);
 }
+
+// A message without a word (👍) can mean anything.
+export const WORDLESS = '!';
+// What they said, or null where that can't be told. An empty set is known: they said nothing, only agents wrote.
+/** @param {(() => Set<string>|null)|null} [heardFn] */
+const known = (heardFn) => { const heard = heardFn ? heardFn() : null; return heard?.size === 1 && heard.has(WORDLESS) ? null : heard; };
 
 // What a rule that nobody touches some files says of them, whatever the files.
 const HANDS_OFF = tokens(`touch touched untouched edit edits edited editing change changes changed changing modify modified leave left alone hands
@@ -59,9 +65,9 @@ const HANDS_OFF = tokens(`touch touched untouched edit edits edited editing chan
  * @param {string[]} paths @param {string} text @param {(string|undefined)[]} beside its other fields: what they say is no more @param {(() => Set<string>|null)|null} [heardFn]
  */
 export function holdUnsaid(paths, text, beside, heardFn) {
-  const heard = heardFn ? heardFn() : null;
-  if (!heard || !heard.size) return false;
+  const heard = known(heardFn);
+  if (!heard) return false;
   const named = paths.every((p) => p.split('/').some((s) => s.length > 1 && !/[*?[{]/.test(s) && [s, s.replace(/(.)\.\w+$/, '$1')].some((w) => heard.has(`=${w.toLowerCase()}`))));
-  const known = tokens([...paths, ...beside.filter(Boolean)].join(' '));
-  return !named || [...tokens(text)].some((w) => !known.has(w) && !HANDS_OFF.has(w));
+  const stated = tokens([...paths, ...beside.filter(Boolean)].join(' '));
+  return !named || [...tokens(text)].some((w) => !stated.has(w) && !HANDS_OFF.has(w));
 }

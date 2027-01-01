@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { project, session, fakeClaude, ctxOf, tokenOf } from './flow.mjs';
 import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { marked } from '../../lib/marked.mjs';
 
 const ON = { CLAUDE_PLUGIN_OPTION_USAGE_STATS: 'true' };
 const edit = (root) => ({ file_path: path.join(root, 'server/app.js'), old_string: 'a', new_string: 'b' });
@@ -161,6 +162,14 @@ function talk(texts, { cfg = tmpdir(), data = tmpdir(), root = project(), env = 
   const setting = () => { try { return JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf8')).pluginConfigs['sutarta@sutarta'].options.usage_stats; } catch { return undefined; } };
   return { probe, run, setting, root, data, cfg };
 }
+
+test('stats on: an "ok" is for what was asked just before it, not for what another agent sends after it', () => {
+  const asks = marked('Turn the numbers on now.');
+  const t = talk(['ok', asks]);
+  assert.equal(t.run('stats', 'on').status, 4);
+  assert.equal(t.setting(), undefined);
+  assert.equal(talk([asks, 'ok']).run('stats', 'on').status, 0);
+});
 
 test('stats on|off: on only on the person\'s word, off with their approval; on is saved and counts at once; off deletes what was kept', () => {
   const quiet = talk(['Rename the column.']);

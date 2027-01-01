@@ -24,7 +24,7 @@ import { jobFor, start } from './judge.js';
 import { bump, bumpSaved, useStats, purgeStats } from './stats.js';
 import { cleanSaid, keepRemark, dropRemarks, settleRemarks, takeRemarks, quoted } from './remarks.js';
 import { damageSaid } from './damage.js';
-import { cue, statements, tokens, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
+import { cue, personWrote, statements, tokens, withoutToolText, WHY, PROV, normLine, COMMIT_ASK } from './text.js';
 import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, writesWith, noteMatches, subjectWords } from './rules.js';
@@ -692,8 +692,8 @@ function whose({ host, store, sessionId: sid }, text) {
   let scheduled = false;
   try { scheduled = !!sid && (store.getSession(sid).crons || []).includes(shortHash(text.trim())); } catch { /* not known */ }
   if (scheduled) return { typed: false, mine: '' };
-  const typed = !host.typed || host.typed(text);
-  return { typed, mine: host.personPart ? host.personPart(text) : typed ? withoutToolText(text) : '' };
+  const own = personWrote(text), typed = (!!own || !text) && (!host.typed || host.typed(own));
+  return { typed, mine: host.personPart ? host.personPart(own) : typed ? withoutToolText(own) : '' };
 }
 
 // The folders outside the data folder that rules are kept in: shared spaces (a git space's copy is in the data folder),
