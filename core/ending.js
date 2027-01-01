@@ -1,22 +1,22 @@
 // @ts-check
-// Which rule `sutarta end <id>` ends, from where the session runs: one of this repo, of a shared space, or of another
+// Which rules `sutarta end <id> …` ends, from where the session runs: each one of this repo, of a shared space, or of another
 // repo the session reaches. The question to the person and the command both ask here, and the person's yes is good only
-// for the rule they were shown (mark): in that place, with that text.
+// for the rules they were shown (mark): in that place, with that text, and no others.
 import fs from 'node:fs';
 import path from 'node:path';
 import { identify } from './project.js';
 import { realish } from './repos.js';
-import { nearby, rooms } from './route.js';
+import { nearby, roomAccepted, rooms } from './route.js';
 import { ID_RE, openStore, readIdentity, shortHash } from './store.js';
 import { inReach, oneLine } from './team.js';
-import { shown } from './replace.js';
+import { idsIn, shown } from './replace.js';
 import { parse } from './frontmatter.js';
 import { envFor } from './together.js';
 
 /** @import { Host } from './host.js' */
 /** @import { ReadableRoom } from './route.js' */
 /** @import { Store } from './store.js' */
-/** @import { Memory } from './types.js' */
+/** @import { Memory, Project } from './types.js' */
 /**
  * A rule to end, and how. store: of the repo it ends in; room: the shared space it is ended in, when that isn't through the
  * store; repo, root: the other repo it is kept for, null for this one's and a space's; file: where it is kept.
@@ -25,16 +25,18 @@ import { envFor } from './together.js';
 
 const nameOf = (/** @type {Store} */ s) => s.team?.name || path.basename(s.project.root);
 
-// The other repos: those near this one (nearby), and those a call of this session reached (session.js, noteReached).
+// The other repos: those near this one (nearby), and those a call of this session reached (session.js, noteReached). The
+// person's own terminal knows nothing of the session: the command made for it names them (LOOK_IN), only to be looked in.
+const LOOK_IN = 'SUTARTA_LOOK_IN';
 // Opened once: a long text may hold many ids.
 /** @type {WeakMap<Store, Store[]>} */
 const opened = new WeakMap();
 /** @param {Store} store @param {Host} host @param {string|null} sid */
-function others(store, host, sid) {
+export function others(store, host, sid) {
   const had = opened.get(store);
   if (had) return had;
   const data = host.dataRoot || '', keys = new Set([store.project.key]);
-  const out = [...nearby(store.project.root, data).map((n) => n.root), ...((sid && store.getSession(sid).reached) || [])].flatMap((dir) => {
+  const out = [...nearby(store.project.root, data).map((n) => n.root), ...((sid && store.getSession(sid).reached) || []), ...String(host.env[LOOK_IN] || '').split(path.delimiter).filter(Boolean)].flatMap((dir) => {
     try {
       const project = readIdentity(data, dir) || identify(dir);
       if (keys.has(project.key)) return [];
@@ -99,7 +101,39 @@ export const keptIn = ({ repo, root, room }) => (repo ? `the repo ${oneLine(repo
 /** A rule kept outside this repo, whole, and where: the person sees what they end. '' for this repo's own. @param {Ending} e */
 export const endShown = (e) => (keptIn(e) ? `: ${shown(e.m, true)}, kept in ${keptIn(e)}` : '');
 
-/** The rule the person is asked about, as they were shown it: their yes ends no other, and not this one once anything in it has changed. @param {Ending|undefined} e */
-export function mark(e) {
-  return !e ? '' : shortHash(JSON.stringify([realish(e.file), e.m.meta, e.m.body]), 32);
+// The most that is asked about at once: the person has to read each rule whole.
+const MOST = 10, MOST_TEXT = 4000;
+/** The ids an end names, each once. @param {string[]} pos what stands after `end` */
+export const idsOf = (pos) => [...new Set(pos.flatMap(idsIn))];
+/** The rules these ids end, all of them or none: a yes is for the list as it was shown. @param {string[]} ids @param {Parameters<typeof endings>[1]} at @returns {{ rules: Ending[], no?: undefined } | { rules?: undefined, no: string }} */
+export function toEndAll(ids, at) {
+  const rules = [];
+  const none = (/** @type {string} */ why) => ({ no: ids.length > 1 ? `${why} None of the ${ids.length} rules was ended.` : why });
+  for (const id of ids) {
+    const { rule, no } = toEnd(id, at);
+    if (!rule) return none(no || '');
+    if (ids.length > 1 && rule.m.meta.status === 'ended') return none(`${id} ended on ${String(rule.m.meta.ended_at || '').slice(0, 10)} already: leave it out.`);
+    const { room, m: { meta: { kind } } } = rule;
+    if (ids.length > 1 && room && !roomAccepted(at.host.dataRoot || '', room, at.store.project.key)) return none(`${id} (${kind}) is kept in ${room.name}, which hasn't had the person's yes on this machine: leave it out, or ask them; on their yes: sutarta shared accept ${room.name}.`);
+    rules.push(rule);
+  }
+  if (rules.length > MOST || (rules.length > 1 && listShown(rules).length > MOST_TEXT)) return none(`That is more than the person can read in one question (at most ${MOST} rules, and fewer long ones): end them in parts.`);
+  return { rules };
+}
+/** What ends, for the person: a rule of another place whole, several all whole, each on its own line. @param {Ending[]} rules */
+export const listShown = (rules) => (rules.length > 1 ? `:\n${rules.map((e, i) => `${i + 1}. ${shown(e.m, true)}${keptIn(e) ? `, kept in ${keptIn(e)}` : ''}`).join('\n')}\n` : rules[0] ? endShown(rules[0]) : '');
+/** "ends a rule", or how many. @param {string} does @param {Ending[]|undefined} rules */
+export const howMany = (does, rules) => (rules && rules.length > 1 ? `ends ${rules.length} rules` : does);
+/** Where the person runs it: for one rule in its own repo; several from here, where the command names the repos it can't find by itself. @param {Ending[]} rules @param {Host} host @param {Project} project @param {string} here @returns {{ host: Host, folder: string }} */
+export function endedFrom(rules, host, project, here) {
+  if (rules.length === 1 && rules[0].root) return { host, folder: `in the folder ${rules[0].root}` };
+  const near = new Set(rules.length > 1 ? nearby(project.root, host.dataRoot || '').map((n) => realish(n.root)) : []);
+  const far = [...new Set(rules.length > 1 ? rules.flatMap((e) => (e.root && !near.has(realish(e.root)) ? [e.root] : [])) : [])];
+  return { host: far.length ? { ...host, env: { ...host.env, [LOOK_IN]: far.join(path.delimiter) } } : host, folder: here };
+}
+
+/** The rules the person is asked about, as they were shown them: their yes ends no other, and none once anything in one has changed. @param {Ending[]} [rules] */
+export function mark(rules = []) {
+  const each = rules.map((e) => shortHash(JSON.stringify([realish(e.file), e.m.meta, e.m.body]), 32));
+  return each.length > 1 ? shortHash(each.join(' '), 32) : each[0] || '';
 }

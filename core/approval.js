@@ -142,7 +142,7 @@ export const where = (host, s) => (!s?.here || !host.words.typedHere ? 'in their
 const COMMAND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/sutarta');
 /** A sutarta command for the person's own terminal, which has nothing of the session's. @param {Host} host @param {string[]} argv */
 export function inTerminal(host, argv) {
-  const set = { SUTARTA_HOST: host.name, SUTARTA_DATA: host.dataRoot, SUTARTA_SHARED: host.env.SUTARTA_SHARED };
+  const set = { SUTARTA_HOST: host.name, SUTARTA_DATA: host.dataRoot, SUTARTA_SHARED: host.env.SUTARTA_SHARED, SUTARTA_LOOK_IN: argv[0] === 'end' ? host.env.SUTARTA_LOOK_IN : undefined };
   const env = Object.entries(set).flatMap(([k, v]) => (v ? [`${k}=${word(v)}`] : []));
   return [...env, 'sh', word(COMMAND), ...argv.map(word)].join(' ');
 }
@@ -231,10 +231,11 @@ function unprinted(command) {
 /** @param {string} token @param {string} cwd @param {string[]} argv @param {string} rule */
 const mark = (token, cwd, argv, rule) => shortHash(JSON.stringify([token, realish(cwd), argv, rule]), 32).replace(/(.{8})(?=.)/g, '$1.');
 
-/** The command with its token, as it runs. @param {string} token @param {string} command */
-export const withToken = (token, command) => `SUTARTA_TOKEN=${token} ${command.trim()}`;
+/** The command with its token, as it runs. above: what the person is to read whole, as comment lines over it: a prompt cuts
+ * a hook's own text after some ten lines, and never the command (measured, January 2027). @param {string} token @param {string} command @param {string[]} [above] */
+export const withToken = (token, command, above = []) => `${above.map((l) => `# ${oneLine(l, 1e5)}\n`).join('')}SUTARTA_TOKEN=${token} ${command.trim()}`;
 /** The command as it was asked about. @param {string} command */
-export const withoutToken = (command) => command.replace(/^SUTARTA_TOKEN=[0-9a-f]{32} (?=\s*sutarta\s)/, '');
+export const withoutToken = (command) => command.replace(/^(?:# .*\n)*SUTARTA_TOKEN=[0-9a-f]{32} (?=\s*sutarta\s)/, '');
 
 /** A token for one run of this command, or null. rule: the one it ends, as the person is shown it (ending.js, mark). @param {Store} store @param {string|null} sid @param {string} cwd @param {string[]} argv @param {string} [rule] */
 export function issue(store, sid, cwd, argv, rule = '') {
