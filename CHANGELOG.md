@@ -15,6 +15,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - In Claude Code, a rule for a folder was given again right after Claude had read a file there, and several times when commands started together. Now it comes once.
 - `sutarta stats` and `sutarta report` left out the holds that ended in a shared space. They count now, each once.
+- A command that only reads a shared space's folder is no longer refused because it throws messages away (`2>/dev/null`, `&>/dev/null`) or joins them (`2>&1`). Writing into that folder stays refused.
 
 ## [0.16.2] - 2026-12-27
 
