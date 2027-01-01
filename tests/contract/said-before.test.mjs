@@ -249,3 +249,16 @@ contract('what 0.4.0 kept stays valid: a draft never asked about comes up, one t
   assert.deepEqual(again(next.says('Fix the typo.').context), ['Always lint.']);
   assert.match(next.sutarta('list', '--all').stdout, /skipped \(one-off\)/);
 });
+
+contract('a rule in a session where only agents wrote: the person said nothing of it, and that is asked about once', (host) => {
+  const save = (s) => s.sutarta('remember', '--kind', 'task', '--text', 'Always squash merges', '--who', 'me', '--why', 'none', '--task', 'merge');
+  const s = host.session(host.project(), { writes: true });
+  s.says(marked('Fix the readme.'));
+  const first = save(s);
+  assert.equal(first.status, 4, first.stdout); assert.match(first.stderr, /nothing was saved yet/);
+  ok(save(s));
+  // A person's message without a word can be a yes to what the agent proposed: that can't be told, so nothing is asked.
+  const t = host.session(host.project(), { writes: true });
+  t.says('👍');
+  ok(save(t));
+}, { needs: 'heard' });
