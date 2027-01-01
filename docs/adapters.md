@@ -62,7 +62,7 @@ Each call returns nothing, or an object with one or more of these:
 | Field | What the CLI must do |
 |---|---|
 | `deny` | not run the call, and give the agent this text |
-| `context` | give the agent this text. If the CLI can't do that before a call without refusing it, add it to the call's result |
+| `context` | give the agent this text. If the CLI can't do that before a call without refusing it, give it before the agent's next step, best as a message of its own: at the end of a file's content it can pass for part of the file |
 | `notice` | show the person this text |
 | `ask`, `command` | (only with `asks`, below) put this text to the person; on a yes, run `command` in place of the original. **On anything else, don't run the call** |
 | `allow` | optional: run the call without the CLI's own permission prompt |
