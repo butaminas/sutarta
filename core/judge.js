@@ -33,7 +33,7 @@ const HEAD = 6000, TAIL = 2000; // of a long message: a pasted log says nothing 
 
 /** What a lasting remark is, for the judge. */
 export const LASTS = 'Some part of it should still hold after the task at hand is finished, so it has to be remembered for later: a decision, a convention or a preference for how work is done, something never to do or to leave alone (also only for a while, like "today" or "until the release"), a deadline, a fact about the project that others must account for, or a correction that would apply next time too. It counts when said in passing inside a task.';
-export const NOT_LASTING = 'It only describes or limits the task at hand ("don\'t touch the tests in this change"), answers or asks a question, or is small talk.';
+export const NOT_LASTING = 'It is about the task at hand: a work order, however long and however many musts and nevers it has (which branch, what not to touch, how to test, when to report back), is about its task, unless a part of it says that it holds for later work too. Or it asks to see or do something now, asks or answers a question, or is small talk.';
 
 /** @param {string} message */
 export function question(message) {

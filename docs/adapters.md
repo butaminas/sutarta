@@ -62,7 +62,7 @@ Each call returns nothing, or an object with one or more of these:
 | Field | What the CLI must do |
 |---|---|
 | `deny` | not run the call, and give the agent this text |
-| `context` | give the agent this text. If the CLI can't do that before a call without refusing it, add it to the call's result |
+| `context` | give the agent this text. If the CLI can't do that before a call without refusing it, give it before the agent's next step, best as a message of its own: at the end of a file's content it can pass for part of the file |
 | `notice` | show the person this text |
 | `ask`, `command` | (only with `asks`, below) put this text to the person; on a yes, run `command` in place of the original. **On anything else, don't run the call** |
 | `allow` | optional: run the call without the CLI's own permission prompt |
@@ -80,7 +80,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 - `files`: the CLI's instruction files: which there are, what kind each is, where a project-wide line goes, where a rule for one folder goes. `kind` must say `env` for the project's `.env` files (`.env`, `.env.local`, `.env.example`): with another kind, an edit that puts a key where it belongs is refused.
 - `writeKind`, `knowledgeFiles`, `writesKnowledge`: is a write aimed at an instruction file; which files to check at the end of a turn for secrets and duplicates; which shell commands write into one.
 - `isAgentMemory`, `memoryIndex`: the CLI's own memory. If it has none: `() => false` and `''`.
-- `heard`: the words the person said this session, or `null` if the adapter can't read them. With `null`, the reason given for a rule isn't checked against what the person said.
+- `heard`: the words the person said this session, or `null` if the adapter can't read them. With `null`, the reason given for a rule isn't compared with what the person said, and the agent isn't asked about it.
 - `handOff`: by the time the `sutarta` command runs, give the agent's shell what the `sutarta` command needs: `SUTARTA_HOST`, `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`. Hand over `SUTARTA_SHARED` too, empty when there is none and it came from another CLI (`fromAnother`). The person's own terminal has none of these. Where core leaves a command to them, it writes it out with `SUTARTA_HOST` and `SUTARTA_DATA` in front (and `SUTARTA_SHARED`, if set), and they run it in the project's folder: `createHost` must work from that alone.
 - `words`: the CLI's names for things, used in core's messages.
 
@@ -90,7 +90,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 |---|---|
 | `asks` | what needs the person's approval (ending a rule, the commit check, …) is refused, and the agent gets the whole command for the person to run in their own terminal. Set `true` only if the CLI can put a question to the person and run another command in place of the original, and only in sessions where no program can answer for them |
 | `judges` | no model is asked whether a message holds a rule; only clear wordings ("from now on…") are noticed, and come up once more when they weren't recorded. The session start tells the agent to judge the rest itself |
-| `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and Paseo, which core knows |
+| `typed`, `personPart`, `typedTurn` | every message counts as typed by the person, but for the notes of Solo and what Paseo sends for an agent or a schedule, which core knows |
 | `nested` | in a session started from inside another CLI's agent, a shared space the person named isn't asked about, though the command then refuses it. Give `isNested` from `adapters/index.js` when the CLI can ask |
 | `typedByPerson` | nothing run in a session is the person's, also what they type into its own shell prompt, where that gets the same environment as the agent's commands. Core settles the rest for every CLI: with a session's variable or any CLI's `mark` set, nobody counts as the person |
 | `attended` | the session counts as attended. Set `false` where nobody is there |

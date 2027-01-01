@@ -87,6 +87,29 @@ export function withoutToolText(text) {
   const own = s.replace(TOOL_ELEMENTS, '\n').replace(TIMER_LINE, '');
   return own === s ? s : own.trim();
 }
+// Paseo puts a marker behind each message an agent, a schedule or a notice of its own sends into a session, with the length
+// of the text it is about. A person's message gets one (user-message) when it holds such a marker itself, or goes out with
+// others. Only what a person wrote: '' when none of it is, all of it unless markers account for every character, so that
+// a marker someone quotes hides nothing they said.
+const MARKER = /^<paseo-message((?: +[a-z-]+="[^"<>]*")+) *\/>$/;
+/** @param {string} text */
+export function personWrote(text) {
+  const all = String(text || '');
+  /** @type {string[]} */
+  const theirs = [];
+  let rest = all.trimEnd();
+  if (!rest.endsWith('/>')) return all;
+  while (rest) {
+    const at = rest.lastIndexOf('\n\n<paseo-message ');
+    const marker = at < 0 ? null : MARKER.exec(rest.slice(at + 2));
+    const field = (/** @type {string} */ name) => new RegExp(` ${name}="([^"]*)"`).exec(marker?.[1] || '')?.[1] || '';
+    const start = at - Number(field('length') || NaN);
+    if (!(start >= 0) || !field('kind') || (start > 0 && rest[start - 1] !== '\n')) return all;
+    if (field('kind') === 'user-message') theirs.unshift(rest.slice(start, at));
+    rest = rest.slice(0, start).trimEnd();
+  }
+  return theirs.join('\n');
+}
 // Kept text, its line breaks lost: surely all a tool's only when it is nothing but whole elements (what
 // follows a timer's tag may be a line the person added).
 /** @param {string} text */

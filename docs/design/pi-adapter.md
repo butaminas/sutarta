@@ -17,7 +17,7 @@ An extension is a module inside pi's process that listens to events.
 | Each message | `input`: the text as typed, and its source. `before_agent_start` adds text to it. A message sent while pi works fires only `input`; `sendMessage()` adds text there | ran |
 | Before a call, refuse | `tool_call` returns `{ block, reason }`; the agent reads the reason. A handler that throws refuses too | ran |
 | Before a call, ask | `ctx.ui.confirm()` or `select()` inside `tool_call`, and the command can be replaced after a yes. Esc is a no | ran; `select()` read |
-| Before a call, text without refusing | not there. The extension keeps it and adds it to the result in `tool_result` | ran |
+| With a call, text without refusing | not there before the call. `turn_end`, after all calls of a request have run, can add a message of its own (`custom_message`) that the next request has. Up to 0.16.2 the text was added to the call's result, and a model took it for part of the file | ran, in pi 1.12.0 |
 | After a call, and how it ended | `tool_result`: `isError`, and for `bash` the exit code. After a timeout or Esc there is no code, and the text says which it was | ran; timeout, Esc read |
 | End of a turn | `agent_settled`, after retries and queued messages; `aborted` says if the person stopped it | ran; `aborted` read |
 | A turn's id | none. The extension makes one per `input` | |

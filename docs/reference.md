@@ -241,9 +241,10 @@ You are asked whenever less would hold than before, for every kind of rule: see 
 
 ### A rule that may be none
 
-Five more things are held back once. Claude is told what sutarta sees and runs the same command again if it is right; you aren't asked.
+Six more things are held back once. Claude is told what sutarta sees and runs the same command again if it is right; you aren't asked.
 
 - **A rule kept as yours of which you said no word** in this session, nor in a remark sutarta kept from an earlier one: often a line of Claude's own instructions. Not asked after a plain "yes" or "ok" from you, when you wrote letters English doesn't have (it may be a translation), for lessons, or when what you said can't be read.
+- **A reason in words you didn't use**, for any rule but a lesson. "Lost" where you said "losing", or a translation, can be your reason all the same: the same command again saves it. If you gave none, Claude saves the rule without one (`--why none`), so that a later "why?" doesn't get its guess back as your reason. Praise or annoyance is no reason either. Asked once for each reason in a session. Not asked when what you said can't be read.
 - **A rule about a command that a block in force here stops.** Claude is told of the block, and that only you can lift it. Not asked when the rule forbids the command too, or for a block that only reminds.
 - **An end that doesn't fit the words**: `--until 'today'` with a later `--ends`, "until Friday" with Thursday as its last day, "until Friday" said on a Friday, which can mean today or a week from now, or a weekday and a date that disagree ("Friday 31 December"). For the last two the same command again takes the later day.
 - **A block that Claude found in a file** (`--written`). If you forbade it, stated the rule or objected when it was broken, the same command again saves it; if Claude only read it there, it follows the rule and doesn't record it. Not asked when you brought up that file or your docs, or when what you said can't be read.
@@ -312,10 +313,10 @@ Nor, in any of them: a command after an apostrophe in a heredoc whose tag is wri
 
 ## Codex
 
-Run through all 24 stories of the test set in real sessions, three times on 0.16.1 and 0.16.2 (macOS, 26 to 28 December 2026). The first sessions, on 0.5.0: [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
+Run through all 24 stories of the test set in real sessions, three times on 0.16.1 and 0.16.2 (macOS, 26 to 28 December 2026). The first sessions, on 0.5.0: [what they showed](design/codex-adapter.md#real-sessions). The Codex app and approving the hooks there haven't been tried; what is said about them comes from Codex's docs and source.
 
 - **Where things are kept.** Lasting rules: `AGENTS.md`, or the one in a folder for a rule about that folder (Codex loads it only when started there; sutarta hands it over when work reaches the folder). Where an `AGENTS.override.md` exists, that one, as Codex reads it instead. Holds, blocks, notes and settings: `~/.codex/plugins/data/sutarta-sutarta/`; in a project you use Claude Code in too, [they are shared](#claude-code-and-codex-in-one-project).
-- **Approving hooks.** Codex runs a plugin's hooks only after you approve them, and again after every update. Until then sutarta does nothing after a first install; after an update, going by the source, commands are refused until you approve.
+- **Approving hooks.** Codex runs a plugin's hooks only after you approve them, and again after every update. Each time it starts, it looks for a new version of the plugin in the background and installs it (its source, 0.180), so it can ask without you having updated anything. Until then sutarta does nothing after a first install; after an update, going by the source, commands are refused until you approve.
 - **What needs you.** Everything under [What you approve](#what-you-approve), choosing a shared space, and turning usage stats on: sutarta refuses, and gives the command for your own terminal. A hook can't put a question to you in Codex, and an agent can send a message to a session just as you do (`codex exec resume`), so no answer in the chat counts. As in Claude Code, a script that takes the variables of the session and of Codex out of the environment (`env -i …`) looks like your own terminal, for every command, `sutarta shared remove` too; a plain call that names `CODEX_TOOL_CALL_ID` is refused. A Codex session starts with that command for ending a rule, and `sutarta list` ends with it.
 - **Recording.** Codex's sandbox lets the agent write only in the project. A `sutarta` command that stands alone on one line, by its name or its full path, is therefore run by the hook, outside the sandbox, without a shell. A backtick or a `$` in it has to stand in single quotes. Inside a longer line it can read, not save. `shared connect` to a git repo and `shared accept` always stay inside, so there you get the command for your own terminal. A script that calls `sutarta` doesn't find it.
 - **How a command ended** is read from Codex's session file, whose format may change. When it isn't there (also with `--ephemeral`), a command counts neither as done nor as failed: "run the tests first" then stays open, and no lesson is asked about.
@@ -510,7 +511,9 @@ So sutarta adds about 350 tokens to the context and the three spaces about 80 mo
 
 ### What the hooks cost
 
-From the same runs, with the three shared spaces (the slowest of three runs):
+**On the current version** (the code of 0.17.0 before its release, 2027-01-01, five rules kept, no shared space, median of 8 calls on the same Mac): 85 to 110 ms a hook, whether 1 or 150 projects are known and whether the repo has 20 or 26,000 files. A session starts in 170 ms, in the large repo in 370 ms. The tables below are older.
+
+From the P4 runs above (0.2.7), with the three shared spaces (the slowest of three runs):
 
 | Hook | Time (p95) |
 |---|---|
@@ -550,7 +553,7 @@ A turn here is one message, three reads, two edits, two shell commands and the e
 ### What isn't proven yet
 
 - **Three runs are few.** They tell "always" from "sometimes", not 90% from 100%.
-- **Codex.** The scenarios haven't run there, only 18 short sessions, once or twice for most things ([results](design/codex-adapter.md#real-sessions)).
+- **Codex and pi.** The scenarios have run there, but nothing in the tables above comes from them.
 - **macOS only.** CI runs the unit tests on Linux too, but no scenario has run on Linux or Windows.
 - **Staged projects and one kind of large repo.** Nobody's real months of work are in these numbers, nor a team where people forget, disagree or push at the same time.
 - **The hand-written rules are ours.** We tried to write them well, but the same people wrote the plugin.

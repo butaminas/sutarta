@@ -6,15 +6,21 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
+- **Your reason is kept when the agent puts it in other words.** You said "we keep losing them", the agent wrote "they were lost", and sutarta refused it as a reason you never gave; a translated reason too. The agent is now asked once whether it is yours, and the same command again saves it. If you gave no reason, the rule is saved without one, as before. You aren't asked.
+- **A reason is why the rule exists, not how you felt about it.** "Very good start, but the headings are a mess again" could be kept word for word as the reason for a rule about headings. The agent is now told to leave praise and annoyance out, and to save the rule without a reason when you gave none.
 - **Several rules about one command stop it once.** With two rules before opening a pull request, the command was refused twice, one rule at a time. Now all that aren't met are named together, with everything that has to run first.
 - **The background check is a switch now,** "Check my messages for rules in the background", on by default. It was a text field for "haiku" or "off", and left empty it looked as if the check were off.
+- **A work order for one task is less often taken for a lasting rule.** The background check is now told that such a message is about its task, however many musts and nevers it has, unless a part of it is meant for later work too.
 - The option for rules that never come up says what an empty field means: 20 sessions.
 - The agent is told how to keep three things it had no word for: a rule only for you in a project with a shared space, a trial that you want to look at again on a day, and a rule for files in several folders.
 
 ### Fixed
 
 - In Claude Code, a rule for a folder was given again right after Claude had read a file there, and several times when commands started together. Now it comes once.
+- **What another agent sends into a session through Paseo no longer counts as your words.** Its work orders were checked for lasting rules and brought up again as something you said, and a reason only that agent gave could be saved as yours. This needs a Paseo version that marks such messages. What you write yourself counts as before, also when you quote one of them.
+- With many projects on one computer, each shell command and edit took longer: sutarta read a small file per project several times over. It reads them once now.
 - `sutarta stats` and `sutarta report` left out the holds that ended in a shared space. They count now, each once.
+- **In pi, notes and rules that come up when the agent opens or changes a file reach it as a message of their own, before its next step.** They stood at the end of the file's content, and the agent could take them for part of the file and pass over them.
 - A command that only reads a shared space's folder is no longer refused because it throws messages away (`2>/dev/null`, `&>/dev/null`) or joins them (`2>&1`). Writing into that folder stays refused.
 
 ## [0.16.2] - 2026-12-27

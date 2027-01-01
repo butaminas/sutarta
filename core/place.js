@@ -10,7 +10,6 @@ import { sameTopic, topicScore, rulePart, PROV, tokens } from './text.js';
 import { topFolders, folderOf, stripFrontmatterWithOffset, readSafe } from './lines.js';
 import { validDay } from './rules.js';
 import { commands } from './shell.js';
-import { unsaidWords, unsaidRefusal } from './heard.js';
 
 /** @import { Host } from './host.js' */
 /** @import { EnvEntry } from './types.js' */
@@ -288,8 +287,8 @@ function standing(opt, root, host, together) {
   return null;
 }
 // together: the person's other agents share the project's rules (together.js), so the files only those read count too.
-/** @param {Options} opt @param {{ root: string, host: Host, now?: Date, heard?: () => Set<string>|null, together?: boolean }} ctx @returns {Placing} */
-export function place(opt, { root, host, now = new Date(), heard = () => null, together = false }) {
+/** @param {Options} opt @param {{ root: string, host: Host, now?: Date, together?: boolean }} ctx @returns {Placing} */
+export function place(opt, { root, host, now = new Date(), together = false }) {
   const files = host.files, words = host.words;
   const { kind, text, why } = opt;
   if (typeof kind !== 'string' || !['decision', 'convention', 'lesson'].includes(kind)) {
@@ -300,11 +299,9 @@ export function place(opt, { root, host, now = new Date(), heard = () => null, t
   const failed = kind === 'lesson' && opt.failed !== undefined ? failedCommand(typeof opt.failed === 'string' ? opt.failed : '') : null;
   if (opt.failed !== undefined && !failed) throw new Refusal(2, "sutarta place: --failed takes the command that failed, e.g. --failed 'npm test'");
   if (!failed && (!opt.who || opt.who === true)) throw new Refusal(2, `sutarta place: add --who '<who decided or said it>' (me = the person you are talking to; several: 'Ana, me')${kind === 'lesson' ? ", or --failed '<the command that failed>' for a lesson learned from a failure" : ''}`);
-  if (typeof why !== 'string' || !why) throw new Refusal(2, "sutarta place: add --why '<the reason they gave>', or --why none if they gave none");
+  if (typeof why !== 'string' || !why) throw new Refusal(2, "sutarta place: add --why '<why the rule exists, as they gave it; not how they felt about it>', or --why none if they gave none");
   const there = opt.from === undefined ? standing(opt, root, host, together) : null; // a kept rule is marked as placed by its edit
   if (there) return { text: `Already recorded in ${there.file}, line ${there.line}: nothing to do.\n`, target: there.file, line: there.text, there: true };
-  // A lesson's reason comes from the failure and the code, not from the person.
-  if (kind !== 'lesson' && unsaidWords(why, heard).length) throw new Refusal(2, unsaidRefusal('sutarta place', why));
   const date = resolveWhen(opt.when ?? 'today', now);
   if (!date) throw new Refusal(2, `sutarta place: --when '${opt.when}' is not a day I can resolve. Use today, yesterday, 'N days ago', a weekday name, or YYYY-MM-DD.`);
   /** @type {ReturnType<typeof resolveWhere>} */

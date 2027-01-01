@@ -74,7 +74,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/readme/backend-to-frontend.png" width="755" alt="In frontend, Claude adds loadInvoices, writes the backend decision to move to /api/v2 into this repo's CLAUDE.md with who and when, and says the client still calls v1."><br>
+  <img src="./assets/readme/backend-to-frontend.png" width="755" alt="In frontend, Claude adds loadInvoices, moves the client to /api/v2 because that was decided in backend, and writes the decision into this repo's CLAUDE.md with who and when."><br>
   <sub>Decided in <code>backend</code>, known in <code>frontend</code>.</sub>
 </p>
 
@@ -92,7 +92,7 @@
 
 ## Install
 
-You need Node.js 22+ and git 2.34+. Then open the steps for your agent. With more than one, install it in each.
+You need Node.js 22+ and git 2.34+. Then open the steps for each agent you use.
 
 <details id="claude-code">
 <summary><b>Claude Code</b></summary>
@@ -107,7 +107,7 @@ In a session:
 
 That's it. Say your first rule.
 
-**Update by itself:** in `/plugin` → **Marketplaces** → **sutarta**, turn on auto-update. New versions then load the next time you start Claude Code.
+**Update by itself:** in `/plugin` → **Marketplaces** → **sutarta**, turn on auto-update. New versions load at the next start.
 
 **Update by hand,** in a terminal, then restart Claude Code:
 
@@ -135,13 +135,15 @@ codex plugin add sutarta@sutarta
 
 Then start `codex` and approve the hooks when it asks. **Until you do, sutarta does nothing.**
 
-**Update:**
+**Update by itself:** Codex looks for a new version at each start.
+
+**Update by hand:**
 
 ```
 codex plugin marketplace upgrade sutarta
 ```
 
-Then start `codex` and approve the hooks again. Codex asks after every change to a plugin.
+Approve the hooks again when Codex asks.
 
 </details>
 
@@ -167,14 +169,14 @@ Then start `pi`. This is an early preview. Other pi extensions can get around it
 |---|---|---|---|
 | Lasting rules go into | `CLAUDE.md` or `AGENTS.md` | `AGENTS.md` | `AGENTS.md` or `CLAUDE.md` |
 | Holds and blocks stop | edits and shell commands | patches and shell commands | edits and shell commands |
-| A rule said in passing | is noticed | is noticed when worded clearly ("from now on") | is noticed when worded clearly |
+| A rule said in passing | your agent and a small model notice | your agent notices; sutarta too, when worded clearly ("from now on") | as in Codex |
 | To end or weaken a hold or a block | you approve a prompt | you run a command it gives you | you run a command it gives you |
 
 More on [Codex](docs/reference.md#codex) and [pi](docs/reference.md#pi).
 
 ## Several agents, one set of rules
 
-Use more than one agent in a project, and a rule you say in one holds in the others. There is nothing to set up.
+Use more than one agent in a project, and a rule you say in one holds in the others.
 
 <p align="center">
   <picture>
@@ -209,18 +211,18 @@ Then say who a rule is for: "the frontend too", "all the repos". In Codex and pi
 ## Your data
 
 - **It stays on your machine,** unless you set up a shared space in git. Usage stats are off, and never sent.
-- **In Claude Code, a small model reads what you type,** through your own login, to notice rules said in passing. Secrets are taken out first, and you can turn it off.
+- **In Claude Code, a small model reads what you type,** through your own login, to notice rules said in passing. Secrets are taken out first, and you can [turn it off](docs/reference.md#options).
 - **Your repo stays clean.** Only lasting rules are written there, as edits you see. Holds, blocks and notes are kept outside it.
-- **Secrets are kept out.** Values from your `.env` files and keys in a known format never go into a rule. Your agent judges anything less certain and can be wrong, so look at the diff before you commit.
+- **Secrets are kept out.** Secret values from your `.env` files and keys in a known format never go into a rule. Your agent judges anything less certain and can be wrong, so check the diff before you commit.
 - **It is a guard, not a sandbox.** It reads the commands your agent runs. What a script does inside isn't seen.
 
 <details>
 <summary><b>What it costs in Claude Code</b></summary>
 <br>
 
-- **Context:** about 350 tokens at the start of a session, plus your list of rules (about 180 tokens for five).
-- **Model calls:** one to Claude Haiku for each message you type, about $0.0002.
-- **Time:** about 0.1 s per hook.
+- **Context:** about 150 tokens at the start of a session, plus your list of rules (200 for five). 1,400 more once it saves a rule.
+- **Model calls:** one to Claude Haiku for each message you type, usually under $0.0002.
+- **Time:** 0.1 to 0.2 s per hook, up to 0.5 s at a session's start.
 
 </details>
 
@@ -234,7 +236,7 @@ Then say who a rule is for: "the frontend too", "all the repos". In Codex and pi
 | Codex | `codex plugin remove sutarta@sutarta` |
 | pi | `pi remove git:github.com/butaminas/sutarta` |
 
-Claude Code deletes the holds, blocks and notes kept in the plugin. Those kept by Codex or pi, or shared between agents, stay on your disk, and so do the lines in `CLAUDE.md` and `AGENTS.md`. [What is kept where](docs/reference.md#what-it-writes-where)
+Claude Code deletes its holds, blocks and notes. Those of Codex or pi, or shared between agents, stay on your disk, as do the lines in `CLAUDE.md` and `AGENTS.md`. [What is kept where](docs/reference.md#what-it-writes-where)
 
 </details>
 
