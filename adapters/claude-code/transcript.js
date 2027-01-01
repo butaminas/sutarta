@@ -3,7 +3,7 @@
 // session start): their messages only, read in memory, nothing kept. host.heard for Claude Code.
 import fs from 'node:fs';
 import path from 'node:path';
-import { marksIn } from '../../core/heard.js';
+import { marksIn, WORDLESS } from '../../core/heard.js';
 import { personWrote, tokens, withoutToolText } from '../../core/text.js';
 
 /** A line of the transcript (the fields read here). @typedef {{ type?: string, timestamp?: string, promptId?: string, promptSource?: string|null, origin?: { kind?: string }|null, isMeta?: boolean, isSidechain?: boolean, isCompactSummary?: boolean, message?: { role?: string, content?: string | Array<{ type?: string, text?: string }> } }} TranscriptLine */
@@ -122,7 +122,7 @@ function readTexts(transcriptPath) {
 
 // A message's words: as tokens, whole as they stand with = before them (a repo's name), and the marks of a yes and of other letters.
 /** @param {string} text */
-export const wordsIn = (text) => [...tokens(text), ...(text.toLowerCase().match(/[a-z0-9][\w.-]*/g) || []).map((w) => `=${w.replace(/[.-]+$/, '')}`), ...marksIn(text)];
+export const wordsIn = (text) => [...tokens(text), ...(text.toLowerCase().match(/[a-z0-9][\w.-]*/g) || []).map((w) => `=${w.replace(/[.-]+$/, '')}`), ...marksIn(text), ...(/\S/.test(text) && !/[\p{L}\p{N}]/u.test(text) ? [WORDLESS] : [])];
 
 // The words (as text.js tokens) of the person's messages, or null when the transcript can't be read.
 // None of them where only agents wrote: what those say is no reason of the person's.
