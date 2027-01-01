@@ -1,6 +1,6 @@
 // @ts-check
-// What the person actually said, in this session or in a draft kept from an earlier one (remarks.js), to check a recorded reason against: a reason they
-// never gave is worse than none ("why?" would get a guess back as their reason). The words come from
+// What the person actually said, in this session or in a draft kept from an earlier one (remarks.js), to compare a recorded reason with: a reason they
+// never gave is worse than none ("why?" would get a guess back as their reason). Words can't tell that, only that they differ: the agent is asked once, and judges. The words come from
 // the host (host.heard: the person's messages this session, as text.js tokens), read in memory;
 // nothing is kept.
 import path from 'node:path';
@@ -34,6 +34,8 @@ const IN_DOCS = new RegExp(`\\b${DOCS}\\b[^.,;\\n]{0,20}\\b(?:says?|said|states?
   + "|\\b(?:is|it['’]?s|already)\\s+(?:already\\s+)?(?:documented|written down)\\b", 'i');
 /** @param {string} text */
 export const marksIn = (text) => [...(AGREE.test(text) ? [YES_MARK] : []), ...(/(?![\x00-\x7f])\p{L}/u.test(text) ? [OTHER_MARK] : []), ...(IN_DOCS.test(text) ? [DOCS_MARK] : [])];
+/** May this reason be the agent's own? No, too, where that can't be told. @param {string|null|undefined} why @param {(() => Set<string>|null)|null} [heardFn] */
+export const reasonUnsaid = (why, heardFn) => unsaidWords(why, heardFn).length > 0;
 /** Did the person say not one word of this rule? No, too, where that can't be told. @param {(string|undefined)[]} rule @param {(() => Set<string>|null)|null} [heardFn] */
 export function noneSaid(rule, heardFn) {
   const heard = known(heardFn), words = [...tokens(rule.filter(Boolean).join(' '))];
@@ -69,6 +71,3 @@ export function holdUnsaid(paths, text, beside, heardFn) {
   const stated = tokens([...paths, ...beside.filter(Boolean)].join(' '));
   return !named || [...tokens(text)].some((w) => !stated.has(w) && !HANDS_OFF.has(w));
 }
-
-/** @param {string} cmd @param {string} why */
-export const unsaidRefusal = (cmd, why) => `${cmd}: the person didn't give this reason in this conversation ("${why}"). Record only a reason they actually said, in their words; if they gave none, use --why none. Don't infer one: a guess stored as their reason is worse than none.`;

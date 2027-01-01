@@ -25,7 +25,7 @@ Save it now, without asking first: the person can undo it. When sutarta's output
 | A change to a kept rule, or its end | `sutarta help change` |
 | A rule for another repo too, or sharing rules | `sutarta help repos` |
 
-Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<everyone who decided it; me = the person here>'` and `--why '<their reason, their words>'`. If they gave none, `--why none`. Never supply one yourself: a guess comes back as their reason.
+Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<everyone who decided it; me = the person here>'` and `--why '<why the rule exists, as they meant it>'`. Praise or annoyance is no reason. If they gave none, `--why none`. Never supply one yourself: a guess comes back as their reason.
 
 `place` prints a file and an exact line: make that edit with Edit or Write, exactly as printed.
 

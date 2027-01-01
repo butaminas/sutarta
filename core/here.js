@@ -10,9 +10,11 @@ import { list } from './args.js';
 import { asksOnce, drafted } from './replace.js';
 import { expandBraces, globPrefix, globToRegExp, matches, matchesAny, reaches } from './glob.js';
 import { git } from './git.js';
+import { reasonUnsaid } from './heard.js';
+import { withDrafts } from './remarks.js';
 import { gitlinks } from './repos.js';
 import { UNKNOWN, asScript, canonical, fileAt, stem, taskWords } from './rules.js';
-import { findSecrets } from './secrets.js';
+import { findSecrets, redact } from './secrets.js';
 import { commands, isShell, scriptName } from './shell.js';
 import { isRemovedScript } from './stale.js';
 import { manifest, oneLine } from './team.js';
@@ -336,9 +338,17 @@ export function nothingHere(root, { kind, text, paths = [], runs: cmds = [], sev
 /** Do several repos share one entry of the space, and so its rules? @param {Store} store */
 export const severalRepos = (store) => !!store.team && (manifest(store.team.dir).repos[store.team.name]?.match || []).length > 1;
 /** The same question for a rule with --replaces, put before the person is asked to approve it; the command puts it again only for another rule. @param {import('./place.js').Options} opt @param {import('./replace.js').At} at @returns {string} */
-export function replacesBare(opt, at) {
+function replacesBare(opt, at) {
   const neu = drafted(opt, at), { store, project: { root } } = at;
   if (!neu || neu.parts || neu.kind === 'task' || neu.kind === 'note') return '';
   const text = neu.text.trim().replace(/\s*[\r\n]+\s*/g, ' '), several = !!store.team?.accepted && !neu.me && severalRepos(store);
   return nothingHere(root, { kind: String(neu.kind), text, paths: neu.kind === 'moment' ? [] : neu.paths, runs: neu.kind === 'moment' ? [neu.run] : neu.kind === 'block' ? list(neu.run) : [], several }, store).ask();
 }
+/** The question about a reason in words the person didn't use, once for each reason in a session (sid), or ''. heard: their words, drafts too.
+ * @param {Store} store @param {unknown} why @param {() => Set<string>|null} heard @param {string|null} [sid] @returns {string} */
+export function reasonAsk(store, why, heard, sid) {
+  if (typeof why !== 'string' || !reasonUnsaid(why, heard) || !asksOnce(store, 'why', [sid || '', why])) return '';
+  return `nothing was saved yet: is this why the rule exists, as the person gave it (perhaps in other words or another language), and not how they felt about it: "${oneLine(redact(why, { envValues: store.envValues }).text, 200)}"? Then run the same command again and it is saved. If they gave none, use --why none. Don't guess one: it would come back as theirs. You judge which; don't ask the person.`;
+}
+/** Everything the agent is asked about a rule with --replaces before the person is asked to approve it, as one text, or ''. @param {import('./place.js').Options} opt @param {import('./replace.js').At} at @param {() => Set<string>|null} heard @param {string|null} [sid] @param {boolean} [here] does it run in this repo? Its paths can't be looked up otherwise @returns {string} */
+export const beforeApproval = (opt, at, heard, sid, here = true) => (drafted(opt, at) ? [reasonAsk(at.store, opt.why, () => withDrafts(at.store, heard()), sid), here ? replacesBare(opt, at) : ''].filter(Boolean).join('\nAlso: ') : '');
