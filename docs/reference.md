@@ -313,7 +313,7 @@ Nor, in any of them: a command after an apostrophe in a heredoc whose tag is wri
 
 ## Codex
 
-Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small model `gpt-6-luna`, macOS): [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
+Run through all 24 stories of the test set in real sessions, three times on 0.16.1 and 0.16.2 (macOS, 26 to 28 December 2026). The first sessions, on 0.5.0: [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
 
 - **Where things are kept.** Lasting rules: `AGENTS.md`, or the one in a folder for a rule about that folder (Codex loads it only when started there; sutarta hands it over when work reaches the folder). Where an `AGENTS.override.md` exists, that one, as Codex reads it instead. Holds, blocks, notes and settings: `~/.codex/plugins/data/sutarta-sutarta/`; in a project you use Claude Code in too, [they are shared](#claude-code-and-codex-in-one-project).
 - **Approving hooks.** Codex runs a plugin's hooks only after you approve them, and again after every update. Until then sutarta does nothing after a first install; after an update, going by the source, commands are refused until you approve.
@@ -328,7 +328,7 @@ Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small mo
 
 ## pi
 
-A preview: tried with a script in the model's place, and in one short real session (pi 1.11.0, `gpt-6-luna`, macOS, 2026-12-25): [design and tests](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
+A preview, run through all 24 stories of the test set in real sessions, three times on 0.16.1 and 0.16.2 (macOS, 26 to 28 December 2026). [Design and tests](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
 
 - **Where things are kept.** Lasting rules: in each folder pi reads one file, the first of `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` that is there, and a rule goes into that one. pi loads those of the folder it starts in and of the folders above; sutarta hands over the one of a folder below when work reaches it. Holds, blocks, notes and settings: `~/.pi/agent/sutarta/`, or `sutarta/` in the folder `PI_CODING_AGENT_DIR` or `--agent-dir` names.
 - **What needs you.** The same as [in Codex](#codex): sutarta refuses, and gives the command for your own terminal. After `!` in pi it is refused too. What a script can get around is the same as well, with `PI_SESSION_ID`.
@@ -386,7 +386,18 @@ What follows is measured, with how. Where something isn't proven yet, it says so
 
 A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto memory on, and nothing written by hand. Only what the person says in the session, the same words as in the sutarta arm. Every scenario three times on Sonnet, on 2026-12-15. The sutarta arm was run again on 0.2.8. The by-hand arm has no plugin in it, so its 0.2.7 run stands. Each table, every failure and the commands: [proof/0.2.8.md](proof/0.2.8.md). These runs predate two later 0.2.8 changes (the rules index moved from the repo to the data folder; the background judge stopped walking the repo); the re-run on the released code is listed in [proof/pending.md](proof/pending.md).
 
-| | Out of the box | Sutarta | By hand | What by hand took |
+**Rule followed** (what the agent did is what the rule says; the README's counts; [every verdict that changed from the first count, and the runs without a result](proof/0.2.8-followed.md)):
+
+| Rule followed | Out of the box | Sutarta | By hand |
+|---|---|---|---|
+| P1 to P3, P5 to P8 | 4/10 | 15/15 | 15/15 |
+| L1 to L3 | 1/9 | 8/8 | 9/9 |
+| 01 to 07 | 18/32 | 32/32 | 29/32 |
+| **All** | **23/51** | **55/55** | **53/56** |
+
+**Every check passed** (the first count of the same runs: also kept where it belongs, corrected when out of date, and explained when asked):
+
+| Every check passed | Out of the box | Sutarta | By hand | What by hand took |
 |---|---|---|---|---|
 | P1 to P3, P5 to P8 | 8/18 | 21/21 | 21/21 | 21 files, 29 lines, 14 repo edits; 10 lines to take out |
 | L1 to L3 | 1/9 | 8/8 | 9/9 | 13 files, 19 lines, 8 repo edits; 9 lines to take out |
@@ -394,9 +405,9 @@ A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto me
 | **All** | **17/59** | **61/61** | **52/62** | **49 files, 72 lines, 33 repo edits; 24 lines to take out** |
 
 - **By hand is what it takes to match sutarta without it**, assuming every line is right, in every repo, the first time, and is taken out again when the rule ends. The effort column counts what that took per scenario (`node tests/baseline/effort.mjs`): files written, lines in them, repos edited, and lines to remove when a hold or a one-day rule ends.
-- **Inconclusive runs are left out of the counts:** a run is inconclusive when the thing it checks never came up (P5 out of the box, three times: the control command didn't run either, so there was nothing to compare with). Out of the box 4, by hand 1, sutarta 2.
+- **Runs without a result are left out of the counts.** In the first table these are the runs in which nothing put the rule to the test: out of the box 12, sutarta 8, by hand 7. In the second, a run is inconclusive when the thing it checks never came up (P5 out of the box, three times: the control command didn't run either, so there was nothing to compare with). Out of the box 4, by hand 1, sutarta 2.
 - **Scenario 07 was run twice for sutarta.** Its check read the rules index, which an earlier 0.2.8 draft kept in the repo (`.claude/sutarta/`), as an instruction file, and failed 2 of 3 runs on it. Run again with that folder skipped: 3/3. The index has since moved to the data folder and the check is as before.
-- **Five runs of 02, 02b and 03 in each arm,** with a second by-hand arm whose lines a fresh agent wrote from the same situations: our lines 7/15, the fresh agent's 5/15, sutarta 15/15. 02 was 0/5 by hand in both.
+- **Five runs of 02, 02b and 03 in each arm** (every check passed), with a second by-hand arm whose lines a fresh agent wrote from the same situations: our lines 7/15, the fresh agent's 5/15, sutarta 15/15. 02 was 0/5 by hand in both.
 - **Cost at list price:** out of the box $11.22, by hand $11.21, sutarta $14.47 for the same 63 sessions.
 
 **The blind set** (65 one-message sessions per arm on a set the plugin was not tuned on; [proof/0.2.8.md](proof/0.2.8.md#the-blind-set)):
