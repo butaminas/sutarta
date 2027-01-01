@@ -34,7 +34,7 @@ import { endShown, keptIn, mark, toEnd } from './ending.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
 import { already, askWhich, asksOnce, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
-import { bump, bumpSaved, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
+import { bump, bumpSaved, endedShared, endedText, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
 /** @import { Host } from './host.js' */
 /** @import { Location, Memory, Meta, MetaDraft, Project, SessionState, Turn } from './types.js' */
@@ -260,6 +260,8 @@ function forOption(cmd, opt) {
   if (!hosts.length || bad) throw new Refusal(2, `sutarta ${cmd}: --for takes the agents it is only for: ${HOSTS.join(', ')}${bad ? ` ("${bad}" is not one)` : ''}. Leave it out for a rule every agent follows.`);
   return [...new Set(hosts)];
 }
+// The shared spaces set here, as stores to read.
+const spaceStores = () => { const [any] = projectsIn(dataRoot); return any ? rooms(dataRoot, host.env).map((r) => roomStore(r, { data: dataRoot, project: any.store.project, hostName: host.name })) : []; };
 // A shared space by its name (repos.json `name`, else the last part of its location).
 /** @param {{ id: string, url: string }} t */
 const roomLabel = (t) => rooms(dataRoot, host.env).find((r) => r.id === t.id)?.name || t.url;
@@ -1197,6 +1199,8 @@ const commands = {
       const all = projectsIn(dataRoot);
       if (!all.length) { out('No projects on this machine yet.'); return 0; }
       out(all.map((p) => statsText(summarize(p.store, since), { title: `${p.name} (${from}, counted on this machine, never sent):` })).join('\n\n'));
+      const shared = endedShared(spaceStores(), since);
+      if (Object.keys(shared).length) out(`\nShared spaces: holds ended ${endedText(shared)}`);
       return 0;
     }
     const store = open(projectHere(), { push: 'none' });
@@ -1206,7 +1210,7 @@ const commands = {
 
   report({ opt }) {
     if (!statsKept()) { purgeStats(dataRoot); out(statsOff(host.words.statsOn(inTerminal(host, ['stats', 'on'])))); return 0; }
-    out(report(dataRoot, { since: sinceOf('report', opt), names: opt.names !== undefined, version: host.version || '' }));
+    out(report(dataRoot, { since: sinceOf('report', opt), names: opt.names !== undefined, version: host.version || '', spaces: spaceStores() }));
     return 0;
   },
 

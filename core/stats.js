@@ -108,19 +108,31 @@ function endedHow(m) {
   return 'ended by itself';
 }
 
+// The holds that ended, each once: a shared space is read for every repo that uses it.
+/** @param {Store[]} stores @param {string|null} since */
+function ended(stores, since) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  const holds = stores.flatMap((s) => [...s.listOwn({ status: 'ended', kind: ['hold'] }), ...(s.rooms.length ? s.list({ status: 'ended', kind: ['hold'] }) : [])]);
+  for (const m of new Map(holds.map((h) => [h.meta.id, h])).values()) {
+    if (since && localDate(new Date(String(m.meta.ended_at || 0))) < since) continue;
+    const how = endedHow(m);
+    out[how] = (out[how] || 0) + 1;
+  }
+  return out;
+}
+/** Those in the shared spaces, which no project's own numbers hold. @param {Store[]} spaces @param {string|null} since */
+export function endedShared(spaces, since) { try { return ended(spaces, since); } catch { return {}; } }
+/** @param {Record<string, number>} holdsEnded */
+export const endedText = (holdsEnded) => `${sum(holdsEnded)}${sum(holdsEnded) ? ` (${list(holdsEnded)})` : ''}`;
+
 /** @typedef {{ counts: Record<string, number>, holdsEnded: Record<string, number>, drafts: number, neverCameUp: number }} Summary */
 /** @param {Store} store @param {string|null} since @returns {Summary} */
 export function summarize(store, since) {
   const counts = countsOf(readStats(store), since);
   /** @type {Record<string, number>} */
-  const holdsEnded = {};
-  try {
-    for (const m of store.listOwn({ status: 'ended', kind: ['hold'] })) {
-      if (since && localDate(new Date(String(m.meta.ended_at || 0))) < since) continue;
-      const how = endedHow(m);
-      holdsEnded[how] = (holdsEnded[how] || 0) + 1;
-    }
-  } catch { /* none */ }
+  let holdsEnded = {};
+  try { holdsEnded = ended([store], since); } catch { /* none */ }
   let drafts = 0;
   try { drafts = known(store).filter((r) => r.s === 'draft').length; } catch { /* none */ }
   let neverCameUp = 0;
@@ -131,6 +143,7 @@ export function summarize(store, since) {
   return { counts, holdsEnded, drafts, neverCameUp };
 }
 
+const list = (/** @type {Record<string, number>} */ o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ');
 const sum = (/** @type {Record<string, number>} */ o) => Object.values(o).reduce((a, b) => a + b, 0);
 /** @param {Record<string, number>} c @param {string} prefix */
 const byPrefix = (c, prefix) => Object.fromEntries(Object.entries(c).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]));
@@ -190,7 +203,6 @@ export function hookTimes(data, since) {
 /** @param {Summary} s @returns {[string, string][]} */
 function rows({ counts: c, holdsEnded, drafts, neverCameUp }) {
   const n = (/** @type {string} */ k) => c[k] || 0;
-  const list = (/** @type {Record<string, number>} */ o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ');
   const kinds = byPrefix(c, 'saved.'), verdicts = byPrefix(c, 'verdict.');
   return [
     ['sessions', String(n('sessions'))],
@@ -201,7 +213,7 @@ function rows({ counts: c, holdsEnded, drafts, neverCameUp }) {
     ['blocks hit', `${n('blocked')}${n('heldBack') ? ` (and held back once: ${n('heldBack')})` : ''}`],
     ['blocks lifted by you', String(n('blockLifted'))],
     ['holds started', String(n('saved.hold'))],
-    ['holds ended', `${sum(holdsEnded)}${sum(holdsEnded) ? ` (${list(holdsEnded)})` : ''}`],
+    ['holds ended', endedText(holdsEnded)],
     ['rules retired', String(n('retired'))],
     ['rules that never came up', String(neverCameUp)],
   ];
@@ -217,12 +229,13 @@ export function statsText(s, { title }) {
 
 // --- the report -----------------------------------------------------------------------------------
 
-/** @param {string} data @param {{ since: string|null, names?: boolean, version?: string }} o */
-export function report(data, { since, names = false, version = '' }) {
+/** @param {string} data @param {{ since: string|null, names?: boolean, version?: string, spaces?: Store[] }} o */
+export function report(data, { since, names = false, version = '', spaces = [] }) {
+  const shared = endedShared(spaces, since);
   const all = projectsIn(data).map((p) => ({ ...p, s: summarize(p.store, since) }))
     .filter((p) => sum(p.s.counts) || sum(p.s.holdsEnded) || p.s.drafts || p.s.neverCameUp)
     .sort((a, b) => (b.s.counts.sessions || 0) - (a.s.counts.sessions || 0) || (a.key < b.key ? -1 : 1));
-  const total = all.reduce((t, p) => add(t, p.s), /** @type {Summary} */ ({ counts: {}, holdsEnded: {}, drafts: 0, neverCameUp: 0 }));
+  const total = all.reduce((t, p) => add(t, p.s), /** @type {Summary} */ ({ counts: {}, holdsEnded: shared, drafts: 0, neverCameUp: 0 }));
   const table = (/** @type {[string, string][]} */ r) => ['| | |', '|---|---|', ...r.map(([k, v]) => `| ${k} | ${v} |`)].join('\n');
   const t = hookTimes(data, since);
   const parts = [
@@ -237,6 +250,7 @@ export function report(data, { since, names = false, version = '' }) {
     `Hook time on this machine: ${t ? `median ${t.p50} ms, p95 ${t.p95} ms (${t.n} hooks that ran Node)` : 'none recorded yet'}.`,
   ];
   all.forEach((p, i) => parts.push('', `## ${names ? p.name.replace(/[\r\n|`]/g, ' ') : `Project ${i + 1}`}`, '', table(rows(p.s))));
+  if (sum(shared)) parts.push('', '## Shared spaces', '', table([['holds ended', endedText(shared)]]));
   parts.push('', '## Your notes', '',
     '1. What it caught that you would otherwise have had to repeat:',
     '2. What it missed:',

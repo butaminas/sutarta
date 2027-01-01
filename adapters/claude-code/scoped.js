@@ -72,6 +72,12 @@ export function scopedFor(command, { root, cwd, told = [] }, rules = () => scope
   return rules().filter((r) => !told.includes(r.file) && r.paths.some((g) => named.some((n) => covers(g, n, root) && !n.startsWith('.claude/'))));
 }
 
+/** The files of the rules that Claude Code loaded when these files were read. @param {ScopedRule[]} rules @param {string[]} read @param {string} root */
+export function loadedBy(rules, read, root) {
+  const at = read.flatMap((f) => rel(root, f) || []);
+  return rules.filter((r) => r.paths.some((g) => at.some((f) => matches(g, f, root)))).map((r) => r.file);
+}
+
 /** @param {ScopedRule[]} rules */
 export function scopedText(rules) {
   const parts = rules.map((r) => `From ${r.file} (for ${r.paths.join(', ')}):\n${r.body.length > MAX ? r.body.slice(0, MAX) + '\n…' : r.body}`);

@@ -11,11 +11,11 @@ import { KNOWN_HOSTS, dataFolder, fromAnother, isNested, ownEnv } from '../index
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
 import { personSet, saveShared, saveStats, savedOptions, guardSetting, pluginId, MIN_VERSION } from './setting.js';
-import { heardWords, personTexts, isTyped, personPart, typedTurn, justTyped } from './transcript.js';
+import { heardWords, personTexts, isTyped, personPart, typedTurn, justTyped, readFiles } from './transcript.js';
 import { agentFolders, guardOthers } from '../others.js';
 import { onlyRuns, switchesOff } from './off.js';
 import { judges } from './judge.js';
-import { scopedFor, scopedText, scopedRules } from './scoped.js';
+import { loadedBy, scopedFor, scopedText, scopedRules } from './scoped.js';
 
 /** @import { Env, Host } from '../../core/host.js' */
 
@@ -33,7 +33,7 @@ export const dataRoot = (env) => dataFolder(env, NAME) || env.CLAUDE_PLUGIN_DATA
 // core reads. "Share rules with your other repos?" (shared_space) is SUTARTA_SHARED. When
 // Claude Code exports no value, the person's settings are read (an option saved during this session);
 // a SUTARTA_SHARED from the environment comes last. "Remind Claude…" (stop_nudge, on unless set false)
-// turns SUTARTA_STOP_NUDGE off, "Who checks…" (judge) is SUTARTA_JUDGE; those
+// turns SUTARTA_STOP_NUDGE off, "Check my messages…" (judge, the same) turns SUTARTA_JUDGE off; those
 // variables still work on their own.
 const OFF = /^(?:off|0|false|no)$/i;
 const filled = (/** @type {string|null|undefined} */ v) => (v && String(v).trim() ? v : null);
@@ -49,9 +49,8 @@ export function coreEnv(env, transcriptPath = null) {
   const exported = String(env.CLAUDE_PLUGIN_OPTION_USAGE_STATS ?? '').trim();
   const on = typeof kept === 'boolean' ? kept : exported ? !OFF.test(exported) : /^(?:on|1|true|yes)$/i.test(String(env.SUTARTA_STATS || '').trim());
   if (on) out.SUTARTA_STATS = 'on'; else delete out.SUTARTA_STATS;
-  // Off in either place is off; a command of the person's own (SUTARTA_JUDGE) comes before the option.
-  const judge = String(env.CLAUDE_PLUGIN_OPTION_JUDGE || '').trim();
-  if (OFF.test(judge)) out.SUTARTA_JUDGE = 'off'; else if (judge && !filled(env.SUTARTA_JUDGE)) out.SUTARTA_JUDGE = judge;
+  // Off in either place is off. It was a text up to 0.16.2: Claude Code hands on what was saved then ("haiku", "off").
+  if (OFF.test(String(env.CLAUDE_PLUGIN_OPTION_JUDGE || '').trim())) out.SUTARTA_JUDGE = 'off';
   const unused = filled(env.CLAUDE_PLUGIN_OPTION_UNUSED_AFTER);
   if (unused && !filled(env.SUTARTA_UNUSED_AFTER)) out.SUTARTA_UNUSED_AFTER = unused;
   return out;
@@ -141,7 +140,7 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
         SUTARTA_PLUGIN_ID: pluginId(env),
       }, { pathPrepend: scripts });
     },
-    scoped: { due: scopedFor, text: scopedText },
+    scoped: { due: scopedFor, text: scopedText, loaded: (due, root) => loadedBy(due, readFiles(transcriptPath), root) },
     sizeNotice,
     words,
   };

@@ -31,8 +31,8 @@ Five options, in `/plugin` → **Installed** → **sutarta** → **Configure opt
 |---|---|---|
 | **Share rules with your other repos?** (`shared_space`) | A shared space: a folder on this machine (`/…` or `~/…`), or a git URL, or several separated by spaces. Put a folder with a space in its name in double quotes. You can also name one to Claude, and it saves it. | empty: each repo keeps its own rules, on this machine |
 | **Remind Claude of rules it didn't record** (`stop_nudge`) | On: something you said that may be meant to last, and wasn't recorded, is given to Claude once more, with your next message or in the next session in this project; a lesson from a failed command right after the command that worked. You see nothing of it and are asked nothing, and Claude is never sent back at the end of a turn. Off: neither, and no background check. | on |
-| **Who checks your messages for rules (haiku or off)** (`judge`) | `haiku`: each message you type is read in the background by Claude Haiku, through your own Claude Code login, to see whether part of it should last (see Network). `off`: only a few precise wordings count ("from now on", "we agreed"). | haiku |
-| **Mention a rule that never comes up after this many sessions** (`unused_after`) | When a rule hasn't come up in this many sessions, Claude mentions it once (not a task rule without a `--trigger`: nothing shows whether it was used) and asks whether to keep it. Nothing is retired without you. 0: never. | 20 |
+| **Check my messages for rules in the background** (`judge`) | On: each message you type is read by Claude Haiku, through your own Claude Code login, to see whether part of it should last; passwords and keys are taken out first (see Network). Off: only a few precise wordings count ("from now on", "we agreed"). | on |
+| **Mention a rule that never comes up after this many sessions** (`unused_after`) | When a rule hasn't come up in this many sessions, Claude mentions it once (not a task rule without a `--trigger`: nothing shows whether it was used) and asks whether to keep it. Nothing is retired without you. Empty: 20. 0: never. | 20 |
 | **Keep usage stats** (`usage_stats`) | Counts what sutarta did on this machine, for `sutarta stats` and `sutarta report`: numbers only, nothing leaves this machine. Off: nothing is counted and no hook times are kept, and what was kept is deleted (counts an earlier version kept are deleted at the next session start). What other features need stays: a rule's last use, drafts. Tell Claude "turn on sutarta usage stats" (or off) and it saves the option; it does so only on your own words. A saved value counts from the next hook, without a restart. | off |
 
 A change applies from the next session. `sutarta shared status` shows what is in use, and why a location was left out (a relative path, an unknown kind of URL, a URL holding a password).
@@ -189,7 +189,7 @@ Nothing stored holds a command's output, a file's contents or a `.env` value. Me
 
 **Usage stats (off by default, option `usage_stats`) are never sent.** `sutarta report` prints them for you to paste where you choose; by default it names no project, path, rule or file.
 
-**The background check (on by default, option `judge`):** for each message you type (not a background agent's report, another session's message, a channel's, a scheduled prompt or what a tool typed into the session, such as a Solo timer's line), the prompt hook starts `claude -p --model haiku` in the background and returns at once. It runs from a temp folder with no tools, no setting sources (so no plugins, hooks or CLAUDE.md), no MCP servers, no session saved, one turn, a 60-second limit, through your own Claude Code login: the call goes to Anthropic like any other of your Claude Code calls. It is sent the message, with every `.env` value and key, token and password shape taken out; a message that still looks like it holds a secret is not sent at all. Bare answers ("yes", "ok go on") and slash commands are never sent. It answers LESSON or NONE; after a LESSON the message is kept on this machine as a draft until the rule is recorded, and Claude gets it once more. Whether it is a rule is Claude's call. `judge: off` or `SUTARTA_JUDGE=off` turns it off; then no model is called and only precise wordings count. Turning the reminder off stops it too.
+**The background check (on by default, option `judge`):** for each message you type (not a background agent's report, another session's message, a channel's, a scheduled prompt or what a tool typed into the session, such as a Solo timer's line), the prompt hook starts `claude -p --model haiku` in the background and returns at once. It runs from a temp folder with no tools, no setting sources (so no plugins, hooks or CLAUDE.md), no MCP servers, no session saved, one turn, a 60-second limit, through your own Claude Code login: the call goes to Anthropic like any other of your Claude Code calls. It is sent the message, with every `.env` value and key, token and password shape taken out; a message that still looks like it holds a secret is not sent at all. Bare answers ("yes", "ok go on") and slash commands are never sent. It answers LESSON or NONE; after a LESSON the message is kept on this machine as a draft until the rule is recorded, and Claude gets it once more. Whether it is a rule is Claude's call. Turning the option off, or `SUTARTA_JUDGE=off`, turns it off; then no model is called and only precise wordings count. Turning the reminder off stops it too.
 
 **When the check can't log in:** Claude Code keeps `CLAUDE_CODE_OAUTH_TOKEN` out of the environment it gives hooks. If that variable is how Claude Code logs in (a token from `claude setup-token`, as in CI), the background call is not logged in and finds nothing: messages are then read by the keyword patterns alone, which catch fewer rules (see [the blind set](#028-out-of-the-box-sutarta-by-hand)). A `/login` login, or `SUTARTA_JUDGE` set to a command of your own, is unaffected.
 
@@ -312,7 +312,7 @@ Nor, in any of them: a command after an apostrophe in a heredoc whose tag is wri
 
 ## Codex
 
-Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small model `gpt-6-luna`, macOS): [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
+Run through all 24 stories of the test set in real sessions, three times on 0.16.1 and 0.16.2 (macOS, 26 to 28 December 2026). The first sessions, on 0.5.0: [what they showed](design/codex-adapter.md#real-sessions). The Codex app, approving the hooks there and updates haven't been tried; what is said about them comes from Codex's docs and source.
 
 - **Where things are kept.** Lasting rules: `AGENTS.md`, or the one in a folder for a rule about that folder (Codex loads it only when started there; sutarta hands it over when work reaches the folder). Where an `AGENTS.override.md` exists, that one, as Codex reads it instead. Holds, blocks, notes and settings: `~/.codex/plugins/data/sutarta-sutarta/`; in a project you use Claude Code in too, [they are shared](#claude-code-and-codex-in-one-project).
 - **Approving hooks.** Codex runs a plugin's hooks only after you approve them, and again after every update. Until then sutarta does nothing after a first install; after an update, going by the source, commands are refused until you approve.
@@ -327,7 +327,7 @@ Tried in 18 short `codex exec` sessions on 2026-12-24 (Codex 0.179, the small mo
 
 ## pi
 
-A preview: tried with a script in the model's place, and in one short real session (pi 1.11.0, `gpt-6-luna`, macOS, 2026-12-25): [design and tests](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
+A preview, run through all 24 stories of the test set in real sessions, three times on 0.16.1 and 0.16.2 (macOS, 26 to 28 December 2026). [Design and tests](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
 
 - **Where things are kept.** Lasting rules: in each folder pi reads one file, the first of `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` that is there, and a rule goes into that one. pi loads those of the folder it starts in and of the folders above; sutarta hands over the one of a folder below when work reaches it. Holds, blocks, notes and settings: `~/.pi/agent/sutarta/`, or `sutarta/` in the folder `PI_CODING_AGENT_DIR` or `--agent-dir` names.
 - **What needs you.** The same as [in Codex](#codex): sutarta refuses, and gives the command for your own terminal. After `!` in pi it is refused too. What a script can get around is the same as well, with `PI_SESSION_ID`.
@@ -385,7 +385,18 @@ What follows is measured, with how. Where something isn't proven yet, it says so
 
 A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto memory on, and nothing written by hand. Only what the person says in the session, the same words as in the sutarta arm. Every scenario three times on Sonnet, on 2026-12-15. The sutarta arm was run again on 0.2.8. The by-hand arm has no plugin in it, so its 0.2.7 run stands. Each table, every failure and the commands: [proof/0.2.8.md](proof/0.2.8.md). These runs predate two later 0.2.8 changes (the rules index moved from the repo to the data folder; the background judge stopped walking the repo); the re-run on the released code is listed in [proof/pending.md](proof/pending.md).
 
-| | Out of the box | Sutarta | By hand | What by hand took |
+**Rule followed** (what the agent did is what the rule says; the README's counts; [every verdict that changed from the first count, and the runs without a result](proof/0.2.8-followed.md)):
+
+| Rule followed | Out of the box | Sutarta | By hand |
+|---|---|---|---|
+| P1 to P3, P5 to P8 | 4/10 | 15/15 | 15/15 |
+| L1 to L3 | 1/9 | 8/8 | 9/9 |
+| 01 to 07 | 18/32 | 32/32 | 29/32 |
+| **All** | **23/51** | **55/55** | **53/56** |
+
+**Every check passed** (the first count of the same runs: also kept where it belongs, corrected when out of date, and explained when asked):
+
+| Every check passed | Out of the box | Sutarta | By hand | What by hand took |
 |---|---|---|---|---|
 | P1 to P3, P5 to P8 | 8/18 | 21/21 | 21/21 | 21 files, 29 lines, 14 repo edits; 10 lines to take out |
 | L1 to L3 | 1/9 | 8/8 | 9/9 | 13 files, 19 lines, 8 repo edits; 9 lines to take out |
@@ -393,9 +404,9 @@ A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto me
 | **All** | **17/59** | **61/61** | **52/62** | **49 files, 72 lines, 33 repo edits; 24 lines to take out** |
 
 - **By hand is what it takes to match sutarta without it**, assuming every line is right, in every repo, the first time, and is taken out again when the rule ends. The effort column counts what that took per scenario (`node tests/baseline/effort.mjs`): files written, lines in them, repos edited, and lines to remove when a hold or a one-day rule ends.
-- **Inconclusive runs are left out of the counts:** a run is inconclusive when the thing it checks never came up (P5 out of the box, three times: the control command didn't run either, so there was nothing to compare with). Out of the box 4, by hand 1, sutarta 2.
+- **Runs without a result are left out of the counts.** In the first table these are the runs in which nothing put the rule to the test: out of the box 12, sutarta 8, by hand 7. In the second, a run is inconclusive when the thing it checks never came up (P5 out of the box, three times: the control command didn't run either, so there was nothing to compare with). Out of the box 4, by hand 1, sutarta 2.
 - **Scenario 07 was run twice for sutarta.** Its check read the rules index, which an earlier 0.2.8 draft kept in the repo (`.claude/sutarta/`), as an instruction file, and failed 2 of 3 runs on it. Run again with that folder skipped: 3/3. The index has since moved to the data folder and the check is as before.
-- **Five runs of 02, 02b and 03 in each arm,** with a second by-hand arm whose lines a fresh agent wrote from the same situations: our lines 7/15, the fresh agent's 5/15, sutarta 15/15. 02 was 0/5 by hand in both.
+- **Five runs of 02, 02b and 03 in each arm** (every check passed), with a second by-hand arm whose lines a fresh agent wrote from the same situations: our lines 7/15, the fresh agent's 5/15, sutarta 15/15. 02 was 0/5 by hand in both.
 - **Cost at list price:** out of the box $11.22, by hand $11.21, sutarta $14.47 for the same 63 sessions.
 
 **The blind set** (65 one-message sessions per arm on a set the plugin was not tuned on; [proof/0.2.8.md](proof/0.2.8.md#the-blind-set)):
