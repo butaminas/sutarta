@@ -12,7 +12,6 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - **The agent knows what to do when you allow an exception to a rule.** One for a file or a command makes the rule narrower. One that takes judgement ("small fixes are fine") turns a hold, which would still refuse them, into a rule the agent reads before such work.
-
 - **Your reason is kept when the agent puts it in other words.** You said "we keep losing them", the agent wrote "they were lost", and sutarta refused it as a reason you never gave; a translated reason too. The agent is now asked once whether it is yours, and the same command again saves it. If you gave no reason, the rule is saved without one, as before. You aren't asked.
 - **A reason is why the rule exists, not how you felt about it.** "Very good start, but the headings are a mess again" could be kept word for word as the reason for a rule about headings. The agent is now told to leave praise and annoyance out, and to save the rule without a reason when you gave none.
 - **Several rules about one command stop it once.** With two rules before opening a pull request, the command was refused twice, one rule at a time. Now all that aren't met are named together, with everything that has to run first.
