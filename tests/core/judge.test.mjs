@@ -2,6 +2,7 @@
 // means, who it is. No model: the judges here are small shell commands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import '../helpers.mjs';
 import { readVerdict, sendable, question, judge } from '../../core/judge.js';
 import { judges } from '../../adapters/claude-code/judge.js';
@@ -47,9 +48,17 @@ test('who judges: Haiku with no tools, settings or MCP by default; off; or the p
   for (const k of ['HOME', 'PATH', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN']) assert.doesNotMatch(k, without, k);
   assert.deepEqual(judges({ SUTARTA_JUDGE: 'off' }), []);
   assert.equal(judges({ SUTARTA_JUDGE: 'my-judge --fast' })[0].shell, 'my-judge --fast');
-  // The plugin option: off wins; a command of the person's own comes before it.
-  assert.equal(coreEnv({ CLAUDE_PLUGIN_OPTION_JUDGE: 'off', SUTARTA_JUDGE: 'x' }).SUTARTA_JUDGE, 'off');
-  assert.equal(coreEnv({ CLAUDE_PLUGIN_OPTION_JUDGE: 'haiku', SUTARTA_JUDGE: 'x' }).SUTARTA_JUDGE, 'x');
+});
+
+test('the option is a switch, on unless turned off; a text saved in it by an earlier version does no harm', () => {
+  const { judge: option } = JSON.parse(fs.readFileSync(new URL('../../.claude-plugin/plugin.json', import.meta.url), 'utf8')).userConfig;
+  assert.deepEqual([option.type, option.default], ['boolean', true]);
+  const by = (value, env = {}) => judges(coreEnv({ ...env, ...(value === undefined ? {} : { CLAUDE_PLUGIN_OPTION_JUDGE: value }) })).map((j) => j.by);
+  for (const on of [undefined, '', 'true', 'haiku', 'my-judge --fast']) assert.deepEqual(by(on), ['haiku'], String(on));
+  for (const off of ['false', 'off']) assert.deepEqual(by(off), [], off);
+  // SUTARTA_JUDGE, whatever the switch says when that is on.
+  for (const on of [undefined, 'true', 'haiku']) { assert.deepEqual(by(on, { SUTARTA_JUDGE: 'my-judge' }), ['own']); assert.deepEqual(by(on, { SUTARTA_JUDGE: 'off' }), []); }
+  assert.deepEqual(by('false', { SUTARTA_JUDGE: 'my-judge' }), []);
 });
 
 test('a judge that answers without reading the question has answered', () => {

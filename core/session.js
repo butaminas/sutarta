@@ -29,7 +29,7 @@ import { rawAdded, provenanceLines, rel as relPath } from './lines.js';
 import { checkWrite, checkBash, sutartaSafe, asksFirst } from './guards.js';
 import { bashWrites, writesWith, noteMatches, subjectWords } from './rules.js';
 import { staleLines, noteFailure, noteEdit, noteSuccess, maskedFailure, lessonLine, OWN, SPACE_SETUP } from './learn.js';
-import { refresh, endedNotice, goneLine, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, checkMoment, checkTaskTrigger, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
+import { refresh, endedNotice, goneLine, checkHoldWrite, endedHoldNote, checkHoldRead, checkHoldBash, momentsDue, tasksDue, refuseDue, rulesAnswer, momentBookkeeping, checkBlock, blockBookkeeping, contextOut, noteLines } from './enforce.js';
 import { base, dataFolders } from './machine.js';
 import { apartNews, brokenLine, connectOffer, endedNews, envFor, heldNews, joinedNews, leftNews, noteAgent, sharedLine, unreadLines } from './together.js';
 import { chainOf, realish, repoChain, rootOf, submodules } from './repos.js';
@@ -878,7 +878,10 @@ function checkCall(ctx, call) {
     }
     const held = each((a) => checkHoldBash({ ...a, host, helper: !!ctx.helper }));
     if (held) return held;
-    const rule = each((a) => checkMoment({ ...a, session, turnKey }) || checkTaskTrigger({ ...a, session }));
+    /** @type {import('./enforce.js').Due[]} */
+    const unmet = [];
+    each((a) => { unmet.push(...momentsDue({ ...a, session, turnKey }), ...tasksDue({ ...a, session })); return null; });
+    const rule = refuseDue(unmet);
     if (rule) { remember(rule.keys); return rule.out; }
     // What comes up below goes along with the question, but isn't counted as given: on a no, the agent
     // never sees it. Better twice than not at all.
@@ -890,10 +893,12 @@ function checkCall(ctx, call) {
     if (host.scoped) {
       try {
         const due = host.scoped.due(command, { root, cwd: ctx.cwd, told: session.scoped || [] });
-        if (due.length) {
-          if (sid && !store.readOnly && !ask) store.updateSession(sid, (cur) => { cur.scoped = [...new Set([...(cur.scoped || []), ...due.map((r) => r.file)])]; });
-          texts.push(host.scoped.text(due));
-        }
+        // What the CLI loaded itself, with a file read there, isn't given again. A helper has its own conversation.
+        const loaded = due.length && !ctx.helper && host.scoped.loaded ? host.scoped.loaded(due, root) : [];
+        let give = due.filter((r) => !loaded.includes(r.file));
+        // Of commands that start together, the first to get here gives it.
+        if (due.length && sid && !store.readOnly && !ask) store.updateSession(sid, (cur) => { const had = cur.scoped || []; give = give.filter((r) => !had.includes(r.file)); cur.scoped = [...new Set([...had, ...due.map((r) => r.file)])]; });
+        if (give.length) texts.push(host.scoped.text(give));
       } catch { /* optional */ }
     }
     for (const r of rs) { const n = dueNotes(r.s.store, r.s.root, sid, r.s.own ? command : `${r.s.repo} ${r.command}`, { ...opts, count: !ask }); if (n) texts.push(n); }

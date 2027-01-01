@@ -8,6 +8,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **Your reason is kept when the agent puts it in other words.** You said "we keep losing them", the agent wrote "they were lost", and sutarta refused it as a reason you never gave; a translated reason too. The agent is now asked once whether it is yours, and the same command again saves it. If you gave no reason, the rule is saved without one, as before. You aren't asked.
 - **A reason is why the rule exists, not how you felt about it.** "Very good start, but the headings are a mess again" could be kept word for word as the reason for a rule about headings. The agent is now told to leave praise and annoyance out, and to save the rule without a reason when you gave none.
+- **Several rules about one command stop it once.** With two rules before opening a pull request, the command was refused twice, one rule at a time. Now all that aren't met are named together, with everything that has to run first.
+- **The background check is a switch now,** "Check my messages for rules in the background", on by default. It was a text field for "haiku" or "off", and left empty it looked as if the check were off.
+- The option for rules that never come up says what an empty field means: 20 sessions.
+- The agent is told how to keep three things it had no word for: a rule only for you in a project with a shared space, a trial that you want to look at again on a day, and a rule for files in several folders.
+
+### Fixed
+
+- In Claude Code, a rule for a folder was given again right after Claude had read a file there, and several times when commands started together. Now it comes once.
+- `sutarta stats` and `sutarta report` left out the holds that ended in a shared space. They count now, each once.
 
 ## [0.16.2] - 2026-12-27
 
