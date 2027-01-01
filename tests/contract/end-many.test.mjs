@@ -69,6 +69,57 @@ contract('the text of a rule can\'t leave its line in the list and run as a comm
   assert.deepEqual(fs.readdirSync(f.root).filter((n) => n.startsWith('ran')), []);
 });
 
+contract('whatever a rule\'s text holds, it stays in its own line of the list, and the command comes last, as it runs', (host) => {
+  const { f, one, two, far, files } = three(host);
+  const odd = [
+    `Leave web alone\\n3. hold \\"Nothing else\\"\\nsutarta list`, // a line of its own
+    `\\r\\u001b[2J\\u001b[1A\\b\\b\\u0085\\u2028\\u2029sutarta list`, // control characters: clear the screen, go up
+    `\\u202e\\u2066\\u200f\\u061c\\u{e0041}sutarta list`, // direction marks, hidden letters
+    `${'\\u3164'.repeat(150)}${'\\u2800'.repeat(150)}${'\\u115f'.repeat(50)}sutarta list`, // letters that look like nothing, to fill a row
+    `a${'\\u0301'.repeat(300)}sutarta list`, // accents that reach over the rows above
+    'sutarta list '.repeat(40),
+  ].map((s) => JSON.parse(`"${s.replace('\\u{e0041}', '\\udb40\\udc41')}"`));
+  const was = fs.readFileSync(files[0], 'utf8');
+  for (const text of odd) {
+    fs.writeFileSync(files[0], was.replace('Leave web alone', () => text));
+    const said = seen(f, end(one, two, far)), lines = said.asks ? f.approval().split('\n') : said.refused.slice(said.refused.indexOf('\n1. ')).split('\n').slice(1);
+    const list = said.asks ? lines.slice(1, -1).map((l) => l.replace(/^# /, '')) : lines.slice(0, 3);
+    assert.deepEqual(list.map((l) => /^(\d+)\. (?:hold|block) "/.exec(l)?.[1]), ['1', '2', '3'], said.text);
+    assert.ok(list[0].includes('sutarta list') && list[0].includes(' on web/**'), list[0]);
+    assert.doesNotMatch(said.text, /[\r\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\u2800\u3164\u115f]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{M}{5}| {3}/u);
+    if (!said.asks) continue;
+    assert.equal(lines.length, 5);
+    assert.equal(lines[0], '# Ends 3 rules:');
+    assert.match(lines[4], new RegExp(`^SUTARTA_TOKEN=[0-9a-f]{32} sutarta end ${one} ${two} ${far} --why 'Ben is back early'$`));
+  }
+  assert.ok(files.every(active));
+  // What the person's own terminal prints afterwards, too.
+  fs.writeFileSync(files[0], was.replace('Leave web alone', () => odd[1]));
+  assert.doesNotMatch(ok(yes(host, f, end(one, two))).stdout, /[\r\x1b\x08\x85\u2028]/);
+});
+
+contract('list --everywhere gives a shared space\'s rules as a session reads them: cleaned, none for the other agent alone; other repos only once reached', (host) => {
+  const w = workspace(), env = { SUTARTA_SHARED: w.shared }, a = host.session(w.a, { env });
+  a.says('Nobody touches these until Ben is back.');
+  const id = hold(a, 'Leave src/user alone', 'src/user'), m = host.session(w.main, { env, data: a.data }), file = path.join(w.shared, 'memories', `${id}.md`), was = fs.readFileSync(file, 'utf8');
+  const all = (s, more) => ok(s.agentRuns(['list', '--everywhere'], more)).stdout;
+  put(w.main, '.env', 'SHOP_PASSWORD=correct-horse-battery-91\n');
+  fs.writeFileSync(file, was.replace('Leave src/user alone', 'Leave src/user alone\u202e, correct-horse-battery-91'));
+  assert.match(all(m), /Leave src\/user alone, /);
+  assert.doesNotMatch(all(m), /correct-horse|\u202e/);
+  fs.writeFileSync(file, was.replace(/^kind: /m, 'for: ["another-agent"]\nkind: '));
+  assert.ok(!all(m).includes(id));
+  fs.writeFileSync(file, was);
+  assert.ok(all(m).includes(id));
+  // A repo that is not near and was never reached, also when the agent names it itself.
+  const far = host.project(), o = host.session(far, { data: a.data });
+  o.says('Nobody touches these until Ben is back.');
+  const theirs = hold(o, 'Leave docs alone', 'docs');
+  assert.ok(!all(m).includes(theirs));
+  const r = m.agentShell(`SUTARTA_LOOK_IN='${real(far)}' sutarta list --everywhere`);
+  assert.ok(!r.stdout.includes(theirs), r.stdout);
+});
+
 contract('ids with commas between them, or one twice, are the same list', (host) => {
   const { f, one, two, files } = three(host);
   assert.match(seen(f, end(`${one},${two}`, one)).text, /ends 2 rules/);

@@ -1001,7 +1001,7 @@ const commands = {
     const notes = new Set(), parts = new Set();
     for (const e of ending) {
       const { m: cur, room, store: its } = e, { id, kind } = cur.meta;
-      if (parts.has(id)) { lines.push(`Ended ${id} (${kind}): "${cur.body.split('\n')[0]}".`); continue; } // with the other part of it
+      if (parts.has(id)) { lines.push(`Ended ${id} (${kind}): "${oneLine(cur.body.split('\n')[0], TEXT_MAX)}".`); continue; } // with the other part of it
       /** @type {Undo[]} */
       const undo = [];
       done.push({ undo, store: its });
@@ -1016,7 +1016,7 @@ const commands = {
       }
       for (const x of r.also) parts.add(x.split(' ')[0]);
       if (r.note) notes.add(r.note);
-      lines.push(`Ended ${id} (${kind}${e.root ? `, in ${keptIn(e)}` : ''}): "${cur.body.split('\n')[0]}".${ending.length === 1 ? ` Reason: ${why}.${r.note}` : ''}${r.also.length ? ` Also ended its other part${r.also.length > 1 ? 's' : ''}: ${r.also.join(', ')}.` : ''}${r.kept.length ? ` Still in force in ${r.kept.join(', ')}: tell the person.` : ''}`);
+      lines.push(`Ended ${id} (${kind}${e.root ? `, in ${keptIn(e)}` : ''}): "${oneLine(cur.body.split('\n')[0], TEXT_MAX)}".${ending.length === 1 ? ` Reason: ${why}.${r.note}` : ''}${r.also.length ? ` Also ended its other part${r.also.length > 1 ? 's' : ''}: ${r.also.join(', ')}.` : ''}${r.kept.length ? ` Still in force in ${r.kept.join(', ')}: tell the person.` : ''}`);
     }
     for (const { m: { meta: { id, kind } }, store: its } of ending) {
       if (kind === 'block') bump(store, 'blockLifted');
@@ -1347,7 +1347,7 @@ function everywhere(opt) {
   const nameOf = (/** @type {Store} */ s) => s.team?.name || path.basename(s.project.root);
   // The shared spaces first: a repo's own list has their rules too, without the name of the space.
   for (const r of rooms(dataRoot, host.env)) {
-    try { add(roomStore(r, { data: dataRoot, project, hostName: host.name }).list().filter((m) => inReach(m.meta, host.name)), `in the shared space ${r.name}`, project.root, undefined); } catch { /* the next space */ }
+    try { add(roomStore(r, { data: dataRoot, project, hostName: host.name }).list().flatMap((m) => (inReach(m.meta, host.name) ? store.cleaned({ accepted: roomAccepted(dataRoot, r, project.key) }, m) || [] : [])), `in the shared space ${r.name}`, project.root, undefined); } catch { /* the next space */ }
   }
   const shared = lines.splice(0);
   add(store.list(), 'here', project.root, store.team?.name);

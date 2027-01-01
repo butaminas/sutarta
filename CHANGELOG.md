@@ -12,6 +12,15 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 ### Changed
 
 - **The agent knows what to do when you allow an exception to a rule.** One for a file or a command makes the rule narrower. One that takes judgement ("small fixes are fine") turns a hold, which would still refuse them, into a rule the agent reads before such work.
+
+### Fixed
+
+- `sutarta end` with several ids asked you about the first one only and said nothing of the others.
+
+## [0.17.0] - 2027-01-01
+
+### Changed
+
 - **Your reason is kept when the agent puts it in other words.** You said "we keep losing them", the agent wrote "they were lost", and sutarta refused it as a reason you never gave; a translated reason too. The agent is now asked once whether it is yours, and the same command again saves it. If you gave no reason, the rule is saved without one, as before. You aren't asked.
 - **A reason is why the rule exists, not how you felt about it.** "Very good start, but the headings are a mess again" could be kept word for word as the reason for a rule about headings. The agent is now told to leave praise and annoyance out, and to save the rule without a reason when you gave none.
 - **Several rules about one command stop it once.** With two rules before opening a pull request, the command was refused twice, one rule at a time. Now all that aren't met are named together, with everything that has to run first.
@@ -22,7 +31,6 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
-- `sutarta end` with several ids asked you about the first one only and said nothing of the others.
 - In Claude Code, a rule for a folder was given again right after Claude had read a file there, and several times when commands started together. Now it comes once.
 - **What another agent sends into a session through Paseo no longer counts as your words.** Its work orders were checked for lasting rules and brought up again as something you said, and a reason only that agent gave could be saved as yours. This needs a Paseo version that marks such messages. What you write yourself counts as before, also when you quote one of them.
 - With many projects on one computer, each shell command and edit took longer: sutarta read a small file per project several times over. It reads them once now.
@@ -519,7 +527,8 @@ All of these concern Claude Code, whether or not you use Codex.
 - Rules apply in the repo a file or command reaches, also from a parent repo or a submodule.
 - Secrets are never stored, and one Claude writes into an instruction file is removed.
 
-[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.16.2...HEAD
+[Unreleased]: https://github.com/butaminas/sutarta/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/butaminas/sutarta/compare/v0.16.2...v0.17.0
 [0.16.2]: https://github.com/butaminas/sutarta/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/butaminas/sutarta/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/butaminas/sutarta/compare/v0.15.0...v0.16.0

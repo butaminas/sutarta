@@ -232,7 +232,8 @@ function unprinted(command) {
 const mark = (token, cwd, argv, rule) => shortHash(JSON.stringify([token, realish(cwd), argv, rule]), 32).replace(/(.{8})(?=.)/g, '$1.');
 
 /** The command with its token, as it runs. above: what the person is to read whole, as comment lines over it: a prompt cuts
- * a hook's own text after some ten lines, and never the command (measured, January 2027). @param {string} token @param {string} command @param {string[]} [above] */
+ * a hook's own text after some ten lines, and never the command (measured, January 2027). The command
+ * comes last, next to the answers: a long list scrolls out of sight at its top, never the command. @param {string} token @param {string} command @param {string[]} [above] */
 export const withToken = (token, command, above = []) => `${above.map((l) => `# ${oneLine(l, 1e5)}\n`).join('')}SUTARTA_TOKEN=${token} ${command.trim()}`;
 /** The command as it was asked about. @param {string} command */
 export const withoutToken = (command) => command.replace(/^(?:# .*\n)*SUTARTA_TOKEN=[0-9a-f]{32} (?=\s*sutarta\s)/, '');

@@ -43,7 +43,7 @@ import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, themselves, HERE, THERE, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { beforeApproval } from './here.js';
 import { doubleIds, doublesLine, endSaid, idsIn, oldAndNew } from './replace.js';
-import { endedFrom, endings, endShown, howMany, idsOf, listShown, mark, toEndAll } from './ending.js';
+import { endedFrom, endings, endShown, howMany, idsOf, listLines, listShown, mark, toEndAll } from './ending.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -1044,7 +1044,7 @@ function askPerson(ctx, command) {
   }
   const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found, mark(rules));
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${themselves(ctx.host, s, found)}` };
-  if (rules.length > 1) return { ask: `sutarta: this ${does}, listed above the command: all of them, or none. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command, [`Ends ${rules.length} rules:`, ...which.trim().split('\n').slice(1)]) };
+  if (rules.length > 1) return { ask: `sutarta: this ${does}, listed above the command: all of them, or none. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command, [`Ends ${rules.length} rules:`, ...listLines(rules)]) };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
 // `sutarta end|move <id>`, or a --replaces <id>, on an active block: only the person lifts it, through the question askPerson puts.

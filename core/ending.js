@@ -36,7 +36,7 @@ export function others(store, host, sid) {
   const had = opened.get(store);
   if (had) return had;
   const data = host.dataRoot || '', keys = new Set([store.project.key]);
-  const out = [...nearby(store.project.root, data).map((n) => n.root), ...((sid && store.getSession(sid).reached) || []), ...String(host.env[LOOK_IN] || '').split(path.delimiter).filter(Boolean)].flatMap((dir) => {
+  const out = [...nearby(store.project.root, data).map((n) => n.root), ...((sid && store.getSession(sid).reached) || []), ...String((!sid && host.env[LOOK_IN]) || '').split(path.delimiter).filter(Boolean)].flatMap((dir) => {
     try {
       const project = readIdentity(data, dir) || identify(dir);
       if (keys.has(project.key)) return [];
@@ -120,8 +120,13 @@ export function toEndAll(ids, at) {
   if (rules.length > MOST || (rules.length > 1 && listShown(rules).length > MOST_TEXT)) return none(`That is more than the person can read in one question (at most ${MOST} rules, and fewer long ones): end them in parts.`);
   return { rules };
 }
+// A rule's text can't look like more than its own line: breaks, control characters and marks that turn the direction are
+// gone already (oneLine); this takes out letters that look like nothing, which could fill up a row, and piles of accents, which reach over other rows.
+const inItsLine = (/** @type {string} */ s) => oneLine(s.replace(/[\u115F\u1160\u2800\u3164\uFFA0]/g, ' ').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/(\p{M}{4})\p{M}+/gu, '$1'), 1e5);
+/** Several rules, each whole and in one line. @param {Ending[]} rules */
+export const listLines = (rules) => rules.map((e, i) => inItsLine(`${i + 1}. ${shown(e.m, true)}${keptIn(e) ? `, kept in ${keptIn(e)}` : ''}`));
 /** What ends, for the person: a rule of another place whole, several all whole, each on its own line. @param {Ending[]} rules */
-export const listShown = (rules) => (rules.length > 1 ? `:\n${rules.map((e, i) => `${i + 1}. ${shown(e.m, true)}${keptIn(e) ? `, kept in ${keptIn(e)}` : ''}`).join('\n')}\n` : rules[0] ? endShown(rules[0]) : '');
+export const listShown = (rules) => (rules.length > 1 ? `:\n${listLines(rules).join('\n')}\n` : rules[0] ? endShown(rules[0]) : '');
 /** "ends a rule", or how many. @param {string} does @param {Ending[]|undefined} rules */
 export const howMany = (does, rules) => (rules && rules.length > 1 ? `ends ${rules.length} rules` : does);
 /** Where the person runs it: for one rule in its own repo; several from here, where the command names the repos it can't find by itself. @param {Ending[]} rules @param {Host} host @param {Project} project @param {string} here @returns {{ host: Host, folder: string }} */
