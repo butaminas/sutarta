@@ -74,7 +74,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/readme/backend-to-frontend.png" width="755" alt="In frontend, Claude adds loadInvoices, writes the backend decision to move to /api/v2 into this repo's CLAUDE.md with who and when, and says the client still calls v1."><br>
+  <img src="./assets/readme/backend-to-frontend.png" width="755" alt="In frontend, Claude adds loadInvoices, moves the client to /api/v2 because that was decided in backend, and writes the decision into this repo's CLAUDE.md with who and when."><br>
   <sub>Decided in <code>backend</code>, known in <code>frontend</code>.</sub>
 </p>
 
