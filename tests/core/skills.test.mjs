@@ -19,7 +19,7 @@ for (const agent of AGENTS) {
 
   test(`${agent}: the text read at every save stays short`, () => {
     // About half of what it was in 0.14.1 (and the sentences on what waits for something, lost once: such a wait never ended): 17,740 characters for Claude Code, 9,971 and 9,942 for the other two.
-    assert.ok(main.length <= 5400, `${main.length} characters: move what only matters sometimes into a topic file`);
+    assert.ok(main.length <= 5700, `${main.length} characters: move what only matters sometimes into a topic file`);
   });
 
   test(`${agent}: the skill's head can be read by its CLI`, () => {

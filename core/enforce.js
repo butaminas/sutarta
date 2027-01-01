@@ -204,11 +204,27 @@ export const runsOf = (b) => (Array.isArray(b.meta.run) ? b.meta.run.filter((r) 
 // An edit before it in the same command didn't happen either, and an agent that goes on after the refusal misses that.
 const noneRan = (/** @type {string} */ command, /** @type {string|undefined} */ trigger) => (trigger && triggerIndex(command, trigger) > 0 ? ' Nothing in this command ran, an edit in it neither.' : '');
 
+/** A rule for what a command is about to do, not met yet. run: what has to run first; for: the task it is about. @typedef {{ m: Memory, root: string, repo?: string|null, trigger: string, command: string, key: string, run?: string }} Due */
+
+// All of them are named in one refusal: one at a time, each would stop the command anew.
+/** @param {Due[]} all @returns {Refused|null} */
+export function refuseDue(all) {
+  const due = all.filter((d, i) => all.findIndex((x) => x.key === d.key) === i);
+  if (!due.length) return null;
+  const rule = (/** @type {Due} */ d) => `${d.repo || 'this project'} has a rule for ${d.run ? `this moment, before \`${d.trigger}\`` : d.m.meta.task}: ${said(d.m, d.root)}.`;
+  const none = due.map((d) => noneRan(d.command, d.trigger)).find(Boolean) || '', runs = [...new Set(due.flatMap((d) => d.run || []))], keys = due.map((d) => d.key);
+  const first = (/** @type {string} */ what) => `Run ${what} first and fix what ${runs.length > 1 ? 'they report' : 'it reports'}, then run this again (or chain them: \`${runs.join(' && ')} && …\`).`;
+  if (due.length === 1) return { out: denyOut(`${P}${rule(due[0])}${none} ${runs.length ? first(`\`${runs[0]}\``) : 'If this command follows it, run it again; otherwise change it first.'}`), keys };
+  return { out: denyOut(`${P}${due.length} rules are about this command:\n${due.map((d) => `- ${rule(d)}${d.run ? ` First: \`${d.run}\`.` : ' Change the command if it doesn\'t follow it.'}`).join('\n')}\n${none.trim()}${none ? ' ' : ''}${runs.length ? first(runs.map((r) => `\`${r}\``).join(', then ')) : 'If it follows them, run it again.'}`), keys };
+}
+
 // A moment rule: its command is about to run without the precondition. Denied (at most twice per
 // prompt, so a precondition that can't run doesn't trap the agent), unless it ran earlier in the
 // session since the last time, or runs first in the same command line.
-/** @param {Where & { command: string, session: SessionState, turnKey: string }} input @returns {Refused|null} */
-export function checkMoment({ rules, root, command, session, turnKey, repo = null }) {
+/** @param {Where & { command: string, session: SessionState, turnKey: string }} input @returns {Due[]} */
+export function momentsDue({ rules, root, command, session, turnKey, repo = null }) {
+  /** @type {Due[]} */
+  const out = [];
   for (const m of rules.moment) {
     const { before, run } = momentOf(m);
     if (!before || !run || triggerIndex(command, before) < 0) continue;
@@ -218,12 +234,9 @@ export function checkMoment({ rules, root, command, session, turnKey, repo = nul
     const key = `m:${turnKey}:${m.meta.id}`;
     const n = (session.refused || []).filter((k) => k === key).length;
     if (n >= 2) continue;
-    return {
-      out: denyOut(`${P}${repo || 'this project'} has a rule for this moment, before \`${before}\`: ${said(m, root)}.${noneRan(command, before)} Run \`${run}\` first and fix what it reports, then run this again (or chain them: \`${run} && …\`).`),
-      keys: [key],
-    };
+    out.push({ m, root, repo, trigger: before, command, key, run });
   }
-  return null;
+  return out;
 }
 
 // `git tag -l`, `git tag --contains x`, a bare `git tag`: listing, not doing the task.
@@ -236,17 +249,19 @@ function readOnlyForm(argv, trigger) {
 
 // A task rule with trigger commands (e.g. `git tag`): the first trigger in a session that wasn't told
 // about the rule is held back once, with the rule.
-/** @param {Where & { command: string, session: SessionState }} input @returns {Refused|null} */
-export function checkTaskTrigger({ rules, root, command, session, repo = null }) {
+/** @param {Where & { command: string, session: SessionState }} input @returns {Due[]} */
+export function tasksDue({ rules, root, command, session, repo = null }) {
+  /** @type {Due[]} */
+  const out = [];
   for (const t of rules.task) {
     const triggers = String(t.meta.trigger || '').split(',').map((s) => s.trim()).filter(Boolean);
     const hit = triggers.find((tr) => { const i = triggerIndex(command, tr); return i >= 0 && !readOnlyForm(commands(heredocs(command).text)[i]?.argv || [], tr); });
     if (!hit) continue;
     const key = `task:${t.meta.id}`;
     if ((session.refused || []).includes(key)) continue;
-    return { out: denyOut(`${P}${repo || 'this project'} has a rule for ${t.meta.task}: ${said(t, root)}.${noneRan(command, hit)} If this command follows it, run it again; otherwise change it first.`), keys: [key] };
+    out.push({ m: t, root, repo, trigger: hit, command, key });
   }
-  return null;
+  return out;
 }
 
 // A block: a rule that was broken before. Active: every command or write it covers is stopped,

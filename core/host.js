@@ -96,6 +96,7 @@
  * @typedef {object} HostScoped
  * @property {(command: string, opts: { root: string, cwd: string, told: string[] }) => ScopedRule[]} due  rules to hand over
  * @property {(due: ScopedRule[]) => string} text   the context to add
+ * @property {(due: ScopedRule[], root: string) => string[]} [loaded]  the files of those the CLI has loaded itself in this conversation
  */
 /** @typedef {{ file: string, paths: string[], body: string }} ScopedRule */
 
