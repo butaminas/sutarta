@@ -64,6 +64,24 @@ export function justTyped(transcriptPath, what) {
   } catch { return false; }
 }
 
+// The files Claude opened with Read in this conversation, since it was last summed up (what came before is out of its sight).
+/** @param {string|null} transcriptPath @returns {string[]} */
+export function readFiles(transcriptPath) {
+  let text = '';
+  try { if (transcriptPath) text = tail(transcriptPath, TAIL); } catch { /* none */ }
+  /** @type {string[]} */
+  let out = [];
+  for (const line of text.split('\n')) {
+    if (!line.includes('"Read"') && !line.includes('"isCompactSummary"')) continue;
+    try {
+      const e = JSON.parse(line);
+      if (e.isCompactSummary) out = [];
+      else if (e.type === 'assistant' && !e.isSidechain && Array.isArray(e.message?.content)) for (const c of e.message.content) if (c?.type === 'tool_use' && c.name === 'Read' && typeof c.input?.file_path === 'string') out.push(c.input.file_path);
+    } catch { /* cut off */ }
+  }
+  return out;
+}
+
 // The transcript's user lines, or null when it can't be read.
 /** @param {string|null} transcriptPath @returns {TranscriptLine[]|null} */
 function lines(transcriptPath) {
