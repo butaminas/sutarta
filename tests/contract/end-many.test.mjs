@@ -110,6 +110,7 @@ contract('a yes is for the list as it was shown: not once one of them changed, n
 });
 
 contract('one that can\'t be ended: those before it are put back, and it says so', (host) => {
+  if (process.getuid?.() === 0) return; // root can write anywhere
   const { f, one, two, far, files } = three(host), dir = path.dirname(files[2]), was = files.map((x) => fs.readFileSync(x, 'utf8'));
   fs.chmodSync(files[2], 0o444); fs.chmodSync(dir, 0o555);
   let r;
