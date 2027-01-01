@@ -1020,7 +1020,7 @@ function askPerson(ctx, command) {
   // The agent first makes sure that the rule covers something and that its reason is theirs: the person is asked once, about the rule that will be saved.
   const alone = plain(command), known = alone || !found.some((w) => /[$`]/.test(w)); // with a variable in it, its arguments aren't known here
   if (!('place' in s) && known) {
-    const args = parseArgs(found), bare = args.pos[0] === 'remember' ? beforeApproval(args.opt, replacing(ctx.host, ctx.project, () => ctx.store), () => ctx.host.heard(), ctx.sessionId) : '';
+    const args = parseArgs(found), bare = args.pos[0] === 'remember' ? beforeApproval(args.opt, replacing(ctx.host, ctx.project, () => ctx.store), () => ctx.host.heard(), ctx.sessionId, alone || !/\b(?:cd|pushd|popd)\b/.test(command)) : '';
     if (bare) return { deny: `sutarta: ${bare}` };
   }
   const id = known && found[0] === 'end' ? parseArgs(found).pos[1] : '', ends = id ? toEnd(id, endAt(ctx)) : null;
