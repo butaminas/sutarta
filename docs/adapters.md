@@ -80,7 +80,7 @@ Types and details are in `core/host.js`; `pnpm typecheck` fails when a required 
 - `files`: the CLI's instruction files: which there are, what kind each is, where a project-wide line goes, where a rule for one folder goes. `kind` must say `env` for the project's `.env` files (`.env`, `.env.local`, `.env.example`): with another kind, an edit that puts a key where it belongs is refused.
 - `writeKind`, `knowledgeFiles`, `writesKnowledge`: is a write aimed at an instruction file; which files to check at the end of a turn for secrets and duplicates; which shell commands write into one.
 - `isAgentMemory`, `memoryIndex`: the CLI's own memory. If it has none: `() => false` and `''`.
-- `heard`: the words the person said this session, or `null` if the adapter can't read them. With `null`, the reason given for a rule isn't checked against what the person said.
+- `heard`: the words the person said this session, or `null` if the adapter can't read them. With `null`, the reason given for a rule isn't compared with what the person said, and the agent isn't asked about it.
 - `handOff`: by the time the `sutarta` command runs, give the agent's shell what the `sutarta` command needs: `SUTARTA_HOST`, `SUTARTA_DATA`, `SUTARTA_PROJECT_ROOT`, `SUTARTA_SESSION`. Hand over `SUTARTA_SHARED` too, empty when there is none and it came from another CLI (`fromAnother`). The person's own terminal has none of these. Where core leaves a command to them, it writes it out with `SUTARTA_HOST` and `SUTARTA_DATA` in front (and `SUTARTA_SHARED`, if set), and they run it in the project's folder: `createHost` must work from that alone.
 - `words`: the CLI's names for things, used in core's messages.
 

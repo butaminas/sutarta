@@ -133,10 +133,27 @@ contract('a rule that takes the place of another: asked about before the person 
   assert.match(again.asks || again.refused, /replaces a rule with one that may not cover all/);
   const yes = host.can.includes('ask') ? s.approval() : null;
   assert.match(ok(yes ? s.agentShell(yes) : s.personRuns(...args('banner*'))).stdout, /takes the place of/);
-  // Run without the check before it, the command asks the same first.
+  // Where the check before it can't read the line, the command asks the same first.
   const other = shop(host), old = idIn(ok(save(other, 'hold', FOOTER, '--paths', 'ui/footer.html')));
-  const run = () => other.agentRuns(args('nowhere/x*').map((a) => (a === id ? old : a)));
+  const run = () => other.agentShell(`P='nowhere/x*'; ${commandOf(args('PATHS').map((a) => (a === id ? old : a))).replace(/'?PATHS'?/, '"$P"')}`);
   assert.match(run().stderr, /no file matches/); assert.match(run().stderr, /needs the person's approval/);
+});
+
+contract('…and nothing is said about files when the line goes to another folder first: they are not looked up there', (host) => {
+  const work = fs.realpathSync(tmpdir()), space = tmpdir(), names = ['web', 'api'];
+  put(space, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: Object.fromEntries(names.map((n) => [n, { match: [`example.invalid/acme/${n}`] }])) }));
+  for (const n of names) {
+    const root = path.join(work, n);
+    put(root, n === 'api' ? 'only/a.js' : 'src/b.js', 'x\n');
+    git(root, 'init', '-q', '-b', 'main'); git(root, 'remote', 'add', 'origin', `https://example.invalid/acme/${n}.git`); git(root, 'add', '-A'); git(root, 'commit', '-qm', n);
+  }
+  const s = host.session(path.join(work, 'web'), { env: { SUTARTA_SHARED: space } });
+  s.says('go on');
+  const args = (paths, ...more) => ['remember', '--kind', 'hold', '--text', 'Leave it alone until the audit is over', '--who', 'me', '--why', 'none', '--until', 'the audit is over', '--ends', 'none', '--paths', paths, ...more];
+  const id = idIn(ok(s.sutarta(...args('only/**,src/**', '--repos', 'all')))), weaker = commandOf(args('only/**', '--replaces', id));
+  const { refused } = s.tries(shell(`cd ../api && ${weaker}`));
+  assert.match(refused, /replaces a rule/); assert.doesNotMatch(refused, /no file matches/);
+  assert.match(s.tries(shell(`true && ${weaker}`)).refused, /no file matches --paths 'only/, 'in this repo it is asked');
 });
 
 contract('a day that is not in the calendar is no day', (host) => {
