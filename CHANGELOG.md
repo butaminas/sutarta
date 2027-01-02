@@ -19,6 +19,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - `sutarta end` with several ids asked you about the first one only and said nothing of the others.
 - A block that protects a SQLite database no longer stops a backup of it with `VACUUM INTO` a new file. It only reads the database. Anything that changes the database, or writes the backup over it, stays stopped.
+- In Claude Code, a session that is open while the plugin is updated now runs the new `sutarta` command. It kept the old one, which could stop working once Claude Code had removed the old version. This holds for sessions started from this version on.
 
 ## [0.17.0] - 2027-01-01
 

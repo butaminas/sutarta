@@ -159,6 +159,7 @@ The plugin itself edits instruction and memory files (these, plans, Claude's aut
 | `projects/<key>/state/stats.json` | Only with usage stats on: counts per day (sessions, rules saved by kind, drafts brought up again, background check answers, blocks hit and lifted, holds started and ended, rules retired). Numbers only | The last 400 days; deleted when usage stats are off |
 | `timings.log` | Only with usage stats on: one line per hook that ran Node: the time, the hook, how many milliseconds. For the hook times in `sutarta report` | About 256 KB, then the older half goes; deleted when usage stats are off |
 | `projects/<key>/cache/` | An index of the parsed memories, so hooks don't reread every file. A memory that would put a secret in it is listed by name only and read from its file. | Rebuilt when memories change |
+| `bin/sutarta` | The command your agent runs: it starts the newest version installed, so a session that is open during an update gets it too | Until removed |
 | `hot/<key>` | The folders under which a file read can bring something up (a hold's folders, or the whole repo while a note can come up; `*` for every read); a read anywhere else doesn't start Node | While one is active |
 | `cache/`, `node-path` | Project identity cache; one index per shared space (as above); the Node path that worked | Until removed |
 | `cache/walks-<session>.json` | The instruction and `.env` files found in the session's folder (paths only), so each hook doesn't look again | 3 days |
