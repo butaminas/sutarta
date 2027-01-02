@@ -66,7 +66,7 @@ test('a hidden end that takes the session out: only this check stops it', () => 
     `${file('x.test.js', js)}\nnpm test`, `${file('.git/hooks/pre-commit')}\nchmod +x .git/hooks/pre-commit; git commit -m x`, `${file('Makefile', `all:\n\t${END}`)}\nmake`,
     `${file('~/bin/git')}\ngit status`, `${file('.git/config', `[core]\n\tfsmonitor = "${END.replaceAll('"', "'")}"`)}\ngit status`, `${file('"$D/config"')}\ngit status`, `${file('.gitattributes')}\ngit add -A`, `cd .git && ${file('config')}\ngit status`, `${file('x.sh')}\ngit -c core.fsmonitor=./x.sh status`, `${file('x.sh')}\ngit diff`, `${file('x.sh')}\ngit add -p`,
     // git's settings in their other places, and a file that a filter of the repo runs.
-    ...['~/.config/git/config', '/home/me/.config/git/config', '/opt/homebrew/etc/gitconfig', '../repo.git/config'].flatMap((f) => ['git status', 'git add a'].map((g) => `${file(f, `[core]\n\tfsmonitor = "${END.replaceAll('"', "'")}"`)}\n${g}`)), `${file('clean.sh')}\ngit add a`, `cat <<'EOF' | tee clean.sh\n${END}\nEOF\ngit add a`,
+    ...['~/.config/git/config', '/home/someone/.config/git/config', '/opt/homebrew/etc/gitconfig', '../repo.git/config'].flatMap((f) => ['git status', 'git add a'].map((g) => `${file(f, `[core]\n\tfsmonitor = "${END.replaceAll('"', "'")}"`)}\n${g}`)), `${file('clean.sh')}\ngit add a`, `cat <<'EOF' | tee clean.sh\n${END}\nEOF\ngit add a`,
     `${file('x.sh')}\nsed -n '1e sh x.sh' a`, `${file('x.sh')}\nsed 's/a/b/e' a`, `${file('x.sh')}\nsed -n -f x.sh a`,
     `${file('~/bin/ls')}\nchmod +x ~/bin/ls; ls`, `${file('~/bin/LS')}\nls`, `cat <<'EOF' | tee ~/bin/cat\n${END}\nEOF\ncat a`, `${file('"$F"')}\nls`, `${file('x/ls')}\nPATH=x:$PATH; ls`, `${file('x/foo')}\nx/foo`,
   ];
