@@ -66,7 +66,7 @@ contract('each rule is one line, cut to a sensible length, with who set it: a te
   change(waits, (t) => field(t, 'paths', `["docs/**${bad}", "${'ui/'.repeat(200)}"]`));
   for (const said of [host.session(root, { data: s.data, env }).first, s.starts('compact')]) {
     const list = listOf(said), lines = list.split(/[\n\r\u2028\u2029\u0085]/);
-    assert.equal(lines.length, host.can.includes('ask') ? 4 : 6, list); // the heading, three rules, and two on how one ends where the person can't be asked
+    assert.equal(lines.length, host.can.includes('ask') ? 4 : 7, list); // the heading, three rules, and three on how one ends where the person can't be asked
     assert.ok(lines.every((l) => l.length < 700), list);
     assert.doesNotMatch(lines[0], /the person set/);
     const of = (re) => lines.find((l) => re.test(l));
@@ -85,9 +85,9 @@ contract('where the agent has to do more by itself, the session start says so; e
   ok(s.sutarta('remember', '--kind', 'hold', '--text', 'Leave docs alone', '--who', 'me', '--why', 'none', '--until', 'the review', '--paths', 'docs/**'));
   const start = host.session(root, { data: s.data }).first.context;
   assert.match(start, /on hold, docs/);
-  const ending = /^Saying that a rule is over doesn't end it, and you can't end one: .*in their own terminal, in this folder\. .*:\n(.*scripts\/sutarta end) <id> --why '<what ended it>'$/m;
+  const ending = /^Only the person ends a rule, in their own terminal, in this folder\. .*:\n(.*scripts\/sutarta end) <id> --why '<what ended it>'$/m;
   const list = ok(s.sutarta('list')).stdout, command = /^To end one, the person runs this in their own terminal, .*:\n(.*scripts\/sutarta end) <id> --why '<what ended it>'$/m;
-  if (host.can.includes('ask')) { assert.doesNotMatch(start, /Saying that a rule is over|; id \d/); assert.doesNotMatch(list, command); return; }
+  if (host.can.includes('ask')) { assert.doesNotMatch(start, /Only the person ends a rule|; id \d/); assert.doesNotMatch(list, command); return; }
   // The whole command is in the start itself, with each rule's id: an agent told to look it up answered without doing so.
   const id = /\d{8}-[0-9a-f]{8}/.exec(list)[0], given = ending.exec(start)?.[1];
   assert.match(start, new RegExp(`^- on hold, docs.*; id ${id}\\)$`, 'm'));
@@ -116,7 +116,7 @@ contract('a block on files is in the list at a session start, also one on a comm
   // Only a hold is asked about; lifting a block is for the person to bring up.
   const text = later.first.context;
   assert.match(text, /these tasks, holds and blocks; if a hold stops part of it, ask if the hold is over; if a block does, leave that part, say so and offer what the rule allows:/);
-  if (!host.can.includes('ask')) assert.match(text, /When they want one ended, or you ask whether a hold is over, put this command/);
+  if (!host.can.includes('ask')) assert.match(text, /If they want to, or you ask if a hold is over, answer with this, whole/);
 });
 
 contract('a block that holds back only a first try is listed as a reminder, and is not called a block', (host) => {

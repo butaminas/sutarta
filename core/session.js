@@ -1035,7 +1035,7 @@ function askPerson(ctx, command) {
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(at.host, s, found, alone ? HERE : THERE)}` };
   try { if (!which && known && !('place' in s) && (alone || found[0] !== 'hook')) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   const long = /^[.:]\n/.test(which); // the old rule and the new one, or several, in lines of their own
-  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}${which.endsWith('\n') ? '' : '. '}Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(theirs, known ? found : null, there)}` };
+  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}${which.endsWith('\n') ? '' : '. '}Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(theirs, known ? found : null, there, undefined, rules.length > 1)}` };
   if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
 1. What stands before it, if anything, in its own call.
@@ -1332,7 +1332,8 @@ function inForceLines(ctx, { loads = true, atCommand = true, beside = 0, helper 
   if (!all.length && !files.length) return '';
   // Where the person can't be asked, an agent that isn't told how a rule ends may just say that it has; and one that
   // has to look the command up may answer without doing so. So the whole command is here, and each rule's id.
-  const ending = host.asks || helper ? '' : `\nSaying that a rule is over doesn't end it, and you can't end one: the person does, in their own terminal, in this folder${all.some((r) => r.away) ? ' (for a rule listed as in another repo: in that repo\'s folder)' : ''}. When they want one ended, or you ask whether ${all.some((r) => r.block) ? 'a hold' : 'it'} is over, put this command in your answer, whole, with its id; until they have run it, the rule holds:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`;
+  // Several take one command, which names the repos it can't find by itself: sutarta end makes it, so it isn't put together from this one.
+  const ending = host.asks || helper ? '' : `\nOnly the person ends a rule, in their own terminal, in this folder. If they want to, or you ask if ${all.some((r) => r.block) ? 'a hold' : 'it'} is over, answer with this, whole:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'\nSeveral, also of other repos and shared spaces (sutarta list --everywhere --waiting), take one: run sutarta end with all ids to get it.`;
   let left = Math.max(1500, Math.min(LIST_MAX, START_MAX - beside)) - 700 - ending.length; // 700: the fixed sentences
   /** @type {string[]} */
   const out = [], names = [];

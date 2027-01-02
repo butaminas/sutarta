@@ -369,15 +369,18 @@ contract('the command that ends a hold of another repo works in the folder it na
   }
 });
 
-contract('the list at session start says where to end the rule of another repo', (host) => {
+contract('the list at session start names one folder to end a rule in, also for one of another repo, and the command there ends it', (host) => {
   const w = workspace(), env = { SUTARTA_SHARED: w.shared }, a = host.session(w.a, { env });
   a.says('Nobody touches src/billing until Ben says so.');
-  ok(a.sutarta('remember', '--kind', 'hold', '--text', 'Leave src/billing alone', '--who', 'me', '--why', 'none', '--until', 'Ben says so', '--ends', 'none', '--paths', 'src/billing/**', '--audience', 'me'));
+  const id = idIn(ok(a.sutarta('remember', '--kind', 'hold', '--text', 'Leave src/billing alone', '--who', 'me', '--why', 'none', '--until', 'Ben says so', '--ends', 'none', '--paths', 'src/billing/**', '--audience', 'me')));
   const { context } = host.session(w.main, { env, data: a.data }).first;
   assert.match(context, /- in submodule-a, on hold, src\/billing/);
-  const where = /in this folder \(for a rule listed as in another repo: in that repo's folder\)\./;
-  if (host.can.includes('ask')) assert.doesNotMatch(context, where); else assert.match(context, where);
-  if (!host.can.includes('ask')) assert.doesNotMatch(host.session(w.a, { env, data: a.data }).first.context, where, 'its own');
+  if (host.can.includes('ask')) { assert.doesNotMatch(context, /in their own terminal/); return; }
+  assert.match(context, /^Only the person ends a rule, in their own terminal, in this folder\. /m);
+  assert.doesNotMatch(context, /repo's folder/);
+  if (/^fake/.test(host.name)) return; // the stand-in's command can't run as printed
+  const r = ok(spawnSync('/bin/sh', ['-c', /^.* end <id> --why .*$/m.exec(context)[0].replace('<id>', id)], { cwd: w.main, encoding: 'utf8' }));
+  assert.match(r.stdout, new RegExp(`Ended ${id} `));
 });
 
 contract('a helper agent, which can ask nobody, is told to report a hold in its way, not to ask', (host) => {

@@ -163,10 +163,10 @@ export function themselves(host, s, argv, folder = HERE) {
   if (s?.here && host.words.typedHere) return `${where(host, s)}.`;
   return `in their own terminal, ${folder}:\n${inTerminal(host, reasoned(argv))}`;
 }
-/** For a host that can't ask the person: it is left to them. argv: null when it can't be read. @param {Host} host @param {string[]|null} argv @param {string} [folder] @param {Sensitive|Lessened} [s] */
-export function leftToThem(host, argv, folder, s) {
+/** For a host that can't ask the person: it is left to them. argv: null when it can't be read; listed: several rules stand above it, which the person sees only if the agent shows them. @param {Host} host @param {string[]|null} argv @param {string} [folder] @param {Sensitive|Lessened} [s] @param {boolean} [listed] */
+export function leftToThem(host, argv, folder, s, listed) {
   if (!argv) return 'Run it once more with the id and each text written out, to get the command the person can run themselves.';
-  return `Tell the person what it does; they can run it themselves, ${themselves(host, s, argv, folder)}`;
+  return `${listed ? 'Put the list above in your answer as printed, every rule in it, and tell the person' : 'Tell the person what it does;'} they can run it themselves, ${themselves(host, s, argv, folder)}`;
 }
 /** The same, for sharing with a place they didn't choose. @param {Host} host @param {Unnamed} s @param {string[]} argv @param {string} [folder] */
 export function nameIt(host, { place, owner }, argv, folder) {

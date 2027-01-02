@@ -52,6 +52,7 @@
 | "When we cut a release, update the changelog first." | Comes up when that task does. |
 | "The API moves to `/api/v2`, the frontend needs to follow." | Waits in your [shared space](#shared-spaces) for the next session in `frontend`. |
 | "Not until Friday, until Monday." | The new rule takes the old one's place. |
+| "Ben is back early, end everything that waited for him." | You approve once, and all those rules end. |
 | "Why can't the footer change?" | Every rule about that file, with who said it and why. |
 
 <p align="center">
