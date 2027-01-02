@@ -326,22 +326,22 @@ const ID = /^\d{8}-[0-9a-f]{8}$/;
 export function endsPlainly(line, kindOf, hostEnv) {
   try { return plainEnds(line, kindOf, hostEnv); } catch { return false; }
 }
-// The command by any of its names, as a program or as the script an interpreter runs.
-const OURS = /(?:^|\/)(?:sutarta|cli\.js|entry\.cjs)$/i;
+// The command, or its own script: other projects have a cli.js too, and a folder may be called sutarta.
+const OURS = /(?:^|\/)sutarta$|sutarta[^/]*\/(?:[^/]+\/)*core\/(?:cli\.js|entry\.cjs)$/i, OURS_RAW = /(?:^|[\s\/"'=(])sutarta["'`)]*$/i;
 /** Does sutarta run in this line with a command the shell works out (sutarta $V, $S on with S=sutarta, sutarta "$@", … | xargs sutarta)? Never for a line that only names it. @param {string} line */
 export function hidesVerb(line) {
   if (!NAMED.test(line)) return false;
   let parts;
   try { parts = strictParts(line, 0, true); } catch { parts = null; }
-  // Not readable: only what stands right behind the name.
-  if (!parts) return /(?:sutarta|\bcli\.js|\bentry\.cjs)["']?[ \t]+(?:cli[ \t]+)?[^\s;&|<>]*[$`]/i.test(line);
+  // Not readable: only what stands right behind the name, where a command starts.
+  if (!parts) return /(?:^|[;&|({\n]|\b(?:then|do|else|exec|env)\b[^;&|\n]*)\s*["']?(?:[\w.~-]*\/)*sutarta["']?[ \t]+[^\s;&|<>]*[$`]/i.test(line);
   const runs = parts.map((part) => ({ part, ...runOf(part) }));
-  // Is this variable given something that names sutarta here? $@ and $1: by set.
-  const ours = (/** @type {string} */ v) => runs.some(({ part, sets, words, name }) => (/^(?:\d+|[@*])$/.test(v) ? name === 'set' && NAMED.test(part.raw)
-    : [...sets, ...words].some((w) => w.raw.startsWith(`${v}=`) && NAMED.test(w.raw)) || (/^(?:for|read)$/.test(name) && words.some((w) => w.text === v) && NAMED.test(part.raw))));
+  // Is this variable the command here? $@ and $1: by set.
+  const ours = (/** @type {string} */ v) => runs.some(({ sets, words, name }) => (/^(?:\d+|[@*])$/.test(v) ? name === 'set' && words.some((w) => OURS.test(w.text))
+    : [...sets, ...words].some((w) => w.raw.startsWith(`${v}=`) && OURS_RAW.test(w.raw)) || (/^(?:for|read)$/.test(name) && words.some((w) => w.text === v) && words.some((w) => OURS.test(w.text)))));
   return runs.some(({ part, words, name }) => {
     const [program] = words;
-    if (program?.live && !OURS.test(program.text)) return NAMED.test(program.raw) || [...program.raw.matchAll(/\$\{?(\w+|[@*])/g)].some((m) => ours(m[1]));
+    if (program?.live && !OURS.test(program.text)) { const v = /^["']?\$\{?(\w+|[@*])\}?["']?$/.exec(program.raw); return v ? ours(v[1]) : /^["']?(?:\$\(|`)/.test(program.raw) && OURS_RAW.test(program.raw); }
     const at = words.findIndex((w) => OURS.test(w.text));
     if (at < 0 || (at > 0 && !SHELL.test(name) && !INTERPRETER.test(name))) return false;
     const rest = words.slice(at + 1).filter((w, k) => k > 0 || w.text !== 'cli');

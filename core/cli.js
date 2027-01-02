@@ -5,6 +5,7 @@
 // secret; 4 refused once, it belongs elsewhere (stderr says how to override).
 import fs from 'node:fs';
 import path from 'node:path';
+import tty from 'node:tty';
 import { identify, whoami } from './project.js';
 import { openStore, readIdentity, ReadOnlyError, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
@@ -1096,6 +1097,8 @@ const commands = {
   // "My word in a message is enough", and the agents whose messages may carry it. On: only from the person's own terminal (approval.js).
   trust({ pos: [what, id] }) {
     const now = trusts(dataRoot), save = (/** @type {Partial<typeof now>} */ change) => { const r = setTrust(dataRoot, change); if (r.error) throw new Refusal(1, `sutarta trust: not saved: ${r.error}.`); };
+    // Whatever the line that runs it looks like: an agent's shell has no terminal. One that opens its own isn't stopped by this (ADR 0009).
+    if (what && !['off', 'remove'].includes(what) && !(tty.isatty(0) && tty.isatty(1))) throw new Refusal(2, `sutarta trust: nothing was changed. Only the person can do that, typed in a terminal window of their own:\n${inTerminal(host, ['trust', String(what)])}`);
     if (what === 'on') save({ words: true });
     else if (what === 'off') save({ words: false });
     else if (what === 'remove') { if (!id || !now.agents.includes(id)) throw new Refusal(2, `sutarta trust: ${id ? `${oneLine(id, 80)} isn't on the list` : 'remove takes the id of an agent'}.`); save({ agents: now.agents.filter((a) => a !== id) }); }

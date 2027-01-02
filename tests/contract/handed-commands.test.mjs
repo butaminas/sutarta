@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PLUGIN, REPO, tmpdir } from '../helpers.mjs';
+import { PLUGIN, REPO, inTerminal, tmpdir } from '../helpers.mjs';
 import { contract as onAll, drivers, withAsking, commandOf, shell, ok, idIn, git, put } from './drivers.mjs';
 import { HOSTS, KNOWN_HOSTS } from '../../adapters/index.js';
 import { PLACES, SENSITIVE } from '../../core/approval.js';
@@ -19,7 +19,7 @@ const bin = tmpdir();
 fs.symlinkSync(process.execPath, path.join(bin, 'node'));
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/zsh'].filter((f) => fs.existsSync(f));
 /** What the person's own terminal has. */
-const theirEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:SUTARTA|CLAUDE|CODEX|PLUGIN|PI)(?:_|CODE|$)/.test(k))), PATH: `${bin}:/usr/bin:/bin` });
+const theirEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:SUTARTA|CLAUDE|CODEX|PLUGIN|PI)(?:_|CODE|$)/.test(k))), PATH: `${bin}:/usr/bin:/bin`, ...inTerminal() });
 const theirs = (line, cwd, sh = SHELLS.at(-1), more = {}) => spawnSync(sh, ['-c', line], { cwd, encoding: 'utf8', env: { ...theirEnv(), ...more } });
 
 /** The one command for their terminal in a text, whole. */

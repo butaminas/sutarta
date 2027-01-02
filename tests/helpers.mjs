@@ -41,6 +41,8 @@ process.env.NODE_OPTIONS = PRELOAD.map((f) => `--require "${f}"`).join(' ');
 for (const f of PRELOAD) createRequire(import.meta.url)(f);
 /** What a process needs of that when a test gives it an environment of its own. */
 export const PRELOADED = Object.fromEntries(['NODE_OPTIONS', 'TEST_USER_HOME', 'TEST_CLOCK_AHEAD'].map((k) => [k, process.env[k]]));
+/** The person's own terminal, for a command they run. */
+export const inTerminal = (env = process.env) => ({ NODE_OPTIONS: `${env.NODE_OPTIONS || ''} --require "${path.join(REPO, 'tests/lib/terminal.cjs')}"` });
 /** A data folder as a CLI gives one: in the home folder. (tmpdir() is outside it, so nothing kept there is shared.) */
 export const cliData = () => fs.mkdtempSync(path.join(process.env.HOME, '.cli-'));
 

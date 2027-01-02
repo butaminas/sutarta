@@ -519,15 +519,16 @@ export function redact(text, opts) {
   if (!found.length) return { text: s, removed: 0, kinds: [] };
   return { text: takeOut(s, found), removed: found.length, kinds: kindsOf(found) };
 }
-/** A text without the .env values in it that it breaks with a space or a new line, or that have some themselves: both are compared without any. Of a sure one also a longer piece; any other only whole and as words of its own. @param {string} text @param {EnvValue[]} [envValues] */
+const UNSEEN = /[\s\p{Default_Ignorable_Code_Point}]/u;
+/** A text without the .env values in it that it breaks with a space or a new line, or that have some themselves: both are compared without any, and without characters nobody sees. Of a sure one also a longer piece; any other only whole and as words of its own. @param {string} text @param {EnvValue[]} [envValues] */
 export function withoutBroken(text, envValues = []) {
   const s = String(text), at = [], bare = [];
-  for (let i = 0; i < s.length; i++) if (!/\s/.test(s[i])) { at.push(i); bare.push(s[i]); }
+  for (let i = 0; i < s.length; i++) if (!UNSEEN.test(s[i])) { at.push(i); bare.push(s[i]); }
   const all = bare.join('');
   /** @type {Span[]} */
   const spans = [];
   for (const e of envValues) {
-    const sure = typeof e === 'string' || e.strong, v = (typeof e === 'string' ? e : e.value).replace(/\s+/g, '');
+    const sure = typeof e === 'string' || e.strong, v = (typeof e === 'string' ? e : e.value).replace(/[\s\p{Default_Ignorable_Code_Point}]+/gu, '');
     if (v.length < 8) continue;
     const n = sure ? Math.min(v.length, WINDOW) : v.length;
     for (let k = 0; k + n <= v.length; k++) {

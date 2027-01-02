@@ -71,7 +71,9 @@ export function keepWords(store, host, mine, whole = mine) {
 const clean = (/** @type {Store} */ store, /** @type {string} */ s) => {
   const lines = store.cleanText(withoutBroken(s, store.envValues)).trim().replace(/[^\S\n\r\u2028\u2029]+/g, ' ').replace(/ ?[\n\r\u2028\u2029]\s*/g, '\n');
   const one = store.cleanText(flat(lines)), all = one === flat(lines) ? lines : one, text = all.length > LONG ? `${all.slice(0, LONG)} [cut]` : all;
-  return findSecrets(JSON.stringify({ text }), { envValues: store.envValues }).length ? '' : text;
+  // A key that goes over two lines, or holds a character nobody sees, is found only without them.
+  const joined = lines.replace(/[\n\p{Default_Ignorable_Code_Point}]/gu, '');
+  return findSecrets(JSON.stringify({ text }), { envValues: store.envValues }).length || findSecrets(joined, { kinds: ['shape'] }).length ? '' : text;
 };
 const flat = (/** @type {string} */ s) => String(s).replace(/\s+/g, ' ').trim();
 

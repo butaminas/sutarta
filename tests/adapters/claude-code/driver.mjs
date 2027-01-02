@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { PLUGIN, tmpdir, inTerminal } from '../../helpers.mjs';
 import { hook, session as claude } from './flow.mjs';
 
 // A hook's JSON in the words the tests use. Anything the contract has no word for is an error, not silence.
@@ -65,7 +65,7 @@ export default {
       handed,
       agentShell: (line) => s.line(line, handed()),
       agentRuns: (args, approved) => (approved ? s.line(approval, handed()) : s.bare(args, handed())),
-      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_HOST: 'claude-code', SUTARTA_DATA: data } }),
+      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra, SUTARTA_HOST: 'claude-code', SUTARTA_DATA: data, ...inTerminal() } }),
     };
   },
 };

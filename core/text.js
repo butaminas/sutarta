@@ -120,13 +120,17 @@ const TERM = '[\\p{Sentence_Terminal}…‥]', QUOTE = '\\p{Quotation_Mark}', CL
 const MARK = '(?:[-*+•·‣◦▪●○■□–—>#]+|\\[[ xX]?\\]|(?:\\d{1,3}|\\p{L})[.)])';
 const STARTS = new RegExp(`(?:^|\\n|${TERM}${CLOSED}\\s+|(?![.!?])${TERM}${CLOSED}\\s*|(?<![\\p{L}\\p{N}])${QUOTE}|[\\p{Pi}「『《]|«\\s)$|(?:^|\\n)\\s*(?:${MARK}\\s+)+$|(?:^|\\n)\\s+$`, 'u');
 const ENDS = new RegExp(`^(?:[^\\S\\n]*(?:$|\\n)|[^\\S\\n]*${TERM}+${CLOSED}(?:$|\\s)|[^\\S\\n]*(?![.!?])${TERM}|${QUOTE}(?![\\p{L}\\p{N}])|[」』》]|\\s»)`, 'u');
+const LISTED = new RegExp(`(?:^|\\n)\\s*(?:${MARK}\\s+)+$`, 'u');
 const EDGES = [new RegExp(`^(?:\\s|${QUOTE}|${MARK}\\s)+`, 'u'), new RegExp(`(?:\\s|${QUOTE}|${TERM})+$`, 'u')];
-const ASKED = /^[^\p{L}\p{N}\n]*?[?？؟⁇⁈⁉‽՞፧⸮]/u;
+const ASKED = /^[^\p{L}\p{N}]*?[?？﹖؟⁇⁈⁉‽՞፧⸮]/u;
+// "etc. only when", "docs... not yet": behind a full stop in the line, a small letter goes on with the sentence.
+const DOTS = '[.…‥．｡]', GOES_ON = [new RegExp(`${DOTS}${CLOSED}[^\\S\\n]+${CLOSED}$`, 'u'), new RegExp(`^[^\\S\\n]*${DOTS}+${CLOSED}[^\\S\\n]+${CLOSED}\\p{Ll}`, 'u')];
 /** Do these words stand in the text as one or more whole sentences? Line breaks count in the text and not in the words. @param {string} text @param {string} words on one line */
 export function wholeSentences(text, words) {
   const line = text.replace(/\n/g, ' '), core = words.replace(EDGES[0], ''), from = words.length - core.length, size = core.replace(EDGES[1], '').length;
   for (let at = size ? line.indexOf(words) : -1; at >= 0; at = line.indexOf(words, at + 1)) {
     const a = at + from, z = a + size;
+    if ((/^\p{Ll}/u.test(core) && GOES_ON[0].test(text.slice(Math.max(0, a - 200), a)) && !LISTED.test(text.slice(Math.max(0, a - 200), a))) || GOES_ON[1].test(text.slice(z))) continue;
     if (STARTS.test(text.slice(Math.max(0, a - 200), a).replace(/^/, a > 200 ? 'x' : '')) && ENDS.test(text.slice(z)) && !ASKED.test(text.slice(at + words.length))) return true; // a question is no question without its sign
   }
   return false;

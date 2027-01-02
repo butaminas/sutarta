@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { workspace } from '../lib/workspace.mjs';
+import { REPO } from '../helpers.mjs';
 import { HOSTS, KNOWN_HOSTS } from '../../adapters/index.js';
 import { contract as onAll, withAsking, commandOf, shell, edit, write, ok, idIn, kept, put } from './drivers.mjs';
 
@@ -311,7 +312,7 @@ contract('a .env value is not kept either when the message is cut in it, or brea
   put(s.root, '.env', 'SHOP_PASSWORD=korrekt-pferd-77-batterie\nSHOP_SECRET="heftig  klammer-88  regal"\n');
   ok(s.personRuns('trust', 'on'));
   const kept = () => sessions(s) + (unnamed(host) ? '' : fs.readFileSync(wordsOf(s), 'utf8'));
-  for (const text of [`${'All good here. '.repeat(1332)}ab korrekt-pferd-77-batterie`, `${WORDS} korrekt-pferd-\n77-batterie`, `${WORDS} heftig  klammer-88  regal`, `${WORDS} heftig klammer-88\nregal`]) {
+  for (const text of [`${'All good here. '.repeat(1332)}ab korrekt-pferd-77-batterie`, `${WORDS} korrekt-pferd-\n77-batterie`, `${WORDS} heftig  klammer-88  regal`, `${WORDS} heftig klammer-88\nregal`, `${WORDS} korrekt-pferd-\u200b77-batterie`]) {
     s.says(text);
     assert.doesNotMatch(kept(), /korrekt-pferd|77-batterie|klammer-88/, text.slice(-60));
   }
@@ -329,8 +330,9 @@ contract('a marker that can\'t be read: nobody\'s words', (host) => {
 
 contract('the option is not turned on by a command that hides what it does', (host) => {
   const s = start(host, false), id = hold(s);
-  for (const line of ['V=trust; env -u CLAUDECODE -u SUTARTA_SESSION sutarta $V on', 'env -u CLAUDECODE sutarta "$(echo trust)" on', 'S=sutarta; env -u CLAUDECODE $S trust on', 'set -- trust on; env -u CLAUDECODE sutarta "$@"', `V=trust; sutarta $V ${AGENT}`, 'echo trust on | xargs env -u CLAUDECODE sutarta', 'set -- sutarta trust on; env -u CLAUDECODE "$@"', 'V=trust; sh scripts/sutarta $V on', '$(echo sutarta) trust on', 'f() { sutarta "$@"; }; f trust on', "W=x; sutarta $'\\x74rust' on", `set -- end ${id} --why x; sutarta "$@"`]) assert.ok(s.tries(shell(line)).refused, line);
-  for (const line of ['sutarta list', 'sutarta trust', 'grep -rn "trust" docs | head -$((2+3))', 'echo "$HOME"', '$EDITOR docs/sutarta.md', 'D=~/sutarta; "$NODE" "$D/build.js" $X', 'for f in *; do "$RUN" "$f"; done', 'set -- a b; "$@"', 'f() { ls "$@"; }; f sutarta', 'cd sutarta && $CMD build', 'sutarta list | head -$N']) assert.equal(s.tries(shell(line)).refused, '', line);
+  for (const line of ['V=trust; env -u CLAUDECODE -u SUTARTA_SESSION sutarta $V on', 'env -u CLAUDECODE sutarta "$(echo trust)" on', 'S=sutarta; env -u CLAUDECODE $S trust on', 'set -- trust on; env -u CLAUDECODE sutarta "$@"', `V=trust; sutarta $V ${AGENT}`, 'echo trust on | xargs env -u CLAUDECODE sutarta', 'set -- sutarta trust on; env -u CLAUDECODE "$@"', 'V=trust; sh scripts/sutarta $V on', '$(echo sutarta) trust on', 'f() { sutarta "$@"; }; f trust on', 'S=~/x/sutarta; $S $V on', "W=x; sutarta $'\\x74rust' on", `set -- end ${id} --why x; sutarta "$@"`]) assert.ok(s.tries(shell(line)).refused, line);
+  for (const line of ['sutarta list', 'sutarta trust', 'grep -rn "trust" docs | head -$((2+3))', 'echo "$HOME"', '$EDITOR docs/sutarta.md', 'D=~/sutarta; "$NODE" "$D/build.js" $X', 'for f in *; do "$RUN" "$f"; done', 'set -- a b; "$@"', 'f() { ls "$@"; }; f sutarta', 'cd sutarta && $CMD build', 'sutarta list | head -$N',
+    'node dist/cli.js "$INPUT"', './cli.js $FILE', 'for f in a b; do node build/cli.js "$f"; done', 'ls *.md | xargs node cli.js', 'python3 tools/run.py cli.js $X', 'D=~/dev/sutarta; $D/scripts/build.sh', '"$D/node_modules/.bin/vitest" run', 'PY=~/dev/sutarta/.venv/bin/python; $PY app.py', 'SUTARTA_DIR=~/x; $SUTARTA_DIR/run', 'sed -n "${A},${B}p" ~/dev/sutarta/core/trust.js', "awk '/trust/ {print $1}' sutarta/log.txt", 'curl https://x.test/sutarta/trust?q=$Q', 'git commit -m "sutarta: trust the cache $(date)"']) assert.equal(s.tries(shell(line)).refused, '', line);
 });
 
 contract('turned off: an approval already given is void, and nothing of the words is left', (host) => {
@@ -383,4 +385,18 @@ contract("passed on by another agent: whole sentences of the message in the send
   refused(s, end(id, 'Check all the links'), /only a part of what was written/);
   // The line ends there, though the sender has made one line of it.
   ok(passes(host, s, end(id, 'Check all the links first')));
+});
+
+contract('however the command is built, the option is turned on, and an agent named, only in a terminal', (host) => {
+  const s = start(host, false), vars = `env -i PATH="$PATH" HOME="$HOME" NODE_OPTIONS='${process.env.NODE_OPTIONS}' TEST_USER_HOME="$TEST_USER_HOME" SUTARTA_HOST=${host.name.replace(/,.*/, '')} SUTARTA_DATA='${s.data}'`;
+  if (unnamed(host)) return; // no sutarta command of its own
+  const run = `${vars} ${path.join(REPO, 'scripts/sutarta')}`;
+  for (const line of [`${run} trust on`, `${run} trust ${AGENT}`, `W=tru; ${run} "\${W}st" on`, `(exec ${run} tr""ust on)`, `echo on | xargs ${run} trust`, `printf 'trust on' | xargs ${run}`, `${run} trust on < /dev/null > /dev/null`]) {
+    const r = s.agentShell(line);
+    if (!line.endsWith('/dev/null')) assert.match(r.stdout + r.stderr, /nothing was changed. Only the person can do that, typed in a terminal window of their own/, line);
+    assert.doesNotMatch(fs.existsSync(path.join(s.data, 'settings.json')) ? fs.readFileSync(path.join(s.data, 'settings.json'), 'utf8') : '', /"words": true|11111111/, line);
+  }
+  // The same line does it where there is one, so it was the terminal that was missing.
+  ok(s.personRuns('trust', AGENT));
+  assert.match(ok(s.personRuns('trust', 'on')).stdout, new RegExp(`is on[^]*${AGENT}`));
 });

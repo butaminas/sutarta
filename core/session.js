@@ -1074,11 +1074,11 @@ function askPerson(ctx, command) {
   if (rules.length > 1) return { ask: `sutarta: this ${does}, listed above the command: all of them, or none. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command, [`Ends ${rules.length} rules:`, ...listLines(rules)]) };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };
 }
-// What sutarta is told to do is worked out by the shell: it could turn on "my word in a message is enough", or end a rule.
+// What sutarta is told to do is worked out by the shell: it could end a rule. Only the plain forms: a program can always build
+// the words some other way, so what must never happen from here is refused by the command itself (trust on, cli.js).
 /** @param {Ctx} ctx @param {string} command @returns {Result|null} */
 function hidden(ctx, command) {
-  const turnsOn = /\btrust\b/i.test(command) && /\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i.test(command) && /[$`]|SUTARTA_SESSION/.test(command) && !plain(command) && !onlyWritesText(command) && !endsPlainly(command, () => null, ctx.host.ownEnv);
-  return turnsOn || hidesVerb(command) ? { deny: "sutarta: nothing in this call ran: what the sutarta command in it does is worked out by the shell, so it can't be read here. Run it as a call of its own, with the command and each argument written out." } : null;
+  return hidesVerb(command) ? { deny: "sutarta: nothing in this call ran: what the sutarta command in it does is worked out by the shell, so it can't be read here. Run it as a call of its own, with the command and each argument written out." } : null;
 }
 // `sutarta end|move <id>`, or a --replaces <id>, on an active block: only the person lifts it, through the question askPerson puts.
 // Every other form is refused here, before the command runs, so it holds however the command is spelled
