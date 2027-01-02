@@ -313,7 +313,7 @@ Nor, in any of them: a command after an apostrophe in a heredoc whose tag is wri
 
 ## Codex
 
-Run through all 24 stories of the test set in real sessions, three times on 0.16.1 and 0.16.2 (macOS, 26 to 28 December 2026). The first sessions, on 0.5.0: [what they showed](design/codex-adapter.md#real-sessions). The Codex app and approving the hooks there haven't been tried; what is said about them comes from Codex's docs and source.
+Run through all 24 stories of the test set in real sessions, three times on 0.17.0 (macOS, 1 and 2 January 2027): [results](proof/0.17.0.md#codex-and-pi). The first sessions, on 0.5.0: [what they showed](design/codex-adapter.md#real-sessions). The Codex app and approving the hooks there haven't been tried; what is said about them comes from Codex's docs and source.
 
 - **Where things are kept.** Lasting rules: `AGENTS.md`, or the one in a folder for a rule about that folder (Codex loads it only when started there; sutarta hands it over when work reaches the folder). Where an `AGENTS.override.md` exists, that one, as Codex reads it instead. Holds, blocks, notes and settings: `~/.codex/plugins/data/sutarta-sutarta/`; in a project you use Claude Code in too, [they are shared](#claude-code-and-codex-in-one-project).
 - **Approving hooks.** Codex runs a plugin's hooks only after you approve them, and again after every update. Each time it starts, it looks for a new version of the plugin in the background and installs it (its source, 0.180), so it can ask without you having updated anything. Until then sutarta does nothing after a first install; after an update, going by the source, commands are refused until you approve.
@@ -328,7 +328,7 @@ Run through all 24 stories of the test set in real sessions, three times on 0.16
 
 ## pi
 
-A preview, run through all 24 stories of the test set in real sessions, three times on 0.16.1 and 0.16.2 (macOS, 26 to 28 December 2026). [Design and tests](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
+Run through all 24 stories of the test set in real sessions, three times on 0.17.0 (macOS, 1 and 2 January 2027): [results](proof/0.17.0.md#codex-and-pi). [Design and tests](design/pi-adapter.md). How to install it: [README](../README.md#pi). What it can't stop: [below](#what-it-cant-stop-in-pi).
 
 - **Where things are kept.** Lasting rules: in each folder pi reads one file, the first of `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` that is there, and a rule goes into that one. pi loads those of the folder it starts in and of the folders above; sutarta hands over the one of a folder below when work reaches it. Holds, blocks, notes and settings: `~/.pi/agent/sutarta/`, or `sutarta/` in the folder `PI_CODING_AGENT_DIR` or `--agent-dir` names.
 - **What needs you.** The same as [in Codex](#codex): sutarta refuses, and gives the command for your own terminal. After `!` in pi it is refused too. What a script can get around is the same as well, with `PI_SESSION_ID`.

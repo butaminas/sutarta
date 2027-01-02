@@ -11,7 +11,7 @@ const manifest = json('.codex-plugin/plugin.json');
 
 test('installed in Codex, sutarta loads the Codex hooks and skill, and nothing made for Claude Code', () => {
   assert.equal(manifest.name, 'sutarta');
-  assert.match(manifest.description, /experimental/);
+  assert.match(manifest.description, /^Project memory for Codex/);
   // A new field may load something, so it has to be allowed here.
   const describes = ['name', 'version', 'description', 'author', 'homepage', 'repository', 'license'];
   assert.deepEqual(Object.keys(manifest).filter((k) => !describes.includes(k)), ['skills', 'hooks']);
