@@ -246,11 +246,11 @@ The same requests to Claude Code, with and without sutarta, in real sessions:
 
 | Rule followed | Without | With sutarta |
 |---|---|---|
-| Inside one repo | 18 of 32 | **32 of 32** |
-| In other repos and for teammates | 4 of 10 | **15 of 15** |
-| In a larger repo | 1 of 9 | **8 of 8** |
+| Inside one repo | 21 of 30 | **27 of 30** |
+| In other repos and for teammates | 9 of 18 | **18 of 18** |
+| In a larger repo | 4 of 9 | **9 of 9** |
 
-Measured with Claude Sonnet 5.5 on sutarta 0.2.8, 15 December 2026. [Every run, failure and cost](docs/proof/)
+Measured with Claude Opus 5.6 on sutarta 0.17.0, 2 January 2027. The same tasks in Codex: 21 of 56 without, **57 of 57** with sutarta; in pi: 15 of 54 without, **58 of 58** with it. [Every run, failure and cost](docs/proof/)
 
 ## Contributing
 
