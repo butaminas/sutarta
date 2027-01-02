@@ -403,7 +403,13 @@ export function onlyAwkEnd(line) {
 const ENDS = /\b(?:end|move)\b/i;
 
 // Commands that only print text, write it to a file or look at files, whatever that text is.
-const WRITERS = new Set(['cat', 'tee', 'echo', 'printf', 'head', 'tail', 'wc', 'grep', 'ls', 'mkdir', 'chmod', 'cd', 'pwd', 'true', 'test', '[']);
+const WRITERS = new Set(['cat', 'tee', 'echo', 'printf', 'head', 'tail', 'wc', 'grep', 'ls', 'mkdir', 'chmod', 'cd', 'pwd', 'true', 'test', '[', 'diff', 'cmp', 'sed', 'git']);
+// Two of them can also start a program. As these they don't: sed -n 1,5p, git status, git add with plain options.
+/** @type {Record<string, (args: string[]) => boolean>} */
+const AS_THESE = {
+  sed: ([n, lines, ...files]) => n === '-n' && /^\d+(?:,(?:\d+|\$))?p$/.test(lines || '') && !files.some((w) => w.startsWith('-')),
+  git: ([what, ...args]) => what === 'status' || (what === 'add' && args.every((w) => !w.startsWith('-') || /^(?:-[AuNfvn]+|--|--all|--update|--force)$/.test(w))),
+};
 
 // Does this line only write or print what is in its heredocs? Then a command named in that text doesn't
 // run. Each part has to be one of the commands above: anything else (python3 /tmp/e.py, npm test, git
@@ -411,13 +417,18 @@ const WRITERS = new Set(['cat', 'tee', 'echo', 'printf', 'head', 'tail', 'wc', '
 /** @param {string} line */
 export function onlyWritesText(line) {
   if (!/<<-?[ \t]*['"]/.test(line)) return false;
-  return !!strictParts(line, 0, true)?.every((part) => {
+  const parts = strictParts(line, 0, true), usesGit = !!parts?.some((part) => runOf(part).name === 'git');
+  // git's own files can name programs to start: none of them is written, nor one in a place that isn't known.
+  const gits = (/** @type {Word} */ w) => /[$`*?[{]|(?:^|\/)\.git(?!hub\b|ignore$|keep$)/i.test(w.text);
+  return !!parts?.every((part) => {
     const run = runOf(part), { words, name, wrapped } = run;
     if (wrapped || runsText(run) || setsSpecial(run) || setBy(run).some((w) => READ_BY_IT.test(w.raw))) return false;
     if (words.length && (!WRITERS.has(name) || words[0].text !== name)) return false;
+    if (Object.hasOwn(AS_THESE, name) && !AS_THESE[name](words.slice(1).map((w) => w.text))) return false;
+    if (usesGit && name === 'cd' && words.slice(1).some(gits)) return false;
     return [...part.out, ...(name === 'tee' ? words.slice(1) : [])].every((w) => {
       const file = path.basename(w.text).toLowerCase(); // on macOS, LS is ls
-      return !/[$`*?[{]/.test(file) && !WRITERS.has(file);
+      return !/[$`*?[{]/.test(file) && !WRITERS.has(file) && !(usesGit && gits(w));
     });
   });
 }

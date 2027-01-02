@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- A text your agent writes to a file with a quoted heredoc (`<<'EOF'`) is read as text in two more cases: when it mentions `claude plugin configure`, and when the same command then looks at the file or adds it to git. It was refused as if the text were run.
+
 ## [0.17.0] - 2027-01-01
 
 ### Changed
