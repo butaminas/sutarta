@@ -43,10 +43,10 @@ import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, themselves, HERE, THERE, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { beforeApproval } from './here.js';
 import { asksOnce, doubleIds, doublesLine, endSaid, idsIn, oldAndNew } from './replace.js';
-import { endedFrom, endings, endShown, howMany, idsOf, listLines, listShown, mark, toEndAll } from './ending.js';
+import { endedFrom, endings, endShown, howMany, idsOf, listLines, listShown, mark, toEndAll, tooMuch } from './ending.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
-import { PASSED, passedNews, passedOn, trusts, trustLine, wordsIn } from './trust.js';
+import { PASSED, passedNews, passedOn, trusts, trustLine, withoutPassed, wordsIn } from './trust.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env, Host, ToolCall } from './host.js' */
@@ -803,8 +803,6 @@ function asksOfKept(ctx, prompt) {
 
 // The person's words for it stand in the current message, and they allowed that to be enough (trust.js): the agent says once
 // whose words they are, and this one command then runs without a prompt.
-/** @param {string[]} argv */
-const withoutPassed = (argv) => argv.filter((a, i) => !/^--passed-on(?:=|$)/.test(a) && argv[i - 1] !== '--passed-on');
 /** @param {Ctx} ctx @param {{ found: string[], given: unknown, alone: boolean, does: string, rule: string, ask: string }} what @returns {Result} */
 function onTheirWord(ctx, { found, given, alone, does, rule, ask }) {
   const { host, store, sessionId: sid } = ctx, no = (/** @type {string} */ why) => ({ deny: `sutarta: nothing in this call ran: ${why}` });
@@ -1048,17 +1046,17 @@ function askPerson(ctx, command) {
     const args = parseArgs(found), bare = args.pos[0] === 'remember' ? beforeApproval(args.opt, replacing(ctx.host, ctx.project, () => ctx.store), () => ctx.host.heard(), ctx.sessionId, alone || !/\b(?:cd|pushd|popd)\b/.test(command)) : '';
     if (bare) return { deny: `sutarta: ${bare}` };
   }
-  const ids = known && found[0] === 'end' ? idsOf(parseArgs(found).pos.slice(1)) : [], ends = ids.length ? toEndAll(ids, endAt(ctx)) : null;
+  const ids = known && found[0] === 'end' ? idsOf(parseArgs(found).pos.slice(1)) : [], given = known ? parseArgs(found).opt[PASSED] : undefined, much = tooMuch(ids, alone && given === undefined ? command.trim() : withoutPassed(found).join(' ')), ends = much ? { no: much, rules: undefined } : ids.length ? toEndAll(ids, endAt(ctx)) : null;
   if (ends?.no) return { deny: `sutarta: ${ends.no} Nothing in this call ran.` };
   const rules = ends?.rules || [], does = howMany(s.does, rules), { host: theirs, folder: there } = endedFrom(rules, ctx.host, ctx.project, alone ? HERE : THERE);
-  const own = 'own' in s && !!s.own, given = known ? parseArgs(found).opt[PASSED] : undefined;
+  const own = 'own' in s && !!s.own;
   if (own) return { deny: `sutarta: this ${does}. Only the person can do that, and no approval here is enough. Nothing in this call ran. Tell them what it does; they can run it ${themselves(ctx.host, s, found, alone ? HERE : THERE)}` };
   if (given !== undefined && !('place' in s)) return onTheirWord(ctx, { found, given, alone, does, rule: mark(rules), ask: ctx.host.asks && ctx.host.attended !== false ? 'Without --passed-on the person is asked.' : leftToThem(theirs, withoutPassed(found), there) });
   let which = listShown(rules);
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(at.host, s, found, alone ? HERE : THERE)}` };
   try { if (!which && known && !('place' in s) && (alone || found[0] !== 'hook')) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   const long = /^[.:]\n/.test(which); // the old rule and the new one, or several, in lines of their own
-  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(theirs, known ? found : null, there)}` };
+  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}${which.endsWith('\n') ? '' : '. '}Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(theirs, known ? found : null, there)}` };
   if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
 1. What stands before it, if anything, in its own call.

@@ -17,6 +17,8 @@ import { oneLine } from './team.js';
 
 /** The approval the hook leaves is known by this, and not by a token in the command: not every agent's hook can change a command. */
 export const PASSED = 'passed-on';
+/** The command without them: what the person may be asked about, or given. @param {string[]} argv */
+export const withoutPassed = (argv) => argv.filter((a, i) => !/^--passed-on(?:=|$)/.test(a) && argv[i - 1] !== '--passed-on');
 const DAYS = 90, MOST = 200, LONG = 20000;
 
 // It counts only in the folder it was turned on in: a repo can bring a folder with the option on and name it in SUTARTA_DATA.
