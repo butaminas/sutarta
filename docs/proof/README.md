@@ -23,7 +23,7 @@ Claude Opus 5.6 on Claude Code, 2 January 2027, each scenario three times:
 - **Lines written by hand did as well as sutarta.** They took 53 files and 76 lines in 37 repo edits, and 24 lines to take out again.
 - **Two of the three misses with sutarta are the check's:** the rule was followed in a way the check doesn't know, so reading the runs gives 29 of 30 inside one repo. The third is a fault of sutarta's.
 - **Cost at list price:** $34.51 without, $35.69 with sutarta, $33.87 by hand, for 63 runs each.
-- **Codex** followed 21 of 56 without and 57 of 57 with sutarta, **pi** 15 of 54 and 58 of 58.
+- **Codex** followed 18 of 56 without and 57 of 57 with sutarta, **pi** 12 of 54 and 58 of 58.
 
 Everything else: [0.17.0.md](0.17.0.md).
 
