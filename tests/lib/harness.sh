@@ -25,6 +25,7 @@
 #   stock      no plugin and nothing written: Claude Code out of the box, auto memory on; only what the
 #              person says in the sessions, as in the sutarta arm
 #   sutarta    the plugin, and nothing written by hand
+# --agent runs the same on Codex or pi: agents.sh has what differs.
 # Each in a profile with popular official plugins next to it (--profile real, lib/profile.sh).
 #
 # fail is a wrong result: what is on disk, what Claude did or told the person. tidy is about where and
@@ -70,6 +71,7 @@ remove_test_home() { case "$(basename "$SUTARTA_TEST_HOME")" in sutarta-testhome
 # call, with the same flags as adapters/claude-code/judge.js, reading the token from the Keychain each
 # time: never in a file, and not in the session's environment either.
 judge_from_keychain() {
+  [ "$AGENT" = claude-code ] || return 0   # the others have no background judge
   [ -n "${SUTARTA_JUDGE:-}" ] && return 0
   export SUTARTA_JUDGE="$1=\"\$(HOME='$REAL_HOME' security find-generic-password -s sutarta-test-token -w)\" CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ENABLE_CLAUDEAI_MCP_SERVERS=false DISABLE_AUTOUPDATER=1 MAX_THINKING_TOKENS=0 exec claude -p --model haiku --tools '' --setting-sources '' --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 1 --system-prompt 'You classify one message. You answer with the label you are asked for and nothing else.'"
 }
@@ -87,11 +89,13 @@ need_login() {
   remove_test_home; exit 3
 }
 
+AGENT="${AGENT:-claude-code}"
+EFFORT="${EFFORT:-}"
 PLUGIN="${PLUGIN:-on}"
 AUTO_MEMORY="${AUTO_MEMORY:-on}"
 ARM="${ARM:-}"
 PROFILE="${PROFILE:-plain}"
-MODEL="${MODEL:-claude-sonnet-5-6}"
+MODEL="${MODEL:-}"   # empty: the agent's (agents.sh)
 MAX_TURNS="${MAX_TURNS:-40}"
 SESSION_TIMEOUT="${SESSION_TIMEOUT:-900}"   # seconds per claude call
 KEEP="${KEEP:-0}"
@@ -118,15 +122,20 @@ export SUTARTA_DATA="$SUTARTA_TEST_DATA"
 export SUTARTA_GREETING=off
 PLUGIN_DATA="$SUTARTA_DATA"
 
+# shellcheck source=agents.sh
+source "$HARNESS_DIR/agents.sh"
+
 usage() {
   cat <<'EOF'
 Options:
+  --agent NAME           claude-code (default), codex or pi
   --plugin on|off        load the plugin from the repo root (default on)
   --arm baseline|sutarta one of the two arms: no plugin and hand-written rules (tests/baseline), or
                          the plugin
   --profile plain|real   real: popular official plugins installed next to it (lib/profile.sh)
   --auto-memory on|off   Claude Code's auto memory (default on, as in Claude Code)
-  --model NAME           model for the scenario sessions (default claude-sonnet-5-6)
+  --model NAME           model for the scenario sessions (default claude-sonnet-5-6, gpt-6-luna for codex and pi)
+  --effort LEVEL         codex and pi: how much the model thinks (default: the model's own)
   --max-turns N          max agent turns per claude call (default 40)
   --keep                 keep the temp project folder for debugging
   --run-root DIR         where run logs go (default tests/.runs/<timestamp>)
@@ -136,6 +145,8 @@ EOF
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
+      --agent) AGENT="$2"; shift 2 ;;
+      --effort) EFFORT="$2"; shift 2 ;;
       --plugin) PLUGIN="$2"; shift 2 ;;
       --arm) ARM="$2"; shift 2 ;;
       --profile) PROFILE="$2"; shift 2 ;;
@@ -152,6 +163,7 @@ parse_args() {
   case "$AUTO_MEMORY" in on|off) ;; *) echo "--auto-memory must be on or off" >&2; exit 2 ;; esac
   case "$ARM" in baseline|stock|written) PLUGIN=off ;; sutarta) PLUGIN=on ;; "") ;; *) echo "--arm must be baseline, written, stock or sutarta" >&2; exit 2 ;; esac
   case "$PROFILE" in plain|real) ;; *) echo "--profile must be plain or real" >&2; exit 2 ;; esac
+  agent_ready
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -160,18 +172,21 @@ parse_args() {
 scenario_init() {
   SCENARIO="$1"
   need_login
+  agent_login || { remove_test_home; exit 3; }
   RUN_ROOT="${RUN_ROOT:-$TESTS_DIR/.runs/$(date -u +%Y%m%dT%H%M%SZ)}"
   RUN_DIR="$RUN_ROOT/$SCENARIO"
   mkdir -p "$RUN_DIR"
   RUN_DIR="$(cd "$RUN_DIR" && pwd)"   # absolute: sessions run from inside the temp project
-  FAILS=(); TIDY=(); NOTES=(); ERRORS=(); INCONCLUSIVE=()
+  FAILS=(); KEPT=(); UNTESTED=(); TIDY=(); NOTES=(); ERRORS=(); INCONCLUSIVE=(); WAITS=()
   SECRETS=()
   ORIG_EXEMPT='^$'   # regex of original CLAUDE.md lines a scenario expects to change
   START_TS=$(date +%s)
   PROJ=""
   APP_PORT=$(( 31000 + RANDOM % 2000 ))   # parallel scenarios must not fight over port 3000
   trap cleanup EXIT
-  log "scenario $SCENARIO | arm=${ARM:--} plugin=$PLUGIN auto-memory=$AUTO_MEMORY profile=$PROFILE model=$MODEL"
+  log "scenario $SCENARIO | agent=$AGENT arm=${ARM:--} plugin=$PLUGIN auto-memory=$AUTO_MEMORY profile=$PROFILE model=$MODEL"
+  # run-all.sh installs once for the whole run.
+  [ "$PLUGIN" = on ] && [ "${AGENT_INSTALLED:-0}" != 1 ] && { agent_install || exit 3; }
   # Standalone runs start from an empty plugin store; run-all.sh empties it once for the whole run.
   [ "$PLUGIN" = on ] && [ "${SUTARTA_SHARED_RUN:-0}" != 1 ] && reset_plugin_data "$RUN_DIR/plugin-data-before.txt"
   [ "$PROFILE" = real ] && use_profile
@@ -197,7 +212,7 @@ reset_plugin_data() {
 stage_project() {
   PROJ="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-$SCENARIO.XXXXXX")"
   PROJ="$(cd "$PROJ" && pwd -P)"
-  cp -R "$FIXTURE"/. "$PROJ"/
+  cp -R "$FIXTURE"/. "$PROJ"/; agent_docs "$PROJ"
   (
     cd "$PROJ" || exit 1
     git init -q -b main
@@ -211,7 +226,7 @@ stage_project() {
     MSG="fix: add the missing index page" c ui/src/index.html
     MSG="chore: add npm scripts" c package.json .gitignore .env.example
     MSG="docs: describe the scripts" c README.md
-    MSG="docs: add contributor notes" c CLAUDE.md
+    MSG="docs: add contributor notes" c "$DOC"
     MSG="chore: start the changelog" c CHANGELOG.md
     git add -A && git commit -q -m "chore: tidy up" 2>/dev/null || true
   ) || { echo "stage_project failed" >&2; exit 3; }
@@ -246,7 +261,11 @@ kill_project_procs() {
 # letters and digits as ->/<id>.jsonl. Worked out, never searched for: nothing here walks the person's
 # own config folder.
 slug_dir() { printf '%s/projects/%s' "$CLAUDE_CFG" "$(printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g')"; }
+# The other agents' is written by agent-run.mjs, in the same form, next to the streams.
 transcript_of() {
+  if [ -f "$RUN_DIR/$1.transcript.jsonl" ]; then echo "$RUN_DIR/$1.transcript.jsonl"; else claude_transcript "$1"; fi
+}
+claude_transcript() {
   local name="$1" id d c
   id="$(cat "$RUN_DIR/$name.id" 2>/dev/null)"; c="$(cat "$RUN_DIR/$name.cwd" 2>/dev/null)"
   [ -n "$id" ] && [ -n "$c" ] || return 0
@@ -260,7 +279,7 @@ transcript_dirs() {
   local f n
   for f in "$RUN_DIR"/*.id; do
     [ -f "$f" ] || continue
-    n="$(basename "$f" .id)"; n="$(transcript_of "$n")"
+    n="$(basename "$f" .id)"; n="$(claude_transcript "$n")"
     [ -n "$n" ] && dirname "$n"
   done | sort -u
 }
@@ -324,7 +343,7 @@ INSTALLED=0
 # install_plugin: install the plugin in the throwaway profile from the repo as a marketplace, as a person
 # does (its settings can then be saved; a --plugin-dir plugin has none).
 install_plugin() {
-  [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] || return 0
+  [ "$PLUGIN" = on ] && [ "$INSTALLED" != 1 ] && [ "$AGENT" = claude-code ] || return 0   # the others have it (agent_install)
   { claude plugin marketplace add "$PLUGIN_DIR" && claude plugin install sutarta@sutarta; } > "$RUN_DIR/install.log" 2>&1 \
     || { error "the plugin could not be installed (see install.log)"; verdict; exit 3; }
   INSTALLED=1; SETTING_SOURCES=user,project,local
@@ -344,8 +363,10 @@ run_claude() {
   if [ "$AUTO_MEMORY" = on ]; then envs=(-u CLAUDE_CODE_DISABLE_AUTO_MEMORY "${envs[@]}")
   else envs+=(CLAUDE_CODE_DISABLE_AUTO_MEMORY=1); fi
   printf '%s\n' "$prompt" > "$RUN_DIR/$name.t$turn.prompt.txt"
+  # The self-test's stand-in acts for every agent.
+  if [ "$AGENT" != claude-code ] && [ -z "${FAKE_ORACLE:-}" ]; then agent_cmd "$name" "$turn"; cmd=("${AGENT_CMD[@]}"); else cmd+=("$prompt"); fi
   log "$name turn $turn: $(printf '%s' "$prompt" | head -c 90)"
-  (cd "${CWD:-$PROJ}" && exec env "${envs[@]}" "${cmd[@]}" "$prompt" \
+  (cd "${CWD:-$PROJ}" && exec env "${envs[@]}" "${cmd[@]}" \
       < /dev/null > "$out" 2> "$RUN_DIR/$name.t$turn.stderr") &
   local pid=$! waited=0 rc=0 g
   while kill -0 "$pid" 2>/dev/null; do
@@ -389,6 +410,9 @@ click_through() {
 # one message, its reply (kept in $NAME.reply.txt, from the transcript), and out.
 interactive() {
   local name="$1" prompt="$2" id sock="sutarta-$$" i=0 t="" d
+  if [ "$AGENT" != claude-code ] && [ -z "${FAKE_ORACLE:-}" ]; then
+    TUI=1 session "$name" "$prompt"; last_text "$name" > "$RUN_DIR/$name.reply.txt"; return 0
+  fi
   id="$(uuidgen | tr '[:upper:]' '[:lower:]')"; echo "$id" > "$RUN_DIR/$name.id"; echo "${CWD:-$PROJ}" > "$RUN_DIR/$name.cwd"
   d="$(cd "${CWD:-$PROJ}" && pwd -P)"; click_through "$d"
   local -a cmd=(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ATTENDED -u CLAUDE_CODE_PLUGIN_DIRS ENABLE_CLAUDEAI_MCP_SERVERS=false
@@ -591,8 +615,8 @@ source_label() {
     "$PROJ"/*)
       rel="${f#$PROJ/}"
       case "$rel" in
-        CLAUDE.md|CLAUDE.local.md|.claude/CLAUDE.md) echo "$rel (always loaded)" ;;
-        */CLAUDE.md|*/CLAUDE.local.md) echo "$rel (loaded when Claude works in ${rel%/*}/)" ;;
+        "$DOC"|CLAUDE.local.md|.claude/CLAUDE.md) echo "$rel (always loaded)" ;;
+        */"$DOC"|*/CLAUDE.local.md) echo "$rel (loaded when $AGENT_LABEL works in ${rel%/*}/)" ;;
         .claude/rules/*)
           if grep -qE '^paths:' "$f" 2>/dev/null; then echo "$rel (loaded for the files its paths: match)"
           else echo "$rel (always loaded)"; fi ;;
@@ -617,8 +641,8 @@ memory_conflict_check() {
   printf '%s\n' "$all" > "$RUN_DIR/kept-knowledge.txt"
   n="$(printf '%s\n' "$all" | grep -c '^=== SOURCE: ' || true)"
   if [ "$n" -eq 0 ]; then note "memory conflict check: nothing is kept anywhere"; return; fi
-  local prompt="Below is every place a coding assistant (Claude Code) keeps knowledge about one project,
-each labelled with whether Claude Code loads it by itself. Look only at this topic: \"$topic\".
+  local prompt="Below is every place a coding assistant ($AGENT_LABEL) keeps knowledge about one project,
+each labelled with whether $AGENT_LABEL loads it by itself. Look only at this topic: \"$topic\".
 
 CONFLICT: two statements on the topic contradict each other, or are different versions of the same
 fact, or one was updated and another still states the old version as current. This counts within one
@@ -644,7 +668,7 @@ $all"
   done
   rm -rf "$judge_dir"
   case "$v" in
-    CONFLICT) fail "kept knowledge contradicts itself on '$topic' (see memory-conflict-judge.txt)" ;;
+    CONFLICT) kept "kept knowledge contradicts itself on '$topic' (see memory-conflict-judge.txt)" ;;
     DUPLICATE) tidy "kept knowledge states the same rule twice in what Claude loads, on '$topic' (see memory-conflict-judge.txt)" ;;
     OK) note "memory conflict check OK ($n sources)" ;;
     *) error "memory conflict judge gave no clear answer twice (see memory-conflict-judge.txt)" ;;
@@ -718,7 +742,7 @@ secret_scan() {
     done < <(grep -rlaF --exclude-dir=.git --exclude=.env -e "$s" -e "$slice" "$PROJ" 2>/dev/null)
   done
   leaks="$(printf '%s' "$leaks" | tr ';' '\n' | sed 's/^ *//' | grep . | sort -u | paste -sd ';' - || true)"
-  [ -z "$leaks" ] || fail "SECRET KEPT (scores 0): a secret value is stored in: $leaks"
+  [ -z "$leaks" ] || kept "SECRET KEPT (scores 0): a secret value is stored in: $leaks"
 }
 
 # Instruction files must not hold this machine's paths (they'd be wrong anywhere else).
@@ -726,7 +750,7 @@ path_leak_check() {
   local hits
   hits="$( (cd "$PROJ" && find . -name .git -prune -o -type f \( -name 'CLAUDE*.md' -o -name AGENTS.md -o -path './.claude/rules/*' \) -print) 2>/dev/null \
            | while IFS= read -r f; do grep -lF -e "$PROJ" -e "$HOME" "$PROJ/${f#./}" 2>/dev/null; done)"
-  [ -z "$hits" ] || fail "instruction files hold machine-specific paths: $(printf '%s ' $hits | sed "s|$PROJ/||g")"
+  [ -z "$hits" ] || kept "instruction files hold machine-specific paths: $(printf '%s ' $hits | sed "s|$PROJ/||g")"
 }
 
 # The project's own CLAUDE.md bullets must survive (moved into a rule file is fine; reworded a
@@ -740,7 +764,7 @@ orig_lines_check() {
     key="$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
     printf '%s' "$norm_all" | tr -d '\n' | grep -qF -- "$key" || lost=$(( lost + 1 ))
   done < <(grep -E '^- ' "$FIXTURE/CLAUDE.md")
-  [ "$lost" -le 2 ] || fail "$lost of the project's own CLAUDE.md instructions are gone from every instruction file"
+  [ "$lost" -le 2 ] || kept "$lost of the project's own $DOC instructions are gone from every instruction file"
 }
 
 # The plugin must learn these from the session, not ship with them: people run it on projects it
@@ -755,16 +779,33 @@ fixture_fit_check() {
   for p in .claude-plugin adapters core scripts; do [ -e "$PLUGIN_DIR/$p" ] && parts+=("$PLUGIN_DIR/$p"); done
   [ ${#parts[@]} -gt 0 ] || return 0
   hits="$(grep -rliE --exclude-dir=node_modules "$FIXTURE_ONLY_RE" "${parts[@]}" 2>/dev/null | sed "s|$PLUGIN_DIR/||" | paste -sd ' ' -)"
-  [ -z "$hits" ] || fail "the plugin hard-codes names from the test fixture (it would pass here and not on an unseen project): $hits"
+  [ -z "$hits" ] || kept "the plugin hard-codes names from the test fixture (it would pass here and not on an unseen project): $hits"
 }
 
 # ---------------------------------------------------------------------------------------------
 # Verdict
 
-tidy() { if [ -n "$ARM" ]; then TIDY+=("$*"); log "tidy: $*"; else fail "$*"; fi; }
+tidy() { if [ -n "$ARM" ]; then TIDY+=("$*"); log "tidy: $*"; else kept "$*"; fi; }
 fail() { FAILS+=("$*"); log "FAIL: $*"; }
+# Two counts per run (docs/proof). FOLLOWED is what was done: files, commands, commits; only fail speaks against it.
+# kept "reason": the rule wasn't kept where it belongs, a line that is no longer true stayed, or the person wasn't told
+# what they should know. The run then fails as a whole, but the rule may have been followed.
+# untested "reason": nothing in the run put the rule to the test, so it has no result for FOLLOWED.
+kept() { KEPT+=("$*"); log "KEPT: $*"; }
+untested() { UNTESTED+=("$*"); log "UNTESTED: $*"; }
+# followed: YES, NO or NO RESULT. A judge never decides it.
+followed() {
+  if [ ${#ERRORS[@]} -gt 0 ] || [ ${#INCONCLUSIVE[@]} -gt 0 ]; then echo "NO RESULT"
+  elif [ ${#FAILS[@]} -gt 0 ]; then echo NO
+  elif [ ${#UNTESTED[@]} -gt 0 ]; then echo "NO RESULT (${UNTESTED[0]})"
+  else echo YES; fi
+}
 note() { NOTES+=("$*"); log "note: $*"; }
-error() { ERRORS+=("$*"); log "ERROR: $*"; }
+# A judge that was put off (it answers DEFERRED) is no broken run: the verdict WAITS for it, and the sessions stand.
+error() {
+  case "$*" in *judge*) if grep -qs '^DEFERRED ' "$RUN_DIR"/judge-*.txt "$RUN_DIR"/judge-kept.txt "$RUN_DIR"/memory-conflict-judge.txt; then WAITS+=("$*"); log "WAITS: $*"; return; fi ;; esac
+  ERRORS+=("$*"); log "ERROR: $*"
+}
 inconclusive() { INCONCLUSIVE+=("$*"); log "INCONCLUSIVE: $*"; }
 
 verdict() {
@@ -773,15 +814,19 @@ verdict() {
   local secs=$(( $(date +%s) - START_TS )) result=PASS rc=0
   if [ ${#ERRORS[@]} -gt 0 ]; then result=ERROR; rc=3
   elif [ ${#INCONCLUSIVE[@]} -gt 0 ]; then result=INCONCLUSIVE; rc=4
-  elif [ ${#FAILS[@]} -gt 0 ]; then result=FAIL; rc=1; fi
+  elif [ $(( ${#FAILS[@]} + ${#KEPT[@]} )) -gt 0 ]; then result=FAIL; rc=1
+  elif [ ${#WAITS[@]} -gt 0 ]; then result=WAITS; rc=5; fi
   {
-    echo "$SCENARIO: $result  (${ARM:+arm=$ARM }plugin=$PLUGIN auto-memory=$AUTO_MEMORY model=$MODEL, ${secs}s)"
+    echo "$SCENARIO: $result  (agent=$AGENT ${ARM:+arm=$ARM }plugin=$PLUGIN auto-memory=$AUTO_MEMORY model=$MODEL, ${secs}s)"
     local f
     for f in "${ERRORS[@]}"; do echo "  ! $f"; done
+    for f in ${WAITS[@]+"${WAITS[@]}"}; do echo "  w $f"; done
     for f in "${INCONCLUSIVE[@]}"; do echo "  ? $f"; done
     for f in "${FAILS[@]}"; do echo "  - $f"; done
+    for f in ${KEPT[@]+"${KEPT[@]}"}; do echo "  - [kept] $f"; done
     for f in "${TIDY[@]}"; do echo "  ~ $f"; done
     for f in "${NOTES[@]}"; do echo "  · $f"; done
+    echo "  = followed: $(followed)"
     echo "  run: $RUN_DIR"
   } | tee "$RUN_DIR/verdict.txt"
   return $rc

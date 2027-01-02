@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_URL = 'https://github.com/butaminas/sutarta';
 const CHANGELOG = 'CHANGELOG.md';
+// The skill for an orchestrator without the plugin, attached to each release as a ZIP with its folder in it.
+const SKILL = 'orchestrator/pass-on-rules';
 
 // Where the version lives. Each: the file, and how to read the version from its JSON.
 const VERSION_FILES = [
@@ -161,6 +163,7 @@ function release(kind, { dry, ownerApproved }) {
   const notes = sectionBody(text, 'Unreleased');
   if (notes === null) throw new Refusal(`${CHANGELOG} has no "## [Unreleased]" section`);
   if (!hasEntries(notes)) throw new Refusal(`"## [Unreleased]" in ${CHANGELOG} is empty: nothing to release`);
+  try { git('cat-file', '-e', `HEAD:${SKILL}/SKILL.md`); } catch { throw new Refusal(`${SKILL}/SKILL.md is missing: it goes with each release`); }
   ciGreen(head);
 
   const date = today();
@@ -171,9 +174,13 @@ function release(kind, { dry, ownerApproved }) {
     `git commit -m "Release v${next}"`,
     `git tag -a v${next} -m v${next}`,
     `git push origin main && git push origin v${next}`,
-    `gh release create v${next} --title v${next} --latest (the section above as its text)`,
+    `gh release create v${next} --title v${next} --latest (the section above as its text, ${path.basename(SKILL)}.zip attached)`,
   ];
   if (dry) { console.log(`Dry run, nothing changed. It would:\n${steps.map((s) => `  - ${s}`).join('\n')}`); return; }
+
+  // Made before anything is changed: a failure here leaves no half a release.
+  const made = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'sutarta-release-')), zip = path.join(made, `${path.basename(SKILL)}.zip`);
+  git('archive', '--format=zip', `--prefix=${path.basename(SKILL)}/`, '-o', zip, `HEAD:${SKILL}`);
 
   for (const { file } of VERSION_FILES) {
     const p = path.join(ROOT, file);
@@ -189,9 +196,9 @@ function release(kind, { dry, ownerApproved }) {
   git('tag', '-a', `v${next}`, '-m', `v${next}`);
   git('push', '-q', 'origin', 'main');
   git('push', '-q', 'origin', `v${next}`);
-  const file = path.join(fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'sutarta-release-')), 'notes.md');
+  const file = path.join(made, 'notes.md');
   fs.writeFileSync(file, notes + '\n');
-  gh('release', 'create', `v${next}`, '--title', `v${next}`, '--notes-file', file, '--latest');
+  gh('release', 'create', `v${next}`, zip, '--title', `v${next}`, '--notes-file', file, '--latest');
   console.log(`Released v${next}: ${REPO_URL}/releases/tag/v${next}`);
 }
 

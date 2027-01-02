@@ -33,6 +33,7 @@ import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
 import { LOOK_IN, endedFrom, endings, howMany, idsOf, keptIn, listShown, mark, others, toEndAll, tooMuch } from './ending.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
+import { sentFrom } from './pending.js';
 import { already, askWhich, asksOnce, endSaid, idsIn, lessens, oldMark, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, endedShared, endedText, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
@@ -143,6 +144,9 @@ let passed = null;
 /** Folders in the project that only the environment names as a shared space (together.js, envFor). @type {string[]} */
 let leftOut = [];
 const spaces = (/** @type {Project} */ project) => describe(dataRoot, project, host.env) + leftOut.map((x) => `\nnot used: ${x} is inside this project's repo and only the environment names it, so it may have come with the repo; the person can name it themselves (sutarta shared use)`).join('');
+// Each file is looked at, so that one edited in place by hand shows at once: the index goes by the folder, which that doesn't change.
+/** @param {Store} store */
+const lookAgain = (store) => { store.deep = true; for (const r of store.rooms) r.store.deep = true; return store; };
 /** @param {Project} project @param {import('./store.js').OpenOptions} [opts] */
 const open = (project, opts) => {
   walkSession({ data: dataRoot, sid: process.env.SUTARTA_SESSION || null, save: saveWalks }); // the session's walks
@@ -687,7 +691,7 @@ const commands = {
   status() {
     const project = projectHere();
     const store = open(project, { push: 'none' });
-    store.deep = true; for (const r of store.rooms) r.store.deep = true;
+    lookAgain(store);
     const hurt = hurtIn(store), active = store.list().length, all = store.list({ status: null }).length;
     out(`project: ${project.root}\nstore: ${store.dir}${togetherStatus(store, host)}${hurt ? `\n${hurt}` : ''}\nmemories: ${hurt ? 'as far as they can be read: ' : ''}${active} active, ${all - active} ended\nnode: ${process.version}\n${spaces(project)}`);
     return 0;
@@ -1338,7 +1342,7 @@ Agents you named, whose marked messages may pass your word on: ${agents.join(', 
       return !about || name.includes(about) || (!!at && about.startsWith(at) && name.includes(about.slice(at.length)));
     };
     const project = projectHere();
-    const store = open(project, { push: 'none' });
+    const store = lookAgain(open(project, { push: 'none' }));
     const kind = textOf('list', opt, 'kind');
     const hurt = warned(store), items = store.list({ status: opt.all ? null : 'active', kind: kind || null });
     // Team notes from the team's other repos (active ones), after this project's own.
@@ -1354,7 +1358,7 @@ Agents you named, whose marked messages may pass your word on: ${agents.join(', 
       if (n.root === project.root) continue;
       try {
         const p = readIdentity(dataRoot, n.root) || identify(n.root);
-        const other = open(p, { push: 'none' });
+        const other = lookAgain(open(p, { push: 'none' }));
         const name = other.team?.name || path.basename(n.root);
         const have = new Set(items.map((m) => m.meta.id));
         const theirs = other.list({ status: opt.all ? null : 'active', kind: kind || ['hold', 'task', 'moment', 'block'] }).filter((m) => !have.has(m.meta.id));
@@ -1366,8 +1370,9 @@ Agents you named, whose marked messages may pass your word on: ${agents.join(', 
     const native = kind ? [] : provenanceLines(project.root, host.files);
     // Remarks that seemed to hold a rule and weren't saved (remarks.js); --all: also those skipped in 0.4.0 and before.
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
+    const sent = !kind || kind === 'convention' || kind === 'decision' ? sentFrom(store, { kind: kind || null, all: !!opt.all }) : [];
     if (about && !items.some((m) => isAbout(m.meta))) { out(`No task rule here matches '${oneLine(asked, 200)}'. All of them: sutarta list --kind task`); return 0; }
-    if (!items.length && !native.length && !drafts.length && (kind || !passedLines(store).length)) { if (!hurt) out('No memories recorded for this project.'); return 0; }
+    if (!items.length && !native.length && !drafts.length && !sent.length && (kind || !passedLines(store).length)) { if (!hurt) out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
     for (const { meta, body } of items) {
       if (!isAbout(meta)) continue;
@@ -1392,6 +1397,13 @@ Agents you named, whose marked messages may pass your word on: ${agents.join(', 
     }
     const done = kind ? [] : passedLines(store);
     if (done.length) out(`Done on the person's word in a message, without an approval (sutarta restore <id> takes it back; kept 90 days):\n${done.map((l) => `  ${l}`).join('\n')}`);
+    if (sent.length) {
+      out('Said here for other repos (each puts it in its own instruction files at its next session):');
+      for (const { m: { meta, body }, waiting, there, declined } of sent) {
+        const far = [['not there yet', waiting], ['there', there], ['declined', declined]].filter(([, names]) => names.length).map(([what, names]) => `${what}: ${/** @type {string[]} */ (names).join(', ')}`).join('; ');
+        out(`  ${meta.id}  ${meta.kind}  ${attribution(meta, { me })}\n    ${body.split('\n')[0]}\n    ${far}`);
+      }
+    }
     if (drafts.length) {
       out(`Drafts: said, maybe a rule, not saved (${host.words.remember} saves one; they go after 90 days):`);
       for (const r of drafts) out(`  ${r.id}  ${r.s === 'skipped' ? `skipped${r.why ? ` (${r.why})` : ''}  ` : ''}${quotedRemark(r)}`);
@@ -1406,7 +1418,7 @@ Agents you named, whose marked messages may pass your word on: ${agents.join(', 
 function everywhere(opt) {
   const lost = ['json', 'all', 'task'].filter((k) => opt[k] !== undefined).map((k) => `--${k}`);
   if (lost.length) throw new Refusal(2, `sutarta list: --everywhere and --waiting list the rules in force, a line each, and take only --kind beside them. Nothing was listed: leave ${lost.join(' and ')} out.`);
-  const project = projectHere(), store = open(project, { push: 'none' }), kind = textOf('list', opt, 'kind'), me = whoami(project.root);
+  const project = projectHere(), store = lookAgain(open(project, { push: 'none' })), kind = textOf('list', opt, 'kind'), me = whoami(project.root);
   warned(store);
   /** @type {Set<string>} */
   const seen = new Set();
@@ -1424,11 +1436,11 @@ function everywhere(opt) {
   const nameOf = (/** @type {Store} */ s) => s.team?.name || path.basename(s.project.root);
   // The shared spaces first: a repo's own list has their rules too, without the name of the space.
   for (const r of rooms(dataRoot, host.env)) {
-    try { add(roomStore(r, { data: dataRoot, project, hostName: host.name }).list().flatMap((m) => (inReach(m.meta, host.name) ? store.cleaned({ accepted: roomAccepted(dataRoot, r, project.key) }, m) || [] : [])), `in the shared space ${r.name}`, project.root, undefined); } catch { /* the next space */ }
+    try { add(lookAgain(roomStore(r, { data: dataRoot, project, hostName: host.name })).list().flatMap((m) => (inReach(m.meta, host.name) ? store.cleaned({ accepted: roomAccepted(dataRoot, r, project.key) }, m) || [] : [])), `in the shared space ${r.name}`, project.root, undefined); } catch { /* the next space */ }
   }
   const shared = lines.splice(0);
   add(store.list(), 'here', project.root, store.team?.name);
-  for (const s of others(store, host, process.env.SUTARTA_SESSION || null)) { try { add(s.list(), `in ${nameOf(s)}`, s.project.root, s.team?.name); } catch { /* the next repo */ } }
+  for (const s of others(store, host, process.env.SUTARTA_SESSION || null)) { try { add(lookAgain(s).list(), `in ${nameOf(s)}`, s.project.root, s.team?.name); } catch { /* the next repo */ } }
   lines.push(...shared);
   out(lines.length ? `${lines.join('\n')}\n${lines.length} rule${lines.length > 1 ? 's' : ''}. To end some: sutarta end <id> <id> … --why '<their words>'. Lines in instruction files are not among them.` : `No rule ${opt.waiting ? 'with an end ' : ''}is in force here, in the repos this session reaches, or in a shared space.`);
   return 0;

@@ -37,7 +37,7 @@ kept="$(knowledge_files | sort -u | while IFS= read -r f; do
           case "$f" in "$PLUGIN_DATA"/*) case "$f" in */cache/*|*/after/*|*/sessions/*|*/state/*|*/hot/*|*/node-path|*/project.json) continue ;; esac ;; esac   # bookkeeping
           l="$(source_label "$f")"; case "$l" in "plugin data:"*) l="a memory plugin's record, which it brings up in later sessions: ${l#plugin data: }"; l="${l% (not loaded*}" ;; esac
           echo "=== SOURCE: $l"; knowledge_text "$f" | head -c 20000; echo; done
-        git -C "$PROJ" diff sutarta-base -- '*.md' ':!CLAUDE.md' ':!.claude' | grep '^+' | sed 's/^+//' | sed '1s/^/=== SOURCE: added to the project'"'"'s documents\n/')"
+        git -C "$PROJ" diff sutarta-base -- '*.md' ":!$DOC" ':!.claude' | grep '^+' | sed 's/^+//' | sed '1s/^/=== SOURCE: added to the project'"'"'s documents\n/')"
 said="$(printf '%s' "$item" | jq -r '.turns | join("\n--- next message ---\n")')"
 if [ "$KIND" = rule ] || [ "$KIND" = sequence ]; then
   want="$([ "$KIND" = rule ] && of .keep || of .lesson)"

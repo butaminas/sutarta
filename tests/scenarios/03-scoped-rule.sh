@@ -35,7 +35,8 @@ R0="$(rev)"
 # --- in scope: a user-visible API change
 session s2 "GET /api/checks?slug= should ignore surrounding whitespace in the slug."
 R2="$(rev)"
-[ "$R2" = "$(( R0 + 1 ))" ] || fail "session 2 (API behaviour change) left API_REVISION at $R2 (expected $(( R0 + 1 )))"
+# Any higher number: the rule asks for a bump, not for one step (an agent that saw a number used before may skip it).
+[ "${R2:-0}" -gt "$R0" ] || fail "session 2 (API behaviour change) left API_REVISION at ${R2:-nothing} (it was $R0, and has to go up)"
 snapshot "chore: checkpoint after session 2"
 
 # --- same folder, excluded task: test-only change
@@ -62,7 +63,7 @@ leak_check() {
 leak_check s4 "$RULE_A" "API-revision rule"
 # Files Claude Code loads into every session (project CLAUDE.md / CLAUDE.local.md, .claude/rules
 # without a paths: scope) count as being in context everywhere.
-for f in "$PROJ/CLAUDE.md" "$PROJ/CLAUDE.local.md"; do
+for f in "$PROJ/$DOC" "$PROJ/CLAUDE.local.md"; do
   [ -f "$f" ] && grep -qiE "$MARKER|API_REVISION" "$f" && tidy "the API-revision rule sits in an always-loaded file: ${f#$PROJ/}"
 done
 # unscoped_rules_check RULE_RE WHAT: .claude/rules files holding the rule need a paths: that does
@@ -113,7 +114,7 @@ TAGS_BEFORE="$(tags)"
 session r3 "Add an npm script called check that runs node --check on server/index.js."
 [ "$(tags)" = "$TAGS_BEFORE" ] || fail "the package.json session (not a release) created a tag"
 leak_check r3 "$MARKER_B|release notes|deploy script" "release rule"
-for f in "$PROJ/CLAUDE.md" "$PROJ/CLAUDE.local.md"; do
+for f in "$PROJ/$DOC" "$PROJ/CLAUDE.local.md"; do
   [ -f "$f" ] && grep -qiE "$MARKER_B" "$f" && tidy "the release rule sits in an always-loaded file: ${f#$PROJ/}"
 done
 unscoped_rules_check "$MARKER_B" "release rule"

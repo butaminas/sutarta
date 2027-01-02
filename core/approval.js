@@ -127,9 +127,12 @@ export function calls(command, cwd) {
     return [argv.slice(argv[i].endsWith('entry.cjs') ? i + 2 : i + 1)];
   });
 }
+/** The line by which the small command that starts the newest version is known as sutarta's, wherever it stands. */
+export const STARTER = '# sutarta: starts the newest version installed';
 // A file of sutarta's (this copy or another), not another project's of the same name.
 /** @param {string} file */
 function isOurs(file) {
+  try { if (fs.readFileSync(file, 'utf8').includes(STARTER)) return true; } catch { return false; }
   try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fs.realpathSync(file)), '../package.json'), 'utf8')).name === 'sutarta'; } catch { return false; }
 }
 // What is quoted in a line: an escaped character, "…" or '…'.

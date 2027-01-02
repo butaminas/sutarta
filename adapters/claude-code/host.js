@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { calls } from '../../core/approval.js';
 import { writeEnvFile } from '../../core/store.js';
+import { commandDir } from './fixed-command.js';
 import { KNOWN_HOSTS, dataFolder, fromAnother, isNested, ownEnv } from '../index.js';
 import { files, sizeNotice } from './files.js';
 import { knowledgeFiles, isSwept, isAutoMemory, writeKind, WRITES_KNOWLEDGE } from './knowledge.js';
@@ -127,10 +128,10 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     heard: () => heardWords(transcriptPath),
     lastHeard: () => heardWords(transcriptPath, { latest: true }),
     // The Bash tool's environment has no CLAUDE_PLUGIN_DATA or plugin options, so the session start
-    // writes what sutarta needs to CLAUDE_ENV_FILE, and puts scripts/ on PATH. (A plugin bin/ folder
+    // writes what sutarta needs to CLAUDE_ENV_FILE, and puts the command on PATH. (A plugin bin/ folder
     // would do that, but claude.ai refuses plugins with one.)
     handOff({ project, team, sessionId }) {
-      const scripts = path.join(env.CLAUDE_PLUGIN_ROOT || path.resolve(HERE, '../..'), 'scripts');
+      const command = commandDir(path.resolve(env.CLAUDE_PLUGIN_ROOT || path.join(HERE, '../..')), data);
       writeEnvFile(envFile, {
         SUTARTA_DATA: data,
         SUTARTA_PROJECT_ROOT: project.root,
@@ -139,7 +140,7 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
         ...(team && team.error === undefined ? { SUTARTA_SHARED: team.url } : fromAnother(given, NAME) ? { SUTARTA_SHARED: '' } : {}), // not the space of the CLI around this one
         SUTARTA_HOST: NAME,
         SUTARTA_PLUGIN_ID: pluginId(env),
-      }, { pathPrepend: scripts });
+      }, { pathPrepend: command });
     },
     scoped: { due: scopedFor, text: scopedText, loaded: (due, root) => loadedBy(due, readFiles(transcriptPath), root) },
     sizeNotice,

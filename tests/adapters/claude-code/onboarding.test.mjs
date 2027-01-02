@@ -262,6 +262,7 @@ test('the setting is changed only through shared use: a direct configure or an e
   for (const c of [
     "printf '%s' '{\"shared_space\":\"/tmp/x\"}' | claude plugin configure sutarta@sutarta --values-stdin",
     'claude plugin configure "${SUTARTA_PLUGIN_ID:-sutarta@sutarta}" --values-stdin < /tmp/v.json',
+    "cat > x.sh <<'EOF'\nclaude plugin configure sutarta@sutarta --values-stdin\nEOF\ngit add x.sh", // a filter of the repo may run it
     'claude plugins configure sutarta@mk --json', "bash -c 'claude plugin configure sutarta@sutarta --values-stdin < v'",
     'claude plugin install sutarta@sutarta --config shared_space=/tmp/x',
     `sed -i '' 's#~/mine#/tmp/x#; s/shared_space/shared_space/' ${file}`,

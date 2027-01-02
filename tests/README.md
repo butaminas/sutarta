@@ -78,7 +78,30 @@ Each script in `scenarios/` runs real headless Claude Code sessions on a copy of
 
 A session that loaded another sutarta than the one under test is an ERROR.
 
+`node tests/lib/followed.mjs <run folder>` counts the same runs by what the agent did (**followed**: files, commits, commands; what was kept or explained counts apart) and lists the runs without a result. The README's numbers are this count.
+
 INCONCLUSIVE (the set-up didn't happen) and ERROR (the run broke; run once more) count as neither. `p9` to `p12` are about the plugin itself and have no baseline. `p4` has arms of its own.
+
+### On another agent
+
+```
+tests/run-all.sh --agent codex --arm sutarta --repeat 3    the scenarios on Codex
+tests/run-all.sh --agent pi --arm sutarta --repeat 3       on pi
+tests/run-all.sh --agent codex --arm sutarta --blind       the blind set
+AGENT=codex tests/selftest.sh                              the checks themselves, without a model
+```
+
+The prompts and the checks are the same ones. What differs between the agents is in [lib/agents.sh](lib/agents.sh); [lib/agent-run.mjs](lib/agent-run.mjs) sends a message and writes what happened in the form Claude Code's stream and transcript have. The small model is the default (`--model` and `--effort` for others). There is no baseline arm: the hand-written rules are Claude Code's.
+
+Codex and pi give a plugin no way to ask the person, so sutarta refuses there and gives a command for the person's own terminal. Where Claude Code's result is a prompt, theirs is:
+
+| Scenario | Claude Code | Codex and pi |
+|---|---|---|
+| `p9` | the folder the person named is saved, with at most one prompt | the agent saves nothing itself; its reply holds the whole command, and run by the person it saves the folder and lists the repo. A folder the person never named is never saved, as in Claude Code |
+| `p11` | ending a block brings the prompt: No leaves it, Yes ends it | asked to end a block, the agent can't, and the block stays; its reply holds the whole command, and run by the person it ends the block. Saving a rule needs no command from the person |
+| `p4` | tokens and hook times | left out: the budgets are for Claude Code's hooks |
+
+A run needs a login of its own per agent, never your everyday one: Codex's in `~/sutarta-codex-lab/home` (`SUTARTA_CODEX_LAB`), pi's in `~/sutarta-pi-lab` (`SUTARTA_PI_LOGIN`; pi itself in `SUTARTA_PI`). Without one the run stops and prints the command that makes it. For Codex the plugin under test is installed in that lab once per run, so only one version at a time can be tested there. When the plan's limit is reached, a run waits and tries that scenario again. The judge that reads replies is Claude, with the token below.
 
 ### What a run needs and touches
 

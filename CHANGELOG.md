@@ -6,9 +6,11 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
+- **A skill for an orchestrator that has no sutarta,** such as an assistant in a desktop app that writes to your coding agents. It passes your rules on in your words, with who decided them, why and until when, and keeps its own wishes apart. Attached to each release as `pass-on-rules.zip`; [how to add it](docs/reference.md#an-orchestrator-without-sutarta).
 - **One sentence of yours can end several rules.** "Ben is back early, end everything that was waiting for him": the agent finds the rules that wait for him, in this repo, in the others the session works with and in your shared spaces, and you approve them once, with every rule shown in full. All of them end, or none. In Codex and pi you get one command for the whole list.
 - `sutarta list --everywhere` shows every rule from all those places, a line each, and `--waiting` only those with an end.
 - **"My word in a message is enough", an option, off by default.** With `sutarta trust on`, which only works in your own terminal, a rule ends on what you wrote in the message: no approval prompt, and in Codex and pi no command to copy. It also works through an orchestrator that writes to your agents: a message that Paseo marks as another agent's counts when your words came in unmarked in that agent's own session within the last day, or when you named the agent with `sutarta trust <id>`. What ended this way is named at the next start and in `sutarta list`, and `sutarta restore <id>` takes it back. Read [what it opens](docs/reference.md#my-word-in-a-message-is-enough) before you turn it on.
+- `sutarta list` shows, in the repo where a decision for other repos was said, which of them don't have it in their instruction files yet, and which declined it.
 
 ### Changed
 
@@ -21,6 +23,9 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - When a correction takes the place of a shared rule, the question shows that rule without values from your `.env`, and says where the other parts of a split rule are kept. Your approval no longer counts once one of them has changed.
 - `sutarta end` with several ids asked you about the first one only and said nothing of the others.
 - A block that protects a SQLite database no longer stops a backup of it with `VACUUM INTO` a new file. It only reads the database. Anything that changes the database, or writes the backup over it, stays stopped.
+- In Claude Code, a session that is open while the plugin is updated now runs the new `sutarta` command. It kept the old one, which could stop working once Claude Code had removed the old version. This holds for sessions started from this version on.
+- A text your agent writes to a file with a quoted heredoc (`<<'EOF'`) is read as text in two more cases: when it mentions `claude plugin configure`, and when the same command then looks at the file, or adds a `.md` or `.txt` file to git. It was refused as if the text were run.
+- `sutarta list` shows a memory file you edited by hand as it is now. Until now it could show the old text until the next session started.
 
 ## [0.17.0] - 2027-01-01
 
