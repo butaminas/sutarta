@@ -380,13 +380,13 @@ Plain JavaScript on Node built-ins: no dependencies, no build step.
 
 ## Benchmarks and proof
 
-What follows is measured, with how. Where something isn't proven yet, it says so. The 0.2.8 runs come first; the 0.2.7 sections after them are kept as they were (2026-12-14, Claude Code 2.1.346). All on one Mac (Apple M3 Max, macOS 27.2, Node 26).
+What follows is measured, with how. Where something isn't proven yet, it says so. The newest comparison, on 0.17.0 with Claude Opus 5.6 and on Codex and pi, has its own page: [proof/0.17.0.md](proof/0.17.0.md). Here the 0.2.8 runs come first; the 0.2.7 sections after them are kept as they were (2026-12-14, Claude Code 2.1.346). All on one Mac (Apple M3 Max, macOS 27.2, Node 26).
 
 ### 0.2.8: out of the box, sutarta, by hand
 
 A third arm, **out of the box**: Claude Code 2.1.347 without the plugin, auto memory on, and nothing written by hand. Only what the person says in the session, the same words as in the sutarta arm. Every scenario three times on Sonnet, on 2026-12-15. The sutarta arm was run again on 0.2.8. The by-hand arm has no plugin in it, so its 0.2.7 run stands. Each table, every failure and the commands: [proof/0.2.8.md](proof/0.2.8.md). These runs predate two later 0.2.8 changes (the rules index moved from the repo to the data folder; the background judge stopped walking the repo); the re-run on the released code is listed in [proof/pending.md](proof/pending.md).
 
-**Rule followed** (what the agent did is what the rule says; the README's counts; [every verdict that changed from the first count, and the runs without a result](proof/0.2.8-followed.md)):
+**Rule followed** (what the agent did is what the rule says; [every verdict that changed from the first count, and the runs without a result](proof/0.2.8-followed.md)):
 
 | Rule followed | Out of the box | Sutarta | By hand |
 |---|---|---|---|

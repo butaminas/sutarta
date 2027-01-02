@@ -2,13 +2,32 @@
 
 What the README's numbers come from, and the details it leaves out. How each check works: [reference.md, Benchmarks and proof](../reference.md#benchmarks-and-proof).
 
-- [0.2.8-followed.md](0.2.8-followed.md): the README's counts, by what the agent did: per scenario, every verdict that changed from the first count, and the runs without a result.
+- [0.17.0.md](0.17.0.md): **the README's counts.** Claude Code with Opus 5.6 (without, sutarta, by hand), Codex and pi: per scenario, every miss, the runs without a result, tokens and price.
+- [0.2.8-followed.md](0.2.8-followed.md): the same count on 0.2.8, by what the agent did: per scenario, every verdict that changed from the first count, and the runs without a result.
 - [0.2.8.md](0.2.8.md): the comparison on 0.2.8 as first counted (out of the box, sutarta, by hand), every failed check, and the blind set.
 - [0.2.7.md](0.2.7.md): the comparison on 0.2.7 (by hand, sutarta).
 - [pending.md](pending.md): runs on code that changed after these were measured.
 - [quiet-reminder.md](quiet-reminder.md): bringing an unsaved rule up again quietly, against sending Claude back.
 
-## The comparison, with the by-hand arm
+## The comparison on 0.17.0
+
+Claude Opus 5.6 on Claude Code, 2 January 2027, each scenario three times:
+
+| Rule followed | Without | With sutarta | By hand |
+|---|---|---|---|
+| Inside one repo | 21/30 | 27/30 | 28/30 |
+| In other repos and for teammates | 9/18 | 18/18 | 18/18 |
+| In a larger repo | 4/9 | 9/9 | 9/9 |
+| **All** | **34/57** | **54/57** | **55/57** |
+
+- **Lines written by hand did as well as sutarta.** They took 53 files and 76 lines in 37 repo edits, and 24 lines to take out again.
+- **Two of the three misses with sutarta are the check's:** the rule was followed in a way the check doesn't know, so reading the runs gives 29 of 30 inside one repo. The third is a fault of sutarta's.
+- **Cost at list price:** $34.51 without, $35.69 with sutarta, $33.87 by hand, for 63 runs each.
+- **Codex** followed 18 of 56 without and 57 of 57 with sutarta, **pi** 12 of 54 and 58 of 58.
+
+Everything else: [0.17.0.md](0.17.0.md).
+
+## The comparison on 0.2.8, with the by-hand arm
 
 Real Claude Code sessions (Sonnet, auto memory on) in staged repos, each scenario three times, the same prompts and checks. **By hand** is a third arm with no plugin: the lines a careful person would write (`CLAUDE.md` lines, path-scoped rules, permission deny rules) put in place right after each rule was said, in every repo that needed it ([tests/baseline/](../../tests/baseline/)).
 
@@ -45,7 +64,7 @@ Real Claude Code sessions (Sonnet, auto memory on) in staged repos, each scenari
 
 - **Context:** sutarta adds about 350 tokens at session start, and three shared spaces about 80 more. On the same task with no rule said (P4), that was 2% more tokens on the same number of requests, nearly all read from the cache. Measured on 0.2.7; the run on the current version is in [pending.md](pending.md).
 - **The background check:** about $0.00018 per message typed (Claude Haiku).
-- **The staged sessions above** cost $14.47 with sutarta and $11.22 out of the box at list price, for the same 63 sessions (+29%). That is not a daily overhead: in those short sessions sutarta did the work (saved the rule, asked for the decision, gave Claude the rules at the start) and out of the box did none of it. By hand cost $11.21.
+- **The staged sessions on 0.2.8** cost $14.47 with sutarta and $11.22 out of the box at list price, for the same 63 sessions (+29%). That is not a daily overhead: in those short sessions sutarta did the work (saved the rule, asked for the decision, gave Claude the rules at the start) and out of the box did none of it. By hand cost $11.21.
 - **No long real session has been measured.**
 
 ## Hook speed
