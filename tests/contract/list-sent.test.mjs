@@ -14,7 +14,8 @@ const list = (s, ...more) => ok(s.sutarta('list', ...more)).stdout;
 /** As another repo notes it in the space when it has put the line in its files, or declined it. */
 function answers(dir, what) {
   const [f] = fs.readdirSync(path.join(dir, 'memories')).filter((x) => x.endsWith('.md')).map((x) => path.join(dir, 'memories', x));
-  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/^(?:placed|declined): .*\n/gm, '').replace(/^pending: /m, (m) => `${Object.entries(what).map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`).join('')}${m}`));
+  fs.writeFileSync(`${f}.new`, fs.readFileSync(f, 'utf8').replace(/^(?:placed|declined): .*\n/gm, '').replace(/^pending: /m, (m) => `${Object.entries(what).map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`).join('')}${m}`));
+  fs.renameSync(`${f}.new`, f); // as sutarta and git write it: an edit in place is noticed only at the next session's start
 }
 const YES = { by: 'Ben', date: '2026-12-01' }, NO = { ...YES, words: 'not here' };
 
