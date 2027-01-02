@@ -18,7 +18,8 @@ its messages look exactly like typed ones, and count as such for reasons and rem
 ## Decision
 - An option, "my word in a message is enough". **Off by default.** Only the person turns it on, in their own terminal
   (`sutarta trust on`): no approval in a session is enough for it, and no environment variable or repo setting sets it. It counts only in
-  the data folder it was turned on in, so a repo can't bring a folder with it on.
+  the data folder it was turned on in, so a folder that a repo brings with it on
+  counts only at a path the repo knew beforehand.
 - On: `end`, a `--replaces` that takes something away, and `place --decline` need no approval when the current message holds
   the words given with `--passed-on`, exactly. The hook checks it in every agent and allows that one command, once.
 - A message marked as another agent's counts only when the words **came in unmarked in the sender's own session** within the
