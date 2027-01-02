@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Changed
+
+- The agent is told to say so, in one short line, when a rule changed what it did.
+
 ## [0.17.0] - 2027-01-01
 
 ### Changed
