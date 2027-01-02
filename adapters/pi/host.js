@@ -57,6 +57,7 @@ export function createHost({ env: from = process.env, transcriptPath = null, age
   return {
     name: NAME,
     nested: isNested(from, NAME),
+    agentId: from.PASEO_AGENT_ID,
     knownHosts: KNOWN_HOSTS,
     dataRoot: data,
     givenData: data === given ? given : null,

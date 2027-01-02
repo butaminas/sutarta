@@ -98,6 +98,7 @@ export function createHost({ env: given = process.env, transcriptPath = null, en
     attended: attended(env),
     asks: true,
     nested: isNested(given, NAME),
+    agentId: given.PASEO_AGENT_ID,
     folderRules: scopedRules,
     agentCommit: /^\s*Co-Authored-By:.*(?:\bClaude\b|@anthropic\.com)|Generated with \[?Claude Code/im,
     pluginDir: path.resolve(HERE, '../..'),

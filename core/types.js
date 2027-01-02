@@ -103,7 +103,7 @@
  * @property {boolean} [learned]         a lesson from a failure was recorded
  * @property {boolean} [setup]           a shared space was set up or joined in this turn: no lesson is asked about
  * @property {string} [word]             what may be passed on of its message, whole, while the person allows that (trust.js)
- * @property {{ id: string, title: string, said: string }[]} [sent]  the same of the agents they named
+ * @property {{ id: string, title: string, said: string }[]} [sent]  the same of each agent that wrote a part of it
  * @property {boolean} [typed]           false: nobody typed this turn's message (a background agent's report, another session, a schedule)
  * @property {string} [said]             the message, secrets taken out and cut short (remarks.js)
  * @property {number} [judged]           when the background check of the message began (judge.js)

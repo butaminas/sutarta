@@ -21,7 +21,15 @@ its messages look exactly like typed ones, and count as such for reasons and rem
   the data folder it was turned on in, so a repo can't bring a folder with it on.
 - On: `end`, a `--replaces` that takes something away, and `place --decline` need no approval when the current message holds
   the words given with `--passed-on`, exactly. The hook checks it in every agent and allows that one command, once.
-- A message marked as another agent's doesn't count even then, unless the person named that agent (`sutarta trust <id>`).
+- A message marked as another agent's counts only when the words **came in unmarked in the sender's own session** within the
+  last day, or when the person named that agent (`sutarta trust <id>`: for a sender without sutarta, or of another kind, as
+  each kind has its own data folder). For the first:
+  - The sender's session is the one the marker names; sutarta there knows its own id from Paseo's `PASEO_AGENT_ID`.
+  - A marked message is never the source, nor one in a session known to be started from inside another agent.
+  - At least 16 characters: "yes, do that" says nothing of what it was for.
+  - While the option is on, unmarked messages are kept for this in one list per data folder, without secrets, at most a day.
+    Turning it off deletes the list.
+  - The list of what was done, and the next start, name the session.
 - The agent is asked once: are these the person's own words, or the wish of the one who passes them on? Code can't tell that;
   the agent judges.
 - All of it is named at the next start, listed by `sutarta list` for 90 days, and taken back with `sutarta restore <id>`,
@@ -37,6 +45,15 @@ its messages look exactly like typed ones, and count as such for reasons and rem
   on, and can be undone.
 - A session started from inside another kind of agent (Codex from Claude Code's shell, say) doesn't count messages as the
   person's word at all. One started by an agent of the same kind can't be told apart.
+- **"Came in unmarked in the sender's session" is not "a person typed it".** An agent that runs `claude -p "<any words>"` in
+  its shell starts a session with the same id, and the words come in there unmarked. Claude Code gives that session's hooks
+  the same variables as one that Paseo started, so sutarta can't leave it out. It opens no more than the unmarked message
+  above does.
+- **The marker's sender can be false.** A marker written inside a message has no effect: Paseo puts its own behind it, and
+  that one covers the whole text. But `paseo agent send` takes the sender from `PASEO_AGENT_ID` and doesn't check it, so an
+  agent can write under another's id. The words must still have come in there, so it can't make any up this way; it can use
+  words said there for another purpose: "end everything that was waiting for him", said about one project, in a second one.
+  The list then names the session the words came from, not the one that used them. (Read in Paseo's code, January 2027.)
 - 0001 stays true while the option is off. On, a hook still lifts nothing by itself: it checks the words, and the agent's own
   command ends the rule.
 - While it is on, the current message is kept in the session's state, without secrets, until the next one.

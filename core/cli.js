@@ -1096,7 +1096,7 @@ const commands = {
     else if (what) { if (!/^[\w-]{8,80}$/.test(what)) throw new Refusal(2, 'sutarta trust: on, off, the id of an agent, or remove <id>.'); save({ agents: [...new Set([...now.agents, what])] }); }
     const { words, agents } = trusts(dataRoot);
     out(`"My word in a message is enough" is ${words ? 'on' : 'off'} in ${host.words.agent} on this machine.${words ? '' : ` Only the person can turn it on, in their own terminal:\n${inTerminal(host, ['trust', 'on'])}`}
-Agents whose marked messages may pass your word on: ${agents.join(', ') || 'none'}.${agents.length && !words ? ' That counts only while it is on.' : ''}${words ? '\nA message without a sender\'s mark counts as yours: any program that can write into a session can end a rule this way, with words it makes up. What is done so is named at the next start and in sutarta list, and sutarta restore <id> takes it back.' : ''}`);
+Agents you named, whose marked messages may pass your word on: ${agents.join(', ') || 'none'}.${agents.length && !words ? ' That counts only while it is on.' : ''}${words ? `\nAnother agent's marked message counts when your words came in unmarked in its own session in ${host.words.agent} within the last day. What comes in unmarked is kept for that, for a day.\nA message without a sender's mark counts as yours: any program that can write into a session can end a rule this way, with words it makes up. What is done so is named at the next start and in sutarta list, and sutarta restore <id> takes it back.` : ''}`);
     return 0;
   },
 

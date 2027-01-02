@@ -157,6 +157,7 @@ The plugin itself edits instruction and memory files (these, plans, Claude's aut
 | `projects/<key>/sessions/<id>.lines.json` | Hashes of the lines in your instruction files at each turn's start, so your lines are told from Claude's, and keyed hashes of the strings in them that may be secrets. Hashes only. | 3 days |
 | `projects/<key>/state/` | Small per-project state: the last branch-merge check per hold, shared space consent, local changes to shared rules, the `CLAUDE.md` length you were last told about, which strings that may be secrets Claude was told about, and which it let into a rule (keyed hashes, the newest 500 of each, with the day) | While needed |
 | `projects/<key>/state/stats.json` | Only with usage stats on: counts per day (sessions, rules saved by kind, drafts brought up again, background check answers, blocks hit and lifted, holds started and ended, rules retired). Numbers only | The last 400 days; deleted when usage stats are off |
+| `words.json` | Only with "my word in a message is enough" on: the messages that came in unmarked in sessions run by Paseo, without secrets, so another session can tell that words passed on to it came in there | A day; deleted when you turn it off |
 | `timings.log` | Only with usage stats on: one line per hook that ran Node: the time, the hook, how many milliseconds. For the hook times in `sutarta report` | About 256 KB, then the older half goes; deleted when usage stats are off |
 | `projects/<key>/cache/` | An index of the parsed memories, so hooks don't reread every file. A memory that would put a secret in it is listed by name only and read from its file. | Rebuilt when memories change |
 | `hot/<key>` | The folders under which a file read can bring something up (a hold's folders, or the whole repo while a note can come up; `*` for every read); a read anywhere else doesn't start Node | While one is active |
@@ -305,11 +306,16 @@ Off by default. When you turn it on, a rule can end without the approval prompt,
 
 - **Turning it on:** `sutarta trust on` in your own terminal (ask the agent for the whole command). It is kept in sutarta's data folder, for each agent on its own. An approval in a session, an environment variable or a repo's setting can't turn it on.
 - **What it covers:** `sutarta end`, a `--replaces` that takes something away, and `place --decline`. The agent adds `--passed-on '<your words>'`, and they have to stand in the current message exactly. Before the first run the agent is asked once whether they are your own words or the wish of the one who passes them on.
-- **Messages from other agents:** one that Paseo marks as another agent's doesn't count, unless you named that agent: `sutarta trust <id>`.
+- **Messages from other agents:** one that Paseo marks as another agent's counts in two cases:
+  - **The words came in unmarked in the sender's own session** within the last day. So when you talk to one session and it writes to the others, there is nothing more to set up. They have to be at least 16 characters, so "yes, do that" proves nothing. Both sessions have to be of the same agent, as each has its own data folder: from Claude Code to Claude Code, not to Codex or pi.
+  - **You named that agent:** `sutarta trust <id>`. For a sender without sutarta, or of another kind.
+- **What is kept for that:** while the option is on, the messages that came in unmarked in sessions run by Paseo, in `words.json` in the data folder, without secrets, for a day. A message with a password in it may be left out whole; say it again without. Older ones go at the next message or session start in any project, and all of them when you turn it off.
 - **Afterwards:** all that was done this way is named at the next session start and in `sutarta list` (90 days), with the words and who passed them on. `sutarta restore <id>`, or "take that back", undoes it.
 - **Never this way:** the option itself, switching sutarta off, removing a shared space, git hooks, moving a rule out of a shared space, deleting the stats.
 
 **Know this before you turn it on:** a message without a sender's mark counts as yours. Any program that can write into a session, such as an orchestrator outside Paseo or an agent that starts another one, can then end a rule with words it makes up. sutarta can't tell those from yours; it can only show you what was done and take it back. A session that another kind of agent started from its shell (Codex from Claude Code, say) is left out; one of the same kind can't be told apart.
+
+The same goes for words that another agent passes on. That they came in unmarked in the sender's session doesn't prove that you typed them: an agent that runs `claude -p "<any words>"` in its shell has them come in unmarked under its own id. And an agent can send a message under another agent's id, so words you wrote in that session for one purpose can be used in another. What is done so is listed with the session it names.
 
 #### Switching sutarta off
 

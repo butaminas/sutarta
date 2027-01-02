@@ -71,6 +71,16 @@ export function saveSettings(data, change) {
   try { atomicWrite(settingsFile(data), JSON.stringify({ ...now, ...change }, null, 2) + '\n'); return { ok: true }; } catch (e) { return { error: messageOf(e) }; }
 }
 
+// What people wrote in the sessions of this data folder within the last day (trust.js), only while the option is on: one
+// list for all projects, as the one they talk to often sits in another.
+const wordsFile = (/** @type {string} */ data) => path.join(data, 'words.json');
+/** @param {string} data @returns {import('./trust.js').Word[]} */
+export const readWords = (data) => { const l = readJson(wordsFile(data), /** @type {import('./trust.js').Word[]} */ ([])); return Array.isArray(l) ? l.filter((e) => e && typeof e.text === 'string' && typeof e.agent === 'string') : []; };
+/** @param {string} data */
+export const dropWords = (data) => fs.rmSync(wordsFile(data), { force: true });
+/** @param {Store} store @param {string} data @param {(cur: import('./trust.js').Word[]) => import('./trust.js').Word[]} fn */
+export const updateWords = (store, data, fn) => store.withLock(() => { const l = fn(readWords(data)); if (l.length) store.safeWrite(wordsFile(data), `${JSON.stringify(l)}\n`); else dropWords(data); }, path.join(data, 'words.lock'));
+
 /** What a file of our own holds: its shape is the caller's word for it. @template T @param {string} file @param {T} fallback @returns {T} */
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }

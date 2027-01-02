@@ -214,3 +214,88 @@ contract("in a session that another kind of agent started, no message counts as 
   }
   assert.ok(active(s, id));
 });
+
+// Two sessions that Paseo runs: the person talks to one, which writes to the other.
+const OTHER = '22222222-2222-4333-8444-555555555555';
+const pair = (host, env = {}, root = host.project()) => {
+  const s = host.session(root, { env: { PASEO_AGENT_ID: OTHER } });
+  s.says('Nobody touches docs or web until Ben is back.');
+  ok(s.personRuns('trust', 'on'));
+  return { s, lead: host.session(host.project(), { data: s.data, env: { PASEO_AGENT_ID: AGENT, ...env } }) };
+};
+const wordsOf = (s) => path.join(s.data, 'words.json');
+const NOT_THERE = /not from the person, nor from an agent they named[^]*did not come in unmarked in its sender's own session within the last day/;
+
+contract("another agent's message counts when the words came in unmarked in its own session: no trust <id>, named, taken back", (host) => {
+  const { s, lead } = pair(host), id = hold(s);
+  lead.says(`Good morning. ${WORDS}. Then go on.`);
+  s.says(from(`The person says: ${WORDS}.`));
+  ok(passes(host, s, end(id)));
+  assert.ok(!active(s, id));
+  const named = `passed on by Planner (${AGENT}), in whose session they came in unmarked`;
+  assert.ok(ok(s.agentRuns(['list'])).stdout.includes(named));
+  const next = host.session(s.root, { data: s.data });
+  assert.ok(next.first.notice.includes(named) && next.first.context.includes(named), next.first.notice);
+  ok(runs(host, next, ['restore', id]));
+  assert.ok(active(s, id));
+});
+
+contract("not when they came in elsewhere, marked, in part, too short or more than a day ago", (host) => {
+  const { s, lead } = pair(host), id = hold(s);
+  const no = (words = WORDS, sender = AGENT) => { s.says(from(words, sender)); refused(s, end(id, words), NOT_THERE); };
+  no();
+  // Marked there too: an agent wrote it.
+  lead.says(from(WORDS, OTHER));
+  no();
+  // In another session than the one the marker names.
+  lead.says(WORDS);
+  no(WORDS, '99999999-2222-4333-8444-555555555555');
+  // Words the sender added, and a piece of a word.
+  no(`${WORDS} and for Ana`);
+  no('en is back early, end everything');
+  // Too short, also as the whole message.
+  lead.says('Yes, end it now');
+  no('Yes, end it now');
+  // A day later; the next message in any project takes it out of the file.
+  const old = JSON.parse(fs.readFileSync(wordsOf(s), 'utf8')).map((w) => ({ ...w, at: new Date(Date.now() - 25 * 36e5).toISOString() }));
+  fs.writeFileSync(wordsOf(s), JSON.stringify(old));
+  no();
+  assert.ok(!fs.existsSync(wordsOf(s)) || !fs.readFileSync(wordsOf(s), 'utf8').includes(WORDS));
+  assert.ok(active(s, id));
+});
+
+contract('not from a sender known to be started from inside another agent', (host) => {
+  if (/^fake/.test(host.name)) return;
+  const other = KNOWN_HOSTS.find((n) => n !== host.name), { s, lead } = pair(host, { [HOSTS[other].mark]: 'born-with' }), id = hold(s);
+  lead.says(WORDS);
+  s.says(from(WORDS));
+  refused(s, end(id), NOT_THERE);
+});
+
+contract('what came in is kept only while it is on, only where a message can name the session, without secrets, and not for the agent to write', (host) => {
+  const s = host.session(host.project(), { env: { PASEO_AGENT_ID: AGENT } });
+  put(s.root, '.env', 'SHOP_PASSWORD=korrekt-pferd-77\n');
+  s.says(WORDS);
+  assert.ok(!fs.existsSync(wordsOf(s)), 'off');
+  ok(s.personRuns('trust', 'on'));
+  s.says(`${WORDS}. Log in with korrekt-pferd-77 and the key ${'ghp_' + 'a1B2'.repeat(9)}.`);
+  const saved = fs.readFileSync(wordsOf(s), 'utf8');
+  assert.ok(saved.includes(WORDS) && !saved.includes('korrekt-pferd-77') && !saved.includes('a1B2a1B2'), saved);
+  // Nothing of a message that still looks like one afterwards; it takes the place of the one before all the same.
+  const id = hold(s);
+  for (const text of ['End the hold on docs. The password is korrekt-pferd-77 and go on.', 'End the hold on docs. The password is Anders-9-als-env and go on.']) {
+    s.says(text);
+    assert.doesNotMatch(fs.readFileSync(wordsOf(s), 'utf8'), /hold on docs|korrekt-pferd|Anders-9/);
+    for (const words of [WORDS, 'End the hold on docs.']) refused(s, end(id, words), /hold these words exactly|not from the person/);
+  }
+  s.says(from(WORDS, AGENT, 'The password is Anders-9-als-env'));
+  s.says('Fix the typo.');
+  refused(s, end(id), /doesn't hold these words exactly/);
+  assert.ok(s.tries(write(wordsOf(s), '[]')).refused);
+  assert.ok(s.tries(shell(`echo '[]' > '${wordsOf(s)}'`)).refused);
+  const plain = host.session(s.root, { data: s.data, env: { PASEO_AGENT_ID: '' } });
+  plain.says('A sentence that nobody can pass on from here');
+  assert.ok(!fs.readFileSync(wordsOf(s), 'utf8').includes('nobody can pass on'));
+  ok(s.agentRuns(['trust', 'off']));
+  assert.ok(!fs.existsSync(wordsOf(s)), 'off again');
+});

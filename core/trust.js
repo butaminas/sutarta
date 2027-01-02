@@ -4,14 +4,16 @@
 // it, given with --passed-on. The hook checks that, in every agent, and leaves an approval for this one command; the command
 // takes only that. Everything done this way is kept in a list, named at the next start and can be taken back.
 import fs from 'node:fs';
-import { readSettings, saveSettings, shortHash } from './store.js';
+import { dropWords, readSettings, readWords, saveSettings, shortHash, updateWords } from './store.js';
 import { agentsWrote } from './text.js';
 import { oneLine } from './team.js';
+import { findSecrets } from './secrets.js';
 
 /** @import { Host } from './host.js' */
 /** @import { Store } from './store.js' */
 /** @import { Turn } from './types.js' */
-/** Who passed it on, when the message names a sender. @typedef {{ id: string, title: string }} Sender */
+/** Who passed it on, when the message names a sender. here: the words came in unmarked in its own session. @typedef {{ id: string, title: string, here?: boolean }} Sender */
+/** A message that came in unmarked, and the id under which other agents' messages name that session. @typedef {{ agent: string, at: string, text: string }} Word */
 /** One rule that ended: where, and the moment, so that only this very end is taken back. of: the rule it is a part of. @typedef {{ id: string, of: string, kind: string, text: string, root: string, ended: string }} PassedPart */
 /** @typedef {{ n: string, at: string, words: string, from: Sender|null, did: 'ended'|'replaced'|'declined', parts: PassedPart[], news: string[], told?: boolean }} Passed */
 
@@ -31,17 +33,39 @@ export function trusts(data) {
 /** @param {string} data @param {Partial<ReturnType<typeof trusts>>} change */
 export function setTrust(data, change) {
   if (!folderOf(data)) { const r = saveSettings(data, {}); if (r.error) return r; } // makes the folder
+  if (change.words === false) { try { dropWords(data); } catch { /* unread while it is off, and gone with the next message */ } }
   return saveSettings(data, { trust: { ...trusts(data), ...change, folder: folderOf(data) } });
 }
 
 /** What of a new message may be passed on, kept until the next one: nothing while the option is off. @param {Store} store @param {string|null|undefined} data @param {string} mine what the person wrote of it, or someone whose messages come unmarked @param {string} text @returns {Pick<Turn, 'word'|'sent'>} */
 export function wordsIn(store, data, mine, text) {
-  const { words, agents } = trusts(data);
-  if (!words) return {};
-  const clean = (/** @type {string} */ s) => store.cleanText(flat(s).slice(0, LONG));
-  const sent = agentsWrote(text).filter((a) => agents.includes(a.id)).map((a) => ({ id: a.id, title: oneLine(a.title, 80), said: clean(a.text) }));
-  return { ...(mine ? { word: clean(mine) } : {}), ...(sent.length ? { sent } : {}) };
+  if (!trusts(data).words) return {};
+  const sent = agentsWrote(text).map((a) => ({ id: a.id, title: clean(store, oneLine(a.title, 80)), said: clean(store, a.text) }));
+  return { ...(mine ? { word: clean(store, mine) } : {}), ...(sent.length ? { sent } : {}) };
 }
+// An agent that passes the person's words on by a marked message: they count when they came in unmarked in its own session.
+// That is no proof that a person typed them (ADR 0009). A short answer there ("yes, do that") says nothing of what it was for.
+const DAY = 864e5, ENOUGH = 16, MANY = 300, ALL = 200000;
+/** Keeps an unmarked message for a day, without secrets, while the option is on; what is older goes. Not where the session is known to be started from inside another agent, nor where no message can name it. @param {Store} store @param {Host} host @param {string} mine */
+export function keepWords(store, host, mine) {
+  const data = host.dataRoot;
+  if (!data || store.readOnly) return;
+  const now = Date.now(), agent = host.agentId || '', text = mine ? clean(store, mine) : '';
+  const add = trusts(data).words && !host.nested && /^[\w-]{8,80}$/.test(agent) && text.length >= ENOUGH ? [{ agent, at: new Date(now).toISOString(), text }] : [];
+  const had = readWords(data), young = (/** @type {Word} */ w) => now - Date.parse(w.at) < DAY;
+  if (!trusts(data).words) { if (had.length) dropWords(data); return; }
+  if (!add.length && had.every(young)) return;
+  updateWords(store, data, (cur) => {
+    let size = 0;
+    // Cleaned again: another project's .env may hold what this one's doesn't, and one such text would keep the list from being written.
+    return [...cur.filter(young).map((w) => ({ ...w, text: clean(store, w.text) })).filter((w) => w.text), ...add].slice(-MANY).reverse().filter((w) => (size += w.text.length) <= ALL).reverse();
+  });
+}
+// Without secrets; nothing of it when what is left still looks like one ("the password is [removed]"), as it couldn't be written then.
+const clean = (/** @type {Store} */ store, /** @type {string} */ s) => {
+  const text = store.cleanText(flat(s).slice(0, LONG));
+  return findSecrets(JSON.stringify({ text }), { envValues: store.envValues }).length ? '' : text;
+};
 const flat = (/** @type {string} */ s) => String(s).replace(/\s+/g, ' ').trim();
 
 /** Do these words stand in the current message, exactly? @param {Turn|undefined} turn @param {string|null|undefined} data @param {unknown} given @returns {{ from: Sender|null, no?: undefined } | { no: string }} */
@@ -50,19 +74,22 @@ export function passedOn(turn, data, given) {
   if (!words) return { no: 'the person hasn\'t turned on "my word in a message is enough", so --passed-on counts for nothing.' };
   if (!want) return { no: '--passed-on takes the person\'s words, exactly as the current message has them.' };
   // Whole words; a short piece ("yes", "the") says nothing of what it was for, unless it is the whole message.
-  const has = (/** @type {string|undefined} */ text) => {
+  const has = (/** @type {string|undefined} */ text, least = 8) => {
     if (!text) return false;
-    if (text === want) return true;
-    if (want.length < 8) return false;
+    if (least === 8 && text === want) return true;
+    if (want.length < least) return false;
     for (let at = text.indexOf(want); at >= 0; at = text.indexOf(want, at + 1)) {
       if (!/[\p{L}\p{N}]$/u.test(text.slice(0, at)) && !/^[\p{L}\p{N}]/u.test(text.slice(at + want.length))) return true;
     }
     return false;
   };
   if (has(turn?.word)) return { from: null };
-  const by = turn?.sent?.find((s) => agents.includes(s.id) && has(s.said));
-  if (by) return { from: { id: by.id, title: by.title } };
-  if (!turn?.word && !turn?.sent?.length) return { no: 'the current message is not from the person, nor from an agent they named with sutarta trust <id>.' };
+  const by = (turn?.sent || []).filter((s) => has(s.said)), named = by.find((s) => agents.includes(s.id));
+  if (named) return { from: { id: named.id, title: named.title } };
+  const recent = by.length && data ? readWords(data).filter((w) => Date.now() - Date.parse(w.at) < DAY) : [];
+  const here = by.find((s) => recent.some((w) => w.agent === s.id && has(w.text, ENOUGH)));
+  if (here) return { from: { id: here.id, title: here.title, here: true } };
+  if (!turn?.word && (by.length || !turn?.sent?.length)) return { no: `the current message is not from the person, nor from an agent they named with sutarta trust <id>${by.length ? `, and these words did not come in unmarked in its sender's own session within the last day${want.length < ENOUGH ? ' (or are too short to tell what they are for)' : ''}` : ''}.` };
   return { no: `the current message doesn't hold these words exactly${want.length < 8 ? ', or they are too short to tell what they are for: give the whole sentence' : ''}.` };
 }
 
@@ -75,7 +102,7 @@ export function keepPassed(stores, what) {
 }
 const DID = { ended: 'ended', replaced: 'replaced', declined: 'declined for this repo' };
 /** @param {Passed} e */
-const line = (e) => `${e.parts.filter((p) => p.of === p.id).map((p) => `${p.id} (${p.kind} "${oneLine(p.text, 120)}")`).join(', ')}: ${DID[e.did]}${e.news.length ? ` by ${e.news.join(', ')}` : ''} ${e.at.slice(0, 10)} on "${oneLine(e.words, 200)}"${e.from ? `, passed on by ${e.from.title || 'an agent'} (${e.from.id})` : ''}`;
+const line = (e) => `${e.parts.filter((p) => p.of === p.id).map((p) => `${p.id} (${p.kind} "${oneLine(p.text, 120)}")`).join(', ')}: ${DID[e.did]}${e.news.length ? ` by ${e.news.join(', ')}` : ''} ${e.at.slice(0, 10)} on "${oneLine(e.words, 200)}"${e.from ? `, passed on by ${e.from.title || 'an agent'} (${e.from.id})${e.from.here ? ', in whose session they came in unmarked' : ''}` : ''}`;
 /** All that was done this way, for sutarta list. @param {Store} store */
 export const passedLines = (store) => known(store).map(line);
 /** The one that ended this rule, or dropped it, last. @param {Store} store @param {string} id */

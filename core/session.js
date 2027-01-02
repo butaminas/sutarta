@@ -46,7 +46,7 @@ import { asksOnce, doubleIds, doublesLine, endSaid, idsIn, oldAndNew, oldMark } 
 import { endedFrom, endings, endShown, howMany, idsOf, listLines, listShown, mark, toEndAll, tooMuch } from './ending.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
-import { PASSED, passedNews, passedOn, trusts, trustLine, withoutPassed, wordsIn } from './trust.js';
+import { PASSED, keepWords, passedNews, passedOn, trusts, trustLine, withoutPassed, wordsIn } from './trust.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env, Host, ToolCall } from './host.js' */
@@ -630,6 +630,7 @@ export function sessionStart(ctx, { source = null } = {}) {
     out.notice = [out.notice, host.attended !== false && broken, news?.notice, apartNews(store, host), heldNews(store, host), endedNews(store, host), leftNews(store, host, left)].filter(Boolean).join('\n') || undefined;
     if (!out.notice) delete out.notice;
     lines.push(unreadLines(store, host));
+    try { keepWords(store, host, ''); } catch { /* with the next message */ }
     const done = passedNews(store, host);
     if (done) { lines.push(done.line); out.notice = [out.notice, done.notice].filter(Boolean).join('\n'); }
     lines.push(trustLine(host.dataRoot));
@@ -738,6 +739,7 @@ export function prompt(ctx, text, { planning = false } = {}) {
     let remark = null;
     if (level === 'strong') { try { remark = keepRemark(store, mine, sid); } catch { /* not kept */ } }
     const job = mine && !off ? jobFor(ctx, mine, p) : null;
+    try { keepWords(store, host, mine); } catch { /* then it can't be passed on by another agent */ }
     store.updateSession(sid, (cur) => {
       if (cur.turn && cur.turn.typed !== false) cur.prev = cur.turn; // turns nobody typed don't come between
       cur.turn = { p, ...(mine ? { said: cleanSaid(store, mine) } : { typed: false }), ...wordsIn(store, host.dataRoot, mine, prompt), cue: level, remark, open: [...drafts.map((r) => r.id), ...(remark ? [remark] : [])], ...(job ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null };
