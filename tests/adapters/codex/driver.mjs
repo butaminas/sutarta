@@ -109,7 +109,7 @@ export default {
         return Object.fromEntries([...inFront().matchAll(/\b(SUTARTA_\w+)='([^']*)'/g)].map((m) => [m[1], m[2]]));
       },
       agentRuns: (args) => agentShell(`sutarta ${words(args)}`),
-      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_HOST: 'codex', SUTARTA_DATA: data, ...inTerminal() } }),
+      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env, SUTARTA_HOST: 'codex', SUTARTA_DATA: data, ...inTerminal() }, ...(args[0] === 'trust' ? { input: 'yes\n' } : {}) }),
     };
   },
 };

@@ -20,7 +20,7 @@ fs.symlinkSync(process.execPath, path.join(bin, 'node'));
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/zsh'].filter((f) => fs.existsSync(f));
 /** What the person's own terminal has. */
 const theirEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:SUTARTA|CLAUDE|CODEX|PLUGIN|PI)(?:_|CODE|$)/.test(k))), PATH: `${bin}:/usr/bin:/bin`, ...inTerminal() });
-const theirs = (line, cwd, sh = SHELLS.at(-1), more = {}) => spawnSync(sh, ['-c', line], { cwd, encoding: 'utf8', env: { ...theirEnv(), ...more } });
+const theirs = (line, cwd, sh = SHELLS.at(-1), more = {}) => spawnSync(sh, ['-c', line], { cwd, encoding: 'utf8', input: 'yes\n', env: { ...theirEnv(), ...more } });
 
 /** The one command for their terminal in a text, whole. */
 function given(text) {

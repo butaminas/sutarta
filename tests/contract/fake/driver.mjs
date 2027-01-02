@@ -60,7 +60,7 @@ const fake = {
       approval: () => approval,
       handed,
       agentRuns: (args, approved) => (approved ? agentShell(approval) : node(['cli', ...args], { cwd: root, env: inShell() })),
-      personRuns: (...args) => node(['cli', ...args], { cwd: root, env: { ...process.env, ...env, FAKE_ASKS: asks, SUTARTA_HOST: 'fake', SUTARTA_DATA: data, ...inTerminal() } }),
+      personRuns: (...args) => node(['cli', ...args], { cwd: root, env: { ...process.env, ...env, FAKE_ASKS: asks, SUTARTA_HOST: 'fake', SUTARTA_DATA: data, ...inTerminal() }, ...(args[0] === 'trust' ? { input: 'yes\n' } : {}) }),
     };
   },
 };

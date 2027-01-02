@@ -210,3 +210,7 @@ test('a .env value the text breaks is taken out whole, and nothing beside it', (
   assert.equal(withoutBroken('Say heftig klammer-88\n regal now, heron-in-\nwinter and the heron-in-winters', envValues), 'Say [removed] now, [removed] and the heron-in-winters');
   assert.equal(withoutBroken('Nothing here', envValues), 'Nothing here');
 });
+
+test('characters nobody sees hide no .env value, also those outside the basic plane', () => {
+  for (const c of ['\u200b', '\u00ad', '\u{E0020}']) assert.equal(withoutBroken(`😀 heron-in-${c}winter 😀`, [{ value: 'heron-in-winter', strong: false }]), '😀 [removed] 😀');
+});

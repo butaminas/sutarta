@@ -18,7 +18,7 @@ its messages look exactly like typed ones, and count as such for reasons and rem
 ## Decision
 - An option, "my word in a message is enough". **Off by default.** Only the person turns it on, in their own terminal
   (`sutarta trust on`). The command itself refuses it, and naming an agent, where input and output aren't a terminal, as in
-  an agent's shell. No approval in a session is enough for it, and no environment variable or repo setting sets it. It counts only in
+  an agent's shell, and waits for a typed "yes" where they are. No approval in a session is enough for it, and no environment variable or repo setting sets it. It counts only in
   the data folder it was turned on in, so a folder that a repo brings with it on
   counts only at a path the repo knew beforehand.
 - On: `end`, a `--replaces` that takes something away, and `place --decline` need no approval when the current message holds
@@ -65,7 +65,7 @@ its messages look exactly like typed ones, and count as such for reasons and rem
 - 0001 stays true while the option is off. On, a hook still lifts nothing by itself: it checks the words, and the agent's own
   command ends the rule.
 - **An agent that opens a terminal of its own can still turn it on** (with `script`, `expect` or a pty from a program), or make
-  Node believe it has one. The hook refuses the plain command and the plain ways to hide it, and no list of patterns can name
+  Node believe it has one. In a terminal window that is open already, the question stands before the person. The hook refuses the plain command and the plain ways to hide it, and no list of patterns can name
   every way to build a command. So this stops an agent that takes a shortcut, not one set on getting around it.
 - A part of a sentence still passes where its signs look like an end: an abbreviation before a capital letter ("Dr. …"), a
   line broken in the middle of a sentence by hand, a quote inside one (Don't "end everything" yet). A full stop before a small

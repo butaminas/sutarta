@@ -74,7 +74,7 @@ export default {
       approval: () => null,
       handed: () => handed,
       agentRuns: (args) => agentShell(`sutarta ${words(args)}`),
-      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...clean(), ...env, SUTARTA_HOST: 'pi', SUTARTA_DATA: data, ...inTerminal() } }),
+      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...clean(), ...env, SUTARTA_HOST: 'pi', SUTARTA_DATA: data, ...inTerminal() }, ...(args[0] === 'trust' ? { input: 'yes\n' } : {}) }),
     };
   },
 };

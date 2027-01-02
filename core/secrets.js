@@ -523,7 +523,8 @@ const UNSEEN = /[\s\p{Default_Ignorable_Code_Point}]/u;
 /** A text without the .env values in it that it breaks with a space or a new line, or that have some themselves: both are compared without any, and without characters nobody sees. Of a sure one also a longer piece; any other only whole and as words of its own. @param {string} text @param {EnvValue[]} [envValues] */
 export function withoutBroken(text, envValues = []) {
   const s = String(text), at = [], bare = [];
-  for (let i = 0; i < s.length; i++) if (!UNSEEN.test(s[i])) { at.push(i); bare.push(s[i]); }
+  let i = 0;
+  for (const c of s) { if (!UNSEEN.test(c)) for (let k = 0; k < c.length; k++) { at.push(i + k); bare.push(c[k]); } i += c.length; }
   const all = bare.join('');
   /** @type {Span[]} */
   const spans = [];

@@ -69,11 +69,12 @@ export function keepWords(store, host, mine, whole = mine) {
 // Without secrets: looked for in the text as it came in, and again on one line; cut only then, as a piece of one isn't found. Its line breaks stay: a sentence may end there.
 // Nothing of it when what is left still looks like one, as it couldn't be written then.
 const clean = (/** @type {Store} */ store, /** @type {string} */ s) => {
+  // A key that goes over two lines, or holds a character nobody sees: found only without them, and then nothing of the message is kept.
+  const raw = String(s), joined = raw.replace(/\s*[\n\r\u2028\u2029][\s>]*|\p{Default_Ignorable_Code_Point}/gu, '');
+  if (joined !== raw && findSecrets(joined, { kinds: ['shape'] }).some((f) => !raw.includes(joined.slice(f.start, f.end)))) return '';
   const lines = store.cleanText(withoutBroken(s, store.envValues)).trim().replace(/[^\S\n\r\u2028\u2029]+/g, ' ').replace(/ ?[\n\r\u2028\u2029]\s*/g, '\n');
   const one = store.cleanText(flat(lines)), all = one === flat(lines) ? lines : one, text = all.length > LONG ? `${all.slice(0, LONG)} [cut]` : all;
-  // A key that goes over two lines, or holds a character nobody sees, is found only without them.
-  const joined = lines.replace(/[\n\p{Default_Ignorable_Code_Point}]/gu, '');
-  return findSecrets(JSON.stringify({ text }), { envValues: store.envValues }).length || findSecrets(joined, { kinds: ['shape'] }).length ? '' : text;
+  return findSecrets(JSON.stringify({ text }), { envValues: store.envValues }).length ? '' : text;
 };
 const flat = (/** @type {string} */ s) => String(s).replace(/\s+/g, ' ').trim();
 
@@ -94,7 +95,7 @@ export function passedOn(turn, data, given) {
   };
   // And whole sentences of the message they came in as: "end everything" out of "Don't end everything yet" says the opposite.
   const whole = (/** @type {string|undefined} */ text, least = 8) => has(text, least) && wholeSentences(text || '', want);
-  const PART = { no: 'these words are only a part of what was written. Give whole sentences of that message, from where the first starts to where the last ends, with their signs.' };
+  const PART = { no: 'these words are only a part of what was written. Give whole sentences of that message, copied exactly as written there, from where the first starts to where the last ends, with all that stands around them on the line: full stops, quotes, ** and emoji.' };
   if (whole(turn?.word)) return { from: null };
   const by = (turn?.sent || []).filter((s) => has(s.said)), named = by.filter((s) => agents.includes(s.id)), good = named.find((s) => whole(s.said));
   if (good) return { from: { id: good.id, title: good.title } };

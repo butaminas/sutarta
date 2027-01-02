@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { workspace } from '../lib/workspace.mjs';
-import { REPO } from '../helpers.mjs';
+import { spawnSync } from 'node:child_process';
+import { REPO, inTerminal } from '../helpers.mjs';
 import { HOSTS, KNOWN_HOSTS } from '../../adapters/index.js';
 import { contract as onAll, withAsking, commandOf, shell, edit, write, ok, idIn, kept, put } from './drivers.mjs';
 
@@ -303,6 +304,13 @@ contract('what came in is kept only while it is on, only where a message can nam
   const plain = host.session(s.root, { data: s.data, env: { PASEO_AGENT_ID: '' } });
   plain.says('A sentence that nobody can pass on from here');
   assert.ok(!fs.readFileSync(wordsOf(s), 'utf8').includes('nobody can pass on'));
+  // A key over two lines, or with a character nobody sees in it, also when its first part is a key by itself.
+  const key = 'ghp_' + 'a1B2c3D4'.repeat(5), before = fs.readFileSync(wordsOf(s), 'utf8');
+  for (const gap of ['\n', '\r\n  ', '\n> ', '\u200b', '\u{E0020}']) for (const at of [8, 20]) {
+    s.says(`${WORDS}. Key ${key.slice(0, at)}${gap}${key.slice(at)} here`);
+    assert.doesNotMatch((fs.readFileSync(wordsOf(s), 'utf8') + sessions(s)).replace(/"said":"[^"]*"/g, ''), /c3D4a1B2/, JSON.stringify(gap) + at);
+  }
+  assert.equal(fs.readFileSync(wordsOf(s), 'utf8'), before);
   ok(s.agentRuns(['trust', 'off']));
   assert.ok(!fs.existsSync(wordsOf(s)), 'off again');
 });
@@ -396,7 +404,13 @@ contract('however the command is built, the option is turned on, and an agent na
     if (!line.endsWith('/dev/null')) assert.match(r.stdout + r.stderr, /nothing was changed. Only the person can do that, typed in a terminal window of their own/, line);
     assert.doesNotMatch(fs.existsSync(path.join(s.data, 'settings.json')) ? fs.readFileSync(path.join(s.data, 'settings.json'), 'utf8') : '', /"words": true|11111111/, line);
   }
-  // The same line does it where there is one, so it was the terminal that was missing.
+  // In a terminal, but without the person's yes: as in a window the agent borrowed.
+  for (const said of ['', '\n', 'no\n', 'y\n']) {
+    const r = spawnSync(path.join(REPO, 'scripts/sutarta'), ['trust', 'on'], { cwd: s.root, encoding: 'utf8', input: said, env: { ...Object.fromEntries(['PATH', 'HOME', 'TEST_USER_HOME'].map((k) => [k, process.env[k]])), ...inTerminal(), SUTARTA_HOST: host.name.replace(/,.*/, ''), SUTARTA_DATA: s.data } });
+    assert.match(r.stdout + r.stderr, /type yes: [^]*nothing was changed, as the answer was not yes/, JSON.stringify(said));
+  }
+  assert.match(ok(s.agentRuns(['trust'])).stdout, /is off/);
+  // The same line does it with both, so it was those that were missing.
   ok(s.personRuns('trust', AGENT));
   assert.match(ok(s.personRuns('trust', 'on')).stdout, new RegExp(`is on[^]*${AGENT}`));
 });

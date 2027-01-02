@@ -116,15 +116,15 @@ export function personWrote(text) {
 }
 // Where a sentence starts and ends, by its signs alone: the ends of the text and of a line, what ends a sentence in any
 // script, a quote that opens or closes, a mark of a list. No word of any language counts.
-const TERM = '[\\p{Sentence_Terminal}…‥]', QUOTE = '\\p{Quotation_Mark}', CLOSED = `(?:${QUOTE}|[)\\]])*`;
+const TERM = '[\\p{Sentence_Terminal}…‥]', QUOTE = '\\p{Quotation_Mark}', CLOSED = `(?:${QUOTE}|[)\\]*_\`~])*`;
 const MARK = '(?:[-*+•·‣◦▪●○■□–—>#]+|\\[[ xX]?\\]|(?:\\d{1,3}|\\p{L})[.)])';
 const STARTS = new RegExp(`(?:^|\\n|${TERM}${CLOSED}\\s+|(?![.!?])${TERM}${CLOSED}\\s*|(?<![\\p{L}\\p{N}])${QUOTE}|[\\p{Pi}「『《]|«\\s)$|(?:^|\\n)\\s*(?:${MARK}\\s+)+$|(?:^|\\n)\\s+$`, 'u');
-const ENDS = new RegExp(`^(?:[^\\S\\n]*(?:$|\\n)|[^\\S\\n]*${TERM}+${CLOSED}(?:$|\\s)|[^\\S\\n]*(?![.!?])${TERM}|${QUOTE}(?![\\p{L}\\p{N}])|[」』》]|\\s»)`, 'u');
+const ENDS = new RegExp(`^(?:[*_\`~]*[^\\S\\n]*(?:$|\\n)|[^\\S\\n]*${TERM}+${CLOSED}(?:$|\\s)|[^\\S\\n]*(?![.!?])${TERM}|${QUOTE}(?![\\p{L}\\p{N}])|[」』》]|\\s»)`, 'u');
 const LISTED = new RegExp(`(?:^|\\n)\\s*(?:${MARK}\\s+)+$`, 'u');
-const EDGES = [new RegExp(`^(?:\\s|${QUOTE}|${MARK}\\s)+`, 'u'), new RegExp(`(?:\\s|${QUOTE}|${TERM})+$`, 'u')];
+const EDGES = [new RegExp(`^(?:\\s|${QUOTE}|${MARK}\\s)+`, 'u'), new RegExp(`(?:\\s|${QUOTE}|${TERM}|[*_\`~])+$`, 'u')];
 const ASKED = /^[^\p{L}\p{N}]*?[?？﹖؟⁇⁈⁉‽՞፧⸮]/u;
-// "etc. only when", "docs... not yet": behind a full stop in the line, a small letter goes on with the sentence.
-const DOTS = '[.…‥．｡]', GOES_ON = [new RegExp(`${DOTS}${CLOSED}[^\\S\\n]+${CLOSED}$`, 'u'), new RegExp(`^[^\\S\\n]*${DOTS}+${CLOSED}[^\\S\\n]+${CLOSED}\\p{Ll}`, 'u')];
+// "etc. only when", "docs... not yet": behind a full stop in the line, a small letter goes on with the sentence, and so may a number.
+const DOTS = '[.…‥．｡]', GOES_ON = [new RegExp(`${DOTS}${CLOSED}[^\\S\\n]+${CLOSED}$`, 'u'), new RegExp(`^[^\\S\\n]*${DOTS}+${CLOSED}[^\\S\\n]+${CLOSED}[\\p{Ll}\\p{Nd}]`, 'u')];
 /** Do these words stand in the text as one or more whole sentences? Line breaks count in the text and not in the words. @param {string} text @param {string} words on one line */
 export function wholeSentences(text, words) {
   const line = text.replace(/\n/g, ' '), core = words.replace(EDGES[0], ''), from = words.length - core.length, size = core.replace(EDGES[1], '').length;

@@ -1097,8 +1097,14 @@ const commands = {
   // "My word in a message is enough", and the agents whose messages may carry it. On: only from the person's own terminal (approval.js).
   trust({ pos: [what, id] }) {
     const now = trusts(dataRoot), save = (/** @type {Partial<typeof now>} */ change) => { const r = setTrust(dataRoot, change); if (r.error) throw new Refusal(1, `sutarta trust: not saved: ${r.error}.`); };
-    // Whatever the line that runs it looks like: an agent's shell has no terminal. One that opens its own isn't stopped by this (ADR 0009).
-    if (what && !['off', 'remove'].includes(what) && !(tty.isatty(0) && tty.isatty(1))) throw new Refusal(2, `sutarta trust: nothing was changed. Only the person can do that, typed in a terminal window of their own:\n${inTerminal(host, ['trust', String(what)])}`);
+    // Whatever the line that runs it looks like: an agent's shell has no terminal, and in a window it borrows the question
+    // stands before the person. One that opens its own isn't stopped by this (ADR 0009).
+    if (what && !['off', 'remove'].includes(what)) {
+      const no = (/** @type {string} */ why) => new Refusal(2, `sutarta trust: nothing was changed${why}. Only the person can do that, typed in a terminal window of their own:\n${inTerminal(host, ['trust', String(what)])}`);
+      if (!(tty.isatty(0) && tty.isatty(1))) throw no('');
+      fs.writeSync(1, `${what === 'on' ? 'From now on your word in a message is enough to end a rule, without a question to you.' : `Messages from the agent ${oneLine(what, 80)} may then pass your word on.`}\nIf you didn't start this yourself, an agent did: press Enter. To go on, type yes: `);
+      if (typedLine().trim().toLowerCase() !== 'yes') throw no(', as the answer was not yes');
+    }
     if (what === 'on') save({ words: true });
     else if (what === 'off') save({ words: false });
     else if (what === 'remove') { if (!id || !now.agents.includes(id)) throw new Refusal(2, `sutarta trust: ${id ? `${oneLine(id, 80)} isn't on the list` : 'remove takes the id of an agent'}.`); save({ agents: now.agents.filter((a) => a !== id) }); }
@@ -1474,6 +1480,16 @@ function approved(argv, rule = '') {
   }
   if (sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token, rule)) return true;
   return byPerson(argv);
+}
+/** A line typed in the terminal. */
+function typedLine() {
+  const b = Buffer.alloc(200);
+  for (;;) {
+    try { return b.toString('utf8', 0, fs.readSync(0, b)).split('\n')[0]; } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EAGAIN') return '';
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
 }
 // Does a person run it themselves? Not with a session's variable or any agent CLI's mark set, whichever host the
 // environment names: an agent can name another one. The one exception is what they type into a session's own shell
