@@ -30,6 +30,11 @@ its messages look exactly like typed ones, and count as such for reasons and rem
   - While the option is on, unmarked messages are kept for this in one list per data folder, without secrets, at most a day.
     Turning it off deletes the list.
   - The list of what was done, and the next start, name the session.
+- The words are **whole sentences of the message they came in as**: "end everything that was waiting for Ben" out of "Don't end
+  everything that was waiting for Ben yet" says the opposite. Where a sentence starts and ends is read from signs only (the
+  ends of the text and of a line, what ends a sentence in any script, quotes, list marks), from no word of any language. For
+  words another agent passes on, the message in the sender's session counts. What is asked and listed is then the whole
+  sentence. A message without such signs may have to go the normal way.
 - The agent is asked once: are these the person's own words, or the wish of the one who passes them on? Code can't tell that;
   the agent judges.
 - All of it is named at the next start, listed by `sutarta list` for 90 days, and taken back with `sutarta restore <id>`,
@@ -57,6 +62,8 @@ its messages look exactly like typed ones, and count as such for reasons and rem
   other's id and a message sent under it, it can make words up in the other's name too. (Read in Paseo's code, January 2027.)
 - 0001 stays true while the option is off. On, a hook still lifts nothing by itself: it checks the words, and the agent's own
   command ends the rule.
+- A sentence can still mean something else with the one beside it: "End everything that was waiting for Ben. But only tomorrow."
+  Code can't tell that; the agent judges, and the list shows what was given.
 - While it is on, the current message is kept in the session's state, without secrets, until the next one or until it is
   turned off.
 - A message with a marker that can't be read (a line ending changed on the way, text added behind it) is nobody's: its words

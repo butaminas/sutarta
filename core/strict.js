@@ -326,14 +326,26 @@ const ID = /^\d{8}-[0-9a-f]{8}$/;
 export function endsPlainly(line, kindOf, hostEnv) {
   try { return plainEnds(line, kindOf, hostEnv); } catch { return false; }
 }
-/** Is the program, or what it is told to do, worked out by the shell in a line that names sutarta (sutarta $V, $S on, sutarta "$@", … | xargs sutarta)? @param {string} line */
+// The command by any of its names, as a program or as the script an interpreter runs.
+const OURS = /(?:^|\/)(?:sutarta|cli\.js|entry\.cjs)$/i;
+/** Does sutarta run in this line with a command the shell works out (sutarta $V, $S on with S=sutarta, sutarta "$@", … | xargs sutarta)? Never for a line that only names it. @param {string} line */
 export function hidesVerb(line) {
   if (!NAMED.test(line)) return false;
   let parts;
   try { parts = strictParts(line, 0, true); } catch { parts = null; }
-  return !!parts?.some((part) => {
-    const { words: [program, verb], name } = runOf(part);
-    return name === 'sutarta' ? !!verb?.live || (!verb && part.words.some((w) => w.text === 'xargs')) : !!program?.live && !!verb && (verb.live || /^(?:end|move|trust|remember|place)$/i.test(verb.text));
+  // Not readable: only what stands right behind the name.
+  if (!parts) return /(?:sutarta|\bcli\.js|\bentry\.cjs)["']?[ \t]+(?:cli[ \t]+)?[^\s;&|<>]*[$`]/i.test(line);
+  const runs = parts.map((part) => ({ part, ...runOf(part) }));
+  // Is this variable given something that names sutarta here? $@ and $1: by set.
+  const ours = (/** @type {string} */ v) => runs.some(({ part, sets, words, name }) => (/^(?:\d+|[@*])$/.test(v) ? name === 'set' && NAMED.test(part.raw)
+    : [...sets, ...words].some((w) => w.raw.startsWith(`${v}=`) && NAMED.test(w.raw)) || (/^(?:for|read)$/.test(name) && words.some((w) => w.text === v) && NAMED.test(part.raw))));
+  return runs.some(({ part, words, name }) => {
+    const [program] = words;
+    if (program?.live && !OURS.test(program.text)) return NAMED.test(program.raw) || [...program.raw.matchAll(/\$\{?(\w+|[@*])/g)].some((m) => ours(m[1]));
+    const at = words.findIndex((w) => OURS.test(w.text));
+    if (at < 0 || (at > 0 && !SHELL.test(name) && !INTERPRETER.test(name))) return false;
+    const rest = words.slice(at + 1).filter((w, k) => k > 0 || w.text !== 'cli');
+    return rest.length ? rest[0].live || (rest[0].text.startsWith('-') && rest.some((w) => w.live)) : part.words.some((w) => w.text === 'xargs');
   });
 }
 /** @param {string} line @param {(id: string) => string|null} kindOf @param {RegExp} [hostEnv] */

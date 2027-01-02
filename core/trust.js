@@ -5,7 +5,7 @@
 // takes only that. Everything done this way is kept in a list, named at the next start and can be taken back.
 import fs from 'node:fs';
 import { dropWords, forgetTurns, readSettings, readWords, saveSettings, shortHash, updateWords } from './store.js';
-import { agentsWrote, unreadMarker } from './text.js';
+import { agentsWrote, unreadMarker, wholeSentences } from './text.js';
 import { oneLine } from './team.js';
 import { findSecrets, withoutBroken } from './secrets.js';
 
@@ -66,10 +66,11 @@ export function keepWords(store, host, mine, whole = mine) {
     return [...cur.filter(young).map((w) => ({ ...w, text: clean(store, w.text) })).filter((w) => w.text), ...add].slice(-MANY).reverse().filter((w) => (size += w.text.length) <= ALL).reverse();
   });
 }
-// Without secrets: looked for in the text as it came in, and again on one line; cut only then, as a piece of one isn't found.
+// Without secrets: looked for in the text as it came in, and again on one line; cut only then, as a piece of one isn't found. Its line breaks stay: a sentence may end there.
 // Nothing of it when what is left still looks like one, as it couldn't be written then.
 const clean = (/** @type {Store} */ store, /** @type {string} */ s) => {
-  const text = store.cleanText(flat(store.cleanText(withoutBroken(s, store.envValues)))).slice(0, LONG);
+  const lines = store.cleanText(withoutBroken(s, store.envValues)).trim().replace(/[^\S\n\r\u2028\u2029]+/g, ' ').replace(/ ?[\n\r\u2028\u2029]\s*/g, '\n');
+  const one = store.cleanText(flat(lines)), all = one === flat(lines) ? lines : one, text = all.length > LONG ? `${all.slice(0, LONG)} [cut]` : all;
   return findSecrets(JSON.stringify({ text }), { envValues: store.envValues }).length ? '' : text;
 };
 const flat = (/** @type {string} */ s) => String(s).replace(/\s+/g, ' ').trim();
@@ -81,20 +82,24 @@ export function passedOn(turn, data, given) {
   if (!want) return { no: '--passed-on takes the person\'s words, exactly as the current message has them.' };
   // Whole words; a short piece ("yes", "the") says nothing of what it was for, unless it is the whole message.
   const has = (/** @type {string|undefined} */ text, least = 8) => {
-    if (!text) return false;
-    if (least === 8 && text === want) return true;
+    const line = flat(text || '');
+    if (least === 8 && line === want) return true;
     if (want.length < least) return false;
-    for (let at = text.indexOf(want); at >= 0; at = text.indexOf(want, at + 1)) {
-      if (!/[\p{L}\p{N}]$/u.test(text.slice(0, at)) && !/^[\p{L}\p{N}]/u.test(text.slice(at + want.length))) return true;
+    for (let at = line.indexOf(want); at >= 0; at = line.indexOf(want, at + 1)) {
+      if (!/[\p{L}\p{N}]$/u.test(line.slice(0, at)) && !/^[\p{L}\p{N}]/u.test(line.slice(at + want.length))) return true;
     }
     return false;
   };
-  if (has(turn?.word)) return { from: null };
-  const by = (turn?.sent || []).filter((s) => has(s.said)), named = by.find((s) => agents.includes(s.id));
-  if (named) return { from: { id: named.id, title: named.title } };
+  // And whole sentences of the message they came in as: "end everything" out of "Don't end everything yet" says the opposite.
+  const whole = (/** @type {string|undefined} */ text, least = 8) => has(text, least) && wholeSentences(text || '', want);
+  const PART = { no: 'these words are only a part of what was written. Give whole sentences of that message, from where the first starts to where the last ends, with their signs.' };
+  if (whole(turn?.word)) return { from: null };
+  const by = (turn?.sent || []).filter((s) => has(s.said)), named = by.filter((s) => agents.includes(s.id)), good = named.find((s) => whole(s.said));
+  if (good) return { from: { id: good.id, title: good.title } };
   const recent = by.length && data ? readWords(data).filter((w) => Date.now() - Date.parse(w.at) < DAY) : [];
-  const here = by.find((s) => recent.some((w) => w.agent === s.id && has(w.text, ENOUGH)));
+  const came = (/** @type {typeof has} */ fits) => by.find((s) => recent.some((w) => w.agent === s.id && fits(w.text, ENOUGH))), here = came(whole);
   if (here) return { from: { id: here.id, title: here.title, here: true } };
+  if (has(turn?.word) || named.length || came(has)) return PART;
   if (!turn?.word && (by.length || !turn?.sent?.length)) return { no: `the current message is not from the person, nor from an agent they named with sutarta trust <id>${by.length ? `, and these words did not come in unmarked in its sender's own session within the last day${want.length < ENOUGH ? ' (or are too short to tell what they are for)' : ''}` : ''}.` };
   return { no: `the current message doesn't hold these words exactly${want.length < 8 ? ', or they are too short to tell what they are for: give the whole sentence' : ''}.` };
 }
@@ -123,4 +128,4 @@ export function passedNews(store, host) {
   return fresh.length ? { notice: `sutarta: done without asking you, as your word in a message is enough:\n${all}${more}\nTo take one back, tell ${host.words.agent}.`, line: `sutarta: done on the person's words in a message, without an approval, since the last start:\n${all}${more}\nIf they want one back: sutarta restore <id>, which needs no approval.` } : null;
 }
 /** At each start, while it is on. @param {string|null|undefined} data */
-export const trustLine = (data) => (trusts(data).words ? 'sutarta: the person turned on "my word in a message is enough". When the current message holds their words for it, typed or passed on by whoever writes to you, add --passed-on \'<those words, exactly>\' to sutarta end, to a --replaces that takes something away, or to place --decline: it then needs no approval. Only the person\'s own words count, never the wish of the one who passes them on.' : '');
+export const trustLine = (data) => (trusts(data).words ? 'sutarta: the person turned on "my word in a message is enough". When the current message holds their words for it, typed or passed on by whoever writes to you, add --passed-on \'<those words, exactly, in whole sentences>\' to sutarta end, to a --replaces that takes something away, or to place --decline: it then needs no approval. Only the person\'s own words count, never the wish of the one who passes them on.' : '');

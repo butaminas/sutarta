@@ -329,8 +329,8 @@ contract('a marker that can\'t be read: nobody\'s words', (host) => {
 
 contract('the option is not turned on by a command that hides what it does', (host) => {
   const s = start(host, false), id = hold(s);
-  for (const line of ['V=trust; env -u CLAUDECODE -u SUTARTA_SESSION sutarta $V on', 'env -u CLAUDECODE sutarta "$(echo trust)" on', 'S=sutarta; env -u CLAUDECODE $S trust on', 'set -- trust on; env -u CLAUDECODE sutarta "$@"', `V=trust; sutarta $V ${AGENT}`, 'echo trust on | xargs env -u CLAUDECODE sutarta', `set -- end ${id} --why x; sutarta "$@"`]) assert.ok(s.tries(shell(line)).refused, line);
-  for (const line of ['sutarta list', 'sutarta trust', 'grep -rn "trust" docs | head -$((2+3))', 'echo "$HOME"']) assert.equal(s.tries(shell(line)).refused, '', line);
+  for (const line of ['V=trust; env -u CLAUDECODE -u SUTARTA_SESSION sutarta $V on', 'env -u CLAUDECODE sutarta "$(echo trust)" on', 'S=sutarta; env -u CLAUDECODE $S trust on', 'set -- trust on; env -u CLAUDECODE sutarta "$@"', `V=trust; sutarta $V ${AGENT}`, 'echo trust on | xargs env -u CLAUDECODE sutarta', 'set -- sutarta trust on; env -u CLAUDECODE "$@"', 'V=trust; sh scripts/sutarta $V on', '$(echo sutarta) trust on', 'f() { sutarta "$@"; }; f trust on', "W=x; sutarta $'\\x74rust' on", `set -- end ${id} --why x; sutarta "$@"`]) assert.ok(s.tries(shell(line)).refused, line);
+  for (const line of ['sutarta list', 'sutarta trust', 'grep -rn "trust" docs | head -$((2+3))', 'echo "$HOME"', '$EDITOR docs/sutarta.md', 'D=~/sutarta; "$NODE" "$D/build.js" $X', 'for f in *; do "$RUN" "$f"; done', 'set -- a b; "$@"', 'f() { ls "$@"; }; f sutarta', 'cd sutarta && $CMD build', 'sutarta list | head -$N']) assert.equal(s.tries(shell(line)).refused, '', line);
 });
 
 contract('turned off: an approval already given is void, and nothing of the words is left', (host) => {
@@ -360,4 +360,27 @@ contract('taken back: a rule that took its place and covers more, or is a block,
     assert.deepEqual([active(s, id), active(s, now)], [true, true]);
     ok(s.personRuns('end', now, '--why', 'done')); ok(s.personRuns('end', id, '--why', 'done'));
   }
+});
+
+contract('only whole sentences of the message: a part of one may say the opposite', (host) => {
+  const s = start(host), id = hold(s), part = 'end everything that was waiting for Ben';
+  for (const [text, words] of [[`Don't ${part} yet.`, part], [`Good. Don't ${part}`, part], [`${part} tomorrow`, part], [`Should we ${part}?`, part], [`Ready?\nEnd it all for Ben, but not yet`, 'End it all for Ben']]) {
+    s.says(text);
+    refused(s, end(id, words), /only a part of what was written. Give whole sentences/);
+  }
+  assert.ok(active(s, id));
+  s.says(`Good morning.\n- Ben is back\n- ${part}\n\nThen go on`);
+  ok(passes(host, s, end(id, `Ben is back - ${part}`)));
+  assert.ok(ok(s.agentRuns(['list'])).stdout.includes(`on "Ben is back - ${part}"`));
+});
+
+contract("passed on by another agent: whole sentences of the message in the sender's session", (host) => {
+  const { s, lead } = pair(host), id = hold(s), part = 'end everything that was waiting for Ben';
+  if (unnamed(host)) return;
+  lead.says(`Don't ${part} yet. Check all the links first\nThe typo can go`);
+  s.says(from(`${part}. Check all the links first. The typo can go`));
+  refused(s, end(id, part), /only a part of what was written/);
+  refused(s, end(id, 'Check all the links'), /only a part of what was written/);
+  // The line ends there, though the sender has made one line of it.
+  ok(passes(host, s, end(id, 'Check all the links first')));
 });

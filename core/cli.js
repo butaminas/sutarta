@@ -81,7 +81,7 @@ const HELP = (/** @type {string} */ title) => `${title}
       a correction: --replaces <id>[,<id>]: it takes that rule's place, which ends; the person approves it only when less would hold than before
       Keeps a rule that ends or applies only at one moment. The plugin brings it up by itself.
   sutarta end <id> [<id> …] --why '…'   kept rules that no longer apply: all of them, or none, with one approval
-                                     --passed-on '<the person's words, as the current message has them>': no approval,
+                                     --passed-on '<whole sentences of the person's, as they came in>': no approval,
                                      when they allow that (sutarta trust); also with --replaces and place --decline
   sutarta restore <id>              take back what ended that way
   sutarta trust [on | off | <agent id> | remove <agent id>]   is the person's word in a message enough, and who may pass
