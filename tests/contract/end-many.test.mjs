@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { workspace } from '../lib/workspace.mjs';
-import { contract as onAll, withAsking, commandOf, shell, edit, ok, idIn, kept, put } from './drivers.mjs';
+import { contract as onAll, withAsking, commandOf, shell, edit, git, ok, idIn, kept, put } from './drivers.mjs';
 
 const contract = (title, fn) => onAll(title, fn, { on: withAsking });
 const real = (p) => fs.realpathSync(p), nameOf = (p) => path.basename(real(p));
@@ -20,8 +20,8 @@ const yes = (host, s, args) => {
   const { asks, text } = seen(s, args);
   if (asks) return s.agentShell(s.approval());
   if (/^fake/.test(host.name)) { // the stand-in's command can't run as printed: what it says of other repos goes along
-    const [, far] = /SUTARTA_LOOK_IN='?([^' ]+)/.exec(text) || [];
-    if (far) process.env.SUTARTA_LOOK_IN = far;
+    const [, far] = /SUTARTA_LOOK_IN='(\[.*\])' /.exec(text) || [];
+    if (far) process.env.SUTARTA_LOOK_IN = far.replaceAll("'\\''", "'");
     try { return s.personRuns(...args); } finally { delete process.env.SUTARTA_LOOK_IN; }
   }
   const lines = [...text.matchAll(/SUTARTA_HOST=.* sh .*$/gm)].map((m) => m[0]);
@@ -30,8 +30,8 @@ const yes = (host, s, args) => {
   return spawnSync('/bin/sh', ['-c', lines[0]], { cwd: s.root, encoding: 'utf8', env });
 };
 // A session with two rules of its own and one of a repo that is not near, which it ran into.
-const three = (host) => {
-  const back = host.project(), front = host.project(), b = host.session(back);
+const three = (host, back = host.project()) => {
+  const front = host.project(), b = host.session(back);
   b.says('Nobody touches these until Ben is back.');
   const far = hold(b, 'Leave docs alone', 'docs'), f = host.session(front, { data: b.data });
   f.says('Nobody touches these until Ben is back.');
@@ -116,7 +116,7 @@ contract('list --everywhere gives a shared space\'s rules as a session reads the
   o.says('Nobody touches these until Ben is back.');
   const theirs = hold(o, 'Leave docs alone', 'docs');
   assert.ok(!all(m).includes(theirs));
-  const r = m.agentShell(`SUTARTA_LOOK_IN='${real(far)}' sutarta list --everywhere`);
+  const r = m.agentShell(`SUTARTA_LOOK_IN='${JSON.stringify([real(far)])}' sutarta list --everywhere`);
   assert.ok(!r.stdout.includes(theirs), r.stdout);
 });
 
@@ -209,4 +209,111 @@ contract('list --everywhere names the rules of this repo, of those the session r
   assert.match(seen(m, end(mine, shared)).text, /kept in the shared space shared/);
   ok(yes(host, m, end(mine, shared)));
   assert.ok(!active(file));
+});
+
+contract('the command stands between the list and the answers: a long one, or one with hidden characters, is not put before the person', (host) => {
+  const { f, one, two, files } = three(host), why = (w, who) => ['end', one, two, '--why', w, ...(who ? ['--who', who] : [])];
+  const LONG = /at most 700, so that the person still sees the list/, HID = /a line break or a hidden character in the command/;
+  for (const [args, no] of [[why('Ben is back. '.repeat(600)), LONG], [why('Ben is back', 'Ana '.repeat(300)), LONG], ...['\u202e', '\u2066', '\u200f', '\x1b[2J', '\x08', '\r', '\u2028', '\u3164', `a${'\u0301'.repeat(9)}`].map((c) => [why(`Ben ${c} is back`), HID])]) {
+    const { asks, refused } = f.tries(shell(commandOf(args)));
+    assert.equal(asks, '', JSON.stringify(args).slice(0, 200));
+    assert.match(refused, no);
+    const r = f.agentRuns(args);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, no);
+  }
+  // Blanks between the words count too.
+  const wide = f.tries(shell(commandOf(why('Ben is back')).replace(' --why', `${' '.repeat(800)}--why`)));
+  assert.equal(wide.asks, '');
+  assert.ok(files.every(active));
+  // What people write, in any language, is no hidden character.
+  ok(yes(host, f, why('Бен вернулся, Žygis irgi 👩‍💻 ❤️ नमस्ते')));
+  assert.deepEqual(files.map(active), [false, false, true]);
+});
+
+// One rule in two shared spaces, a part in each, and a rule of this repo.
+const split = (host) => {
+  const root = host.project(), spaces = ['first', 'second'].map((name) => {
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), `${name}-`));
+    put(dir, 'repos.json', JSON.stringify({ version: 1, name, repos: { [name === 'first' ? 'app' : 'web']: { match: [`example.invalid/acme/${name === 'first' ? 'app' : 'web'}`] } } }));
+    return dir;
+  });
+  git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/app.git');
+  const s = host.session(root, { env: { SUTARTA_SHARED: spaces.join(' ') } });
+  s.says('Nobody touches these until Ben is back.');
+  const id = hold(s, 'Leave web alone', 'web'), other = hold(s, 'Leave docs alone', 'docs'), file = path.join(spaces[0], 'memories', `${id}.md`), part = '20260101-0a0b0c0d';
+  assert.ok(fs.existsSync(file));
+  const text = fs.readFileSync(file, 'utf8').replace(/^kind: /m, 'group: "0a0b0c0d"\nkind: '), file2 = path.join(spaces[1], 'memories', `${part}.md`);
+  fs.writeFileSync(file, text);
+  put(spaces[1], `memories/${part}.md`, text.replaceAll(id, part).replace('Leave web alone', 'Leave the web shop alone'));
+  return { s, id, other, part, files: [file, path.join(spaces[0], 'memories', `${other}.md`), file2] };
+};
+contract('a rule split over two shared spaces: the other part that ends with it is shown, and the yes is for that one too', (host) => {
+  const { s, id, other, part, files } = split(host);
+  for (const ids of [[id], [other, id]]) {
+    const { text } = seen(s, end(...ids));
+    assert.match(text, new RegExp(`also its other part ${part}, kept in the shared space second: hold "Leave the web shop alone"`));
+    assert.match(s.agentRuns(end(...ids)).stderr, /also its other part/);
+    if (!host.can.includes('ask')) continue;
+    const line = s.approval(), was = fs.readFileSync(files[2], 'utf8');
+    fs.writeFileSync(files[2], was.replace('Leave the web shop alone', 'Leave everything alone'));
+    assert.equal(s.agentShell(line).status, 4, 'its other part changed after the question');
+    assert.ok(files.every(active));
+    fs.writeFileSync(files[2], was);
+  }
+  // Named itself, it has a line of its own.
+  assert.doesNotMatch(seen(s, end(id, part)).text, /also its other part/);
+  ok(yes(host, s, end(other, id)));
+  assert.ok(!files.some(active));
+});
+
+contract('several in a git space: all are written before the first is sent, and they are sent once', (host) => {
+  if (/^fake/.test(host.name)) return; // it can't save one
+  const src = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'src-')), bare = `${src}.git`, log = `${src}.log`, root = host.project();
+  put(src, 'repos.json', JSON.stringify({ version: 1, name: 'team', repos: { app: { match: ['example.invalid/acme/app'] } } }));
+  git(src, 'init', '-q', '-b', 'main'); git(src, 'add', '-A'); git(src, 'commit', '-qm', 'start'); git(src, 'clone', '-q', '--bare', src, bare);
+  git(root, 'remote', 'add', 'origin', 'https://example.invalid/acme/app.git');
+  const s = host.session(root, { env: { SUTARTA_SHARED: `file://${bare}` } });
+  ok(s.personRuns('shared', 'accept', 'team'));
+  s.says('Nobody touches these until Ben is back.');
+  const ids = ['docs', 'web', 'server'].map((d) => hold(s, `Leave ${d} alone`, d)), files = ids.map((id) => fileOf(s, id));
+  // At each push: how many of them still hold on this machine.
+  put(bare, 'hooks/pre-receive', `#!/bin/sh\ngrep -lE '^status: "?active' ${files.map((f) => `'${f}'`).join(' ')} | wc -l >> '${log}'\n`);
+  fs.chmodSync(path.join(bare, 'hooks/pre-receive'), 0o755);
+  const r = ok(yes(host, s, end(...ids)));
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split(/\s+/), ['0'], r.stdout);
+  assert.match(git(bare, 'log', '--format=%s', 'main'), /end hold/);
+  for (const id of ids) assert.match(git(bare, 'show', `main:memories/${id}.md`), /^status: "?ended/m);
+});
+
+contract('a repo with a colon in its path: the person\'s one command finds it', (host) => {
+  const plain = host.project(), odd = `${plain}:it's odd`;
+  fs.renameSync(plain, odd);
+  const { f, one, far, files } = three(host, odd);
+  ok(yes(host, f, end(one, far)));
+  assert.deepEqual(files.map(active), [false, true, false]);
+});
+
+contract('the refusal shows a shared rule without this repo\'s .env values, for one rule and for several', (host) => {
+  const w = workspace(), env = { SUTARTA_SHARED: w.shared }, a = host.session(w.a, { env });
+  a.says('Nobody touches these until Ben is back.');
+  put(w.a, 'src/shop/a.js', 'a\n');
+  const id = hold(a, 'Leave src/user alone', 'src/user'), two = hold(a, 'Leave src/shop alone', 'src/shop'), file = path.join(w.shared, 'memories', `${id}.md`);
+  const m = host.session(w.main, { env, data: a.data });
+  put(w.main, '.env', 'SHOP_PASSWORD=correct-horse-battery-91\n');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Leave src/user alone', 'Leave src/user alone, correct-horse-battery-91'));
+  for (const ids of [[id], [id, two]]) for (const text of [seen(m, end(...ids)).text, m.agentRuns(end(...ids)).stderr]) {
+    assert.match(text, /Leave src\/user alone, /);
+    assert.doesNotMatch(text, /correct-horse/);
+    assert.doesNotMatch(text, /\n\. /);
+  }
+});
+
+contract('list --everywhere says which options it doesn\'t take', (host) => {
+  const s = host.session(host.project());
+  for (const more of [['--json'], ['--all'], ['--task', 'x']]) {
+    const r = s.agentRuns(['list', '--everywhere', ...more]);
+    assert.equal(r.status, 2, r.stdout);
+    assert.match(r.stderr, new RegExp(`Nothing was listed: leave ${more[0]} out`));
+  }
 });

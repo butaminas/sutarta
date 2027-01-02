@@ -30,7 +30,7 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
-import { endedFrom, howMany, idsOf, keptIn, listShown, mark, others, toEndAll } from './ending.js';
+import { endedFrom, howMany, idsOf, keptIn, listShown, mark, others, toEndAll, tooMuch } from './ending.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
 import { already, askWhich, asksOnce, endSaid, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
@@ -488,17 +488,24 @@ function toReplace(project, store, opt) {
 // End a kept rule as a whole: its parts in other rooms too, where this machine can. error: it is in a room that has
 // no yes here, and nothing was done. undo: gets what brings each part back, and the room it was ended in.
 /** @typedef {{ back: () => void, room: ReadableRoom|null }} Undo */
-/** @param {Project} project @param {Store} store @param {Kept} rule @param {{ by: string|null, why: string, undo?: Undo[], send?: boolean }} how */
-function endWhole(project, store, { m: cur, room: away }, { by, why, undo = [], send = true }) {
+/** Per shared space: what was done there, and how it is sent. @typedef {Map<string, { what: string[], send: (what: string) => string }>} Later */
+/** @param {Project} project @param {Store} store @param {Kept} rule @param {{ by: string|null, why: string, undo?: Undo[], send?: boolean, later?: Later }} how later: gets what is to be sent, when several rules end */
+function endWhole(project, store, { m: cur, room: away }, { by, why, undo = [], send = true, later }) {
   const { id, kind, group } = cur.meta;
   const back = (/** @type {Store} */ s, /** @type {string} */ mid, /** @type {ReadableRoom|null} */ room = null) => undo.push({ room, back: () => { s.update(mid, { status: 'active', ended_at: undefined, ended_by: undefined, ended_why: undefined, ended_host: undefined }); } });
+  const post = (/** @type {string} */ key, /** @type {string} */ what, /** @type {(what: string) => string} */ f) => {
+    if (!later) return f(what);
+    later.set(key, { what: [...(later.get(key)?.what || []), what], send: f });
+    return '';
+  };
+  const toRoom = (/** @type {Parameters<typeof sendRoom>[0] & { dir: string }} */ room, /** @type {string} */ mid) => post(room.dir, `end ${kind} ${mid}`, (what) => sendRoom(room, what, store.envValues));
   /** @param {ReadableRoom} room @param {string} mid @returns {{ error: string } | { note: string, error?: undefined }} */
   const endIn = (room, mid) => {
     if (!roomAccepted(dataRoot, room, project.key)) return { error: `${room.name} hasn't had the person's yes on this machine` };
     const rs = roomStore(room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
     rs.end(mid, { by, why });
     back(rs, mid, room);
-    return { note: sendRoom(room, `end ${kind} ${mid}`, store.envValues) };
+    return { note: toRoom(room, mid) };
   };
   let note = '';
   if (away) {
@@ -508,7 +515,7 @@ function endWhole(project, store, { m: cur, room: away }, { by, why, undo = [], 
   } else {
     const r = store.end(id, { by, why });
     back(store, id);
-    note = r.team ? (r.room && r.room !== store.team ? sendRoom(r.room, `end ${kind} ${id}`, store.envValues) : send ? shareNote(store, { ended: true }).replace('Sent to', 'Ended in') : '') : r.local ? ' Ended on this machine only: this project isn\'t shared from here, so the shared space still has it (to share: sutarta shared connect).' : '';
+    note = r.team ? (r.room && r.room !== store.team ? toRoom(r.room, id) : send ? post(`${store.project.key} ${store.team?.dir}`, '', () => shareNote(store, { ended: true }).replace('Sent to', 'Ended in')) : '') : r.local ? ' Ended on this machine only: this project isn\'t shared from here, so the shared space still has it (to share: sutarta shared connect).' : '';
   }
   // A rule split over rooms ends as a whole: its other parts too, where this machine can.
   /** @type {string[]} */
@@ -999,6 +1006,8 @@ const commands = {
     const lines = [];
     /** @type {Set<string>} */
     const notes = new Set(), parts = new Set();
+    /** @type {Later|undefined} */
+    const later = ending.length > 1 ? new Map() : undefined;
     for (const e of ending) {
       const { m: cur, room, store: its } = e, { id, kind } = cur.meta;
       if (parts.has(id)) { lines.push(`Ended ${id} (${kind}): "${oneLine(cur.body.split('\n')[0], TEXT_MAX)}".`); continue; } // with the other part of it
@@ -1007,7 +1016,7 @@ const commands = {
       done.push({ undo, store: its });
       let r;
       try {
-        r = endWhole(its.project, its, { m: cur, room }, { by, why, undo });
+        r = endWhole(its.project, its, { m: cur, room }, { by, why, undo, later });
         if (r.error !== undefined) throw new Refusal(2, `sutarta end: ${id} is kept in ${room?.name}, and ${r.error}. Ask them; on their yes: sutarta shared accept ${room?.name}, then this again.`);
       } catch (x) {
         if (ending.length === 1) throw x;
@@ -1017,6 +1026,12 @@ const commands = {
       for (const x of r.also) parts.add(x.split(' ')[0]);
       if (r.note) notes.add(r.note);
       lines.push(`Ended ${id} (${kind}${e.root ? `, in ${keptIn(e)}` : ''}): "${oneLine(cur.body.split('\n')[0], TEXT_MAX)}".${ending.length === 1 ? ` Reason: ${why}.${r.note}` : ''}${r.also.length ? ` Also ended its other part${r.also.length > 1 ? 's' : ''}: ${r.also.join(', ')}.` : ''}${r.kept.length ? ` Still in force in ${r.kept.join(', ')}: tell the person.` : ''}`);
+    }
+    // Sent once all of them are written: a push takes long, and one that is cut off leaves no half of the list ended.
+    for (const { what, send } of later?.values() || []) {
+      let note;
+      try { note = send(what.join(', ')); } catch (x) { note = ` (not sent yet: ${messageOf(x)}; sent at the next session start)`; }
+      if (note) notes.add(note);
     }
     for (const { m: { meta: { id, kind } }, store: its } of ending) {
       if (kind === 'block') bump(store, 'blockLifted');
@@ -1329,6 +1344,8 @@ const commands = {
 // Which ones it is about is the agent's to judge. --waiting: those with an end.
 /** @param {Options} opt */
 function everywhere(opt) {
+  const lost = ['json', 'all', 'task'].filter((k) => opt[k] !== undefined).map((k) => `--${k}`);
+  if (lost.length) throw new Refusal(2, `sutarta list: --everywhere and --waiting list the rules in force, a line each, and take only --kind beside them. Nothing was listed: leave ${lost.join(' and ')} out.`);
   const project = projectHere(), store = open(project, { push: 'none' }), kind = textOf('list', opt, 'kind'), me = whoami(project.root);
   warned(store);
   /** @type {Set<string>} */
@@ -1427,7 +1444,9 @@ export async function main(argv, { host: h, marks: all }) {
   try {
     const asks = sensitive(argv, { host: h, project: projectHere });
     if (name === 'end' && pos[0]) {
-      const { rules, no: none } = toEndAll(idsOf(pos), { store: open(projectHere(), { push: 'none' }), host: h, sid: process.env.SUTARTA_SESSION });
+      const ids = idsOf(pos), much = tooMuch(ids, argv.join(' '));
+      if (much) throw new Refusal(2, `sutarta end: ${much}`);
+      const { rules, no: none } = toEndAll(ids, { store: open(projectHere(), { push: 'none' }), host: h, sid: process.env.SUTARTA_SESSION });
       if (!rules) throw new Refusal(2, `sutarta end: ${none}`);
       ending = rules;
     }

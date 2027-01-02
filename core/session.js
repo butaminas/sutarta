@@ -43,7 +43,7 @@ import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, themselves, HERE, THERE, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { beforeApproval } from './here.js';
 import { doubleIds, doublesLine, endSaid, idsIn, oldAndNew } from './replace.js';
-import { endedFrom, endings, endShown, howMany, idsOf, listLines, listShown, mark, toEndAll } from './ending.js';
+import { endedFrom, endings, endShown, howMany, idsOf, listLines, listShown, mark, toEndAll, tooMuch } from './ending.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
 
@@ -1028,14 +1028,14 @@ function askPerson(ctx, command) {
     const args = parseArgs(found), bare = args.pos[0] === 'remember' ? beforeApproval(args.opt, replacing(ctx.host, ctx.project, () => ctx.store), () => ctx.host.heard(), ctx.sessionId, alone || !/\b(?:cd|pushd|popd)\b/.test(command)) : '';
     if (bare) return { deny: `sutarta: ${bare}` };
   }
-  const ids = known && found[0] === 'end' ? idsOf(parseArgs(found).pos.slice(1)) : [], ends = ids.length ? toEndAll(ids, endAt(ctx)) : null;
+  const ids = known && found[0] === 'end' ? idsOf(parseArgs(found).pos.slice(1)) : [], much = tooMuch(ids, alone ? command.trim() : found.join(' ')), ends = much ? { no: much, rules: undefined } : ids.length ? toEndAll(ids, endAt(ctx)) : null;
   if (ends?.no) return { deny: `sutarta: ${ends.no} Nothing in this call ran.` };
   const rules = ends?.rules || [], does = howMany(s.does, rules), { host: theirs, folder: there } = endedFrom(rules, ctx.host, ctx.project, alone ? HERE : THERE);
   let which = listShown(rules);
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(at.host, s, found, alone ? HERE : THERE)}` };
   try { if (!which && known && !('place' in s) && (alone || found[0] !== 'hook')) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
   const long = /^[.:]\n/.test(which); // the old rule and the new one, or several, in lines of their own
-  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}. Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(theirs, known ? found : null, there)}` };
+  if (!ctx.host.asks) return { deny: `sutarta: this ${does}${long ? '' : which}, so it needs the person's approval, and they can't be asked here${long ? which : ''}${which.endsWith('\n') ? '' : '. '}Nothing in this call ran${alone ? '' : '; any other part of it goes in a call of its own'}. ${leftToThem(theirs, known ? found : null, there)}` };
   if (!alone) {
     return { deny: `sutarta: nothing in this call ran. A command in it ${does}: that needs the person's approval, and runs on its own. Split the line, in its order:
 1. What stands before it, if anything, in its own call.
