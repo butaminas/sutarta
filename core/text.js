@@ -92,24 +92,30 @@ export function withoutToolText(text) {
 // others. Only what a person wrote: '' when none of it is, all of it unless markers account for every character, so that
 // a marker someone quotes hides nothing they said.
 const MARKER = /^<paseo-message((?: +[a-z-]+="[^"<>]*")+) *\/>$/;
-/** @param {string} text */
-export function personWrote(text) {
-  const all = String(text || '');
-  /** @type {string[]} */
-  const theirs = [];
-  let rest = all.trimEnd();
-  if (!rest.endsWith('/>')) return all;
+/** The parts of a message that markers account for, to the last character; null: a person's, as it stands. @param {string} text @returns {{ kind: string, id: string, title: string, text: string }[]|null} */
+function marked(text) {
+  /** @type {{ kind: string, id: string, title: string, text: string }[]} */
+  const parts = [];
+  let rest = text.trimEnd();
+  if (!rest.endsWith('/>')) return null;
   while (rest) {
     const at = rest.lastIndexOf('\n\n<paseo-message ');
     const marker = at < 0 ? null : MARKER.exec(rest.slice(at + 2));
     const field = (/** @type {string} */ name) => new RegExp(` ${name}="([^"]*)"`).exec(marker?.[1] || '')?.[1] || '';
     const start = at - Number(field('length') || NaN);
-    if (!(start >= 0) || !field('kind') || (start > 0 && rest[start - 1] !== '\n')) return all;
-    if (field('kind') === 'user-message') theirs.unshift(rest.slice(start, at));
+    if (!(start >= 0) || !field('kind') || (start > 0 && rest[start - 1] !== '\n')) return null;
+    parts.unshift({ kind: field('kind'), id: field('source-agent-id'), title: field('source-agent-title'), text: rest.slice(start, at) });
     rest = rest.slice(0, start).trimEnd();
   }
-  return theirs.join('\n');
+  return parts;
 }
+/** @param {string} text */
+export function personWrote(text) {
+  const all = String(text || ''), parts = marked(all);
+  return parts ? parts.filter((p) => p.kind === 'user-message').map((p) => p.text).join('\n') : all;
+}
+/** What other agents wrote of it, each with its id. @param {string} text */
+export const agentsWrote = (text) => (marked(String(text || '')) || []).filter((p) => p.kind === 'agent-message' && p.id);
 // Kept text, its line breaks lost: surely all a tool's only when it is nothing but whole elements (what
 // follows a timer's tag may be a line the person added).
 /** @param {string} text */

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSettings, saveSettings } from '../../core/store.js';
-import { KNOWN_HOSTS, dataFolder, ownEnv } from '../index.js';
+import { KNOWN_HOSTS, dataFolder, isNested, ownEnv } from '../index.js';
 import { agentFolders, guardOthers } from '../others.js';
 import { files, folderRules, scoped, writeKind, WRITES_KNOWLEDGE } from './files.js';
 import { guardSetting } from './setting.js';
@@ -56,6 +56,7 @@ export function createHost({ env: from = process.env, transcriptPath = null, age
   const home = agentDir || env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi/agent');
   return {
     name: NAME,
+    nested: isNested(from, NAME),
     knownHosts: KNOWN_HOSTS,
     dataRoot: data,
     givenData: data === given ? given : null,

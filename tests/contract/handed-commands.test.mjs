@@ -68,6 +68,8 @@ const HANDED = {
   'install the commit check': (host) => { const s = start(host); return { s, args: ['hook', 'install'], did: () => assert.ok(fs.existsSync(path.join(s.root, '.git/hooks/pre-commit'))) }; },
   'remove the commit check': (host) => { const s = start(host); ok(s.personRuns('hook', 'install')); return { s, args: ['hook', 'remove'], did: () => assert.ok(!fs.existsSync(path.join(s.root, '.git/hooks/pre-commit'))) }; },
   'stats off': (host) => { const s = start(host); return { s, args: ['stats', 'off'], did: (r) => assert.match(r.stdout, /counts kept so far are deleted/) }; },
+  'let my word in a message be enough': (host) => { const s = start(host); return { s, args: ['trust', 'on'], did: () => assert.match(ok(s.agentRuns(['trust'])).stdout, /is enough" is on/) }; },
+  'name an agent that may pass it on': (host) => { const s = start(host); return { s, args: ['trust', 'agent-0123'], did: () => assert.match(ok(s.agentRuns(['trust'])).stdout, /word on: agent-0123\./) }; },
   'use a shared folder': (host) => { const s = start(host, { root: repo(host) }), dir = path.join(tmpdir(), "the team's rules"); return { s, args: ['shared', 'use', dir], did: () => assert.match(fs.readFileSync(path.join(dir, 'repos.json'), 'utf8'), /acme\/web/) }; },
   'use a shared git repo': (host) => { const { url, has } = space('api'), s = start(host, { root: repo(host) }); return { s, args: ['shared', 'use', url], did: () => assert.match(has(), /acme\/web/) }; },
   'connect to a shared git repo': (host) => { const { url, has } = space('api'), s = within(host, url); return { s, args: ['shared', 'connect'], did: () => assert.match(has(), /acme\/web/) }; },
@@ -190,7 +192,7 @@ contract('an agent that names another CLI is not the person: in one line and in 
   const dir = folder('web'), s = within(host, named(dir)), id = hold(s), place = path.join(tmpdir(), 'theirs');
   const q = (w) => `'${w.replaceAll("'", "'\\''")}'`;
   const commands = [
-    ['end', id, '--why', 'x'], ['shared', 'remove', 'team'], ['shared', 'use', place], ['stats', 'on'],
+    ['end', id, '--why', 'x'], ['shared', 'remove', 'team'], ['shared', 'use', place], ['stats', 'on'], ['trust', 'on'],
     ['remember', '--kind', 'hold', '--text', 'Leave the API docs alone', '--who', 'Ana', '--why', 'none', '--until', 'Ana says so', '--paths', 'docs/api.md', '--replaces', id],
   ];
   // What the prompt history and the messages of a session would say, had the person typed all this.
@@ -207,7 +209,7 @@ contract('an agent that names another CLI is not the person: in one line and in 
       for (const line of [`S=${first}; ${naming} sutarta $S ${rest.join(' ')}`, 'sh x.sh', 'sh y.sh']) {
         const r = s.agentShell(line), what = `${other}, ${line}, ${args.slice(0, 2).join(' ')}: ${r.stdout}${r.stderr}`;
         assert.notEqual(r.status, 0, what);
-        assert.match(r.stdout + r.stderr, /needs the person's approval|the person's choice|Not turned on from here/, what);
+        assert.match(r.stdout + r.stderr, /needs the person's approval|the person's choice|Not turned on from here|Only the person can do that/, what);
         assert.ok(fs.existsSync(path.join(dir, 'repos.json')) && !fs.existsSync(place), what);
       }
     }

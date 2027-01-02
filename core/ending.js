@@ -27,7 +27,7 @@ const nameOf = (/** @type {Store} */ s) => s.team?.name || path.basename(s.proje
 
 // The other repos: those near this one (nearby), and those a call of this session reached (session.js, noteReached). The
 // person's own terminal knows nothing of the session: the command made for it names them (LOOK_IN), only to be looked in.
-const LOOK_IN = 'SUTARTA_LOOK_IN';
+export const LOOK_IN = 'SUTARTA_LOOK_IN';
 // Opened once: a long text may hold many ids.
 /** @type {WeakMap<Store, Store[]>} */
 const opened = new WeakMap();

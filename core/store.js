@@ -60,7 +60,7 @@ function atomicWrite(file, text) {
 }
 
 // The person's settings for sutarta, for a host whose plugins have none of their own (settings.json in the data folder).
-/** @typedef {{ shared_space?: string, usage_stats?: boolean }} Settings */
+/** trust: trust.js; only the person's own terminal writes it. @typedef {{ shared_space?: string, usage_stats?: boolean, trust?: { words?: boolean, agents?: string[], folder?: string } }} Settings */
 const settingsFile = (/** @type {string} */ data) => path.join(data, 'settings.json');
 /** null: there, but it can't be read. @param {string} data @returns {Settings|null} */
 export const readSettings = (data) => (fs.existsSync(settingsFile(data)) ? readJson(settingsFile(data), null) : {});

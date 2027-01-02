@@ -333,7 +333,7 @@ export function checkBash({ host, command, cwd, envValues, data, spaces = [], ro
 // Read the way the shell reads it: ; & | < > ( ) are plain text inside quotes and refused outside them.
 // $ and a backtick are text inside single quotes only, and refused anywhere else, escaped or not. So is a new line
 // anywhere, and a quote that never closes: what counts here may be run outside a CLI's sandbox.
-const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|list|status|help|move|team|shared|why|check|hook|stats)\b/;
+const SUTARTA_HEAD = /^\s*sutarta\s+(?:place|remember|end|restore|trust|list|status|help|move|team|shared|why|check|hook|stats)\b/;
 /** @param {string} command */
 export function sutartaSafe(command) {
   const s = String(command);

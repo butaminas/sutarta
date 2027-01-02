@@ -8,6 +8,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **One sentence of yours can end several rules.** "Ben is back early, end everything that was waiting for him": the agent finds the rules that wait for him, in this repo, in the others the session works with and in your shared spaces, and you approve them once, with every rule shown in full. All of them end, or none. In Codex and pi you get one command for the whole list.
 - `sutarta list --everywhere` shows every rule from all those places, a line each, and `--waiting` only those with an end.
+- **"My word in a message is enough", an option, off by default.** With `sutarta trust on`, which only works in your own terminal, a rule ends on what you wrote in the message: no approval prompt, and in Codex and pi no command to copy. It also works through an orchestrator that writes to your agents. What ended this way is named at the next start and in `sutarta list`, and `sutarta restore <id>` takes it back. Read [what it opens](docs/reference.md#my-word-in-a-message-is-enough) before you turn it on.
 
 ### Changed
 

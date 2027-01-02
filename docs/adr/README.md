@@ -10,3 +10,4 @@ One short record per main decision: the context, the options considered, what wa
 6. [No build step](0006-no-build-step.md)
 7. [The secret policy](0007-secret-policy.md)
 8. [The guard on sutarta's own files reads plain commands](0008-guard-reads-plain-commands.md)
+9. [A message can carry the person's word](0009-a-message-can-carry-the-persons-word.md)

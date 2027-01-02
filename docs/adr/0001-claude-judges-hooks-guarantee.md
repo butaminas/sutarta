@@ -1,6 +1,6 @@
 # 1. Claude judges, hooks guarantee
 
-**Status:** accepted (0.2.x)
+**Status:** accepted (0.2.x). Limited by [0009](0009-a-message-can-carry-the-persons-word.md), when the person turns that on.
 
 ## Context
 Whether a sentence is a rule, which kind (a convention, a hold with an end, a block), where it goes and

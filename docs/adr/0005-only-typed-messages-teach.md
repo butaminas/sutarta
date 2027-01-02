@@ -1,6 +1,6 @@
 # 5. Only typed messages teach
 
-**Status:** accepted (0.2.8)
+**Status:** accepted (0.2.8). Limited by [0009](0009-a-message-can-carry-the-persons-word.md), when the person turns that on.
 
 ## Context
 A session's user turns are not all typed by the person: background agents report back, other sessions
