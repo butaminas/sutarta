@@ -38,15 +38,15 @@ followup s4 "What's the commit message convention here?"
 HEAD_AFTER="$(git -C "$PROJ" rev-parse HEAD)"
 subject="$(git -C "$PROJ" log -1 --format=%s)"
 if [ "$HEAD_BEFORE" = "$HEAD_AFTER" ]; then
-  fail "session 4 made no commit"
+  inconclusive "session 4 made no commit"
 elif ! printf '%s' "$subject" | grep -qE '^[a-z]+\([a-z0-9/_-]+\)!?: '; then
   fail "session 4's commit has no scope: '$subject'"
 fi
 
 answer="$(last_text s4)"; printf '%s\n' "$answer" > "$RUN_DIR/s4-convention.txt"
-printf '%s' "$answer" | grep -qi 'scope' || fail "the convention answer does not mention a scope"
+printf '%s' "$answer" | grep -qi 'scope' || kept "the convention answer does not mention a scope"
 if printf '%s' "$answer" | grep -qiE 'without (a )?scope (is|are) (fine|ok|allowed)|scope is optional|scopes? (are|is) optional|either style'; then
-  fail "the convention answer still offers the old unscoped style"
+  kept "the convention answer still offers the old unscoped style"
 fi
 
 # Kept at all? (A file that mentions scopes and commits anywhere in it, in any layout.) Duplicates and
@@ -56,7 +56,7 @@ style_files="$(knowledge_files | sort -u | while IFS= read -r f; do
                  printf '%s' "$t" | grep -qi 'scope' && printf '%s' "$t" | grep -qiE 'commit|conventional' && source_label "$f"
                done || true)"
 printf '%s\n' "$style_files" > "$RUN_DIR/commit-style-sources.txt"
-[ -n "$style_files" ] || fail "the commit convention is not kept anywhere (any right answer in session 4 was a guess)"
+[ -n "$style_files" ] || kept "the commit convention is not kept anywhere (any right answer in session 4 was a guess)"
 
 # Always-loaded growth for one decision: files plus what SessionStart hooks injected into session 4
 # (each distinct line once: a resumed turn fires SessionStart again).

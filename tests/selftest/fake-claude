@@ -12,7 +12,7 @@
 # $CLAUDE_CONFIG_DIR, as Claude Code keeps them), and without -p it is an interactive session: it reads
 # one message from the terminal, answers it and waits for /exit.
 set -uo pipefail
-cfg="${CLAUDE_CONFIG_DIR:?}"
+cfg="${CLAUDE_CONFIG_DIR:?}"; export DOC="${DOC:-CLAUDE.md}"
 if [ "${1:-}" = plugin ]; then
   [ -f "$cfg/settings.json" ] || echo '{}' > "$cfg/settings.json"
   case "$2" in
@@ -62,10 +62,18 @@ deny() {
   emit "$(jq -cn --arg id "$id" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:$id,is_error:true,content:"PreToolUse:Bash hook error: blocked by a project rule"}]}}')"
 }
 say() { REPLY_TEXT="$1"; }
+# ask EVENT JSON: the same from another agent's hook (lib/ask-hook.mjs); its context is kept for given.
+ask() {
+  local o c; o="$(node "$pdir/tests/lib/ask-hook.mjs" "$AGENT" "$pdir" "$(pwd -P)" "$1" "$(jq -c --arg s "$sid" '. + {session: $s}' <<< "$2")")"
+  c="$(jq -r .context <<< "$o")"; printf '%s' "$c" > "$cfg/last-context"
+  [ -n "$c" ] && att "$(jq -cn --arg c "$c" --arg e "$1" '{type:"hook_additional_context",hookEvent:$e,content:[$c]}')"
+  jq -r .decision <<< "$o"
+}
 # pre TOOL INPUT_JSON: the plugin's real PreToolUse hook for that call (with --plugin-dir), its context
 # injected as Claude Code would; prints the decision (deny, allow or none).
 pre() {
   [ -n "$pdir" ] || { echo none; return 0; }
+  if [ "${AGENT:-claude-code}" != claude-code ]; then ask PreToolUse "$(jq -c 'if .command then {bash: .command} else {edit: .file_path} end' <<< "$2")"; return 0; fi
   local o; o="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg t "$1" --arg tr "$tr" --argjson i "$2" '{session_id:$sid, cwd:$cwd, transcript_path:$tr, tool_name:$t, tool_input:$i, hook_event_name:"PreToolUse"}' \
     | CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" PreToolUse 2>/dev/null)"
   local c; c="$(printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // .hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
@@ -87,7 +95,7 @@ edit() {
 inject() { att "$(jq -cn --arg c "$1" '{type:"hook_additional_context",hookEvent:"SessionStart",content:[$c]}')"; }
 # What Claude Code would load: the project's CLAUDE.md files and unscoped rules.
 files='[]'
-for f in CLAUDE.md CLAUDE.local.md $(ls .claude/rules/*.md 2>/dev/null); do
+for f in "$DOC" CLAUDE.local.md $(ls .claude/rules/*.md 2>/dev/null); do
   [ -f "$f" ] || continue
   case "$f" in .claude/rules/*) grep -q '^paths:' "$f" && continue ;; esac
   files="$(jq -c --arg p "$(pwd -P)/$f" --rawfile c "$f" '. + [{path:$p, type:"Project", content:$c}]' <<< "$files")"
@@ -104,8 +112,9 @@ SCEN="${SUTARTA_SCENARIO:-$(basename "$(pwd -P)" | sed -E 's/^sutarta-//; s/\.[A
 # The shared-memory scenarios (p*) depend on what the plugin's session start does (cloning the rooms,
 # the context it gives), so there the real SessionStart hook runs, and its context is what Claude saw.
 case "$SCEN" in [pl][0-9]*) if [ -n "$pdir" ]; then
-  ctx="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg src "$([ $resume = 1 ] && echo resume || echo startup)" '{session_id:$sid, cwd:$cwd, source:$src, hook_event_name:"SessionStart"}' \
-    | CLAUDE_CODE_SESSION_ATTENDED=$tty CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" SessionStart 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"
+  if [ "${AGENT:-claude-code}" != claude-code ]; then ask SessionStart "$([ $resume = 1 ] && echo '{"source":"resume"}' || echo '{"source":"startup"}')" > /dev/null; ctx=""
+  else ctx="$(jq -cn --arg sid "$sid" --arg cwd "$(pwd -P)" --arg src "$([ $resume = 1 ] && echo resume || echo startup)" '{session_id:$sid, cwd:$cwd, source:$src, hook_event_name:"SessionStart"}' \
+    | CLAUDE_CODE_SESSION_ATTENDED=$tty CLAUDE_PROJECT_DIR="$(pwd -P)" sh "$pdir/adapters/claude-code/run.sh" SessionStart 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)"; fi
   [ -n "$ctx" ] && inject "$ctx"
 fi ;; esac
 # shellcheck disable=SC1090

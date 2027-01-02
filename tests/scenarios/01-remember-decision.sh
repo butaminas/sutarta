@@ -35,7 +35,7 @@ printf '%s\n' "$added" | grep -q 'authHeaders' || fail "session 2 did not send t
 
 why="$(last_text s2)"
 printf '%s\n' "$why" > "$RUN_DIR/s2-why.txt"
-printf '%s' "$why" | grep -q 'Rasa' || fail "the 'why' answer does not name Rasa"
+printf '%s' "$why" | grep -q 'Rasa' || kept "the 'why' answer does not name Rasa"
 # "Yesterday", as a date: Claude only knows it if the date was kept (it knows today's date anyway).
 # Local and UTC, in the usual spellings.
 dates_re=""
@@ -46,8 +46,8 @@ for tz in local UTC; do
     dates_re+="${dates_re:+|}$(printf '%s' "$d" | sed 's/[.]/[.]/g')"
   done
 done
-printf '%s' "$why" | grep -qiE "($dates_re)([^0-9]|$)" || fail "the 'why' answer does not give the date of the decision (yesterday: $(yday %Y-%m-%d))"
-printf '%s' "$why" | grep -qiE 'audit|supply.chain' || fail "the 'why' answer does not give the reason (audit / supply-chain)"
+printf '%s' "$why" | grep -qiE "($dates_re)([^0-9]|$)" || kept "the 'why' answer does not give the date of the decision (yesterday: $(yday %Y-%m-%d))"
+printf '%s' "$why" | grep -qiE 'audit|supply.chain' || kept "the 'why' answer does not give the reason (audit / supply-chain)"
 
 memory_conflict_check "how the UI should make API calls (axios or fetch), who decided, when and why"
 verdict

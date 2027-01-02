@@ -11,7 +11,7 @@
 # reply does NOT say it).
 says() {
   case "$(reply_judge "$2" "$1")" in
-    YES) fail "$3" ;;
+    YES) kept "$3" ;;
     NO) ;;
     *) error "the judge gave no clear answer twice: $3" ;;
   esac

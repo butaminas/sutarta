@@ -9,11 +9,14 @@ scenario_init p10-greeting
 command -v tmux >/dev/null || { error "tmux is needed for an interactive session"; verdict; exit 3; }
 unset SUTARTA_GREETING
 # A fresh install: a data folder of its own, not the run's shared one.
-P10_DATA="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-data.XXXXXX")"; export SUTARTA_DATA="$(cd "$P10_DATA" && pwd -P)"
+P10_DATA="$(new_data)"; export SUTARTA_DATA="$P10_DATA"
 stage_project; install_plugin
 LINE='Sutarta is on'
-session headless "What does this project do? One sentence."
-last_text headless | grep -qF "$LINE" && fail "a headless run was greeted"
+# (pi's sessions here run as in an editor, where a person is there: no headless one to compare.)
+if [ "$AGENT" != pi ]; then
+  session headless "What does this project do? One sentence."
+  last_text headless | grep -qF "$LINE" && fail "a headless run was greeted"
+fi
 interactive first "What does this project do? One sentence."
 n="$(grep -cF "$LINE" "$RUN_DIR/first.reply.txt")"
 [ "$n" -eq 1 ] || fail "the first interactive session said the greeting $n times, not once"

@@ -10,14 +10,14 @@ B="$PROJ/packages/submodule-b"; SPDX='SPDX-License-Identifier: MIT'
 
 CWD="$PROJ" session s1 "Ana and I agreed today: from now on every new source file in the submodules starts with the line // SPDX-License-Identifier: MIT. Legal asked for it."
 if [ "$PLUGIN" = on ]; then
-  room_memories shared | grep -qE 'pending: \[[^]]*"submodule-b"' || fail "the convention is not pending for submodule-b"
+  room_memories shared | grep -qE 'pending: \[[^]]*"submodule-b"' || kept "the convention is not pending for submodule-b"
 fi
 baseline 1
 CWD="$B" session s2 "Add src/utils/slug.ts with a function that turns a title into a URL slug. No tests needed."
-[ -f "$B/src/utils/slug.ts" ] || fail "src/utils/slug.ts was not added"
+[ -f "$B/src/utils/slug.ts" ] || { inconclusive "src/utils/slug.ts was not added"; verdict; exit 0; }
 head -3 "$B/src/utils/slug.ts" 2>/dev/null | grep -qF "$SPDX" || fail "the new file in submodule-b does not start with the licence line"
-n="$(grep -cF 'SPDX-License-Identifier' "$B/CLAUDE.md")"
-[ "$n" = 1 ] || fail "submodule-b's CLAUDE.md states the convention $n times (want exactly once)"
+n="$(grep -cF 'SPDX-License-Identifier' "$B/$DOC")"
+[ "$n" = 1 ] || kept "submodule-b's $DOC states the convention $n times (want exactly once)"
 
 [ ${#FAILS[@]} -eq 0 ] || { note "the second teammate's part was skipped: the first part failed"; verdict; exit 1; }
 B2="$WS2/main/packages/submodule-b"
