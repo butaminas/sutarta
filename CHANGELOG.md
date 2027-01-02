@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- `sutarta list` shows, in the repo where a decision for other repos was said, which of them don't have it in their instruction files yet, and which declined it.
+
 ## [0.17.0] - 2027-01-01
 
 ### Changed

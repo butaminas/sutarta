@@ -32,6 +32,7 @@ import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
 import { endShown, keptIn, mark, toEnd } from './ending.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
+import { sentFrom } from './pending.js';
 import { already, askWhich, asksOnce, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, endedShared, endedText, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
@@ -1252,8 +1253,9 @@ const commands = {
     const native = kind ? [] : provenanceLines(project.root, host.files);
     // Remarks that seemed to hold a rule and weren't saved (remarks.js); --all: also those skipped in 0.4.0 and before.
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
+    const sent = !kind || kind === 'convention' || kind === 'decision' ? sentFrom(store, { kind: kind || null, all: !!opt.all }) : [];
     if (about && !items.some((m) => isAbout(m.meta))) { out(`No task rule here matches '${oneLine(asked, 200)}'. All of them: sutarta list --kind task`); return 0; }
-    if (!items.length && !native.length && !drafts.length) { if (!hurt) out('No memories recorded for this project.'); return 0; }
+    if (!items.length && !native.length && !drafts.length && !sent.length) { if (!hurt) out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
     for (const { meta, body } of items) {
       if (!isAbout(meta)) continue;
@@ -1274,6 +1276,13 @@ const commands = {
       for (const n of native) {
         const m = PROV.exec(n.text) || [];
         out(`  ${n.file}:${n.line}  ${rulePart(n.text).slice(0, 80)}  (${m[1]}, ${m[2]})`);
+      }
+    }
+    if (sent.length) {
+      out('Said here for other repos (each puts it in its own instruction files at its next session):');
+      for (const { m: { meta, body }, waiting, there, declined } of sent) {
+        const far = [['not there yet', waiting], ['there', there], ['declined', declined]].filter(([, names]) => names.length).map(([what, names]) => `${what}: ${/** @type {string[]} */ (names).join(', ')}`).join('; ');
+        out(`  ${meta.id}  ${meta.kind}  ${attribution(meta, { me })}\n    ${body.split('\n')[0]}\n    ${far}`);
       }
     }
     if (drafts.length) {
