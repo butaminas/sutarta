@@ -370,6 +370,15 @@ The same holds for [pi](#pi), as a third one or in place of either. With sutarta
 - **What the agent may not touch:** the shared folder, sutarta's data folder in each tool (also in one that hasn't been started yet), and what is about sutarta in Claude Code's `settings.json` (`pluginConfigs` for sutarta, `SUTARTA_` variables). So neither tool can give itself a yes in the other's name. The rest of `settings.json` it changes with its editing tool; a shell command that writes the file is refused, since what it changes can't be seen (in Claude Code, one that says it is about [switching sutarta off](#switching-sutarta-off) is put to you), and so is one that puts a whole folder or an archive over a folder above these. Reading or copying the file is fine. This reads plain commands and is no sandbox: a script, a variable, or a program sutarta doesn't know as one that writes can still get there.
 - **Uninstalling one** leaves the shared rules to the other. Installed again with the same data folder, it shares them again. With a new one it keeps its own rules and says why, since that could be another profile. Uninstalling both leaves the folder: delete it when you no longer use sutarta. Deleting it while you do takes away what was recorded since sharing began, and each goes on with its rules from that day.
 
+## An orchestrator without sutarta
+
+You may talk to an assistant that writes to your coding agents for you, in an app where sutarta doesn't run. The agents then see only what it passes on. The skill `pass-on-rules` tells it how: what you said in your words and in quotes, who decided it, why and until when, with its own suggestions kept apart. It never tells an agent to save nothing.
+
+- **Claude Desktop:** download `pass-on-rules.zip` from the [latest release](https://github.com/butaminas/sutarta/releases/latest). In the app, open **Customize > Skills** (**Plugins** in some versions), choose to add a skill and upload the ZIP.
+- **Another assistant:** give it the text of [SKILL.md](../orchestrator/pass-on-rules/SKILL.md) as a skill or an instruction.
+
+It is only advice to that assistant: nothing checks that it follows it. It changes nothing in sutarta, and the agents save a rule as they always do.
+
 ## Requirements
 
 - Claude Code. Setting up a shared space by talking needs 2.1.285 or newer (older: one `/plugin configure sutarta@sutarta` step); the options are rows in `/config` from 2.1.269.
