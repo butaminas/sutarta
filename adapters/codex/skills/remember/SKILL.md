@@ -41,4 +41,5 @@ Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<every
 
 **Only the person can** end a rule or lift a block ("just this once" is neither), choose a shared space, or change usage stats or the commit check. sutarta refuses these here and prints a command. Say what it does, give it to them as printed, for their own terminal, and leave it at that. A "yes" here doesn't replace it, and never look for another way.
 
+When a kept rule changed what you did, say so in one short line, naming the rule.
 What you agreed to record later ("once this is merged"): record it then, once, with all said since.

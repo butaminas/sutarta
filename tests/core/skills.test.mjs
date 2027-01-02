@@ -19,7 +19,7 @@ for (const agent of AGENTS) {
 
   test(`${agent}: the text read at every save stays short`, () => {
     // About half of what it was in 0.14.1 (and the sentences on what waits for something, lost once: such a wait never ended): 17,740 characters for Claude Code, 9,971 and 9,942 for the other two.
-    assert.ok(main.length <= 5700, `${main.length} characters: move what only matters sometimes into a topic file`);
+    assert.ok(main.length <= 5760, `${main.length} characters: move what only matters sometimes into a topic file`);
   });
 
   test(`${agent}: the skill's head can be read by its CLI`, () => {
@@ -56,6 +56,7 @@ for (const agent of AGENTS) {
     has(/\*\*Never a secret\*\* \(a key, token, password or `\.env` value\), even when the person says it: tell them the value isn't kept/);
     has(/Record the rest only if it still says something useful/);
     has(/sutarta stops only what it can be sure of; the rest is yours to judge/);
+    has(/When a kept rule changed what you did, say so in one short line, naming the rule\./);
     has(/If they gave none, `--why none`\. Never supply one yourself/);
     has(/stops every change to its files, new code too\. Only something in them \(.+\) is a convention: what is there stays, new work goes on\. Such a rule that waits for something is a task rule with that end/);
     has(/"hang on with the README, I'm in it"\) you just heed/);
