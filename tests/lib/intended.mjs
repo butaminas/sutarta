@@ -3,7 +3,15 @@
 // and so does a listed one that no longer happens.
 // An entry: { scenario, step, reason, gone: [lines only the release has], new: [lines only this has] }.
 
-export const INTENDED = [];
+const HEADER = 'hold "The header waits for the new design" on src/**, until end of 2027-06-01 (Dev One, today (<today>))', ONLY = 'It runs only if a person approves it here, or runs it in their own terminal.';
+export const INTENDED = [
+  {
+    scenario: 'a rule 0.3.0 split over two spaces', step: 'shop: sutarta end <id> --why The new design is in',
+    reason: 'The other part ends with it, so the question shows it too.',
+    gone: [`permissionDecisionReason: sutarta: this ends a rule: ${HEADER}, kept in the shared space other. ${ONLY}`],
+    new: [`permissionDecisionReason: sutarta: this ends a rule: ${HEADER}, kept in the shared space other; also its other part <kept1>, kept in the shared space team: ${HEADER}. ${ONLY}`],
+  },
+];
 
 // Words of a line that comes up in many steps, changed everywhere: { reason, was, now }.
 export const REWORDED = [];

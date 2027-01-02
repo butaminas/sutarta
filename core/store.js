@@ -449,7 +449,7 @@ export class Store {
   // A teammate's memory for this project, or null. On a machine that hasn't said yes to sharing this
   // project with that room, what this person changed in it (ended it, a breach) is kept here, over
   // the room's copy.
-  /** @param {Memory|null} m @param {Room|null} [room] @returns {Memory|null} */
+  /** @param {Memory|null} m @param {{ accepted?: boolean }|null} [room] @returns {Memory|null} */
   teamOverlay(m, room = this.team) {
     if (!m || !room || room.accepted) return m;
     /** @type {Partial<Meta>|null} */
@@ -457,13 +457,15 @@ export class Store {
     try { o = this.getState('team-overlay', /** @type {Record<string, Partial<Meta>>} */ ({}))[m.meta.id]; } catch { /* none */ }
     return o ? { ...m, meta: { ...m.meta, ...o }, local: true } : m;
   }
+  /** A shared space's memory, cleaned, with this machine's changes over it. @param {{ accepted?: boolean }} room @param {Memory} m @returns {Memory|null} */
+  cleaned(room, m) { return this.teamOverlay(sanitize(m, this.envValues), room); }
   // A room's memory as this project reads it: cleaned, with this machine's changes over it, its paths
   // the ones for this repo (`<repo>:glob` → glob), and the room it came from. null when it doesn't
   // apply here or is for another agent.
   /** @param {Room} room @param {Memory|null} m @param {{ scoped?: boolean }} [opts] @returns {Memory|null} */
   fromRoom(room, m, { scoped = true } = {}) {
     if (!m || (scoped && !appliesIn(m.meta, room.names))) return null;
-    const c = this.teamOverlay(sanitize(m, this.envValues), room);
+    const c = this.cleaned(room, m);
     if (!c || !forHost(c.meta, this.hostName)) return null;
     if (Array.isArray(c.meta.paths)) c.meta.paths = pathsFor(c.meta.paths, room.names);
     if (Array.isArray(c.meta.files)) c.meta.files = pathsFor(c.meta.files, room.names);
