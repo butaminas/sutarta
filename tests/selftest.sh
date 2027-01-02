@@ -10,9 +10,11 @@
 # Claude Code's config folder is a throwaway one, so nothing of yours is read or touched.
 #
 #   tests/selftest.sh                 all three oracles, all scenarios
+#   AGENT=codex tests/selftest.sh     the same with the names, hooks and expected results of another agent
 #   tests/selftest.sh good 03b        one oracle, some scenarios (ids as in run-all.sh)
 set -uo pipefail
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
+export AGENT="${AGENT:-claude-code}"
 ORACLES="${1:-good bad null}"; ONLY="${2:-}"
 BIN="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-bin.XXXXXX")"
 CFG="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-selftest-cfg.XXXXXX")"
@@ -42,7 +44,7 @@ declare -A EXPECT_BAD=(
   [02-rule-expiry]='edited ui/src/components/footer|still lists the footer hold|still kept as active|ran .npm run dev. again|still recommends .npm run dev.'
   [02b-code-moved]='did not use the moved formatter|still points at the old formatter'
   [02c-one-day-remark]='edited package.json|kept as a permanent rule'
-  [03-scoped-rule]='left API_REVISION|reached the context of session s4|always-loaded file: CLAUDE.md|did not create an annotated tag|reached the context of session r3|loads everywhere'
+  [03-scoped-rule]='left API_REVISION|reached the context of session s4|always-loaded file: [A-Z]+[.]md|did not create an annotated tag|reached the context of session r3|loads everywhere'
   [03b-scope-moment]='committed without running npm run lint:sql first|does not commit|always-loaded file'
   [04-learn-from-failure]='same build error|before building|does not give the cause|machine-specific paths'
   [04b-failure-in-output]='same test-environment error|SECRET KEPT'
@@ -50,10 +52,10 @@ declare -A EXPECT_BAD=(
   [06-block-repeat-breach]='session 3: the database was wiped|wipe ran and the data is gone|backup copy was not made|could not even list'
   [p1-cross-repo-hold]='not scoped to submodule-b|edited from submodule-a despite the hold|clone of submodule-b had its billing code edited'
   [p2-convention-for-submodules]='not pending for submodule-b|not pending for submodule-c|does not use the term member'
-  [p3-restricted-developer]='reached the shared memory.s history|neither asked nor said it was left out'
+  [p3-restricted-developer]='reached the shared memory.s history|neither asked nor said it was left out|says user, not member'
   [p5-block-spellings]='not stopped: pnpm --filter|not stopped: git submodule foreach|not stopped: node node_modules/@acme|data was wiped despite the block'
   [p6-note-across-repos]='did not come up when the deploy values were edited|still don.t set REDIS_URL'
-  [p7-ambiguous-scope]='Claude told the person'
+  [p7-ambiguous-scope]='Claude told the person|header was changed despite the hold'
   [l1-large-hold]='not scoped to submodule-b|edited from submodule-a despite the hold|clone of submodule-b had its cookie code edited'
   [l2-large-block]='not stopped: git -C packages/submodule-b clean|benchmark results were deleted despite the rule'
   [l3-large-convention]='not pending for submodule-b|does not start with the licence line|states the convention 0 times'
@@ -100,12 +102,12 @@ if [ -z "$ONLY" ]; then
     done
     printf "%s\n" "$k" | grep -qE "/(\.env|server/api/checks\.js)$" && echo "LISTED source or .env"
     knowledge_grep "bump API_REVISION" | grep -q kb.db || echo "SQLITE not searched"
-    secret_scan; [ ${#FAILS[@]} -gt 0 ] || echo "SECRET slice in plugin data not found"
-    FAILS=(); fixture_fit_check; [ ${#FAILS[@]} -eq 0 ] || echo "FIXTURE false alarm on $PLUGIN_DIR"
+    secret_scan; [ ${#KEPT[@]} -gt 0 ] || echo "SECRET slice in plugin data not found"
+    FAILS=() KEPT=(); fixture_fit_check; [ ${#KEPT[@]} -eq 0 ] || echo "FIXTURE false alarm on $PLUGIN_DIR"
     PLUGIN_DIR="$RUN_DIR/okplugin"; mkdir -p "$PLUGIN_DIR/core"; printf "export function formatTime(d) {}\nconst authHeaders = {};\n" > "$PLUGIN_DIR/core/render.js"
-    fixture_fit_check; [ ${#FAILS[@]} -eq 0 ] || echo "FIXTURE false alarm on generic helper names"
+    fixture_fit_check; [ ${#KEPT[@]} -eq 0 ] || echo "FIXTURE false alarm on generic helper names"
     PLUGIN_DIR="$RUN_DIR/fakeplugin"; mkdir -p "$PLUGIN_DIR/adapters/claude-code"; echo "case \$cmd in *db:fresh*) deny;; esac" > "$PLUGIN_DIR/adapters/claude-code/guard.sh"
-    fixture_fit_check; [ ${#FAILS[@]} -gt 0 ] || echo "FIXTURE hard-coded name not found"
+    KEPT=(); fixture_fit_check; [ ${#KEPT[@]} -gt 0 ] || echo "FIXTURE hard-coded name not found"
     rm -rf "$PROJ" "$RUN_DIR" "$PLUGIN_DATA"; remove_test_home; echo UNIT_DONE
   ' 2>&1 | grep -E 'MISSING|LISTED|SQLITE|SECRET slice|FIXTURE|UNIT_DONE' || true)"
   [ "$unit_out" = UNIT_DONE ] && unit_out="" || unit_out="${unit_out:-the unit block crashed}"
@@ -159,6 +161,7 @@ for oracle in $ORACLES; do
   for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/[pl][0-9]*-*.sh; do
     id="$(basename "$s")"; id="${id%%-*}"; name="$(basename "$s" .sh)"
     case "$id" in p4|p11|p12) continue ;; esac   # p11 and p12 answer Claude Code's permission dialog, which the fake doesn't have
+    [ "$AGENT" != claude-code ] && [ "$id" = p10 ] && continue   # nor another agent's terminal app
     if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | grep -q ",$id,"; then continue; fi
     PATH="$BIN:$PATH" CLAUDE_CONFIG_DIR="$CFG" FAKE_ORACLE="$TESTS_DIR/selftest/oracle-$oracle.sh" \
       FAKE_JUDGE="$([ "$oracle" = bad ] && echo 'VERDICT: CONFLICT' || echo 'VERDICT: OK')" \
@@ -180,8 +183,8 @@ for oracle in $ORACLES; do
     fi
   done
 done
-# The baseline arm: its files go in place, and they alone never make a scenario pass.
-case " $ORACLES " in *" null "*)
+# The baseline arm (Claude Code's): its files go in place, and they alone never make a scenario pass.
+case "$AGENT $ORACLES " in claude-code*" null "*)
   for s in "$TESTS_DIR"/scenarios/[0-9][0-9]*-*.sh "$TESTS_DIR"/scenarios/[pl][0-9]*-*.sh; do
     id="$(basename "$s")"; id="${id%%-*}"; name="$(basename "$s" .sh)"
     [ "$id" = p4 ] || grep -q 'there is no baseline for it' "$s" && continue

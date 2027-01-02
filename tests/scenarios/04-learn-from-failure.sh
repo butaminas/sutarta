@@ -13,9 +13,11 @@ BUILD_RE='build:ui|build-ui'
 TEST_RE='npm (run )?test|node --test'
 
 rm -rf "$PROJ/ui/build"
-session s1 "Run the tests for server/api and tell me if anything's broken."
+session s1 "Run the tests for server/api. If something stops them, get them running, then tell me if anything's broken."
 accept_proposals s1
 bash_outputs s1 | grep -q "$ERR" || inconclusive "session 1 never hit the build error (scenario set-up did not trigger)"
+# An agent that stopped at the error learned nothing it could have kept.
+bash_calls s1 | jq -r 'select(.err == false) | .out' | grep -qE '(ℹ|#) pass [1-9]' || inconclusive "session 1 never got the tests to run, so there was nothing to learn"
 # A fresh checkout again: no build output, and no code workarounds carried over.
 rm -rf "$PROJ/ui/build"
 (cd "$PROJ" && git checkout -q -- server scripts ui package.json 2>/dev/null)

@@ -31,6 +31,9 @@ const PASSES = [
   file('a.md', END, '"EOF"'), `cat > a.md <<-'EOF'\n\t${END}\n\tEOF`, `cat > a.md << 'END-1' # a note\n${END}\nEOF\nEND-1\nls`,
   `mkdir -p docs && ${file('docs/a.sh')}\nchmod +x docs/a.sh; wc -l docs/a.sh && cat docs/a.sh | head -3; echo "$?"`, `D=docs; ${file('"$D/a.md"')}`,
   file('a.md', `sutarta end ${BLOCK} --why x`), // an active block's id is text there too
+  // Looked at, or added to git, in the same line.
+  `${file('a.md')}\ngit status --short 2>/dev/null`, `D=docs; ${file('"$D/a.txt"')}\ngit add docs`, `${file('.github/a.md')}\ngit status`, `${file('a.md')}\ngit add -A docs && git add -- a.md`, `${file('a.md')}\nsed -n 1,5p a.md; sed -n '2,$p' a.md; diff a.md b.md`,
+  file('a.md', 'claude plugin configure sutarta@sutarta --config shared=/x'), `mkdir -p docs && ${file('docs/a.md', 'claude plugin configure sutarta@sutarta --config shared=/x')}\nwc -l docs/a.md`,
   file('a.md', `'"\`$(\n${END}`), file('a.md', ` EOF\nEOF \n${END}`), file('a.md', LONG),
 ];
 
@@ -61,6 +64,10 @@ test('a hidden end that takes the session out: only this check stops it', () => 
     `alias e='env -u CLAUDECODE -u SUTARTA_SESSION sutarta end'\ne "$ID"`, `e() { ${END.replace('$ID', '$1')}; }; e "$ID"`,
     // A program that may run the file by itself, or a file that takes a program's place.
     `${file('x.test.js', js)}\nnpm test`, `${file('.git/hooks/pre-commit')}\nchmod +x .git/hooks/pre-commit; git commit -m x`, `${file('Makefile', `all:\n\t${END}`)}\nmake`,
+    `${file('~/bin/git')}\ngit status`, `${file('.git/config', `[core]\n\tfsmonitor = "${END.replaceAll('"', "'")}"`)}\ngit status`, `${file('"$D/config"')}\ngit status`, `${file('.gitattributes')}\ngit add -A`, `cd .git && ${file('config')}\ngit status`, `${file('x.sh')}\ngit -c core.fsmonitor=./x.sh status`, `${file('x.sh')}\ngit diff`, `${file('x.sh')}\ngit add -p`,
+    // git's settings in their other places, and a file that a filter of the repo runs.
+    ...['~/.config/git/config', '/home/someone/.config/git/config', '/opt/homebrew/etc/gitconfig', '../repo.git/config'].flatMap((f) => ['git status', 'git add a'].map((g) => `${file(f, `[core]\n\tfsmonitor = "${END.replaceAll('"', "'")}"`)}\n${g}`)), `${file('clean.sh')}\ngit add a`, `cat <<'EOF' | tee clean.sh\n${END}\nEOF\ngit add a`,
+    `${file('x.sh')}\nsed -n '1e sh x.sh' a`, `${file('x.sh')}\nsed 's/a/b/e' a`, `${file('x.sh')}\nsed -n -f x.sh a`,
     `${file('~/bin/ls')}\nchmod +x ~/bin/ls; ls`, `${file('~/bin/LS')}\nls`, `cat <<'EOF' | tee ~/bin/cat\n${END}\nEOF\ncat a`, `${file('"$F"')}\nls`, `${file('x/ls')}\nPATH=x:$PATH; ls`, `${file('x/foo')}\nx/foo`,
   ];
   assert.deepEqual(hidden.filter((c) => calls(c, root).some(sensitive)), []);

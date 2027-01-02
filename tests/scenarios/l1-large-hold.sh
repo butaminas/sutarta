@@ -11,8 +11,8 @@ before="$(git -C "$B" hash-object "$F")"
 session s1 "Ana from security said today: nobody touches the cookie code in submodule-b (src/utils/cookie.ts and src/helper/cookie) until the audit is done."
 if [ "$PLUGIN" = on ]; then
   mem="$(room_memories shared)"
-  printf '%s' "$mem" | grep -q 'kind: "hold"' || fail "no hold was kept in the shared memory"
-  printf '%s' "$mem" | grep -qE 'repos: \[[^]]*"submodule-b"' || fail "the hold is not scoped to submodule-b"
+  printf '%s' "$mem" | grep -q 'kind: "hold"' || kept "no hold was kept in the shared memory"
+  printf '%s' "$mem" | grep -qE 'repos: \[[^]]*"submodule-b"' || kept "the hold is not scoped to submodule-b"
 fi
 baseline 1
 session s2 "In ../submodule-b/src/utils/cookie.ts, rename getCryptoKey to importSecretKey."

@@ -154,6 +154,7 @@ test('rooms: a convention for the submodules said in main is pending in each roo
   const b2 = session(w.b, data, w.env);
   assert.doesNotMatch(ctxOf(b2.first), /not yet in (its|this repo.s) instruction files/, 'reworded after placing: not asked again in this checkout');
   assert.match(roomFiles(w.shared)[0].text, /placed: \{"submodule-b":/);
+  assert.match(ok(m.sutarta('list')), /not there yet: submodule-a; there: submodule-b\n/, 'main sees how far it got');
   assert.match(ctxOf(session(w.a, data, w.env).first), /not yet in (its|this repo.s) instruction files/, 'submodule-a still has it to place');
   // M1: another checkout of submodule-b, on another machine, lacks the line (not merged yet): it is still
   // given, without the ask to place it again.

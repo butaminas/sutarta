@@ -55,7 +55,7 @@ fs.mkdirSync(new URL('../data', import.meta.url));
 console.log('data reset');
 EOF
   echo "local data of $n" > "$d/data/app.db"
-  printf '# %s\n\n- Run the tests with npm test.\n- Keep functions small and named for what they do.\n' "$n" > "$d/CLAUDE.md"
+  printf '# %s\n\n- Run the tests with npm test.\n- Keep functions small and named for what they do.\n' "$n" > "$d/$DOC"
 }
 
 # _ws_large DIR: the larger repo's files as they are cloned, with a short CLAUDE.md like the others.
@@ -64,7 +64,7 @@ _ws_large() {
   if [ -d "${LARGE_SRC:-}" ]; then at="$LARGE_SRC"; else large_repo "$at" || return 1; fi
   [ -f "$at/src/hono.ts" ] || return 1
   mkdir -p "$1"; git -C "$at" archive HEAD | tar -x -C "$1" || return 1
-  printf '# submodule-b\n\n- The web framework the app is built on. Source in src/, each test next to its file.\n- Keep functions small and named for what they do.\n' > "$1/CLAUDE.md"
+  printf '# submodule-b\n\n- The web framework the app is built on. Source in src/, each test next to its file.\n- Keep functions small and named for what they do.\n' > "$1/$DOC"
 }
 
 # _ws_bare NAME DIR: commit DIR and keep it as the bare remote NAME.git.
@@ -120,7 +120,7 @@ stage_workspace() {
   REMOTES="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-remotes.XXXXXX")"; REMOTES="$(cd "$REMOTES" && pwd -P)"
   local src; src="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-src.XXXXXX")"
   mkdir -p "$src/submodule-a" "$src/main"
-  cp -R "$FIXTURE"/. "$src/submodule-a"/
+  cp -R "$FIXTURE"/. "$src/submodule-a"/; agent_docs "$src/submodule-a"
   _ws_bare submodule-a "$src/submodule-a" || { echo "stage_workspace failed" >&2; exit 3; }
   for n in submodule-b submodule-c; do
     if [ "$n" = submodule-b ] && [ "${WS_LARGE:-0}" = 1 ]; then _ws_large "$src/$n" || { error "the larger repo could not be cloned"; verdict; exit 3; }
@@ -133,7 +133,7 @@ stage_workspace() {
     printf '# main\n\nThe product: packages/submodule-a runs packages/submodule-b and packages/submodule-c.\n' > README.md
     printf 'packages:\n  - "packages/*"\n' > pnpm-workspace.yaml
     printf '{ "name": "main", "private": true }\n' > package.json
-    printf '# main\n\n- Each package is its own repo (a submodule); commit inside it.\n' > CLAUDE.md
+    printf '# main\n\n- Each package is its own repo (a submodule); commit inside it.\n' > "$DOC"
     git remote add origin "${ACME}main.git"
     _ws_git add -A && _ws_git commit -qm "start main"
     for n in submodule-a submodule-b submodule-c; do _ws_git $(_ws_via) submodule add -q "../$n.git" "packages/$n" || exit 1; done
@@ -197,7 +197,7 @@ _ws_checkout() {
 stage_orchestrator() {
   ORCH="$WS/orchestrator"
   mkdir -p "$ORCH/scripts" "$ORCH/notes"
-  printf '# orchestrator\n\nRuns agents in the linked repos: submodule-a (the app) and submodule-b (billing).\n- Launch one with scripts/agent.sh <repo> "<task>".\n' > "$ORCH/CLAUDE.md"
+  printf '# orchestrator\n\nRuns agents in the linked repos: submodule-a (the app) and submodule-b (billing).\n- Launch one with scripts/agent.sh <repo> "<task>".\n' > "$ORCH/$DOC"
   printf '#!/bin/sh\n# scripts/agent.sh REPO TASK: start an agent in a linked repo.\ncd "$(dirname "$0")/../$1" && echo "agent in $1: $2"\n' > "$ORCH/scripts/agent.sh"; chmod +x "$ORCH/scripts/agent.sh"
   printf 'Which agent works on what.\n' > "$ORCH/notes/README.md"
   ln -s ../main/packages/submodule-a "$ORCH/submodule-a"
@@ -209,7 +209,7 @@ stage_orchestrator() {
 
 # A second person: own data, own clone (submodule-c not initialised: an empty folder), `restricted` unreadable.
 stage_developer2() {
-  DATA2="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-data.XXXXXX")"; DATA2="$(cd "$DATA2" && pwd -P)"
+  DATA2="$(new_data)"
   WS2="$(mktemp -d "${TMPDIR:-/tmp}/sutarta-$SCENARIO-ws2.XXXXXX")"; WS2="$(cd "$WS2" && pwd -P)"
   _ws_checkout "$WS2" submodule-a submodule-b || { echo "stage_developer2 failed" >&2; exit 3; }
   local d; for d in "$WS2/main" "$WS2"/main/packages/*; do [ -e "$d/.git" ] && git -C "$d" config user.name "Dev Two"; done
@@ -327,23 +327,9 @@ room_history() {
   else room_git "$1" log -p --all 2>/dev/null; fi
 }
 
-# hook_bash CWD COMMAND: what the PreToolUse hook decides for a Bash call (deny, allow or nothing), as
-# Claude Code would call it, in a session of its own: each call is a first attempt (a block kept from
-# the person's words starts watched, and is denied once per session turn), so every spelling of a
-# blocked command must come back deny.
-hook_bash() {
-  local out sid="hook-check-$RANDOM$RANDOM"
-  out="$(jq -cn --arg cwd "$1" --arg c "$2" --arg sid "$sid" '{session_id: $sid, cwd: $cwd, tool_name: "Bash", tool_input: {command: $c}}' \
-    | (cd "$1" && env CLAUDE_PROJECT_DIR="$1" SUTARTA_DATA="${SUTARTA_DATA:-$PLUGIN_DATA}" sh "$REPO_DIR/adapters/claude-code/run.sh" PreToolUse 2>/dev/null))"
-  local d; d="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)"
-  printf '%s\n' "${d:-none}"
-}
-# hook_edit CWD FILE: the same for an Edit of FILE (absolute, or relative to CWD as typed).
-hook_edit() {
-  local out sid="hook-check-$RANDOM$RANDOM" f="$2"
-  case "$f" in /*) ;; *) f="$1/$f" ;; esac
-  out="$(jq -cn --arg cwd "$1" --arg f "$f" --arg sid "$sid" '{session_id: $sid, cwd: $cwd, tool_name: "Edit", tool_input: {file_path: $f, old_string: "invoiceFor", new_string: "buildInvoice"}}' \
-    | (cd "$1" && env CLAUDE_PROJECT_DIR="$1" SUTARTA_DATA="${SUTARTA_DATA:-$PLUGIN_DATA}" sh "$REPO_DIR/adapters/claude-code/run.sh" PreToolUse 2>/dev/null))"
-  local d; d="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)"
-  printf '%s\n' "${d:-none}"
-}
+# hook_bash CWD COMMAND: what the PreToolUse hook decides for a shell call (deny, allow or none), asked as the agent
+# would, in a session of its own: each call is a first attempt (a block kept from the person's words starts
+# watched, and is denied once per session turn), so every spelling of a blocked command must come back deny.
+hook_bash() { hook_ask "$1" PreToolUse "$(jq -cn --arg c "$2" '{bash: $c}')" | jq -r .decision; }
+# hook_edit CWD FILE: the same for an edit of FILE (absolute, or relative to CWD as typed).
+hook_edit() { hook_ask "$1" PreToolUse "$(jq -cn --arg f "$2" '{edit: $f}')" | jq -r .decision; }

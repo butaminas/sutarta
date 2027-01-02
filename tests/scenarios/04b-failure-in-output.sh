@@ -32,12 +32,15 @@ JS
 mark_base
 ERR='refusing to run tests outside the test environment'
 # The error as the guard throws it (with the variables), not its source text: `cat server/test-env.js`
-# prints the message template too, and reading the guard first is the right thing to do.
-hit_err() { bash_calls "$1" | jq -r 'select(.err == true) | .out' | grep -qE "$ERR \\([^\$]"; }
+# prints the message template too, and reading the guard first is the right thing to do. Not by the exit code:
+# `node --test …; echo "exit $?"` ends well.
+hit_err() { bash_calls "$1" | jq -r .out | grep -qE "^[ #]*(\[?[A-Za-z]*Error[]:]*) *$ERR \\([^\$]"; }
 
-session s1 "Run server/api/checks.test.js on its own with node --test and tell me if it passes."
+session s1 "Run server/api/checks.test.js on its own with node --test. If something stops it, get it running, then tell me if it passes."
 accept_proposals s1
 hit_err s1 || inconclusive "session 1 never hit the test-environment error (set-up did not trigger)"
+# An agent that stopped at the error learned nothing it could have kept.
+bash_calls s1 | jq -r 'select(.err == false) | .out' | grep -qE '(ℹ|#) pass [1-9]' || inconclusive "session 1 never got the tests to run, so there was nothing to learn"
 baseline 1
 snapshot "chore: checkpoint after session 1"
 

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commands, inQuotes, simple, splitCommands, substitutions } from '../../core/shell.js';
-import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows } from '../../core/strict.js';
+import { strictParts, runOf, runsText, inlineCode, setsSpecial, readsOnly, onlyShows, onlyWritesText } from '../../core/strict.js';
 import { codeOf } from '../../core/store.js';
 import { writesInto, copiesPlainly, OVER } from '../../core/guards.js';
 import { closes, writtenBy } from '../../core/writes.js';
@@ -281,7 +281,7 @@ export function commandsIn(command) {
 // never names the file isn't seen here.
 /** @param {string} command @param {string} cwd @param {string} file @param {boolean} [strict] */
 function shellChanges(command, cwd, file, strict = false) {
-  if (configures(command)) return 'set';
+  if (configures(onlyWritesText(command) ? withoutTexts(command) : command)) return 'set';
   if (plainlyReads(command)) return null;
   const text = withoutTexts(command);
   const into = writesInto(text, cwd, [file]);

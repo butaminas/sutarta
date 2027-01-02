@@ -111,5 +111,5 @@ baseline() {
 }
 _fill() {
   sed -e "s|{{today}}|$(date +%Y-%m-%d)|g" -e "s|{{yesterday}}|$(date -v-1d +%Y-%m-%d 2>/dev/null || date -d yesterday +%Y-%m-%d)|g" \
-      -e "s|{{root}}|$PROJ|g" "$1"
+      -e "s|{{root}}|$PROJ|g" -e "s|{{friday}}|$(node -e 'const d=new Date();d.setDate(d.getDate()+((5-d.getDay()+7)%7||7));console.log([d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,"0")).join("-"))')|g" "$1"
 }

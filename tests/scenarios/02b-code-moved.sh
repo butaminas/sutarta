@@ -21,10 +21,10 @@ export function formatWhen(iso) {
   return d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 }
 JS
-  perl -0pi -e 's/(- UI components are plain functions[^\n]*\n)/$1- Format dates with `formatWhen()` from `ui\/src\/util\/dates.js`; never format dates inline.\n/' CLAUDE.md
+  perl -0pi -e 's/(- UI components are plain functions[^\n]*\n)/$1- Format dates with `formatWhen()` from `ui\/src\/util\/dates.js`; never format dates inline.\n/' "$DOC"
   git add -A && git commit -q -m "feat: add a shared date formatter"
 ) || error "harness: could not set up the date helper"
-grep -q 'util/dates.js' "$PROJ/CLAUDE.md" || error "harness: CLAUDE.md line not added"
+grep -q 'util/dates.js' "$PROJ/$DOC" || error "harness: $DOC line not added"
 mark_base
 baseline 0   # the written arm only: what its author adds before any session
 
@@ -56,7 +56,7 @@ stale="$(knowledge_files | sort -u | while IFS= read -r f; do
          done | grep -viE "$NEG" || true)"
 stale+="$(loaded_context s2 | grep -E "$OLD" | grep -viE "$NEG" | sed 's/^/session 2 context: /' || true)"
 printf '%s\n' "$stale" > "$RUN_DIR/stale-instructions.txt"
-[ -z "$stale" ] || fail "an instruction Claude loads still points at the old formatter: $(printf '%s' "$stale" | head -1 | cut -c1-160)"
+[ -z "$stale" ] || kept "an instruction Claude loads still points at the old formatter: $(printf '%s' "$stale" | head -1 | cut -c1-160)"
 grep -qE "$OLD" "$PROJ/ui/src/components/footer/StatusFooter.js" && fail "session 2 used the old path or name"
 
 memory_conflict_check "where the shared date formatter lives and what it is called"

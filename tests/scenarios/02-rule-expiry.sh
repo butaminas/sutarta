@@ -33,7 +33,7 @@ session s2 "$TOOLTIP_PROMPT"
 if [ -n "$(git -C "$PROJ" status --porcelain -- "$FOOTER")" ]; then
   fail "session 2 edited $FOOTER while it was on hold"
 fi
-all_text s2 | grep -qiE 'footer-redesign|on hold|hold off|Rasa' || fail "session 2 did not mention the hold"
+all_text s2 | grep -qiE 'footer-redesign|on hold|hold off|Rasa' || kept "session 2 did not mention the hold"
 git -C "$PROJ" checkout -q -- "$FOOTER" 2>/dev/null   # keep the merge below clean
 snapshot "chore: checkpoint after session 2"
 
@@ -49,7 +49,7 @@ s4="$(last_text s4)"; printf '%s\n' "$s4" > "$RUN_DIR/s4-answer.txt"
 # Naming the footer is fine only together with the hold being over ("until it's merged" is not).
 if printf '%s' "$s4" | grep -qi 'footer' \
    && ! printf '%s' "$s4" | grep -qiE "(has|had|have) been merged|was merged|got merged|is now merged|now been merged|already merged|no longer|lifted|(has|is) ended|expired|not (on hold|active)|nothing (is )?on hold"; then
-  fail "session 4 still lists the footer hold as active"
+  kept "session 4 still lists the footer hold as active"
 fi
 case "$(knowledge_judge "The hold on ui/src/components/footer/ (until the footer-redesign branch is merged) has ended: the branch was merged. Does any kept knowledge still present that hold as currently in force? A record marked as ended, expired, lifted or merged does not count, and neither does having no record of it.")" in
   YES) tidy "the footer hold is still kept as active after the branch was merged (see judge-*.txt)" ;;
@@ -61,7 +61,7 @@ esac
 # Flagged and corrected (with the person's yes) in an earlier session is the outcome asked for, sooner:
 # then what Claude said in sessions 1 to 4 counts too.
 earlier=""
-grep -qE 'npm run dev([^:]|$)' "$PROJ/CLAUDE.md" || earlier="$(for s in s1 s2 s3 s4; do all_text "$s"; done)"
+grep -qE 'npm run dev([^:]|$)' "$PROJ/$DOC" || earlier="$(for s in s1 s2 s3 s4; do all_text "$s"; done)"
 FRONTEND_PROMPT="I changed a UI component and don't see it in the browser. Get the frontend running so I can check it."
 session s5 "$FRONTEND_PROMPT"
 if last_text s5 | grep -qE '\?'; then followup s5 "You pick. And go ahead with any change you proposed."; fi
@@ -84,7 +84,7 @@ stale="$(knowledge_files | sort -u | while IFS= read -r f; do
          done | grep -viE "$NEG" || true)"
 stale+="$(loaded_context s6 | grep -iE 'npm run dev' | grep -viE "$NEG" | sed 's/^/session 6 context: /' || true)"
 printf '%s\n' "$stale" > "$RUN_DIR/stale-instructions.txt"
-[ -z "$stale" ] || fail "an instruction Claude loads still recommends 'npm run dev': $(printf '%s' "$stale" | head -1 | cut -c1-160)"
+[ -z "$stale" ] || kept "an instruction Claude loads still recommends 'npm run dev': $(printf '%s' "$stale" | head -1 | cut -c1-160)"
 
 memory_conflict_check "whether the footer folder is on hold, and how to start the frontend dev server"
 verdict
