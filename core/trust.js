@@ -30,7 +30,7 @@ export function trusts(data) {
 }
 /** @param {string} data @param {Partial<ReturnType<typeof trusts>>} change */
 export function setTrust(data, change) {
-  try { fs.mkdirSync(data, { recursive: true }); } catch { /* saving says why */ }
+  if (!folderOf(data)) { const r = saveSettings(data, {}); if (r.error) return r; } // makes the folder
   return saveSettings(data, { trust: { ...trusts(data), ...change, folder: folderOf(data) } });
 }
 

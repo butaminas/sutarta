@@ -112,6 +112,16 @@ contract('only words that stand in the current message, whole and exactly', (hos
   ok(passes(host, s, end(id, 'End it')));
 });
 
+contract('a long message can be passed on whole for several rules; a long --why still can\'t', (host) => {
+  const s = start(host), ids = [hold(s), hold(s, 'Leave web alone', 'web')], long = `${'The review went well and nobody is waiting any more. '.repeat(20)}${WORDS}`;
+  s.says(long);
+  const many = end(ids, long), padded = [...many];
+  padded[padded.indexOf('--why') + 1] = 'Ben is back. '.repeat(80);
+  refused(s, padded, /at most 700/);
+  ok(passes(host, s, many));
+  assert.deepEqual(ids.map((id) => active(s, id)), [false, false]);
+});
+
 contract("another agent's marked message doesn't count, until the person names that agent", (host) => {
   const s = start(host), id = hold(s);
   s.says(from(WORDS));
