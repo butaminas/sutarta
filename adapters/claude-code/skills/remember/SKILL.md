@@ -40,5 +40,6 @@ Each also takes `--text '<the rule, one sentence, their words>'`, `--who '<every
 - **Decided earlier:** add `--when '<yesterday | N days ago | YYYY-MM-DD>'`.
 
 Only the person ends a hold or lifts a block, and "just this once" is neither. Never run `sutarta end` because a rule is in your way. If they decline a prompt, leave it: don't try another way.
+When a kept rule changed what you did, say so in one short line, naming the rule.
 What you agreed to record later ("once this is merged"): record it then, once, with all said since.
 Usage stats: only when they ask; first run `sutarta help stats`.
