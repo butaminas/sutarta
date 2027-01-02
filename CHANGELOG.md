@@ -4,8 +4,18 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- **One sentence of yours can end several rules.** "Ben is back early, end everything that was waiting for him": the agent finds the rules that wait for him, in this repo, in the others the session works with and in your shared spaces, and you approve them once, with every rule shown in full. All of them end, or none. In Codex and pi you get one command for the whole list.
+- `sutarta list --everywhere` shows every rule from all those places, a line each, and `--waiting` only those with an end.
+
+### Changed
+
+- **The agent knows what to do when you allow an exception to a rule.** One for a file or a command makes the rule narrower. One that takes judgement ("small fixes are fine") turns a hold, which would still refuse them, into a rule the agent reads before such work.
+
 ### Fixed
 
+- `sutarta end` with several ids asked you about the first one only and said nothing of the others.
 - In Claude Code, a session that is open while the plugin is updated now runs the new `sutarta` command. It kept the old one, which could stop working once Claude Code had removed the old version. This holds for sessions started from this version on.
 
 ## [0.17.0] - 2027-01-01
