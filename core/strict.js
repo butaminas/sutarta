@@ -418,17 +418,16 @@ const AS_THESE = {
 export function onlyWritesText(line) {
   if (!/<<-?[ \t]*['"]/.test(line)) return false;
   const parts = strictParts(line, 0, true), usesGit = !!parts?.some((part) => runOf(part).name === 'git');
-  // git's own files can name programs to start: none of them is written, nor one in a place that isn't known.
-  const gits = (/** @type {Word} */ w) => /[$`*?[{]|(?:^|\/)\.git(?!hub\b|ignore$|keep$)/i.test(w.text);
+  // git starts programs by itself: what its settings name (in many places) and a repo's filters. None of that is a .md or .txt file.
+  const forGit = (/** @type {Word} */ w) => /\.(?:md|txt)$/i.test(w.text) || w.text === '/dev/null';
   return !!parts?.every((part) => {
     const run = runOf(part), { words, name, wrapped } = run;
     if (wrapped || runsText(run) || setsSpecial(run) || setBy(run).some((w) => READ_BY_IT.test(w.raw))) return false;
     if (words.length && (!WRITERS.has(name) || words[0].text !== name)) return false;
     if (Object.hasOwn(AS_THESE, name) && !AS_THESE[name](words.slice(1).map((w) => w.text))) return false;
-    if (usesGit && name === 'cd' && words.slice(1).some(gits)) return false;
     return [...part.out, ...(name === 'tee' ? words.slice(1) : [])].every((w) => {
       const file = path.basename(w.text).toLowerCase(); // on macOS, LS is ls
-      return !/[$`*?[{]/.test(file) && !WRITERS.has(file) && !(usesGit && gits(w));
+      return !/[$`*?[{]/.test(file) && !WRITERS.has(file) && (!usesGit || forGit(w));
     });
   });
 }
