@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PRELOADED, REPO, cliData, tmpdir } from '../helpers.mjs';
 import * as engine from '../../core/session.js';
+import { passedOn, setTrust } from '../../core/trust.js';
 import { createHost } from './fake/host.mjs';
 import fake from './fake/driver.mjs';
 import claude from '../adapters/claude-code/driver.mjs';
@@ -72,6 +73,19 @@ const ROWS = {
     s.says(`[Solo timer #1] ${RULE}`);
     s.ends();
     quiet(s.says('And the other one.'), "but Solo's notes");
+  },
+  agentId() {
+    const { root, s } = start(), words = 'Ben is back early, end everything that was waiting for him';
+    setTrust(s.data, { words: true });
+    const says = (more) => engine.prompt(engine.context({ ...createHost({ env: { FAKE_DATA: s.data } }), ...more }, { cwd: root, sessionId: 'x', turnId: 'y' }), words);
+    const sent = { p: 'y', sent: [{ id: 'sender-1', title: '', said: words }] };
+    says({});
+    assert.match(passedOn(sent, s.data, words).no, /did not come in unmarked in its sender's own session/);
+    setTrust(s.data, { agents: ['sender-1'] });
+    assert.ok(passedOn(sent, s.data, words).from);
+    setTrust(s.data, { agents: [] });
+    says({ agentId: 'sender-1' });
+    assert.ok(passedOn(sent, s.data, words).from?.here);
   },
   nested() {
     const { root, s } = start(), place = path.join(tmpdir(), 'rules');
