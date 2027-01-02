@@ -317,7 +317,9 @@ Not needed again: the out-of-the-box arm and the by-hand arm (no plugin in them)
 
 ## Later: the comparison on Opus 5.6
 
-Not scheduled. The same out-of-the-box vs sutarta comparison (every scenario three times, both arms), on Opus 5.6. Optionally the blind set too. The costs below were estimated for Opus 5.5.
+**Done on 0.17.0, with the by-hand arm: [0.17.0.md](0.17.0.md).** The blind set on Opus wasn't part of it. What was planned:
+
+The same out-of-the-box vs sutarta comparison (every scenario three times, both arms), on Opus 5.6. Optionally the blind set too. The costs below were estimated for Opus 5.5.
 
 | | Command | Sessions | List price, estimated | Share of the weekly limit, estimated |
 |---|---|---|---|---|
