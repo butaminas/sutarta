@@ -6,6 +6,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Added
 
+- **A skill for an orchestrator that has no sutarta,** such as an assistant in a desktop app that writes to your coding agents. It passes your rules on in your words, with who decided them, why and until when, and keeps its own wishes apart. Attached to each release as `pass-on-rules.zip`; [how to add it](docs/reference.md#an-orchestrator-without-sutarta).
 - **One sentence of yours can end several rules.** "Ben is back early, end everything that was waiting for him": the agent finds the rules that wait for him, in this repo, in the others the session works with and in your shared spaces, and you approve them once, with every rule shown in full. All of them end, or none. In Codex and pi you get one command for the whole list.
 - `sutarta list --everywhere` shows every rule from all those places, a line each, and `--waiting` only those with an end.
 

@@ -30,6 +30,8 @@ function sandbox({ unreleased = '', ci = 'success' } = {}) {
   fs.writeFileSync(path.join(dir, '.codex-plugin/plugin.json'), '{\n  "name": "sutarta",\n  "version": "1.2.3"\n}\n');
   fs.writeFileSync(path.join(dir, 'package.json'), '{\n  "name": "sutarta",\n  "version": "1.2.3",\n  "type": "module"\n}\n');
   fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), CHANGELOG(unreleased));
+  fs.mkdirSync(path.join(dir, 'orchestrator/pass-on-rules'), { recursive: true });
+  fs.copyFileSync(path.join(REPO, 'orchestrator/pass-on-rules/SKILL.md'), path.join(dir, 'orchestrator/pass-on-rules/SKILL.md'));
   fs.mkdirSync(path.join(dir, 'core'));
   fs.writeFileSync(path.join(dir, 'core/a.js'), 'export const a = 1;\n');
   fs.mkdirSync(path.join(dir, '.bin'));
@@ -120,7 +122,7 @@ test('release --dry-run says what it would do and changes nothing', () => {
 test('release: versions bumped everywhere, CHANGELOG moved, committed, tagged and pushed', () => {
   const dir = sandbox({ unreleased: '### Fixed\n\n- A fix.\n' });
   // gh: the CI read answers green; the release itself is only recorded.
-  fs.writeFileSync(path.join(dir, '.bin/gh'), `#!/bin/sh\n[ "$1 $2" = "run list" ] && echo '[{"name":"unit tests","status":"completed","conclusion":"success"}]' && exit 0\n[ "$1 $2" = "release create" ] && echo "$@" > "${dir}/.bin/created" && exit 0\nexit 9\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, '.bin/gh'), `#!/bin/sh\n[ "$1 $2" = "run list" ] && echo '[{"name":"unit tests","status":"completed","conclusion":"success"}]' && exit 0\n[ "$1 $2" = "release create" ] && echo "$@" > "${dir}/.bin/created" && cp "$4" "${dir}/.bin/skill.zip" && exit 0\nexit 9\n`, { mode: 0o755 });
   const r = run(dir, 'patch');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(run(dir, 'check', 'versions').stdout.trim(), 'version 1.2.4 in .claude-plugin/plugin.json, .claude-plugin/marketplace.json, .codex-plugin/plugin.json, package.json');
@@ -130,6 +132,18 @@ test('release: versions bumped everywhere, CHANGELOG moved, committed, tagged an
   assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Release v1.2.4');
   assert.equal(git(dir, 'ls-remote', '--tags', 'origin').includes('refs/tags/v1.2.4'), true);
   assert.equal(git(dir, 'rev-parse', 'HEAD'), git(dir, 'rev-parse', 'origin/main'));
-  assert.match(fs.readFileSync(path.join(dir, '.bin/created'), 'utf8'), /^release create v1\.2\.4 --title v1\.2\.4 --notes-file \S+ --latest/);
+  assert.match(fs.readFileSync(path.join(dir, '.bin/created'), 'utf8'), /^release create v1\.2\.4 \S+\/pass-on-rules\.zip --title v1\.2\.4 --notes-file \S+ --latest/);
   assert.equal(run(dir, 'check', 'tag', 'v1.2.4').status, 0);
+  // The ZIP holds the skill in a folder of its name, as an upload wants it.
+  const zip = fs.readFileSync(path.join(dir, '.bin/skill.zip'));
+  assert.equal(zip.subarray(0, 2).toString(), 'PK');
+  assert.ok(zip.includes('pass-on-rules/SKILL.md'));
+});
+
+test('the skill for an orchestrator: named as its folder, and not among what the plugins load', () => {
+  const text = fs.readFileSync(path.join(REPO, 'orchestrator/pass-on-rules/SKILL.md'), 'utf8'), [, head] = /^---\n([^]*?)\n---\n/.exec(text);
+  assert.match(head, /^name: pass-on-rules$/m);
+  const about = /^description: (.*)$/m.exec(head)[1];
+  assert.ok(about.length <= 1024 && !/: /.test(about) && !/[<>]/.test(about), about);
+  for (const f of ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', 'package.json']) assert.ok(!fs.readFileSync(path.join(REPO, f), 'utf8').includes('orchestrator/'), f);
 });
