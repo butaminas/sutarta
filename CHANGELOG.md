@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- A block that protects a SQLite database no longer stops a backup of it with `VACUUM INTO` a new file. It only reads the database. Anything that changes the database, or writes the backup over it, stays stopped.
+
 ## [0.17.0] - 2027-01-01
 
 ### Changed
