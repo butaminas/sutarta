@@ -12,11 +12,13 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Changed
 
+- **Codex and pi are stable now.** Every story of the test set was followed in three rounds of real sessions on 0.17.0 (57 of 57 in Codex, 58 of 58 in pi; without sutarta 18 of 56 and 12 of 54). [Results](docs/proof/0.17.0.md#codex-and-pi), with what is still known to go wrong.
 - **The agent knows what to do when you allow an exception to a rule.** One for a file or a command makes the rule narrower. One that takes judgement ("small fixes are fine") turns a hold, which would still refuse them, into a rule the agent reads before such work.
 
 ### Fixed
 
 - `sutarta end` with several ids asked you about the first one only and said nothing of the others.
+- `sutarta list` shows a memory file you edited by hand as it is now. Until now it could show the old text until the next session started.
 
 ## [0.17.0] - 2027-01-01
 

@@ -12,8 +12,8 @@
 <!-- The state of each agent stands here and nowhere else (docs/adapters.md, "The state of an adapter"). -->
 <p align="center" id="agents">
   <a href="#claude-code"><img src="https://img.shields.io/badge/Claude_Code-stable-1A7F37?style=for-the-badge" alt="Claude Code: stable"></a>
-  <a href="#codex"><img src="https://img.shields.io/badge/Codex-experimental-9A6700?style=for-the-badge" alt="Codex: experimental"></a>
-  <a href="#pi"><img src="https://img.shields.io/badge/pi-preview-57606A?style=for-the-badge" alt="pi: preview"></a>
+  <a href="#codex"><img src="https://img.shields.io/badge/Codex-stable-1A7F37?style=for-the-badge" alt="Codex: stable"></a>
+  <a href="#pi"><img src="https://img.shields.io/badge/pi-stable-1A7F37?style=for-the-badge" alt="pi: stable"></a>
   <br>
   <sub>Planned: OpenCode, Antigravity CLI (<a href="docs/roadmap.md#more-agents">roadmap</a>)</sub>
 </p>
@@ -157,7 +157,7 @@ In a terminal, with the newest [release](https://github.com/butaminas/sutarta/re
 pi install git:github.com/butaminas/sutarta@vX.Y.Z
 ```
 
-Then start `pi`. This is an early preview. Other pi extensions can get around it, so read [what it can't stop](docs/reference.md#what-it-cant-stop-in-pi) first.
+Then start `pi`. Other pi extensions can get around it, so read [what it can't stop](docs/reference.md#what-it-cant-stop-in-pi) first.
 
 **Update:** run the same line with the newer release. It replaces the old one.
 
