@@ -8,7 +8,7 @@ import { identify } from './project.js';
 import { realish } from './repos.js';
 import { nearby, roomAccepted, rooms, siblings } from './route.js';
 import { ID_RE, openStore, readIdentity, shortHash } from './store.js';
-import { inReach, oneLine, sanitize } from './team.js';
+import { inReach, oneLine } from './team.js';
 import { idsIn, shown } from './replace.js';
 import { parse } from './frontmatter.js';
 import { envFor } from './together.js';
@@ -80,9 +80,7 @@ export function endings(id, { store, host, sid = null }) {
     if (broken(file)) continue;
     try {
       const was = parse(fs.readFileSync(file, 'utf8'));
-      if (!inReach(was.meta, host.name)) continue;
-      const m = sanitize(was, store.envValues);
-      if (m) add(file, { m, was, store, room, repo: null, root: null }); else bad.add(realish(file));
+      if (inReach(was.meta, host.name)) add(file, { m: store.clean(was), was, store, room, repo: null, root: null });
     } catch { /* not in this one */ }
   }
   for (const s of others(store, host, sid)) {
@@ -106,7 +104,7 @@ export function toEnd(id, at) {
   if (rule) {
     // Those this machine may end; the others stay, and the command says so.
     const data = at.host.dataRoot || '';
-    rule.parts = siblings(data, at.host.env, rule.m.meta.group, id).filter((p) => roomAccepted(data, p.room, rule.store.project.key)).map(({ room, m }) => ({ room, was: m, m: sanitize(m, store.envValues) || { meta: { ...m.meta, why: undefined, until: undefined }, body: "(a text that can't be shown)" } }));
+    rule.parts = siblings(data, at.host.env, rule.m.meta.group, id).filter((p) => roomAccepted(data, p.room, rule.store.project.key)).map(({ room, m }) => ({ room, was: m, m: store.clean(m) }));
   }
   return rule ? { rule } : { no: `no memory ${id}. Looked in ${looked.join(', ')}.` };
 }
