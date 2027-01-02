@@ -92,24 +92,53 @@ export function withoutToolText(text) {
 // others. Only what a person wrote: '' when none of it is, all of it unless markers account for every character, so that
 // a marker someone quotes hides nothing they said.
 const MARKER = /^<paseo-message((?: +[a-z-]+="[^"<>]*")+) *\/>$/;
-/** @param {string} text */
-export function personWrote(text) {
-  const all = String(text || '');
-  /** @type {string[]} */
-  const theirs = [];
-  let rest = all.trimEnd();
-  if (!rest.endsWith('/>')) return all;
+/** The parts of a message that markers account for, to the last character; null: a person's, as it stands. @param {string} text @returns {{ kind: string, id: string, title: string, text: string }[]|null} */
+function marked(text) {
+  /** @type {{ kind: string, id: string, title: string, text: string }[]} */
+  const parts = [];
+  let rest = text.trimEnd();
+  if (!rest.endsWith('/>')) return null;
   while (rest) {
     const at = rest.lastIndexOf('\n\n<paseo-message ');
     const marker = at < 0 ? null : MARKER.exec(rest.slice(at + 2));
     const field = (/** @type {string} */ name) => new RegExp(` ${name}="([^"]*)"`).exec(marker?.[1] || '')?.[1] || '';
     const start = at - Number(field('length') || NaN);
-    if (!(start >= 0) || !field('kind') || (start > 0 && rest[start - 1] !== '\n')) return all;
-    if (field('kind') === 'user-message') theirs.unshift(rest.slice(start, at));
+    if (!(start >= 0) || !field('kind') || (start > 0 && rest[start - 1] !== '\n')) return null;
+    parts.unshift({ kind: field('kind'), id: field('source-agent-id'), title: field('source-agent-title'), text: rest.slice(start, at) });
     rest = rest.slice(0, start).trimEnd();
   }
-  return theirs.join('\n');
+  return parts;
 }
+/** @param {string} text */
+export function personWrote(text) {
+  const all = String(text || ''), parts = marked(all);
+  return parts ? parts.filter((p) => p.kind === 'user-message').map((p) => p.text).join('\n') : all;
+}
+// Where a sentence starts and ends, by its signs alone: the ends of the text and of a line, what ends a sentence in any
+// script, a quote that opens or closes, a mark of a list. No word of any language counts.
+const TERM = '[\\p{Sentence_Terminal}…‥]', QUOTE = '\\p{Quotation_Mark}', CLOSED = `(?:${QUOTE}|[)\\]*_\`~])*`;
+const MARK = '(?:[-*+•·‣◦▪●○■□–—>#]+|\\[[ xX]?\\]|(?:\\d{1,3}|\\p{L})[.)])';
+const STARTS = new RegExp(`(?:^|\\n|${TERM}${CLOSED}\\s+|(?![.!?])${TERM}${CLOSED}\\s*|(?<![\\p{L}\\p{N}])${QUOTE}|[\\p{Pi}「『《]|«\\s)$|(?:^|\\n)\\s*(?:${MARK}\\s+)+$|(?:^|\\n)\\s+$`, 'u');
+const ENDS = new RegExp(`^(?:[*_\`~]*[^\\S\\n]*(?:$|\\n)|[^\\S\\n]*${TERM}+${CLOSED}(?:$|\\s)|[^\\S\\n]*(?![.!?])${TERM}|${QUOTE}(?![\\p{L}\\p{N}])|[」』》]|\\s»)`, 'u');
+const LISTED = new RegExp(`(?:^|\\n)\\s*(?:${MARK}\\s+)+$`, 'u');
+const EDGES = [new RegExp(`^(?:\\s|${QUOTE}|${MARK}\\s)+`, 'u'), new RegExp(`(?:\\s|${QUOTE}|${TERM}|[*_\`~])+$`, 'u')];
+const ASKED = /^[^\p{L}\p{N}]*?[?？﹖؟⁇⁈⁉‽՞፧⸮]/u;
+// "etc. only when", "docs... not yet": behind a full stop in the line, a small letter goes on with the sentence, and so may a number.
+const DOTS = '[.…‥．｡]', GOES_ON = [new RegExp(`${DOTS}${CLOSED}[^\\S\\n]+${CLOSED}$`, 'u'), new RegExp(`^[^\\S\\n]*${DOTS}+${CLOSED}[^\\S\\n]+${CLOSED}[\\p{Ll}\\p{Nd}]`, 'u')];
+/** Do these words stand in the text as one or more whole sentences? Line breaks count in the text and not in the words. @param {string} text @param {string} words on one line */
+export function wholeSentences(text, words) {
+  const line = text.replace(/\n/g, ' '), core = words.replace(EDGES[0], ''), from = words.length - core.length, size = core.replace(EDGES[1], '').length;
+  for (let at = size ? line.indexOf(words) : -1; at >= 0; at = line.indexOf(words, at + 1)) {
+    const a = at + from, z = a + size;
+    if ((/^\p{Ll}/u.test(core) && GOES_ON[0].test(text.slice(Math.max(0, a - 200), a)) && !LISTED.test(text.slice(Math.max(0, a - 200), a))) || GOES_ON[1].test(text.slice(z))) continue;
+    if (STARTS.test(text.slice(Math.max(0, a - 200), a).replace(/^/, a > 200 ? 'x' : '')) && ENDS.test(text.slice(z)) && !ASKED.test(text.slice(at + words.length))) return true; // a question is no question without its sign
+  }
+  return false;
+}
+/** Does it hold a marker that can't be read: a line ending changed on the way, text added behind it? Then nobody can tell who wrote it. @param {string} text */
+export const unreadMarker = (text) => /<paseo-message\b/i.test(text) && !marked(String(text));
+/** What other agents wrote of it, each with its id. @param {string} text */
+export const agentsWrote = (text) => (marked(String(text || '')) || []).filter((p) => p.kind === 'agent-message' && p.id);
 // Kept text, its line breaks lost: surely all a tool's only when it is nothing but whole elements (what
 // follows a timer's tag may be a line the person added).
 /** @param {string} text */

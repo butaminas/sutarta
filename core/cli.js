@@ -5,15 +5,17 @@
 // secret; 4 refused once, it belongs elsewhere (stderr says how to override).
 import fs from 'node:fs';
 import path from 'node:path';
+import tty from 'node:tty';
 import { identify, whoami } from './project.js';
 import { openStore, readIdentity, ReadOnlyError, SecretError, shortHash, ID_RE, saveWalks } from './store.js';
 import { walkSession } from './walk.js';
 import { attribution, daysAgo, localDate } from './render.js';
+import { PASSED, keepPassed, passedFor, passedLines, passedOn, setTrust, trusts, withoutPassed } from './trust.js';
 import { place, resolveWho, resolveWhen, Refusal } from './place.js';
 import { provenanceLines } from './lines.js';
 import { certainAt, maybeSecrets } from './secrets.js';
 import { asked, markOf } from './guess.js';
-import { PROV, rulePart, normLine } from './text.js';
+import { tokens, PROV, rulePart, normLine } from './text.js';
 import { damageSaid } from './damage.js';
 import { dayNamed, endGiven, endsOn, endsInGit, newestTags, conditionMet, noteTopics, over, taskWords } from './rules.js';
 import { commands as shellCommands } from './shell.js';
@@ -30,10 +32,10 @@ import { syncListing } from './listing.js';
 import { checkStaged, hookState, installHook, removeHook, hookLine } from './check.js';
 import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
-import { endedFrom, howMany, idsOf, keptIn, listShown, mark, others, toEndAll, tooMuch } from './ending.js';
+import { LOOK_IN, endedFrom, endings, howMany, idsOf, keptIn, listShown, mark, others, toEndAll, tooMuch } from './ending.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
 import { sentFrom } from './pending.js';
-import { already, askWhich, asksOnce, endSaid, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
+import { already, askWhich, asksOnce, endSaid, idsIn, lessens, oldMark, pendingAlready, reworded, sameSource, stillCovered } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, endedShared, endedText, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -80,6 +82,11 @@ const HELP = (/** @type {string} */ title) => `${title}
       a correction: --replaces <id>[,<id>]: it takes that rule's place, which ends; the person approves it only when less would hold than before
       Keeps a rule that ends or applies only at one moment. The plugin brings it up by itself.
   sutarta end <id> [<id> …] --why '…'   kept rules that no longer apply: all of them, or none, with one approval
+                                     --passed-on '<whole sentences of the person's, as they came in>': no approval,
+                                     when they allow that (sutarta trust); also with --replaces and place --decline
+  sutarta restore <id>              take back what ended that way
+  sutarta trust [on | off | <agent id> | remove <agent id>]   is the person's word in a message enough, and who may pass
+                                     it on; only they can turn it on, in their own terminal
   sutarta list [--all] [--kind k]    what is recorded (--all includes ended ones);
                                      --task '<part of its name>': the rules for that task
                                      --everywhere: one line for each rule in force here, in the repos this session
@@ -133,6 +140,8 @@ let marks = {};
 let dataRoot;
 /** The rules `sutarta end` ends: looked up once, so that those approved are those ended. @type {import('./ending.js').Ending[]} */
 let ending = [];
+/** Set while a command runs on words in a message: who passed it on, and what ended. @type {{ words: string, from: import('./trust.js').Sender|null, parts: import('./trust.js').PassedPart[], news: string[] }|null} */
+let passed = null;
 /** Folders in the project that only the environment names as a shared space (together.js, envFor). @type {string[]} */
 let leftOut = [];
 const spaces = (/** @type {Project} */ project) => describe(dataRoot, project, host.env) + leftOut.map((x) => `\nnot used: ${x} is inside this project's repo and only the environment names it, so it may have come with the repo; the person can name it themselves (sutarta shared use)`).join('');
@@ -225,7 +234,7 @@ function usedByPlace(opt) {
   if (opt.until !== undefined || opt.ends !== undefined) no("a line in the project's files has no end: it stays until someone takes it out, so --until and --ends would be lost. What ends is kept with sutarta remember, with the same --until and --ends: --kind task --task '<the work it is for>', or a hold, moment, block or note.");
   if (opt.decline !== undefined && opt.from === undefined) no('--decline is the no to a rule kept for this repo, so it needs --from <its id>.');
   if (opt.from !== undefined) {
-    const k = Object.keys(opt).find((x) => !['from', 'decline', 'repos', 'room', ...(opt.decline === undefined ? ['where'] : [])].includes(x));
+    const k = Object.keys(opt).find((x) => !['from', 'decline', 'repos', 'room', ...(opt.decline === undefined ? ['where'] : [PASSED])].includes(x));
     if (k) no(`--from ${opt.decline === undefined ? 'places a rule as it was agreed, with its own text, who, when and why' : 'with --decline places nothing'}, so --${k} would be lost. Leave it out.`);
   }
   if (opt.kind === 'lesson' && opt.failed !== undefined && opt.who !== undefined) no('a lesson is learned from the command that failed (--failed) or from someone (--who), and the line names one of them. Leave the other out.');
@@ -496,19 +505,19 @@ function toReplace(project, store, opt) {
 /** @param {Project} project @param {Store} store @param {Kept} rule @param {{ by: string|null, why: string, undo?: Undo[], send?: boolean, later?: Later }} how later: gets what is to be sent, when several rules end */
 function endWhole(project, store, { m: cur, room: away }, { by, why, undo = [], send = true, later }) {
   const { id, kind, group } = cur.meta;
-  const back = (/** @type {Store} */ s, /** @type {string} */ mid, /** @type {ReadableRoom|null} */ room = null) => undo.push({ room, back: () => { s.update(mid, { status: 'active', ended_at: undefined, ended_by: undefined, ended_why: undefined, ended_host: undefined }); } });
+  const back = (/** @type {Store} */ s, /** @type {string} */ mid, /** @type {ReadableRoom|null} */ room = null, m = cur) => (passed?.parts.push({ id: mid, of: id, kind: m.meta.kind, text: m.body.split('\n')[0], root: store.project.root, ended: String(s.read(mid)?.meta.ended_at || '') }), undo.push({ room, back: () => { s.update(mid, { status: 'active', ended_at: undefined, ended_by: undefined, ended_why: undefined, ended_host: undefined }); } }));
   const post = (/** @type {string} */ key, /** @type {string} */ what, /** @type {(what: string) => string} */ f) => {
     if (!later) return f(what);
     later.set(key, { what: [...(later.get(key)?.what || []), what], send: f });
     return '';
   };
   const toRoom = (/** @type {Parameters<typeof sendRoom>[0] & { dir: string }} */ room, /** @type {string} */ mid) => post(room.dir, `end ${kind} ${mid}`, (what) => sendRoom(room, what, store.envValues));
-  /** @param {ReadableRoom} room @param {string} mid @returns {{ error: string } | { note: string, error?: undefined }} */
-  const endIn = (room, mid) => {
+  /** @param {ReadableRoom} room @param {string} mid @param {Memory} [m] @returns {{ error: string } | { note: string, error?: undefined }} */
+  const endIn = (room, mid, m = cur) => {
     if (!roomAccepted(dataRoot, room, project.key)) return { error: `${room.name} hasn't had the person's yes on this machine` };
     const rs = roomStore(room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
     rs.end(mid, { by, why });
-    back(rs, mid, room);
+    back(rs, mid, room, m);
     return { note: toRoom(room, mid) };
   };
   let note = '';
@@ -527,7 +536,7 @@ function endWhole(project, store, { m: cur, room: away }, { by, why, undo = [], 
   /** @type {string[]} */
   const kept = [];
   for (const sib of siblings(dataRoot, host.env, group, id)) {
-    const e = endIn(sib.room, sib.m.meta.id);
+    const e = endIn(sib.room, sib.m.meta.id, sib.m);
     if (e.error !== undefined) kept.push(`${sib.room.name} (${e.error})`); else { also.push(`${sib.m.meta.id} in ${sib.room.name}`); note += e.note; }
   }
   return { note, also, kept };
@@ -551,6 +560,7 @@ function putBack(done) {
 /** @param {Project} project @param {Store} store @param {Kept[]} olds @param {string[]} ids @param {{ drop: () => void, keep: () => void, send?: boolean }} how */
 function takePlace(project, store, olds, ids, { drop, keep, send = true }) {
   if (!olds.length) return '';
+  if (passed) passed.news = ids;
   /** @type {Undo[]} */
   const undo = [];
   let note = '';
@@ -706,13 +716,14 @@ const commands = {
       const pend = found && Array.isArray(found.m.meta.pending) ? found.m.meta.pending : [];
       if (!found || !['convention', 'decision'].includes(found.m.meta.kind) || !(pend.includes('*') || pend.some((n) => mine.includes(n)))) throw new Refusal(2, `sutarta place: --from ${from} is not a convention or decision kept for this repo (the session start names them).`);
       if (opt.decline !== undefined) {
-        if (opt.decline === true || unsaidWords(String(opt.decline), () => host.heard()).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
+        if (opt.decline === true || unsaidWords(String(opt.decline), () => (passed ? tokens(passed.words) : host.heard())).length) throw new Refusal(2, "sutarta place: --decline takes the person's own words for not wanting it in this repo; ask them first.");
         const words = String(opt.decline).trim();
         if (words.length > 200) throw new Refusal(2, `sutarta place: --decline is ${words.length} characters, and at most 200 are kept. Nothing was done. Give the part of their words that says why not.`);
         if (!roomAccepted(dataRoot, found.room, project.key)) throw new Refusal(2, `sutarta place: ${found.room.name} hasn't had the person's yes on this machine (sutarta shared accept ${found.room.name}).`);
         const rs = roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name });
         // Declined in this checkout; the repo where it was said hears of it at its next session.
         markHere(store, project.root, from, { declined: words });
+        passed?.parts.push({ id: from, of: from, kind: found.m.meta.kind, text: found.m.body.split('\n')[0], root: project.root, ended: mine[0] });
         rs.update(from, (m) => ({ declined: { ...(m.declined || {}), [mine[0]]: { by: whoami(project.root), date: localDate(new Date()), words } } }));
         out(`Declined here: "${found.m.body.split('\n')[0]}" won't be asked about in this checkout again; ${homeName(found.m)} is told at its next session.${sendRoom(found.room, `decline ${from} for ${mine[0]}`, store.envValues)}`);
         markTurn(store, { recorded: true });
@@ -1046,6 +1057,64 @@ const commands = {
     return 0;
   },
 
+  // Takes back what ended on the person's word in a message (trust.js), and only that very end: no approval, as more holds afterwards.
+  restore({ pos }) {
+    const project = projectHere(), store = open(project, { push: 'none' }), id = pos[0], e = id ? passedFor(store, id) : null;
+    warned(store);
+    if (!id || !e) throw new Refusal(2, `sutarta restore: ${id ? `${id} wasn't ended here on words passed on in a message, so there is nothing to take back. If it should hold again, record it again` : 'add the id (sutarta list names them)'}.`);
+    if (e.did === 'declined') {
+      const [{ ended: repo }] = e.parts, found = ruleOf({ pos: ['place'], opt: { from: id } }, { store, dataRoot, env: host.env });
+      if (!found?.room) throw new Refusal(2, `sutarta restore: ${id} is in no shared space any more. Nothing was done.`);
+      markHere(store, project.root, id, {});
+      roomStore(found.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name }).update(id, (m) => { const { [repo]: _, ...rest } = m.declined || {}; return { declined: rest }; });
+      out(`Taken back: ${id} is kept for this repo again, and the next session start brings it up.${sendRoom(found.room, `undo decline ${id}`, store.envValues)}`);
+      return 0;
+    }
+    const parts = e.did === 'replaced' ? e.parts : e.parts.filter((p) => p.of === (e.parts.find((x) => x.id === id)?.of || id));
+    const at = { store, host: { ...host, env: { ...host.env, [LOOK_IN]: JSON.stringify(e.parts.map((p) => p.root)) } }, sid: null };
+    const now = parts.map((p) => ({ p, e: endings(p.id, at).all.find((x) => x.m.meta.status === 'ended' && x.m.meta.ended_at === p.ended) }));
+    const gone = now.filter((x) => !x.e);
+    if (gone.length) throw new Refusal(2, `sutarta restore: ${gone.map((x) => x.p.id).join(', ')} isn't as that command left it (taken back already, ended again since, or not there any more), so nothing was done.`);
+    const notes = new Set();
+    for (const { p, e: x } of now) {
+      if (!x) continue;
+      const to = { status: /** @type {const} */ ('active'), ended_at: undefined, ended_by: undefined, ended_why: undefined, ended_host: undefined };
+      if (x.room) { roomStore(x.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name }).update(p.id, to); notes.add(sendRoom(x.room, `restore ${p.id}`, store.envValues)); } else { x.store.update(p.id, to); notes.add(shareNote(x.store)); if (x.root) syncListing(x.store, host); }
+    }
+    /** @type {string[]} */
+    const off = [], stay = [];
+    const olds = now.flatMap(({ e: x }) => (x ? [x.m] : []));
+    for (const n of e.did === 'replaced' ? e.news : []) {
+      const x = endings(n, at).all.find((y) => y.m.meta.status === 'active');
+      if (x && !olds.some((m) => stillCovered({ m: x.m, room: x.room }, m, replacing(host, project, () => store)))) stay.push(n);
+      else if (x && endWhole(x.store.project, x.store, x, { by: whoami(project.root), why: `${id} holds again` }).error === undefined) off.push(n);
+    }
+    out(`Holds again: ${parts.filter((p) => p.of === p.id).map((p) => `${p.id} (${p.kind}) "${oneLine(p.text, 200)}"`).join('; ')}.${off.length ? ` ${off.join(' and ')}, which took its place, has ended.` : ''}${stay.length ? ` ${stay.join(' and ')}, which took its place, still holds too: it may cover something this one doesn't. Ending it needs the person's approval: sutarta end ${stay.join(' ')}.` : ''}${[...notes].join('')}`);
+    markTurn(store, { recorded: true });
+    return 0;
+  },
+
+  // "My word in a message is enough", and the agents whose messages may carry it. On: only from the person's own terminal (approval.js).
+  trust({ pos: [what, id] }) {
+    const now = trusts(dataRoot), save = (/** @type {Partial<typeof now>} */ change) => { const r = setTrust(dataRoot, change); if (r.error) throw new Refusal(1, `sutarta trust: not saved: ${r.error}.`); };
+    // Whatever the line that runs it looks like: an agent's shell has no terminal, and in a window it borrows the question
+    // stands before the person. One that opens its own isn't stopped by this (ADR 0009).
+    if (what && !['off', 'remove'].includes(what)) {
+      const no = (/** @type {string} */ why) => new Refusal(2, `sutarta trust: nothing was changed${why}. Only the person can do that, typed in a terminal window of their own:\n${inTerminal(host, ['trust', String(what)])}`);
+      if (!(tty.isatty(0) && tty.isatty(1))) throw no('');
+      fs.writeSync(1, `${what === 'on' ? 'From now on your word in a message is enough to end a rule, without a question to you.' : `Messages from the agent ${oneLine(what, 80)} may then pass your word on.`}\nIf you didn't start this yourself, an agent did: press Enter. To go on, type yes: `);
+      if (typedLine().trim().toLowerCase() !== 'yes') throw no(', as the answer was not yes');
+    }
+    if (what === 'on') save({ words: true });
+    else if (what === 'off') save({ words: false });
+    else if (what === 'remove') { if (!id || !now.agents.includes(id)) throw new Refusal(2, `sutarta trust: ${id ? `${oneLine(id, 80)} isn't on the list` : 'remove takes the id of an agent'}.`); save({ agents: now.agents.filter((a) => a !== id) }); }
+    else if (what) { if (!/^[\w-]{8,80}$/.test(what)) throw new Refusal(2, 'sutarta trust: on, off, the id of an agent, or remove <id>.'); save({ agents: [...new Set([...now.agents, what])] }); }
+    const { words, agents } = trusts(dataRoot);
+    out(`"My word in a message is enough" is ${words ? 'on' : 'off'} in ${host.words.agent} on this machine.${words ? '' : ` Only the person can turn it on, in their own terminal:\n${inTerminal(host, ['trust', 'on'])}`}
+Agents you named, whose marked messages may pass your word on: ${agents.join(', ') || 'none'}.${agents.length && !words ? ' That counts only while it is on.' : ''}${words ? `\nAnother agent's marked message counts when your words came in unmarked in its own session in ${host.words.agent} within the last day. What comes in unmarked is kept for that, for a day.\nA message without a sender's mark counts as yours: any program that can write into a session can end a rule this way, with words it makes up. What is done so is named at the next start and in sutarta list, and sutarta restore <id> takes it back.` : ''}`);
+    return 0;
+  },
+
   move({ pos, opt }) {
     const project = projectHere();
     const store = open(project, { push: 'none' });
@@ -1314,7 +1383,7 @@ const commands = {
     const drafts = kind ? [] : (() => { try { return known(store).filter((r) => r.s === 'draft' || opt.all); } catch { return []; } })();
     const sent = !kind || kind === 'convention' || kind === 'decision' ? sentFrom(store, { kind: kind || null, all: !!opt.all }) : [];
     if (about && !items.some((m) => isAbout(m.meta))) { out(`No task rule here matches '${oneLine(asked, 200)}'. All of them: sutarta list --kind task`); return 0; }
-    if (!items.length && !native.length && !drafts.length && !sent.length) { if (!hurt) out('No memories recorded for this project.'); return 0; }
+    if (!items.length && !native.length && !drafts.length && !sent.length && (kind || !passedLines(store).length)) { if (!hurt) out('No memories recorded for this project.'); return 0; }
     const me = whoami(project.root);
     for (const { meta, body } of items) {
       if (!isAbout(meta)) continue;
@@ -1337,6 +1406,8 @@ const commands = {
         out(`  ${n.file}:${n.line}  ${rulePart(n.text).slice(0, 80)}  (${m[1]}, ${m[2]})`);
       }
     }
+    const done = kind ? [] : passedLines(store);
+    if (done.length) out(`Done on words that came in with a message, without an approval (sutarta restore <id> takes it back; kept 90 days):\n${done.map((l) => `  ${l}`).join('\n')}`);
     if (sent.length) {
       out('Said here for other repos (each puts it in its own instruction files at its next session):');
       for (const { m: { meta, body }, waiting, there, declined } of sent) {
@@ -1392,7 +1463,7 @@ function everywhere(opt) {
 const WORDS = { place: 0, remember: 0, end: 1, move: 1 };
 
 // After a command that can change a rule: the index in the data folder follows (listing.js).
-const CHANGES = new Set(['place', 'remember', 'end', 'move', 'shared', 'team']);
+const CHANGES = new Set(['place', 'remember', 'end', 'restore', 'move', 'shared', 'team']);
 function relist() {
   syncListing(open(projectHere(), { push: 'none' }), host);
 }
@@ -1401,9 +1472,24 @@ function relist() {
 // themselves, or approved this very run. rule: the one it ends (ending.js, mark).
 /** @param {string[]} argv @param {string} [rule] */
 function approved(argv, rule = '') {
-  const { SUTARTA_SESSION: sid, SUTARTA_TOKEN: token } = process.env;
+  const { SUTARTA_SESSION: sid, SUTARTA_TOKEN: token } = process.env, words = parseArgs(argv).opt[PASSED];
+  if (sid && typeof words === 'string' && dataRoot) {
+    const store = open(projectHere(), { push: 'none' });
+    const r = passedOn(store.getSession(sid).turn, dataRoot, words); // again: turned off since, or another message came in
+    if (r.no === undefined && spend(store, sid, process.cwd(), argv, PASSED, rule)) { passed = { words, from: r.from, parts: [], news: [] }; return true; }
+  }
   if (sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token, rule)) return true;
   return byPerson(argv);
+}
+/** A line typed in the terminal. */
+function typedLine() {
+  const b = Buffer.alloc(200);
+  for (;;) {
+    try { return b.toString('utf8', 0, fs.readSync(0, b)).split('\n')[0]; } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EAGAIN') return '';
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
 }
 // Does a person run it themselves? Not with a session's variable or any agent CLI's mark set, whichever host the
 // environment names: an agent can name another one. The one exception is what they type into a session's own shell
@@ -1456,13 +1542,15 @@ export async function main(argv, { host: h, marks: all }) {
   try {
     const asks = sensitive(argv, { host: h, project: projectHere });
     if (name === 'end' && pos[0]) {
-      const ids = idsOf(pos), much = tooMuch(ids, argv.join(' '));
+      const ids = idsOf(pos), much = tooMuch(ids, withoutPassed(argv).join(' '));
       if (much) throw new Refusal(2, `sutarta end: ${much}`);
       const { rules, no: none } = toEndAll(ids, { store: open(projectHere(), { push: 'none' }), host: h, sid: process.env.SUTARTA_SESSION });
       if (!rules) throw new Refusal(2, `sutarta end: ${none}`);
       ending = rules;
     }
-    const no = asks && !approved(argv, mark(ending));
+    if (opt[PASSED] !== undefined && (name === 'remember' ? !opt.replaces : name === 'place' && opt.decline === undefined)) throw new Refusal(2, `sutarta ${name}: --passed-on goes with ${name === 'place' ? '--decline' : '--replaces'} only. Leave it out.`);
+    if (asks && 'own' in asks && asks.own && (marked().length || process.env.SUTARTA_SESSION)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. Only the person can do that, and no approval here is enough. Nothing was done. ${nested()}Tell them what it does; they can run it ${themselves(h, asks, argv, folder())}`);
+    const no = asks && !approved(argv, name === 'remember' ? oldMark(opt, () => replacing(h, projectHere())) : mark(ending));
     const which = listShown(ending), { host: theirs, folder: there } = ending.length ? endedFrom(ending, h, projectHere(), folder()) : { host: h, folder: folder() };
     // Before anyone is asked to approve it: does the new rule cover anything, and is its reason theirs?
     const bare = no && !('place' in asks) && name === 'remember' ? beforeApproval(opt, replacing(h, projectHere()), () => h.heard(), process.env.SUTARTA_SESSION) : '';
@@ -1470,6 +1558,10 @@ export async function main(argv, { host: h, marks: all }) {
     if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nested()}${nameIt(h, asks, argv, folder())}`);
     if (no) throw new Refusal(4, `sutarta ${name}: this ${howMany(asks.does, ending)}${which}${which.endsWith('\n') ? 'So' : ', so'} it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\n${h.nested ? `If a person typed this after !: this session was started from inside another agent, so they can't be told from it here. Ask the agent to do it, and you get a prompt.${asks.here ? '' : ` Or run it yourself, ${themselves(theirs, asks, argv, there).replace('their', 'your')}`}` : `If that is what you ran, leave it to them: they can run it themselves, ${themselves(theirs, asks, argv, there)}`}` : `They can't be asked here. ${leftToThem(theirs, argv, there, 'place' in asks ? undefined : asks)}`}`);
     const code = cmd({ pos, opt });
+    if (code === 0 && passed?.parts.length) {
+      const here = open(projectHere(), { push: 'none' }), { parts, ...how } = passed;
+      keepPassed([here, ...new Set(ending.flatMap((e) => (e.root ? [e.store] : [])))], { ...how, parts, did: name === 'end' ? 'ended' : name === 'place' ? 'declined' : 'replaced' });
+    }
     if (code === 0 && CHANGES.has(name)) relist();
     if (code === 0) for (const its of new Set(ending.flatMap((e) => (e.root ? [e.store] : [])))) syncListing(its, host);
     if (code === 0 && (name === 'shared' || name === 'team')) noteAgent(h, projectHere()); // the person's other agents come to know the space

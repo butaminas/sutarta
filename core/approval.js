@@ -21,7 +21,7 @@ import { connectsTo, coverPattern, oneLine, ownerSaid, pickTeam, placeOf, repoKe
 /** @import { ReadableRoom } from './route.js' */
 /** @import { Store } from './store.js' */
 /** @import { Project } from './types.js' */
-/** does: as the person reads it in the prompt; why: the reason it is on the list; here: the person runs it inside the session where the host has a way (words.typedHere), not in their own terminal. @typedef {{ is: (a: Args) => boolean, does: string, why: string, here?: boolean }} Sensitive */
+/** does: as the person reads it in the prompt; why: the reason it is on the list; here: the person runs it inside the session where the host has a way (words.typedHere), not in their own terminal; own: only there, no approval is enough. @typedef {{ is: (a: Args) => boolean, does: string, why: string, here?: boolean, own?: boolean }} Sensitive */
 /** Sharing with a place the person didn't choose, or for an owner they didn't name (either is what they have to write). @typedef {{ does: string, place: string|null, owner?: string, here?: undefined }} Unnamed */
 /** Where a command would run. @typedef {{ host: Host, project: () => Project, store?: () => Store }} At */
 
@@ -36,6 +36,7 @@ export const SENSITIVE = [
   { is: ({ pos }) => pos[0] === 'hook' && pos[1] === 'install', does: 'installs a git hook that checks each commit', why: 'it changes how git works in this checkout, for the person too' },
   { is: ({ pos }) => pos[0] === 'hook' && pos[1] === 'remove', does: 'removes the git hook that checks each commit', why: 'commits that break a hold or a block go through again' },
   { is: ({ pos }) => pos[0] === 'stats' && pos[1] === 'off', does: 'turns usage stats off and deletes the counts kept so far', why: 'the counts can\'t be brought back' },
+  { is: ({ pos }) => pos[0] === 'trust' && pos.length > 1 && !['off', 'remove'].includes(pos[1]), does: 'lets words in a message stand for the person\'s approval', why: 'whoever can write to a session could then end a rule', own: true },
 ];
 
 /** The entry a command falls under, or undefined. at: also look at where it would share rules. @param {string[]} argv @param {At} [at] @returns {Sensitive|Unnamed|Lessened|undefined} */
@@ -241,10 +242,9 @@ export const withToken = (token, command, above = []) => `${above.map((l) => `# 
 /** The command as it was asked about. @param {string} command */
 export const withoutToken = (command) => command.replace(/^(?:# .*\n)*SUTARTA_TOKEN=[0-9a-f]{32} (?=\s*sutarta\s)/, '');
 
-/** A token for one run of this command, or null. rule: the one it ends, as the person is shown it (ending.js, mark). @param {Store} store @param {string|null} sid @param {string} cwd @param {string[]} argv @param {string} [rule] */
-export function issue(store, sid, cwd, argv, rule = '') {
+/** A token for one run of this command, or null. rule: the one it ends, as the person is shown it (ending.js, mark). @param {Store} store @param {string|null} sid @param {string} cwd @param {string[]} argv @param {string} [rule] @param {string} [token] */
+export function issue(store, sid, cwd, argv, rule = '', token = crypto.randomBytes(16).toString('hex')) {
   if (!sid || store.readOnly) return null;
-  const token = crypto.randomBytes(16).toString('hex');
   store.updateSession(sid, (cur) => { cur.approvals = [...(cur.approvals || []), mark(token, cwd, argv, rule)].slice(-20); });
   return token;
 }

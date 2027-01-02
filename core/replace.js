@@ -25,7 +25,7 @@ import { resolveWhen } from './place.js';
 /** @import { Memory, Meta, MetaDraft, Project } from './types.js' */
 /** Where a command runs. @typedef {{ store: Store, project: Project, dataRoot: string, env: Env }} At */
 /** What a new rule would do less than the one it replaces, for the person to approve. @typedef {{ does: string, why: string, here?: undefined }} Lessened */
-/** A rule as its file has it, and the shared space it is in (null: this project's own store). @typedef {{ m: Memory, room: ReadableRoom|null }} Found */
+/** A rule as its file has it, and the shared space it is in (null: this project's own store). part: the other part of a split one. @typedef {{ m: Memory, room: ReadableRoom|null, part?: boolean }} Found */
 
 /** The ids given to --replaces. @param {unknown} v */
 export const idsIn = (v) => (typeof v === 'string' ? [...new Set(v.split(',').map((x) => x.trim()).filter(Boolean))] : []);
@@ -314,7 +314,7 @@ function lost(neu, { m, room }, { store, project, dataRoot }) {
 function olds(opt, at) {
   const found = idsIn(opt.replaces).map((id) => findRule(id, at));
   if (!found.length || found.some((f) => !f || f.m.meta.status !== 'active' || !isKept(f.m.meta.kind))) return null;
-  return found.flatMap((f) => (f ? [f, ...siblings(at.dataRoot, at.env, f.m.meta.group, f.m.meta.id)] : []));
+  return found.flatMap((f) => (f ? [f, ...siblings(at.dataRoot, at.env, f.m.meta.group, f.m.meta.id).map((x) => ({ ...x, part: true }))] : []));
 }
 // Why `remember --replaces` needs the person's approval: the rule there is would do less, whatever its kind. null: a rule at least as strong stands in its place, or the command refuses it. The check before the command
 // runs and the command itself both ask here.
@@ -331,6 +331,14 @@ export function lessens(opt, where) {
 // Does the new rule say it in other words that nobody is asked about? Then the person hears what it says now.
 /** @param {unknown} kind @param {string} text @param {Memory[]} replaced */
 export const reworded = (kind, text, replaced) => kind !== 'task' && kind !== 'note' && replaced.some((m) => said(m.body) !== said(text));
+
+/** Would everything this rule stops or says still hold with that older one back in force? In doubt not, and never for a block. @param {Found} neu @param {Memory} old @param {At} at */
+export function stillCovered(neu, { meta: o, body }, at) {
+  if (neu.m.meta.kind === 'block') return false;
+  const back = { kind: o.kind, parts: null, paths: o.paths || o.files || [], run: '', before: o.before || '', task: o.task || '', trigger: list2(o.trigger), about: list2(o.about), text: body, runs: runs(o.run).map(spelled), watch: false, me: o.audience !== 'team', hosts: o.for?.length ? o.for : null, end: { branch: o.branch, into: o.into, tag: o.tag, last_day: o.last_day } };
+  return !lost(/** @type {Drafted} */ (/** @type {unknown} */ ({ ...back, run: runs(o.run)[0] || '' })), neu, at).length;
+}
+const list2 = (/** @type {unknown} */ v) => (Array.isArray(v) ? v.join(', ') : String(v || ''));
 
 // What a rule is about, for the person: its options as they are written. whole: nothing of it is cut.
 /** @param {(k: string) => string} of @param {string} kind @param {boolean} [whole] */
@@ -362,10 +370,15 @@ function held(v) {
 }
 /** A kept rule, with what it covers, its end and who said it. @param {Memory} m @param {boolean} [whole] */
 export const shown = ({ meta, body }, whole) => `${show(meta.kind, body, (k) => held(/** @type {Record<string, unknown>} */ ({ ...meta })[k]), meta.until || '', meta, whole)} (${attribution(meta)})`;
+/** The old rules as their files have them: the person's yes is for these, and none once one has changed. @param {Options} opt @param {() => At} where */
+export function oldMark(opt, where) {
+  const found = opt.replaces === undefined ? null : olds(opt, where());
+  return found ? shortHash(JSON.stringify(found.map(({ m, room }) => [room?.dir || '', m.meta, m.body])), 32) : '';
+}
 // The old and the new, for the person to compare in the prompt.
 /** @param {Options} opt @param {At} at */
 export function oldAndNew(opt, at) {
-  const rules = (olds(opt, at) || []).map(({ m }) => shown(m));
+  const rules = (olds(opt, at) || []).map(({ m, room, part }) => `${shown(at.store.clean(m))}${part && room ? `, its other part, kept in the shared space ${oneLine(room.name, 80)}` : ''}`);
   const text = (/** @type {string} */ k) => (typeof opt[k] === 'string' ? String(opt[k]) : '');
   const ends = text('ends'), until = text('until') || ends, neu = drafted(opt, at), end = neu?.end && { ...neu.end, ends_in: neu.parts?.[0]?.home };
   return rules.length ? `.\nNow: ${rules.join('\nNow: ')}\nThen: ${show(text('kind'), text('text'), text, !end && until && ends && ends !== until ? `${until} (${ends})` : until, end)}${text('repos') ? `, for ${oneLine(text('repos'), 80)}` : ''}${opt.audience === 'me' ? ', for the person only' : ''}${text('for') ? `, for ${oneLine(text('for'), 40)} only` : ''}` : '';

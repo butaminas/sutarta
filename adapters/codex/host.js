@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSettings, saveSettings } from '../../core/store.js';
-import { KNOWN_HOSTS, dataFolder, ownEnv } from '../index.js';
+import { KNOWN_HOSTS, dataFolder, isNested, ownEnv } from '../index.js';
 import { agentFolders, guardOthers } from '../others.js';
 import { guardOff } from './off.js';
 import { files, folderRules, isMemory, scoped, writeKind, WRITES_KNOWLEDGE } from './files.js';
@@ -65,6 +65,8 @@ export function createHost({ env: given = process.env, transcriptPath = null } =
   const home = env.CODEX_HOME || path.join(os.homedir(), '.codex');
   return {
     name: NAME,
+    nested: isNested(given, NAME),
+    agentId: given.PASEO_AGENT_ID,
     knownHosts: KNOWN_HOSTS,
     dataRoot: data,
     givenData: (env.PLUGIN_DATA && data === env.PLUGIN_DATA && data) || null,

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { REPO, tmpdir } from '../../helpers.mjs';
+import { REPO, tmpdir, inTerminal } from '../../helpers.mjs';
 
 const RUN = path.join(REPO, 'tests/contract/fake/run.mjs');
 const BIN = path.join(REPO, 'tests/contract/fake/bin'); // where the agent's shell finds the sutarta command
@@ -60,7 +60,7 @@ const fake = {
       approval: () => approval,
       handed,
       agentRuns: (args, approved) => (approved ? agentShell(approval) : node(['cli', ...args], { cwd: root, env: inShell() })),
-      personRuns: (...args) => node(['cli', ...args], { cwd: root, env: { ...process.env, ...env, FAKE_ASKS: asks, SUTARTA_HOST: 'fake', SUTARTA_DATA: data } }),
+      personRuns: (...args) => node(['cli', ...args], { cwd: root, env: { ...process.env, ...env, FAKE_ASKS: asks, SUTARTA_HOST: 'fake', SUTARTA_DATA: data, ...inTerminal() }, ...(args[0] === 'trust' ? { input: 'yes\n' } : {}) }),
     };
   },
 };

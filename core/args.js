@@ -56,9 +56,9 @@ export const complete = (opt) => {
 /** @type {Record<string, string[]>} */
 const FLAGS = {
   help: [], status: [], stats: ['all', 'since'], report: ['since', 'names'],
-  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'repos', 'room', 'from', 'decline', 'until', 'ends'],
-  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'ends', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'audience', 'repos', 'room', 'files', 'for', 'replaces'],
-  end: ['who', 'why'],
+  place: ['kind', 'text', 'who', 'when', 'why', 'where', 'failed', 'repos', 'room', 'from', 'decline', 'until', 'ends', 'passed-on'],
+  remember: ['kind', 'text', 'who', 'when', 'why', 'until', 'ends', 'paths', 'task', 'trigger', 'before', 'run', 'written', 'start', 'about', 'audience', 'repos', 'room', 'files', 'for', 'replaces', 'passed-on'],
+  end: ['who', 'why', 'passed-on'], restore: [], trust: [],
   move: ['to'],
   team: ['team', 'as', 'join', 'name'],
   shared: ['team', 'as', 'join', 'name'],

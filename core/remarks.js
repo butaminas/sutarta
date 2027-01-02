@@ -5,7 +5,7 @@
 // (session.js), and `sutarta list` shows it. The agent judges it, and nobody is asked for a decision.
 // They are not rules: nothing is enforced or brought up from them, and they go to no index or shared space.
 import { shortHash } from './store.js';
-import { redact, findSecrets } from './secrets.js';
+import { redact, findSecrets, withoutBroken } from './secrets.js';
 import { onlyToolElements, tokens } from './text.js';
 
 /** @import { Store } from './store.js' */
@@ -18,7 +18,7 @@ const squeeze = (/** @type {string} */ s) => { const t = String(s).replace(/\s+/
 // nothing when it still looks like it holds one.
 /** @param {Store} store @param {string} text */
 export function cleanSaid(store, text) {
-  const t = redact(store.cleanText(String(text || '')), { envValues: store.envValues, kinds: ['said'] }).text;
+  const t = redact(store.cleanText(withoutBroken(String(text || ''), store.envValues)), { envValues: store.envValues, kinds: ['said'] }).text;
   return findSecrets(t, { envValues: store.envValues, kinds: ['env', 'shape', 'said'] }).length ? '' : squeeze(t);
 }
 /** @param {Store} store @returns {Remark[]} */

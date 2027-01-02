@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PLUGIN, tmpdir } from '../../helpers.mjs';
+import { PLUGIN, tmpdir, inTerminal } from '../../helpers.mjs';
 
 const ENTRY = path.join(PLUGIN, 'core/entry.cjs');
 /** Without the variables of a pi these tests are run in. */
@@ -74,7 +74,7 @@ export default {
       approval: () => null,
       handed: () => handed,
       agentRuns: (args) => agentShell(`sutarta ${words(args)}`),
-      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...clean(), ...env, SUTARTA_HOST: 'pi', SUTARTA_DATA: data } }),
+      personRuns: (...args) => spawnSync(path.join(PLUGIN, 'scripts/sutarta'), args, { cwd: root, encoding: 'utf8', env: { ...clean(), ...env, SUTARTA_HOST: 'pi', SUTARTA_DATA: data, ...inTerminal() }, ...(args[0] === 'trust' ? { input: 'yes\n' } : {}) }),
     };
   },
 };
