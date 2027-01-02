@@ -11,12 +11,13 @@ const named = (...names) => Object.fromEntries(names.map((n) => [n, { match: [`e
 const within = (host, dir, name) => { const s = host.session(repo(host, name), { env: { SUTARTA_SHARED: dir } }); s.says('The API moves to /api/v2. The others need to follow.'); return s; };
 const place = (s, repos, ...more) => ok(s.sutarta('place', '--kind', 'decision', '--text', 'The API moves to /api/v2', '--who', 'Ana', '--why', 'none', '--repos', repos, ...more));
 const list = (s, ...more) => ok(s.sutarta('list', ...more)).stdout;
-/** As another repo notes it in the space when it has put the line in its files, or declined it. */
+/** What another repo notes in the space when it has put the line in its files, or declined it. Edited in place, and the folder unchanged for long: the list shows it all the same. */
 function answers(dir, what) {
   const [f] = fs.readdirSync(path.join(dir, 'memories')).filter((x) => x.endsWith('.md')).map((x) => path.join(dir, 'memories', x));
-  fs.writeFileSync(`${f}.new`, fs.readFileSync(f, 'utf8').replace(/^(?:placed|declined): .*\n/gm, '').replace(/^pending: /m, (m) => `${Object.entries(what).map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`).join('')}${m}`));
-  fs.renameSync(`${f}.new`, f); // as sutarta and git write it: an edit in place is noticed only at the next session's start
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/^(?:placed|declined): .*\n/gm, '').replace(/^pending: /m, (m) => `${Object.entries(what).map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`).join('')}${m}`));
+  fs.utimesSync(path.join(dir, 'memories'), OLD, OLD);
 }
+const OLD = new Date('2026-12-01T12:00:00Z');
 const YES = { by: 'Ben', date: '2026-12-01' }, NO = { ...YES, words: 'not here' };
 
 contract('a decision for other repos is listed where it was said, until each of them has it or declined it', (host) => {
@@ -38,4 +39,20 @@ contract('one for every repo waits for each that the space lists by name, but no
   place(s, 'all', '--where', 'all');
   answers(dir, { placed: { web: YES } });
   assert.match(list(s), /not there yet: docs; there: web\n/);
+});
+
+contract('sutarta list shows a memory as it is now, also one edited in place by hand', (host) => {
+  const dir = space(named('api', 'web')), s = within(host, dir, 'api');
+  ok(s.sutarta('remember', '--kind', 'note', '--about', 'the API', '--text', 'Rate limits are per key', '--who', 'Ana', '--why', 'none'));
+  const all = [path.join(dir, 'memories'), ok(s.sutarta('status')).stdout.match(/^store: (\S+)/m)[1]].flatMap((d) => [d, path.join(d, 'memories')]).filter((d) => fs.existsSync(d));
+  const file = all.flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.md')).map((f) => path.join(d, f))).find((f) => fs.readFileSync(f, 'utf8').includes('Rate limits'));
+  const settle = () => fs.utimesSync(path.dirname(file), OLD, OLD);
+  settle();
+  assert.match(list(s), /per key/);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('per key', 'per account'));
+  settle();
+  assert.match(list(s), /per account/);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('per account', 'per team'));
+  settle();
+  assert.match(list(s, '--everywhere'), /per team/);
 });

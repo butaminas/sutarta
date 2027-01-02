@@ -57,10 +57,11 @@ export function sentFrom(store, { kind = null, all = false } = {}) {
       const { pending, repo, placed, declined } = own.meta, m = Array.isArray(pending) && r.names.includes(repo || '') ? store.fromRoom(r, own, { scoped: false }) : null;
       if (!m || !Array.isArray(pending)) continue;
       // Every repo of the space: those it lists by name. A pattern (acme/*) names none.
-      const names = pending.includes('*') ? Object.entries(manifest(r.dir).repos).filter(([, e]) => e.match.some((x) => !x.includes('*'))).map(([n]) => n) : pending;
+      const every = pending.includes('*') ? Object.entries(manifest(r.dir).repos).filter(([, e]) => e.match.some((x) => !x.includes('*'))).map(([n]) => n) : pending, names = every.filter((n) => !r.names.includes(n));
+      if (!names.length) continue; // it was for this repo only
       const has = (/** @type {unknown} */ by) => names.filter((n) => !!by && typeof by === 'object' && Object.hasOwn(by, n));
       const there = has(placed), no = has(declined).filter((n) => !there.includes(n));
-      const waiting = names.filter((n) => !there.includes(n) && !no.includes(n) && !r.names.includes(n));
+      const waiting = names.filter((n) => !there.includes(n) && !no.includes(n));
       if (waiting.length || all) out.push({ m, waiting, there, declined: no });
     }
   }

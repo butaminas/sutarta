@@ -13,11 +13,6 @@ export const INTENDED = [
     new: [`permissionDecisionReason: sutarta: this ends a rule: ${HEADER}, kept in the shared space other; also its other part <kept1>, kept in the shared space team: ${HEADER}. ${ONLY}`],
   },
   {
-    scenario: 'one id in two spaces', step: 'shop: sutarta list --all',
-    reason: 'The list shows how far a convention for other repos got.',
-    new: [`out: ${SENT}`, 'out:   20261201-bbbbbbbb  convention  Ana, 2026-12-01', 'out:     Say member, not user', 'out:     declined: shop'],
-  },
-  {
     scenario: 'conventions 0.3.0 left pending', step: 'api: sutarta list',
     reason: 'The list shows which repos a convention or decision hasn\'t reached yet.',
     new: [`out: ${SENT}`, 'out:   <kept1>  convention  you, today (<today>)', 'out:     Amounts are integers in cents', 'out:     not there yet: shop, web',
