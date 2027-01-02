@@ -206,7 +206,7 @@ test('what was taken out is not taken for a secret again', () => {
 });
 
 test('a .env value the text breaks is taken out whole, and nothing beside it', () => {
-  const envValues = ['heftig  klammer-88  regal', { value: 'production', strong: false }];
-  assert.equal(withoutBroken('Say heftig klammer-88\n regal now, in produ ction', envValues), 'Say [removed] now, in produ ction');
+  const envValues = ['heftig  klammer-88  regal', { value: 'heron-in-winter', strong: false }];
+  assert.equal(withoutBroken('Say heftig klammer-88\n regal now, heron-in-\nwinter and the heron-in-winters', envValues), 'Say [removed] now, [removed] and the heron-in-winters');
   assert.equal(withoutBroken('Nothing here', envValues), 'Nothing here');
 });

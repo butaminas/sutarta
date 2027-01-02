@@ -519,7 +519,7 @@ export function redact(text, opts) {
   if (!found.length) return { text: s, removed: 0, kinds: [] };
   return { text: takeOut(s, found), removed: found.length, kinds: kindsOf(found) };
 }
-/** A text without the .env values in it that it breaks with a space or a new line, or that have some themselves: both are compared without any. Only sure ones, also a longer piece of one. @param {string} text @param {EnvValue[]} [envValues] */
+/** A text without the .env values in it that it breaks with a space or a new line, or that have some themselves: both are compared without any. Of a sure one also a longer piece; any other only whole and as words of its own. @param {string} text @param {EnvValue[]} [envValues] */
 export function withoutBroken(text, envValues = []) {
   const s = String(text), at = [], bare = [];
   for (let i = 0; i < s.length; i++) if (!/\s/.test(s[i])) { at.push(i); bare.push(s[i]); }
@@ -527,12 +527,12 @@ export function withoutBroken(text, envValues = []) {
   /** @type {Span[]} */
   const spans = [];
   for (const e of envValues) {
-    const v = (typeof e === 'string' ? e : e.strong ? e.value : '').replace(/\s+/g, '');
+    const sure = typeof e === 'string' || e.strong, v = (typeof e === 'string' ? e : e.value).replace(/\s+/g, '');
     if (v.length < 8) continue;
-    const n = Math.min(v.length, WINDOW);
+    const n = sure ? Math.min(v.length, WINDOW) : v.length;
     for (let k = 0; k + n <= v.length; k++) {
       const w = v.slice(k, k + n);
-      for (let j = all.indexOf(w); j >= 0; j = all.indexOf(w, j + 1)) spans.push([at[j], at[j + n - 1] + 1, 'env']);
+      for (let j = all.indexOf(w); j >= 0; j = all.indexOf(w, j + 1)) if (sure || (!isTokenChar(s[at[j] - 1]) && !isTokenChar(s[at[j + n - 1] + 1]))) spans.push([at[j], at[j + n - 1] + 1, 'env']);
     }
   }
   return takeOut(s, mergeSpans(spans));

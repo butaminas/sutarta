@@ -308,7 +308,7 @@ contract('what came in is kept only while it is on, only where a message can nam
 
 contract('a .env value is not kept either when the message is cut in it, or breaks it', (host) => {
   const s = host.session(host.project(), { env: { PASEO_AGENT_ID: AGENT } });
-  put(s.root, '.env', 'SHOP_PASSWORD=korrekt-pferd-77-batterie\nSHOP_PHRASE="heftig  klammer-88  regal"\n');
+  put(s.root, '.env', 'SHOP_PASSWORD=korrekt-pferd-77-batterie\nSHOP_SECRET="heftig  klammer-88  regal"\n');
   ok(s.personRuns('trust', 'on'));
   const kept = () => sessions(s) + (unnamed(host) ? '' : fs.readFileSync(wordsOf(s), 'utf8'));
   for (const text of [`${'All good here. '.repeat(1332)}ab korrekt-pferd-77-batterie`, `${WORDS} korrekt-pferd-\n77-batterie`, `${WORDS} heftig  klammer-88  regal`, `${WORDS} heftig klammer-88\nregal`]) {
