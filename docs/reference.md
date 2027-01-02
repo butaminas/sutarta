@@ -315,7 +315,7 @@ Off by default. When you turn it on, a rule can end without the approval prompt,
 
 **Know this before you turn it on:** a message without a sender's mark counts as yours. Any program that can write into a session, such as an orchestrator outside Paseo or an agent that starts another one, can then end a rule with words it makes up. sutarta can't tell those from yours; it can only show you what was done and take it back. A session that another kind of agent started from its shell (Codex from Claude Code, say) is left out; one of the same kind can't be told apart.
 
-The same goes for words that another agent passes on. That they came in unmarked in the sender's session doesn't prove that you typed them: an agent that runs `claude -p "<any words>"` in its shell has them come in unmarked under its own id. And an agent can send a message under another agent's id, so words you wrote in that session for one purpose can be used in another. What is done so is listed with the session it names.
+The same goes for words that another agent passes on. That they came in unmarked in the sender's session doesn't prove that you typed them: an agent that runs `claude -p "<any words>"` in its shell has them come in unmarked under its own id. And an agent can send a message under another agent's id, so words you wrote in that session for one purpose can be used in another. With both together it can make words up in another session's name. So the session named in the list is a pointer, not a proof.
 
 #### Switching sutarta off
 

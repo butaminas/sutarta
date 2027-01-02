@@ -51,9 +51,10 @@ its messages look exactly like typed ones, and count as such for reasons and rem
   above does.
 - **The marker's sender can be false.** A marker written inside a message has no effect: Paseo puts its own behind it, and
   that one covers the whole text. But `paseo agent send` takes the sender from `PASEO_AGENT_ID` and doesn't check it, so an
-  agent can write under another's id. The words must still have come in there, so it can't make any up this way; it can use
+  agent can write under another's id. By that alone it can make no words up, as they must have come in there, but it can use
   words said there for another purpose: "end everything that was waiting for him", said about one project, in a second one.
-  The list then names the session the words came from, not the one that used them. (Read in Paseo's code, January 2027.)
+  The list then names the session the words came from, not the one that used them. With both, a `claude -p` started under the
+  other's id and a message sent under it, it can make words up in the other's name too. (Read in Paseo's code, January 2027.)
 - 0001 stays true while the option is off. On, a hook still lifts nothing by itself: it checks the words, and the agent's own
   command ends the rule.
 - While it is on, the current message is kept in the session's state, without secrets, until the next one.
