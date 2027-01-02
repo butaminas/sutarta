@@ -653,15 +653,15 @@ export function bashWrites(command, { root, cwd, alone = false }) {
     else if (['pip', 'pip3', 'poetry', 'uv'].includes(cmd) && ['add', 'remove', 'lock'].includes(files[0])) ['requirements.txt', 'pyproject.toml', 'poetry.lock', 'uv.lock'].forEach((x) => add(x));
     else if (cmd === 'go' && (files[0] === 'get' || (files[0] === 'mod' && ['tidy', 'edit'].includes(files[1])))) { add('go.mod'); add('go.sum'); }
     else if (cmd === 'sqlite3') {
-      const rest = args.map((x) => x.replace(COPY_INTO, (_, start, _q, to) => { add(to.replace(/^file:|\?.*$/g, '')); return start; }));
+      const rest = args.map((x) => x.replace(COPY_INTO, (_, _q, to) => { add(to.replace(/^file:|\?.*$/g, '')); return ''; }));
       if (rest.some((x) => /\b(?:drop|delete|truncate|update|insert|alter|replace|vacuum)\b/i.test(x))) add(files[0]);
     }
   }
 }
 
-// SQLite's backup, a whole statement: it only reads the database and writes the file it names. No ; in the name, so that
-// nothing after it can be taken for a part of it.
-const COPY_INTO = /(^|;)\s*vacuum(?:\s+\w+)?\s+into\s+(['"])([^'";\n]+)\2\s*(?=;|$)/gi;
+// SQLite's backup: it only reads the database and writes the file it names. Only as the first statement, where no comment
+// or text can be open around it, and with no ; in the name.
+const COPY_INTO = /^\s*vacuum(?:\s+\w+)?\s+into\s+(['"])([^'";\n]+)\1\s*(?=;|$)/i;
 
 /**
  * Does the command that holds this text write this file, from the root? One that only quotes it (git pull && grep '<text>' file)
