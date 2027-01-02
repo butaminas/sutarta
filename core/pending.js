@@ -1,6 +1,7 @@
 // @ts-check
 import { provenanceLines } from './lines.js';
 import { normLine } from './text.js';
+import { manifest } from './team.js';
 
 /** @import { Memory, Placed } from './types.js' */
 /** @import { Store } from './store.js' */
@@ -38,6 +39,30 @@ export function pendingFor(store, root, host) {
       const at = m.meta.placed && typeof m.meta.placed === 'object' ? m.meta.placed[r.name] : null;
       const p = typeof at === 'string' ? { date: at } : at; // a bare date is allowed too
       out.push({ ...c, placedBy: p && p.by !== 'sutarta' ? p : null });
+    }
+  }
+  return out;
+}
+
+/** One said in this repo for others: who has it, who declined it, who hasn't done either. @typedef {{ m: Memory, waiting: string[], there: string[], declined: string[] }} Sent */
+/** What was said here for other repos, with how far it got, as they noted it in the space. @param {Store} store @param {{ kind?: string|null, all?: boolean }} [opts] all: also one that every repo has answered @returns {Sent[]} */
+export function sentFrom(store, { kind = null, all = false } = {}) {
+  /** @type {Sent[]} */
+  const out = [];
+  for (const r of store.rooms) {
+    /** @type {Memory[]} */
+    let list = [];
+    try { list = r.store.listOwn({ kind: kind ? [kind] : ['convention', 'decision'] }); } catch { continue; }
+    for (const own of list) {
+      const { pending, repo, placed, declined } = own.meta, m = Array.isArray(pending) && r.names.includes(repo || '') ? store.fromRoom(r, own, { scoped: false }) : null;
+      if (!m || !Array.isArray(pending)) continue;
+      // Every repo of the space: those it lists by name. A pattern (acme/*) names none.
+      const every = pending.includes('*') ? Object.entries(manifest(r.dir).repos).filter(([, e]) => e.match.some((x) => !x.includes('*'))).map(([n]) => n) : pending, names = every.filter((n) => !r.names.includes(n));
+      if (!names.length) continue; // it was for this repo only
+      const has = (/** @type {unknown} */ by) => names.filter((n) => !!by && typeof by === 'object' && Object.hasOwn(by, n));
+      const there = has(placed), no = has(declined).filter((n) => !there.includes(n));
+      const waiting = names.filter((n) => !there.includes(n) && !no.includes(n));
+      if (waiting.length || all) out.push({ m, waiting, there, declined: no });
     }
   }
   return out;

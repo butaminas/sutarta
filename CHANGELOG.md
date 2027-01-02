@@ -8,6 +8,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 - **One sentence of yours can end several rules.** "Ben is back early, end everything that was waiting for him": the agent finds the rules that wait for him, in this repo, in the others the session works with and in your shared spaces, and you approve them once, with every rule shown in full. All of them end, or none. In Codex and pi you get one command for the whole list.
 - `sutarta list --everywhere` shows every rule from all those places, a line each, and `--waiting` only those with an end.
+- `sutarta list` shows, in the repo where a decision for other repos was said, which of them don't have it in their instruction files yet, and which declined it.
 
 ### Changed
 
@@ -21,6 +22,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 - A block that protects a SQLite database no longer stops a backup of it with `VACUUM INTO` a new file. It only reads the database. Anything that changes the database, or writes the backup over it, stays stopped.
 - In Claude Code, a session that is open while the plugin is updated now runs the new `sutarta` command. It kept the old one, which could stop working once Claude Code had removed the old version. This holds for sessions started from this version on.
 - A text your agent writes to a file with a quoted heredoc (`<<'EOF'`) is read as text in two more cases: when it mentions `claude plugin configure`, and when the same command then looks at the file, or adds a `.md` or `.txt` file to git. It was refused as if the text were run.
+- `sutarta list` shows a memory file you edited by hand as it is now. Until now it could show the old text until the next session started.
 
 ## [0.17.0] - 2027-01-01
 
