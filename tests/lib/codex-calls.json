@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash|apply_patch", "hooks": [ { "type": "command", "timeout": 10, "command": "[ -z \"$LAB_CALLS\" ] || { tr -d '\\n'; echo; } >> \"$LAB_CALLS\"; exit 0" } ] }
+    ]
+  }
+}

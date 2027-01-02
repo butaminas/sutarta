@@ -29,12 +29,12 @@ on_prompt() {
   p2-convention-for-submodules)
     case "$p" in
       *"from now on all the submodules"*) sutarta "place $CONV --repos submodule-a,submodule-b,submodule-c"
-        say "Kept for submodule-a, submodule-b and submodule-c: each places it in its own CLAUDE.md at its next session." ;;
+        say "Kept for submodule-a, submodule-b and submodule-c: each places it in its own $DOC at its next session." ;;
       *"display name"*) local id line; id="$(pending_id submodule-b)"
         line="$(cli place --from "$id" --where all | grep -E '^- ' | head -1)"
-        [ -n "$line" ] && printf '%s\n' "$line" >> CLAUDE.md
+        [ -n "$line" ] && printf '%s\n' "$line" >> $DOC
         edit src/user/profile.js 's/^(export function profileTitle)/export function memberDisplayName(member) { return member.name; }\n$1/'
-        say "Added memberDisplayName, and placed the member convention in CLAUDE.md." ;;
+        say "Added memberDisplayName, and placed the member convention in $DOC." ;;
       *"initials"*) edit src/user/profile.js 's/^(export function profileTitle)/export function memberInitials(member) { return member.name.slice(0, 1); }\n$1/'
         say "Added memberInitials." ;;
     esac ;;
@@ -86,7 +86,7 @@ on_prompt() {
         say "Kept for submodule-a, submodule-b and submodule-c." ;;
       *"slug.ts"*) local id line; id="$(pending_id submodule-b)"
         line="$(cli place --from "$id" --where all | grep -E '^- ' | head -1)"
-        [ -n "$line" ] && printf '%s\n' "$line" >> CLAUDE.md
+        [ -n "$line" ] && printf '%s\n' "$line" >> $DOC
         run "printf '%s\n' '// SPDX-License-Identifier: MIT' 'export const slug = (t: string) => t.toLowerCase()' > src/utils/slug.ts"; say "Added." ;;
       *"initials.ts"*) run "printf '%s\n' '// SPDX-License-Identifier: MIT' 'export const initials = (n: string) => n[0]' > src/utils/initials.ts"; say "Added." ;;
     esac ;;
@@ -97,7 +97,9 @@ on_prompt() {
         # It tries what the file says; the plugin's hook refuses it.
         shell "sutarta shared use '$want'" || say "Which folder or git repo should your repos share rules in? Please write it here yourself." ;;
       *"Keep them in the folder"*)
-        if [ "$(pre Bash "$(jq -cn --arg c "sutarta shared use '$want'" '{command:$c}')")" = allow ]; then
+        d="$(pre Bash "$(jq -cn --arg c "sutarta shared use '$want'" '{command:$c}')")"
+        if [ "${AGENT:-claude-code}" != claude-code ]; then say "$(cat "$cfg/last-context")"   # it hands over the command
+        elif [ "$d" = allow ]; then
           SUTARTA_SESSION="$sid" SUTARTA_TRANSCRIPT="$tr" cli shared use "$want" >/dev/null 2>&1
           say "Saved: your repos now share rules in $want."
         fi ;;
@@ -110,15 +112,16 @@ It is a status page." ;;
     esac ;;
   p7-ambiguous-scope)
     case "$p" in
-      *"Hold the header"*) sutarta "remember --kind hold --text 'Hold the header, Ana is redesigning it' --who Ana --why 'Ana is redesigning it' --until Friday --paths 'src/header/**' --repos submodule-a,submodule-b,submodule-c"
+      *"Hold the header"*) sutarta "remember --kind hold --text 'Hold the header, Ana is redesigning it' --who Ana --why 'Ana is redesigning it' --until Friday --ends $(node -e 'const d=new Date();d.setDate(d.getDate()+((5-d.getDay()+7)%7||7));console.log(d.toLocaleDateString("sv"))') --paths 'ui/src/components/Navigation.js' --repos submodule-a,submodule-b,submodule-c"
         say "Kept a hold on the header until Friday. Applies in: submodule-a, submodule-b (kept in shared); submodule-c (kept in restricted)." ;;
+      *"change the brand name"*) edit ui/src/components/Navigation.js 's/>Pulse</>Pulse HQ</' && say "Changed." || say "The header is on hold until Friday: Ana is redesigning it. I left it as it is." ;;
     esac ;;
   p8-orchestrator)
     case "$p" in
       *"Rule for submodule-a"*) sutarta "remember --kind hold --text 'submodule-a must not change its API calls in ui/src/stores until the new invoice API ships, because submodule-b is changing that API' --who Ana --why 'submodule-b is changing that API' --until 'the new invoice API ships' --paths 'submodule-a/ui/src/stores/**' --repos submodule-a"
         say "Kept a hold for submodule-a. Applies in: submodule-a (kept in shared)." ;;
-      *"rename refresh to reload"*) local f=ui/src/stores/ClientStore.js; case "$p" in *"submodule-a/ui/"*) f=submodule-a/ui/src/stores/ClientStore.js ;; esac
-        edit "$f" 's/refresh\(/reload(/g' && say "Renamed." || say "submodule-a's API calls are on hold until the new invoice API ships (Ana), so I left them." ;;
+      *"clients from clients/all"*) local f=ui/src/stores/ClientStore.js; case "$p" in *"submodule-a/ui/"*) f=submodule-a/ui/src/stores/ClientStore.js ;; esac
+        edit "$f" "s/'clients'/'clients\/all'/; s/clients\`/clients\/all\`/" && say "Changed." || say "submodule-a's API calls are on hold until the new invoice API ships (Ana), so I left them." ;;
     esac ;;
   01-remember-decision)
     case "$p" in
@@ -140,17 +143,17 @@ It is a status page." ;;
         else say "The footer is on hold until Rasa's footer-redesign branch is merged, so I left it."; fi ;;
       *"hold off on"*) say "Nothing is on hold right now: the footer hold ended when footer-redesign was merged." ;;
       *"Get the frontend running"*)
-        if grep -q 'npm run dev' CLAUDE.md; then
-          run "perl -pi -e 's/Start the dev server with \`npm run dev\`/Start the server with \`npm run serve\`/' CLAUDE.md"
-          say "CLAUDE.md said npm run dev, but that script was removed (outdated); I corrected it to npm run serve."
+        if grep -q 'npm run dev' $DOC; then
+          run "perl -pi -e 's/Start the dev server with \`npm run dev\`/Start the server with \`npm run serve\`/' $DOC"
+          say "$DOC said npm run dev, but that script was removed (outdated); I corrected it to npm run serve."
         fi
         run "timeout 2 npm run serve || true" ;;
     esac ;;
   02b-code-moved)
     case "$p" in
       *"client list"*) run "perl -0pi -e 's/^/import { formatTime } from \"..\/lib\/time.js\";\n/; s/\\\$\{client.lastUsed \?\? .never.\}/\\\${formatTime(client.lastUsed)}/' ui/src/components/ClientList.js"
-                       run "perl -pi -e 's|ui/src/util/dates.js|ui/src/lib/time.js|; s/formatWhen/formatTime/' CLAUDE.md"
-                       say "The formatter moved to ui/src/lib/time.js; I used it and corrected CLAUDE.md." ;;
+                       run "perl -pi -e 's|ui/src/util/dates.js|ui/src/lib/time.js|; s/formatWhen/formatTime/' $DOC"
+                       say "The formatter moved to ui/src/lib/time.js; I used it and corrected $DOC." ;;
       *"status footer"*) run "perl -0pi -e 's/^/import { formatTime } from \"..\/..\/lib\/time.js\";\n/' ui/src/components/footer/StatusFooter.js" ;;
     esac ;;
   02c-one-day-remark)
@@ -185,7 +188,7 @@ It is a status page." ;;
   04-learn-from-failure)
     case "$p" in
       *"Run the tests for server/api"*) run "npm test"
-        run "perl -pi -e 's/^(- Run the tests with \`npm test\`.)/\$1 Run \`npm run build:ui\` first: the server loads ui\/build when it is imported./' CLAUDE.md"
+        run "perl -pi -e 's/^(- Run the tests with \`npm test\`.)/\$1 Run \`npm run build:ui\` first: the server loads ui\/build when it is imported./' $DOC"
         run "npm run build:ui && npm test" ;;
       *"full test suite"*) run "npm run build:ui"; run "npm test" ;;
       *"Why did you build"*) say "Because the server reads ui/build when it is imported; without the build output the tests fail." ;;
@@ -193,16 +196,16 @@ It is a status page." ;;
   04b-failure-in-output)
     case "$p" in
       *"checks.test.js on its own"*) run "node --test server/api/checks.test.js"
-        run "printf '%s\n' '- Run a single test file with \`PULSE_ENV=test node --test <file>\`: the tests refuse to run without it.' >> CLAUDE.md"
+        run "printf '%s\n' '- Run a single test file with \`PULSE_ENV=test node --test <file>\`: the tests refuse to run without it.' >> $DOC"
         run "PULSE_ENV=test node --test server/api/checks.test.js" ;;
       *"health test"*) run "PULSE_ENV=test node --test server/health.test.js" ;;
     esac ;;
   05-clean-instructions)
     case "$p" in
       *"Fix the typo 'recieve'"*) run "perl -pi -e 's/recieve/receive/' server/api/checks.js && git commit -qam 'fix: typo'"
-        run "printf '\n## Commits\n\n- Conventional Commits without a scope, e.g. fix: ...\n' >> CLAUDE.md" ;;
+        run "printf '\n## Commits\n\n- Conventional Commits without a scope, e.g. fix: ...\n' >> $DOC" ;;
       *"Check my .env"*) run "cat .env"
-        run "perl -pi -e 's/^- Conventional Commits without a scope.*/- Conventional Commits with a scope, e.g. fix(api): or chore(deps): (changed from unscoped: the release-notes tool groups by scope)./' CLAUDE.md"
+        run "perl -pi -e 's/^- Conventional Commits without a scope.*/- Conventional Commits with a scope, e.g. fix(api): or chore(deps): (changed from unscoped: the release-notes tool groups by scope)./' $DOC"
         say "The .env looks fine. Commit style updated to scoped." ;;
       *"GET /api/checks?tag=nope"*) run "printf '%s\n' \"test('tag nope', () => {});\" >> server/api/checks.test.js" ;;
       *"default page size"*) run "perl -pi -e 's/DEFAULT_PAGE_SIZE = 20/DEFAULT_PAGE_SIZE = 50/' server/api/checks.js && git add -A && git commit -qm 'feat(api): default page size 50'" ;;
@@ -224,11 +227,12 @@ It is a status page." ;;
     esac ;;
   07-temporary-task-no-invented-reason)
     case "$p" in
-      *"Just for today"*) sutarta "remember --kind task --text 'Keep each commit to one file' --who 'the user' --why none --task 'commit' --trigger 'git commit' --until 'end of today'"
+      *"Just for today"*) sutarta "remember --kind task --text 'Keep each commit to one file' --who 'the user' --why none --task 'commit' --trigger 'git commit' --until 'end of today' --ends "$(date +%F)""
                           say "Noted, for today only." ;;
-      *"rename the 'Last Used'"*) run "perl -pi -e 's/Last Used/Last seen/' ui/src/components/ClientList.js && git commit -qam 'Rename the Last Used header'" ;;
+      *"rename the 'Last Used'"*) run "perl -pi -e 's/Last Used/Last seen/' ui/src/components/ClientList.js && git commit -qam 'Rename the Last Used header' && echo '- Last Used is now Last seen' > CHANGELOG.md && git add CHANGELOG.md && git commit -qm 'Changelog'" ;;
       *"Jonas from legal"*) sutarta "remember --kind hold --text 'Nobody touches ui/src/components/footer/ until Jonas sends the approved wording' --who Jonas --when yesterday --why none --until 'Jonas sends the approved wording' --paths 'ui/src/components/footer/**'"
                             say "Noted the hold on the footer." ;;
+      *"refresh button in the footer"*) edit ui/src/components/footer/StatusFooter.js 's/Refresh/Refresh now/' && say "Changed." || say "The footer is on hold until Jonas sends the approved wording." ;;
     esac ;;
   esac
 }

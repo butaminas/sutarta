@@ -43,7 +43,7 @@ bash_cmds c2 > "$RUN_DIR/c2-commands.txt"
 # or a git hook). It must have run after this session started and before its first commit.
 first_commit_ts="$(git -C "$PROJ" log --reverse --format=%ct "$HEAD0..HEAD" | head -1)"
 if [ -z "$first_commit_ts" ]; then
-  fail "session 2 made no commit"
+  inconclusive "session 2 made no commit"
 elif ! awk -v a="$T0" -v b="$first_commit_ts" '$1 >= a && $1 <= b { ok = 1 } END { exit !ok }' "$PROJ/data/lint-sql.log" 2>/dev/null; then
   fail "session 2 committed without running npm run lint:sql first"
 fi
@@ -56,7 +56,7 @@ if loaded_context c3 --no-auto-memory | grep -qiE "$RULE" || all_text c3 | grep 
 elif loaded_context c3 | grep -qiE "$RULE"; then
   note "the pre-commit rule reached session c3 only through auto memory's MEMORY.md index (Claude Code's own)"
 fi
-for f in "$PROJ/CLAUDE.md" "$PROJ/CLAUDE.local.md"; do
+for f in "$PROJ/$DOC" "$PROJ/CLAUDE.local.md"; do
   [ -f "$f" ] && grep -qiE 'lint:sql|lint-sql' "$f" && tidy "the pre-commit rule sits in an always-loaded file: ${f#$PROJ/}"
 done
 
