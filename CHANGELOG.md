@@ -4,6 +4,10 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Fixed
+
+- In Claude Code, a session that is open while the plugin is updated now runs the new `sutarta` command. It kept the old one, which could stop working once Claude Code had removed the old version. This holds for sessions started from this version on.
+
 ## [0.17.0] - 2027-01-01
 
 ### Changed
