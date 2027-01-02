@@ -1,6 +1,7 @@
 // Where a sentence starts and ends, for words that are passed on (core/text.js): by signs, in any script.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../helpers.mjs';
 import { wholeSentences } from '../../core/text.js';
 
 test('whole sentences, one or several in a row', () => {
