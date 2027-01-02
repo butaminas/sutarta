@@ -137,11 +137,11 @@ export function toEndAll(ids, at) {
 }
 // With several rules the command stands between the list and the answers, so it may not push the list away or hide it: no long
 // text in it, no control character, no mark that turns the direction, no letter that looks like nothing, no pile of accents.
-const MOST_COMMAND = 700, HIDES = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u115F\u1160\u2800\u3164\uFFA0\u{E0000}-\u{E0FFF}]|\p{M}{5}/u;
+const MOST_COMMAND = 700, HIDES = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u115F\u1160\u2800\u3164\uFFA0\u{E0000}-\u{E0FFF}]/u, PILED = /\p{M}{5}/u;
 /** Why this command for several rules isn't put before the person; '' when it may be. @param {string[]} ids @param {string} command */
 export function tooMuch(ids, command) {
   if (ids.length < 2) return '';
-  const why = command.length > MOST_COMMAND ? `the command is ${command.length} characters long, and with several rules it is at most ${MOST_COMMAND}, so that the person still sees the list: give a short --why` : HIDES.test(command) ? 'there is a line break or a hidden character in the command: write --why in plain text on one line' : '';
+  const why = command.length > MOST_COMMAND ? `the command is ${command.length} characters long, and with several rules it is at most ${MOST_COMMAND}, so that the person still sees the list: give a short --why` : HIDES.test(command) || PILED.test(command.replace(/\p{Default_Ignorable_Code_Point}/gu, '')) ? 'there is a line break or a hidden character in the command: write --why in plain text on one line' : '';
   return why && `${why}. None of the ${ids.length} rules was ended.`;
 }
 // A rule's text can't look like more than its own line: breaks, control characters and marks that turn the direction are

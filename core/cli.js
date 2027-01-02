@@ -33,7 +33,7 @@ import { whyPath } from './why.js';
 import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
 import { LOOK_IN, endedFrom, endings, howMany, idsOf, keptIn, listShown, mark, others, toEndAll, tooMuch } from './ending.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
-import { already, askWhich, asksOnce, endSaid, idsIn, lessens, pendingAlready, reworded, sameSource } from './replace.js';
+import { already, askWhich, asksOnce, endSaid, idsIn, lessens, oldMark, pendingAlready, reworded, sameSource } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, endedShared, endedText, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -1516,7 +1516,7 @@ export async function main(argv, { host: h, marks: all }) {
     }
     if (opt[PASSED] !== undefined && (name === 'remember' ? !opt.replaces : name === 'place' && opt.decline === undefined)) throw new Refusal(2, `sutarta ${name}: --passed-on goes with ${name === 'place' ? '--decline' : '--replaces'} only. Leave it out.`);
     if (asks && 'own' in asks && asks.own && (marked().length || process.env.SUTARTA_SESSION)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. Only the person can do that, and no approval here is enough. Nothing was done. ${nested()}Tell them what it does; they can run it ${themselves(h, asks, argv, folder())}`);
-    const no = asks && !approved(argv, mark(ending));
+    const no = asks && !approved(argv, name === 'remember' ? oldMark(opt, () => replacing(h, projectHere())) : mark(ending));
     const which = listShown(ending), { host: theirs, folder: there } = ending.length ? endedFrom(ending, h, projectHere(), folder()) : { host: h, folder: folder() };
     // Before anyone is asked to approve it: does the new rule cover anything, and is its reason theirs?
     const bare = no && !('place' in asks) && name === 'remember' ? beforeApproval(opt, replacing(h, projectHere()), () => h.heard(), process.env.SUTARTA_SESSION) : '';

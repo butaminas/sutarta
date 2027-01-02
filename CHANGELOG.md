@@ -16,6 +16,7 @@ What changed for someone using the plugin. The format follows [Keep a Changelog]
 
 ### Fixed
 
+- When a correction takes the place of a shared rule, the question shows that rule without values from your `.env`, and says where the other parts of a split rule are kept. Your approval no longer counts once one of them has changed.
 - `sutarta end` with several ids asked you about the first one only and said nothing of the others.
 
 ## [0.17.0] - 2027-01-01

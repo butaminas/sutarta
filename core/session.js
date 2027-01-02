@@ -42,7 +42,7 @@ import { cameUp, countSession, keepCameUp, unusedLine } from './unused.js';
 import { commands } from './shell.js';
 import { sensitive, issue, calls, plain, nameIt, nextStep, inTerminal, leftToThem, themselves, HERE, THERE, where, replacing, roomOf, ruleOf, dropUnused, withToken } from './approval.js';
 import { beforeApproval } from './here.js';
-import { asksOnce, doubleIds, doublesLine, endSaid, idsIn, oldAndNew } from './replace.js';
+import { asksOnce, doubleIds, doublesLine, endSaid, idsIn, oldAndNew, oldMark } from './replace.js';
 import { endedFrom, endings, endShown, howMany, idsOf, listLines, listShown, mark, toEndAll, tooMuch } from './ending.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
@@ -1049,9 +1049,10 @@ function askPerson(ctx, command) {
   const ids = known && found[0] === 'end' ? idsOf(parseArgs(found).pos.slice(1)) : [], given = known ? parseArgs(found).opt[PASSED] : undefined, much = tooMuch(ids, alone && given === undefined ? command.trim() : withoutPassed(found).join(' ')), ends = much ? { no: much, rules: undefined } : ids.length ? toEndAll(ids, endAt(ctx)) : null;
   if (ends?.no) return { deny: `sutarta: ${ends.no} Nothing in this call ran.` };
   const rules = ends?.rules || [], does = howMany(s.does, rules), { host: theirs, folder: there } = endedFrom(rules, ctx.host, ctx.project, alone ? HERE : THERE);
+  const asked = known && found[0] === 'remember' ? oldMark(parseArgs(found).opt, () => replacing(ctx.host, ctx.project, () => ctx.store)) : mark(rules);
   const own = 'own' in s && !!s.own;
   if (own) return { deny: `sutarta: this ${does}. Only the person can do that, and no approval here is enough. Nothing in this call ran. Tell them what it does; they can run it ${themselves(ctx.host, s, found, alone ? HERE : THERE)}` };
-  if (given !== undefined && !('place' in s)) return onTheirWord(ctx, { found, given, alone, does, rule: mark(rules), ask: ctx.host.asks && ctx.host.attended !== false ? 'Without --passed-on the person is asked.' : leftToThem(theirs, withoutPassed(found), there) });
+  if (given !== undefined && !('place' in s)) return onTheirWord(ctx, { found, given, alone, does, rule: asked, ask: ctx.host.asks && ctx.host.attended !== false ? 'Without --passed-on the person is asked.' : leftToThem(theirs, withoutPassed(found), there) });
   let which = listShown(rules);
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(at.host, s, found, alone ? HERE : THERE)}` };
   try { if (!which && known && !('place' in s) && (alone || found[0] !== 'hook')) which = actsOn(ctx, parseArgs(found)); } catch { /* the command alone */ }
@@ -1063,7 +1064,7 @@ function askPerson(ctx, command) {
 2. Only if the line would then go on to it (after && that means it worked), and in the same folder: ${nextStep(known ? found : null)}
 3. What comes after it, on the same terms.` };
   }
-  const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found, mark(rules));
+  const token = issue(ctx.store, ctx.sessionId, ctx.cwd, found, asked);
   if (!token) return { deny: `sutarta: this ${does}, so it needs the person's approval, and that can't be kept here (no session, or memory a newer version wrote). Nothing ran. Tell them; they can run it ${themselves(ctx.host, s, found)}` };
   if (rules.length > 1) return { ask: `sutarta: this ${does}, listed above the command: all of them, or none. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command, [`Ends ${rules.length} rules:`, ...listLines(rules)]) };
   return { ask: `sutarta: this ${does}${which}. It runs only if a person approves it here, or runs it ${self}.`, command: withToken(token, command) };

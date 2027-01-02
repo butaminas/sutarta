@@ -214,7 +214,7 @@ contract('list --everywhere names the rules of this repo, of those the session r
 contract('the command stands between the list and the answers: a long one, or one with hidden characters, is not put before the person', (host) => {
   const { f, one, two, files } = three(host), why = (w, who) => ['end', one, two, '--why', w, ...(who ? ['--who', who] : [])];
   const LONG = /at most 700, so that the person still sees the list/, HID = /a line break or a hidden character in the command/;
-  for (const [args, no] of [[why('Ben is back. '.repeat(600)), LONG], [why('Ben is back', 'Ana '.repeat(300)), LONG], ...['\u202e', '\u2066', '\u200f', '\x1b[2J', '\x08', '\r', '\u2028', '\u3164', `a${'\u0301'.repeat(9)}`].map((c) => [why(`Ben ${c} is back`), HID])]) {
+  for (const [args, no] of [[why('Ben is back. '.repeat(600)), LONG], [why('Ben is back', 'Ana '.repeat(300)), LONG], ...['\u202e', '\u2066', '\u200f', '\x1b[2J', '\x08', '\r', '\u2028', '\u3164', `a${'\u0301'.repeat(9)}`, `a${'\u0301\u200d'.repeat(9)}`, `a${'\u0301\u034f'.repeat(9)}`].map((c) => [why(`Ben ${c} is back`), HID])]) {
     const { asks, refused } = f.tries(shell(commandOf(args)));
     assert.equal(asks, '', JSON.stringify(args).slice(0, 200));
     assert.match(refused, no);
@@ -265,6 +265,29 @@ contract('a rule split over two shared spaces: the other part that ends with it 
   assert.doesNotMatch(seen(s, end(id, part)).text, /also its other part/);
   ok(yes(host, s, end(other, id)));
   assert.ok(!files.some(active));
+});
+
+contract('a split rule that another takes the place of: each part is shown with its space and without .env values, and the yes is for them as they were', (host) => {
+  const { s, id, files } = split(host);
+  put(s.root, '.env', 'SHOP_PASSWORD=correct-horse-battery-91\n');
+  const was = fs.readFileSync(files[2], 'utf8');
+  fs.writeFileSync(files[2], was.replace('Leave the web shop alone', 'Leave the web shop alone, correct-horse-battery-91'));
+  s.says('Nobody touches the web page until Ben is back.');
+  put(s.root, 'web/page.html', 'a\n');
+  const args = ['remember', '--kind', 'hold', '--text', 'Leave the page alone', '--who', 'Ana', '--why', 'none', '--until', 'Ben is back', '--ends', 'none', '--paths', 'web/page.html', '--replaces', id];
+  const { asks, text } = seen(s, args);
+  assert.match(text, /Now: hold "Leave web alone"[^\n]*\nNow: hold "Leave the web shop alone, [^\n]*, its other part, kept in the shared space second\nThen: hold "Leave the page alone"/);
+  assert.doesNotMatch(text, /correct-horse/);
+  if (!asks) return;
+  const line = s.approval(), now = fs.readFileSync(files[2], 'utf8');
+  fs.writeFileSync(files[2], now.replace('the web shop', 'everything'));
+  assert.equal(s.agentShell(line).status, 4, 'its other part changed after the question');
+  assert.ok(active(files[0]) && active(files[2]));
+  // With such a value in its file nothing is written there (an older guard); without it, the yes counts.
+  fs.writeFileSync(files[2], was);
+  assert.ok(seen(s, args).asks);
+  ok(s.agentShell(s.approval()));
+  assert.ok(!active(files[0]) && !active(files[2]));
 });
 
 contract('several in a git space: all are written before the first is sent, and they are sent once', (host) => {
