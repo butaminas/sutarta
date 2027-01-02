@@ -62,7 +62,7 @@ const FLAGS = {
   move: ['to'],
   team: ['team', 'as', 'join', 'name'],
   shared: ['team', 'as', 'join', 'name'],
-  list: ['all', 'kind', 'task', 'json'],
+  list: ['all', 'kind', 'task', 'json', 'everywhere', 'waiting'],
   why: [], check: ['staged'], hook: [],
 };
 /** @param {string} name @param {Options} opt */
