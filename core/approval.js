@@ -126,7 +126,7 @@ export function calls(command, cwd) {
     return [argv.slice(argv[i].endsWith('entry.cjs') ? i + 2 : i + 1)];
   });
 }
-/** The line by which the command a session gets (adapters/claude-code/fixed-command.js) is known as sutarta's, wherever it stands. */
+/** The line by which the small command that starts the newest version is known as sutarta's, wherever it stands. */
 export const STARTER = '# sutarta: starts the newest version installed';
 // A file of sutarta's (this copy or another), not another project's of the same name.
 /** @param {string} file */
