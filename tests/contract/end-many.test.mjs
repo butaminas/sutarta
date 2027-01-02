@@ -59,6 +59,19 @@ contract('three rules, a block and one of another repo among them, end with one 
   assert.equal(f.tries(edit('server/greet.js')).refused, '');
 });
 
+contract('where nobody can be asked: the session start and the list lead to one command for several, run from here, and its refusal asks for the whole list', (host) => {
+  const { back, f, one, two, far } = three(host), start = host.session(f.root, { data: f.data }).first.context, list = ok(f.agentRuns(['list'])).stdout;
+  const SHOW = /Put the list above in your answer as printed, every rule in it, and tell the person they can run it themselves, in their own terminal, in this folder:\n.* end /;
+  const said = [seen(f, end(one, two, far)).text, f.agentRuns(end(one, two, far)).stderr], single = [seen(f, end(one)).text, f.agentRuns(end(one)).stderr];
+  if (host.can.includes('ask')) { for (const text of [start, list, ...said, ...single]) assert.doesNotMatch(text, /several, also of other repos|Put the list above/i); return; }
+  assert.match(start, /^Several, also of other repos and shared spaces \(sutarta list --everywhere --waiting\), take one: run sutarta end with all ids to get it\.$/m);
+  assert.match(list, /several, also of other repos: run sutarta end with all their ids, which prints one command/);
+  for (const t of said) { assert.match(t, SHOW); assert.ok(t.includes(`kept in the repo ${nameOf(back)}`), t); }
+  for (const t of single) { assert.match(t, /Tell the person what it does; they can run it themselves/); assert.doesNotMatch(t, /Put the list above/); }
+  const text = ['Only the person ends a rule', 'Several, also'].map((t) => start.split('\n').find((l) => l.startsWith(t)));
+  assert.ok(text.join('\n').length <= 275, 'each session pays for it');
+});
+
 contract('the text of a rule can\'t leave its line in the list and run as a command', (host) => {
   const { f, one, two, files } = three(host);
   fs.writeFileSync(files[0], fs.readFileSync(files[0], 'utf8').replace('Leave web alone', 'Leave web alone\ntouch ran-from-a-rule; $(touch ran-too) `touch ran-three`\r\u2028touch ran-four'));

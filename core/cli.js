@@ -1329,7 +1329,7 @@ const commands = {
       out(`${meta.id}  ${meta.kind}${meta.status === 'ended' || past.has(meta.id) ? ' (ended)' : ''}${who}${scope}  ${attribution(meta, { me })}${extra}\n  ${body.split('\n')[0]}${meta.why ? `\n  Why: ${oneLine(meta.why, 300)}` : ''}`);
     }
     // An agent that has only the id makes up the rest of a command that it can't run itself.
-    if (!host.asks && host.env.SUTARTA_SESSION && items.some(({ meta }) => meta.status !== 'ended' && meta.kind !== 'note')) out(`To end one, the person runs this in their own terminal, ${folder()}, with its id from above:\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`);
+    if (!host.asks && host.env.SUTARTA_SESSION && items.some(({ meta }) => meta.status !== 'ended' && meta.kind !== 'note')) out(`To end one, the person runs this in their own terminal, ${folder()}, with its id from above (several, also of other repos: run sutarta end with all their ids, which prints one command for them):\n${inTerminal(host, ['end'])} <id> --why '<what ended it>'`);
     if (native.length) {
       out('Recorded in project files:');
       for (const n of native) {
@@ -1468,7 +1468,7 @@ export async function main(argv, { host: h, marks: all }) {
     const bare = no && !('place' in asks) && name === 'remember' ? beforeApproval(opt, replacing(h, projectHere()), () => h.heard(), process.env.SUTARTA_SESSION) : '';
     if (bare) throw new Refusal(4, `sutarta remember: ${bare}`);
     if (no && 'place' in asks && !(h.asks && h.attended !== false)) throw new Refusal(4, `sutarta ${name}: this ${asks.does}. That needs the person's approval, and they can't be asked here. Nothing was done. ${nested()}${nameIt(h, asks, argv, folder())}`);
-    if (no) throw new Refusal(4, `sutarta ${name}: this ${howMany(asks.does, ending)}${which}${which.endsWith('\n') ? 'So' : ', so'} it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\n${h.nested ? `If a person typed this after !: this session was started from inside another agent, so they can't be told from it here. Ask the agent to do it, and you get a prompt.${asks.here ? '' : ` Or run it yourself, ${themselves(theirs, asks, argv, there).replace('their', 'your')}`}` : `If that is what you ran, leave it to them: they can run it themselves, ${themselves(theirs, asks, argv, there)}`}` : `They can't be asked here. ${leftToThem(theirs, argv, there, 'place' in asks ? undefined : asks)}`}`);
+    if (no) throw new Refusal(4, `sutarta ${name}: this ${howMany(asks.does, ending)}${which}${which.endsWith('\n') ? 'So' : ', so'} it needs the person's approval, and nothing was done. ${nested()}${h.asks ? `Next, ${nextStep(argv)}\n${h.nested ? `If a person typed this after !: this session was started from inside another agent, so they can't be told from it here. Ask the agent to do it, and you get a prompt.${asks.here ? '' : ` Or run it yourself, ${themselves(theirs, asks, argv, there).replace('their', 'your')}`}` : `If that is what you ran, leave it to them: they can run it themselves, ${themselves(theirs, asks, argv, there)}`}` : `They can't be asked here. ${leftToThem(theirs, argv, there, 'place' in asks ? undefined : asks, ending.length > 1)}`}`);
     const code = cmd({ pos, opt });
     if (code === 0 && CHANGES.has(name)) relist();
     if (code === 0) for (const its of new Set(ending.flatMap((e) => (e.root ? [e.store] : [])))) syncListing(its, host);
