@@ -57,4 +57,11 @@ its messages look exactly like typed ones, and count as such for reasons and rem
   other's id and a message sent under it, it can make words up in the other's name too. (Read in Paseo's code, January 2027.)
 - 0001 stays true while the option is off. On, a hook still lifts nothing by itself: it checks the words, and the agent's own
   command ends the rule.
-- While it is on, the current message is kept in the session's state, without secrets, until the next one.
+- While it is on, the current message is kept in the session's state, without secrets, until the next one or until it is
+  turned off.
+- A message with a marker that can't be read (a line ending changed on the way, text added behind it) is nobody's: its words
+  don't count, as it may be another agent's.
+- `restore` ends the rule that took the other's place only when everything it says holds without it. A block, or a rule that
+  covers more, stays until the person ends it.
+- A repo that brings its own data folder has the option on if it knows beforehand the path it will have (a dev container,
+  say) and names the folder in `SUTARTA_DATA`. Whoever can set that up can bring any other sutarta state the same way.

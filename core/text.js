@@ -114,6 +114,8 @@ export function personWrote(text) {
   const all = String(text || ''), parts = marked(all);
   return parts ? parts.filter((p) => p.kind === 'user-message').map((p) => p.text).join('\n') : all;
 }
+/** Does it hold a marker that can't be read: a line ending changed on the way, text added behind it? Then nobody can tell who wrote it. @param {string} text */
+export const unreadMarker = (text) => /<paseo-message\b/i.test(text) && !marked(String(text));
 /** What other agents wrote of it, each with its id. @param {string} text */
 export const agentsWrote = (text) => (marked(String(text || '')) || []).filter((p) => p.kind === 'agent-message' && p.id);
 // Kept text, its line breaks lost: surely all a tool's only when it is nothing but whole elements (what

@@ -34,7 +34,7 @@ import { KEPT, isKept, list, parseArgs, unknownOptions } from './args.js';
 import { LOOK_IN, endedFrom, endings, howMany, idsOf, keptIn, listShown, mark, others, toEndAll, tooMuch } from './ending.js';
 import { inTerminal, leftToThem, nameIt, nextStep, roomOf, replacing, ruleOf, sensitive, spend, themselves, HERE } from './approval.js';
 import { sentFrom } from './pending.js';
-import { already, askWhich, asksOnce, endSaid, idsIn, lessens, oldMark, pendingAlready, reworded, sameSource } from './replace.js';
+import { already, askWhich, asksOnce, endSaid, idsIn, lessens, oldMark, pendingAlready, reworded, sameSource, stillCovered } from './replace.js';
 import { known, settleRemarks, withDrafts, quoted as quotedRemark } from './remarks.js';
 import { bump, bumpSaved, endedShared, endedText, statsText, summarize, projectsIn, report, sinceDay, useStats, statsKept, purgeStats, statsOff } from './stats.js';
 
@@ -139,7 +139,7 @@ let marks = {};
 let dataRoot;
 /** The rules `sutarta end` ends: looked up once, so that those approved are those ended. @type {import('./ending.js').Ending[]} */
 let ending = [];
-/** Set while a command runs on the person's word in a message: who passed it on, and what ended. @type {{ words: string, from: import('./trust.js').Sender|null, parts: import('./trust.js').PassedPart[], news: string[] }|null} */
+/** Set while a command runs on words in a message: who passed it on, and what ended. @type {{ words: string, from: import('./trust.js').Sender|null, parts: import('./trust.js').PassedPart[], news: string[] }|null} */
 let passed = null;
 /** Folders in the project that only the environment names as a shared space (together.js, envFor). @type {string[]} */
 let leftOut = [];
@@ -1081,12 +1081,14 @@ const commands = {
       if (x.room) { roomStore(x.room, { data: dataRoot, project, envValues: store.envValues, hostName: host.name }).update(p.id, to); notes.add(sendRoom(x.room, `restore ${p.id}`, store.envValues)); } else { x.store.update(p.id, to); notes.add(shareNote(x.store)); if (x.root) syncListing(x.store, host); }
     }
     /** @type {string[]} */
-    const off = [];
+    const off = [], stay = [];
+    const olds = now.flatMap(({ e: x }) => (x ? [x.m] : []));
     for (const n of e.did === 'replaced' ? e.news : []) {
       const x = endings(n, at).all.find((y) => y.m.meta.status === 'active');
-      if (x && endWhole(x.store.project, x.store, x, { by: whoami(project.root), why: `${id} holds again` }).error === undefined) off.push(n);
+      if (x && !olds.some((m) => stillCovered({ m: x.m, room: x.room }, m, replacing(host, project, () => store)))) stay.push(n);
+      else if (x && endWhole(x.store.project, x.store, x, { by: whoami(project.root), why: `${id} holds again` }).error === undefined) off.push(n);
     }
-    out(`Holds again: ${parts.filter((p) => p.of === p.id).map((p) => `${p.id} (${p.kind}) "${oneLine(p.text, 200)}"`).join('; ')}.${off.length ? ` ${off.join(' and ')}, which took its place, has ended.` : ''}${[...notes].join('')}`);
+    out(`Holds again: ${parts.filter((p) => p.of === p.id).map((p) => `${p.id} (${p.kind}) "${oneLine(p.text, 200)}"`).join('; ')}.${off.length ? ` ${off.join(' and ')}, which took its place, has ended.` : ''}${stay.length ? ` ${stay.join(' and ')}, which took its place, still holds too: it may cover something this one doesn't. Ending it needs the person's approval: sutarta end ${stay.join(' ')}.` : ''}${[...notes].join('')}`);
     markTurn(store, { recorded: true });
     return 0;
   },
@@ -1396,7 +1398,7 @@ Agents you named, whose marked messages may pass your word on: ${agents.join(', 
       }
     }
     const done = kind ? [] : passedLines(store);
-    if (done.length) out(`Done on the person's word in a message, without an approval (sutarta restore <id> takes it back; kept 90 days):\n${done.map((l) => `  ${l}`).join('\n')}`);
+    if (done.length) out(`Done on words that came in with a message, without an approval (sutarta restore <id> takes it back; kept 90 days):\n${done.map((l) => `  ${l}`).join('\n')}`);
     if (sent.length) {
       out('Said here for other repos (each puts it in its own instruction files at its next session):');
       for (const { m: { meta, body }, waiting, there, declined } of sent) {
@@ -1464,7 +1466,8 @@ function approved(argv, rule = '') {
   const { SUTARTA_SESSION: sid, SUTARTA_TOKEN: token } = process.env, words = parseArgs(argv).opt[PASSED];
   if (sid && typeof words === 'string' && dataRoot) {
     const store = open(projectHere(), { push: 'none' });
-    if (spend(store, sid, process.cwd(), argv, PASSED, rule)) { const r = passedOn(store.getSession(sid).turn, dataRoot, words); passed = { words, from: r.no === undefined ? r.from : null, parts: [], news: [] }; return true; }
+    const r = passedOn(store.getSession(sid).turn, dataRoot, words); // again: turned off since, or another message came in
+    if (r.no === undefined && spend(store, sid, process.cwd(), argv, PASSED, rule)) { passed = { words, from: r.from, parts: [], news: [] }; return true; }
   }
   if (sid && token && dataRoot && spend(open(projectHere(), { push: 'none' }), sid, process.cwd(), argv, token, rule)) return true;
   return byPerson(argv);

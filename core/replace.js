@@ -332,6 +332,14 @@ export function lessens(opt, where) {
 /** @param {unknown} kind @param {string} text @param {Memory[]} replaced */
 export const reworded = (kind, text, replaced) => kind !== 'task' && kind !== 'note' && replaced.some((m) => said(m.body) !== said(text));
 
+/** Would everything this rule stops or says still hold with that older one back in force? In doubt not, and never for a block. @param {Found} neu @param {Memory} old @param {At} at */
+export function stillCovered(neu, { meta: o, body }, at) {
+  if (neu.m.meta.kind === 'block') return false;
+  const back = { kind: o.kind, parts: null, paths: o.paths || o.files || [], run: '', before: o.before || '', task: o.task || '', trigger: list2(o.trigger), about: list2(o.about), text: body, runs: runs(o.run).map(spelled), watch: false, me: o.audience !== 'team', hosts: o.for?.length ? o.for : null, end: { branch: o.branch, into: o.into, tag: o.tag, last_day: o.last_day } };
+  return !lost(/** @type {Drafted} */ (/** @type {unknown} */ ({ ...back, run: runs(o.run)[0] || '' })), neu, at).length;
+}
+const list2 = (/** @type {unknown} */ v) => (Array.isArray(v) ? v.join(', ') : String(v || ''));
+
 // What a rule is about, for the person: its options as they are written. whole: nothing of it is cut.
 /** @param {(k: string) => string} of @param {string} kind @param {boolean} [whole] */
 function about(of, kind, whole) {

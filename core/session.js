@@ -17,7 +17,7 @@ import { CERTAIN, findSecrets, splitGuesses } from './secrets.js';
 import { teamConfig, startSession, unhidden, oneLine, pickTeam, repoMatch, repoKey, savedPlaces, placeOf, ABOUT_MAX } from './team.js';
 import { openStore, readIdentity, writeIdentity, shortHash, ID_RE, markHere, setAfterFlag, saveWalks, settingYeses, greeted, markGreeted, holdsMemories, messageOf } from './store.js';
 import { walkSession, freshWalks } from './walk.js';
-import { endsPlainly, onlyAwkEnd, onlyWritesText } from './strict.js';
+import { endsPlainly, hidesVerb, onlyAwkEnd, onlyWritesText } from './strict.js';
 import { syncKnowledge, sweptNotice } from './sweep.js';
 import { later, toTell, judgeLine, markOf } from './guess.js';
 import { jobFor, start } from './judge.js';
@@ -46,7 +46,7 @@ import { asksOnce, doubleIds, doublesLine, endSaid, idsIn, oldAndNew, oldMark } 
 import { endedFrom, endings, endShown, howMany, idsOf, listLines, listShown, mark, toEndAll, tooMuch } from './ending.js';
 import { parseArgs } from './args.js';
 import { attribution } from './render.js';
-import { PASSED, keepWords, passedNews, passedOn, trusts, trustLine, withoutPassed, wordsIn } from './trust.js';
+import { PASSED, keepWords, passedNews, passedOn, trusts, trustLine, withoutPassed, withoutWords, wordsIn } from './trust.js';
 
 /** @import { Args } from './args.js' */
 /** @import { Env, Host, ToolCall } from './host.js' */
@@ -739,11 +739,13 @@ export function prompt(ctx, text, { planning = false } = {}) {
     let remark = null;
     if (level === 'strong') { try { remark = keepRemark(store, mine, sid); } catch { /* not kept */ } }
     const job = mine && !off ? jobFor(ctx, mine, p) : null;
-    try { keepWords(store, host, mine); } catch { /* then it can't be passed on by another agent */ }
-    store.updateSession(sid, (cur) => {
-      if (cur.turn && cur.turn.typed !== false) cur.prev = cur.turn; // turns nobody typed don't come between
-      cur.turn = { p, ...(mine ? { said: cleanSaid(store, mine) } : { typed: false }), ...wordsIn(store, host.dataRoot, mine, prompt), cue: level, remark, open: [...drafts.map((r) => r.id), ...(remark ? [remark] : [])], ...(job ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null };
+    try { keepWords(store, host, mine, prompt); } catch { /* then it can't be passed on by another agent */ }
+    const note = (/** @type {Partial<Turn>} */ texts) => store.updateSession(sid, (cur) => {
+      if (cur.turn && cur.turn.typed !== false) cur.prev = withoutWords(cur.turn); // turns nobody typed don't come between
+      cur.turn = { p, ...(mine ? {} : { typed: false }), ...texts, cue: level, remark, open: [...drafts.map((r) => r.id), ...(remark ? [remark] : [])], ...(job ? { judged: Date.now() } : {}), recorded: false, recorded_project: false, placed: null, placed_line: null };
     });
+    // Whatever is wrong with its text, the message before it is over: its words count for nothing any more.
+    try { note({ ...(mine ? { said: cleanSaid(store, mine) } : {}), ...wordsIn(store, host.dataRoot, mine, prompt) }); } catch { note({}); }
     if (job) start(job);
     if (drafts.length) bump(store, 'given', drafts.length);
   }
@@ -814,7 +816,7 @@ function onTheirWord(ctx, { found, given, alone, does, rule, ask }) {
   if (r.no !== undefined) return no(`${r.no} ${ask}`);
   if (asksOnce(store, 'word', [String(sid), ...found])) return no(`this ${does} on "${oneLine(given, 200)}", with no approval. Are these the person's own words for it, or the wish of the one who passes them on? Only the person's count, and only for what they said it of. If they are theirs, run the same command again; if not, leave it. You judge that; don't ask the person, and say nothing about this question.`);
   if (!issue(store, sid, ctx.cwd, found, rule, PASSED)) return no(`that can't be kept here (no session, or memory a newer version wrote). ${ask}`);
-  return { allow: "sutarta: on the person's word in this message" };
+  return { allow: 'sutarta: on words that came in with this message' };
 }
 
 // Before a tool call runs: refuse it ({ deny }), approve it ({ allow }), or add context. The checks run
@@ -1054,6 +1056,7 @@ function askPerson(ctx, command) {
   const asked = known && found[0] === 'remember' ? oldMark(parseArgs(found).opt, () => replacing(ctx.host, ctx.project, () => ctx.store)) : mark(rules);
   const own = 'own' in s && !!s.own;
   if (own) return { deny: `sutarta: this ${does}. Only the person can do that, and no approval here is enough. Nothing in this call ran. Tell them what it does; they can run it ${themselves(ctx.host, s, found, alone ? HERE : THERE)}` };
+  if (given !== undefined && !/^(?:end|remember|place)$/.test(found[0])) return { deny: `sutarta: nothing in this call ran: this ${does}, and that is never done on words passed on in a message. Leave out --passed-on.` };
   if (given !== undefined && !('place' in s)) return onTheirWord(ctx, { found, given, alone, does, rule: asked, ask: ctx.host.asks && ctx.host.attended !== false ? 'Without --passed-on the person is asked.' : leftToThem(theirs, withoutPassed(found), there) });
   let which = listShown(rules);
   if ('place' in s && (!ctx.host.asks || ctx.host.attended === false)) return { deny: `sutarta: this ${does}. That needs the person's approval, and they can't be asked here. Nothing in this call ran. ${nameIt(at.host, s, found, alone ? HERE : THERE)}` };
@@ -1079,6 +1082,9 @@ function liftsBlock(ctx, command) {
   const names = (/** @type {RegExp} */ verb) => command.split('\n').some((l) => { const at = l.search(/\bsutarta\b|\bcli\.js\b|\bentry\.cjs\b/i); return at >= 0 && verb.test(l.slice(at)); });
   // In any case: a shell can make END into end. Only awk's own END { … } is no such word.
   const swaps = names(/--replaces\b/);
+  if (hidesVerb(command) || (/\btrust\b/i.test(command) && names(/^/) && /[$`]|SUTARTA_SESSION/.test(command) && !plain(command) && !onlyWritesText(command) && !endsPlainly(command, () => null, ctx.host.ownEnv))) {
+    return { deny: "sutarta: nothing in this call ran: what the sutarta command in it does is worked out by the shell, so it can't be read here. Run it as a call of its own, with the command and each argument written out." };
+  }
   if (!swaps && (!names(/\b(?:end|move)\b/i) || (!names(/\b(?:end|move)\b/) && onlyAwkEnd(command)))) return null;
   const asks = ctx.host.asks && ctx.host.attended !== false, found = calls(command, ctx.cwd);
   if (plain(command) && found.length && (asks || found.some((a) => parseArgs(a).opt[PASSED] !== undefined) || !found.some((a) => sensitive(a, runsAt(ctx))))) return null; // askPerson asks, or it lifts nothing (move --to shared)

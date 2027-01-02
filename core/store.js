@@ -71,15 +71,31 @@ export function saveSettings(data, change) {
   try { atomicWrite(settingsFile(data), JSON.stringify({ ...now, ...change }, null, 2) + '\n'); return { ok: true }; } catch (e) { return { error: messageOf(e) }; }
 }
 
-// What people wrote in the sessions of this data folder within the last day (trust.js), only while the option is on: one
-// list for all projects, as the one they talk to often sits in another.
+// What came in unmarked in the sessions of this data folder within the last day (trust.js), only while the option is on:
+// one list for all projects, as the session that passes it on often sits in another.
 const wordsFile = (/** @type {string} */ data) => path.join(data, 'words.json');
 /** @param {string} data @returns {import('./trust.js').Word[]} */
 export const readWords = (data) => { const l = readJson(wordsFile(data), /** @type {import('./trust.js').Word[]} */ ([])); return Array.isArray(l) ? l.filter((e) => e && typeof e.text === 'string' && typeof e.agent === 'string') : []; };
+const wordsLock = (/** @type {string} */ data) => path.join(data, 'words.lock');
 /** @param {string} data */
-export const dropWords = (data) => fs.rmSync(wordsFile(data), { force: true });
-/** @param {Store} store @param {string} data @param {(cur: import('./trust.js').Word[]) => import('./trust.js').Word[]} fn */
-export const updateWords = (store, data, fn) => store.withLock(() => { const l = fn(readWords(data)); if (l.length) store.safeWrite(wordsFile(data), `${JSON.stringify(l)}\n`); else dropWords(data); }, path.join(data, 'words.lock'));
+export const dropWords = (data) => dirLock(wordsLock(data), () => fs.rmSync(wordsFile(data), { force: true }));
+/** @param {string} data @param {Store} store @param {(cur: import('./trust.js').Word[]) => import('./trust.js').Word[]} fn */
+export const updateWords = (data, store, fn) => dirLock(wordsLock(data), () => { const l = fn(readWords(data)); if (l.length) store.safeWrite(wordsFile(data), `${JSON.stringify(l)}\n`); else fs.rmSync(wordsFile(data), { force: true }); });
+/** In every session of every project: each turn as fn leaves it. @param {string} data @param {(turn: import('./types.js').Turn) => import('./types.js').Turn} fn */
+export function forgetTurns(data, fn) {
+  const all = path.join(data, 'projects'), names = (/** @type {string} */ dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+  for (const key of names(all)) {
+    const dir = path.join(all, key, 'sessions');
+    for (const f of names(dir).filter((n) => /(?<!\.lines)\.json$/.test(n))) {
+      const file = path.join(dir, f), held = (/** @type {SessionState|null} */ s) => [s?.turn, s?.prev].some((t) => t?.word !== undefined || t?.sent !== undefined);
+      if (!held(readJson(file, null))) continue;
+      dirLock(path.join(all, key, '.lock'), () => {
+        const s = readJson(file, /** @type {SessionState|null} */ (null));
+        if (s && held(s)) atomicWrite(file, `${JSON.stringify({ ...s, ...(s.turn ? { turn: fn(s.turn) } : {}), ...(s.prev ? { prev: fn(s.prev) } : {}) })}\n`);
+      });
+    }
+  }
+}
 
 /** What a file of our own holds: its shape is the caller's word for it. @template T @param {string} file @param {T} fallback @returns {T} */
 function readJson(file, fallback) {

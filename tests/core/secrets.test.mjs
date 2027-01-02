@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { findSecrets, redact, envSecrets, looksRandom, parseEnv, secretName, secretEnvName, strongValue, firmValue } from '../../core/secrets.js';
+import { findSecrets, redact, withoutBroken, envSecrets, looksRandom, parseEnv, secretName, secretEnvName, strongValue, firmValue } from '../../core/secrets.js';
 import { tmpdir } from '../helpers.mjs';
 
 const appKey = 'base64:' + crypto.randomBytes(32).toString('base64');
@@ -195,4 +195,18 @@ test('a long hash with long runs of digits, or a long run of letters, is read at
   const script = `import { findSecrets } from ${JSON.stringify(new URL('../../core/secrets.js', import.meta.url).href)}; for (const v of ${JSON.stringify(slow)}) findSecrets('- Base image: node@sha256:' + v); findSecrets('ab'.repeat(200000));`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 60000 });
   assert.equal(r.status, 0, r.signal || String(r.stderr));
+});
+
+test('what was taken out is not taken for a secret again', () => {
+  for (const text of ['The password is Anders-9-als-env.', 'postgres://me:Anders-9-als-env@db.acme.io/x', 'https://me:Anders-9-als-env@acme.io']) {
+    const once = redact(text).text;
+    assert.ok(once.includes('[removed]'), once);
+    assert.deepEqual(findSecrets(once), []);
+  }
+});
+
+test('a .env value the text breaks is taken out whole, and nothing beside it', () => {
+  const envValues = ['heftig  klammer-88  regal', { value: 'production', strong: false }];
+  assert.equal(withoutBroken('Say heftig klammer-88\n regal now, in produ ction', envValues), 'Say [removed] now, in produ ction');
+  assert.equal(withoutBroken('Nothing here', envValues), 'Nothing here');
 });

@@ -326,6 +326,16 @@ const ID = /^\d{8}-[0-9a-f]{8}$/;
 export function endsPlainly(line, kindOf, hostEnv) {
   try { return plainEnds(line, kindOf, hostEnv); } catch { return false; }
 }
+/** Is the program, or what it is told to do, worked out by the shell in a line that names sutarta (sutarta $V, $S on, sutarta "$@", … | xargs sutarta)? @param {string} line */
+export function hidesVerb(line) {
+  if (!NAMED.test(line)) return false;
+  let parts;
+  try { parts = strictParts(line, 0, true); } catch { parts = null; }
+  return !!parts?.some((part) => {
+    const { words: [program, verb], name } = runOf(part);
+    return name === 'sutarta' ? !!verb?.live || (!verb && part.words.some((w) => w.text === 'xargs')) : !!program?.live && !!verb && (verb.live || /^(?:end|move|trust|remember|place)$/i.test(verb.text));
+  });
+}
 /** @param {string} line @param {(id: string) => string|null} kindOf @param {RegExp} [hostEnv] */
 function plainEnds(line, kindOf, hostEnv) {
   const parts = strictParts(line);

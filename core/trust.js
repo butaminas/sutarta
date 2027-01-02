@@ -4,10 +4,10 @@
 // it, given with --passed-on. The hook checks that, in every agent, and leaves an approval for this one command; the command
 // takes only that. Everything done this way is kept in a list, named at the next start and can be taken back.
 import fs from 'node:fs';
-import { dropWords, readSettings, readWords, saveSettings, shortHash, updateWords } from './store.js';
-import { agentsWrote } from './text.js';
+import { dropWords, forgetTurns, readSettings, readWords, saveSettings, shortHash, updateWords } from './store.js';
+import { agentsWrote, unreadMarker } from './text.js';
 import { oneLine } from './team.js';
-import { findSecrets } from './secrets.js';
+import { findSecrets, withoutBroken } from './secrets.js';
 
 /** @import { Host } from './host.js' */
 /** @import { Store } from './store.js' */
@@ -33,37 +33,43 @@ export function trusts(data) {
 /** @param {string} data @param {Partial<ReturnType<typeof trusts>>} change */
 export function setTrust(data, change) {
   if (!folderOf(data)) { const r = saveSettings(data, {}); if (r.error) return r; } // makes the folder
-  if (change.words === false) { try { dropWords(data); } catch { /* unread while it is off, and gone with the next message */ } }
-  return saveSettings(data, { trust: { ...trusts(data), ...change, folder: folderOf(data) } });
+  const r = saveSettings(data, { trust: { ...trusts(data), ...change, folder: folderOf(data) } });
+  // Saved first: whoever writes words looks again while it holds the lock.
+  if (r.ok && change.words === false) { try { dropWords(data); forgetTurns(data, withoutWords); } catch { /* unread while it is off, and gone with the next message */ } }
+  return r;
 }
 
+/** A turn that is over, without the words that counted in it. @param {Turn} turn @returns {Turn} */
+export const withoutWords = ({ word: _, sent: __, ...rest }) => rest;
 /** What of a new message may be passed on, kept until the next one: nothing while the option is off. @param {Store} store @param {string|null|undefined} data @param {string} mine what the person wrote of it, or someone whose messages come unmarked @param {string} text @returns {Pick<Turn, 'word'|'sent'>} */
 export function wordsIn(store, data, mine, text) {
-  if (!trusts(data).words) return {};
-  const sent = agentsWrote(text).map((a) => ({ id: a.id, title: clean(store, oneLine(a.title, 80)), said: clean(store, a.text) }));
+  if (!trusts(data).words || unreadMarker(text)) return {};
+  const sent = agentsWrote(text).map((a) => ({ id: a.id, title: oneLine(clean(store, a.title), 80), said: clean(store, a.text) }));
   return { ...(mine ? { word: clean(store, mine) } : {}), ...(sent.length ? { sent } : {}) };
 }
 // An agent that passes the person's words on by a marked message: they count when they came in unmarked in its own session.
 // That is no proof that a person typed them (ADR 0009). A short answer there ("yes, do that") says nothing of what it was for.
 const DAY = 864e5, ENOUGH = 16, MANY = 300, ALL = 200000;
-/** Keeps an unmarked message for a day, without secrets, while the option is on; what is older goes. Not where the session is known to be started from inside another agent, nor where no message can name it. @param {Store} store @param {Host} host @param {string} mine */
-export function keepWords(store, host, mine) {
+/** Keeps an unmarked message for a day, without secrets, while the option is on; what is older goes. Not where the session is known to be started from inside another agent, nor where no message can name it. @param {Store} store @param {Host} host @param {string} mine @param {string} [whole] the message as it came in */
+export function keepWords(store, host, mine, whole = mine) {
   const data = host.dataRoot;
   if (!data || store.readOnly) return;
-  const now = Date.now(), agent = host.agentId || '', text = mine ? clean(store, mine) : '';
-  const add = trusts(data).words && !host.nested && /^[\w-]{8,80}$/.test(agent) && text.length >= ENOUGH ? [{ agent, at: new Date(now).toISOString(), text }] : [];
+  const now = Date.now(), agent = host.agentId || '', on = trusts(data).words, text = on && mine && !unreadMarker(whole) ? clean(store, mine) : '';
+  const add = !host.nested && /^[\w-]{8,80}$/.test(agent) && text.length >= ENOUGH ? [{ agent, at: new Date(now).toISOString(), text }] : [];
   const had = readWords(data), young = (/** @type {Word} */ w) => now - Date.parse(w.at) < DAY;
-  if (!trusts(data).words) { if (had.length) dropWords(data); return; }
+  if (!on) { if (had.length) dropWords(data); return; }
   if (!add.length && had.every(young)) return;
-  updateWords(store, data, (cur) => {
+  updateWords(data, store, (cur) => {
+    if (!trusts(data).words) return []; // turned off in the meantime
     let size = 0;
     // Cleaned again: another project's .env may hold what this one's doesn't, and one such text would keep the list from being written.
     return [...cur.filter(young).map((w) => ({ ...w, text: clean(store, w.text) })).filter((w) => w.text), ...add].slice(-MANY).reverse().filter((w) => (size += w.text.length) <= ALL).reverse();
   });
 }
-// Without secrets; nothing of it when what is left still looks like one ("the password is [removed]"), as it couldn't be written then.
+// Without secrets: looked for in the text as it came in, and again on one line; cut only then, as a piece of one isn't found.
+// Nothing of it when what is left still looks like one, as it couldn't be written then.
 const clean = (/** @type {Store} */ store, /** @type {string} */ s) => {
-  const text = store.cleanText(flat(s).slice(0, LONG));
+  const text = store.cleanText(flat(store.cleanText(withoutBroken(s, store.envValues)))).slice(0, LONG);
   return findSecrets(JSON.stringify({ text }), { envValues: store.envValues }).length ? '' : text;
 };
 const flat = (/** @type {string} */ s) => String(s).replace(/\s+/g, ' ').trim();

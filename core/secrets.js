@@ -452,7 +452,7 @@ export function findSecrets(text, { envValues = [], scope = 'knowledge', envOnly
     for (const m of s.matchAll(ASSIGNMENT)) if (secretName(m[2]) && credentialLike(m[3])) spans.push([m.index + m[1].length, m.index + m[0].length, 'assignment']);
   }
   if (on('random')) for (const [a, b] of randomTokens(s)) spans.push([a, b, 'random']);
-  return mergeSpans(spans);
+  return mergeSpans(spans).filter((f) => s.slice(f.start, f.end) !== REMOVED); // what was taken out already
 }
 
 /** The kinds code acts on by itself. @type {SecretKind[]} */
@@ -518,6 +518,24 @@ export function redact(text, opts) {
   const found = findSecrets(s, opts);
   if (!found.length) return { text: s, removed: 0, kinds: [] };
   return { text: takeOut(s, found), removed: found.length, kinds: kindsOf(found) };
+}
+/** A text without the .env values in it that it breaks with a space or a new line, or that have some themselves: both are compared without any. Only sure ones, also a longer piece of one. @param {string} text @param {EnvValue[]} [envValues] */
+export function withoutBroken(text, envValues = []) {
+  const s = String(text), at = [], bare = [];
+  for (let i = 0; i < s.length; i++) if (!/\s/.test(s[i])) { at.push(i); bare.push(s[i]); }
+  const all = bare.join('');
+  /** @type {Span[]} */
+  const spans = [];
+  for (const e of envValues) {
+    const v = (typeof e === 'string' ? e : e.strong ? e.value : '').replace(/\s+/g, '');
+    if (v.length < 8) continue;
+    const n = Math.min(v.length, WINDOW);
+    for (let k = 0; k + n <= v.length; k++) {
+      const w = v.slice(k, k + n);
+      for (let j = all.indexOf(w); j >= 0; j = all.indexOf(w, j + 1)) spans.push([at[j], at[j + n - 1] + 1, 'env']);
+    }
+  }
+  return takeOut(s, mergeSpans(spans));
 }
 /** @param {string} s @param {SecretSpan[]} found */
 function takeOut(s, found) {
