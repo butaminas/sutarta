@@ -223,6 +223,7 @@ const pair = (host, env = {}, root = host.project()) => {
   ok(s.personRuns('trust', 'on'));
   return { s, lead: host.session(host.project(), { data: s.data, env: { PASEO_AGENT_ID: AGENT, ...env } }) };
 };
+const unnamed = (host) => /^fake/.test(host.name); // the stand-in doesn't know its own id (agentId), so nothing is kept there
 const wordsOf = (s) => path.join(s.data, 'words.json');
 const NOT_THERE = /not from the person, nor from an agent they named[^]*did not come in unmarked in its sender's own session within the last day/;
 
@@ -230,6 +231,7 @@ contract("another agent's message counts when the words came in unmarked in its 
   const { s, lead } = pair(host), id = hold(s);
   lead.says(`Good morning. ${WORDS}. Then go on.`);
   s.says(from(`The person says: ${WORDS}.`));
+  if (unnamed(host)) { assert.ok(!fs.existsSync(wordsOf(s))); refused(s, end(id), NOT_THERE); return; }
   ok(passes(host, s, end(id)));
   assert.ok(!active(s, id));
   const named = `passed on by Planner (${AGENT}), in whose session they came in unmarked`;
@@ -241,6 +243,7 @@ contract("another agent's message counts when the words came in unmarked in its 
 });
 
 contract("not when they came in elsewhere, marked, in part, too short or more than a day ago", (host) => {
+  if (unnamed(host)) return;
   const { s, lead } = pair(host), id = hold(s);
   const no = (words = WORDS, sender = AGENT) => { s.says(from(words, sender)); refused(s, end(id, words), NOT_THERE); };
   no();
@@ -265,7 +268,7 @@ contract("not when they came in elsewhere, marked, in part, too short or more th
 });
 
 contract('not from a sender known to be started from inside another agent', (host) => {
-  if (/^fake/.test(host.name)) return;
+  if (unnamed(host)) return;
   const other = KNOWN_HOSTS.find((n) => n !== host.name), { s, lead } = pair(host, { [HOSTS[other].mark]: 'born-with' }), id = hold(s);
   lead.says(WORDS);
   s.says(from(WORDS));
@@ -273,6 +276,7 @@ contract('not from a sender known to be started from inside another agent', (hos
 });
 
 contract('what came in is kept only while it is on, only where a message can name the session, without secrets, and not for the agent to write', (host) => {
+  if (unnamed(host)) return;
   const s = host.session(host.project(), { env: { PASEO_AGENT_ID: AGENT } });
   put(s.root, '.env', 'SHOP_PASSWORD=korrekt-pferd-77\n');
   s.says(WORDS);

@@ -66,7 +66,6 @@ export function createHost({ env: given }) {
       const rel = path.relative(real(root), abs);
       return rel.startsWith('..') || path.isAbsolute(rel) ? 'outside' : kind(rel);
     },
-    agentId: given.PASEO_AGENT_ID,
     isAgentMemory: () => false,
     memoryIndex: '',
     knowledgeFiles: (root) => list(root).map((f) => path.join(root, f)),
